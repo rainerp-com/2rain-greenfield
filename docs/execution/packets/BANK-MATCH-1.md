@@ -1,14 +1,17 @@
 # BANK-MATCH-1: lines find their entries
 
-Status: DESIGN
+Status: BUILDING (slice 1 built)
 CI tier: pull request
-Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First read: REVISE at 5765668ae0; its four musts and its shoulds stand in the text below. On the branch: the finder and the company's rule (`packages/domain/src/matching`, 26 unit tests). Nothing of the database yet.
+Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288), with packet/BANK-LINES-1 at 767ffdcbe1. Critical: money.
+
+**On the branch: slice 1, by a person.** Migration 0413 (provisional; the brief says 0421): parts, both walls, readers, difference, undo, the void guard. The change `declareMatching` (closed in the real sign-in). The buttons "Match with the books" and "Undo a match", the list "Matches with the bank". The finder and the company's rule for booking by itself (`packages/domain/src/matching`) stand with their unit tests; **nothing uses them yet: slice 2.** Section 7 says what ran.
+**Not on the branch:** a payment made from an open paper, the finder in the act, exact proof, booking by itself, money between own accounts, classes a, c and d of the plan, the record fact and the engine fact.
 
 **A company adds this by** adding the bank part and saying how sure a match must be, **sees then** a proposal beside each line and what was matched by itself, **and without it** nothing proposes or matches.
 **RULE ZERO.** Blocks: the list over a source, the button block, saved designs. A company places, words and takes off each itself. The finder knows amounts, days, names and numbers; it does not know a bank, a paper or a trade.
 **An old ruling is replaced by the owner's order:** BANK-RECONCILIATION-1's "one line matches one ledger line, not grouped".
 
-**For the owner's list.** No new login, right or table grant. **What `bank_reconcile` can do grows:** beside a fee or interest it now books a difference, on the account the company named, up to its limit; both are read again in the act. Functions, all asking `bank_reconcile` in the company inside: `platform.bank_match_candidates` (new, reads, `north_star_runtime`: what is open near these lines); two source readers (new, read, `north_star_module_runtime`: proposals; matches made); `platform.bank_apply_match`, `bank_apply_line_post`, `bank_apply_discard`, `bank_apply_complete` (there today, bodies change). Booking by itself: section 4, closed.
+**For the owner's list.** No new login, right or table grant. **What `bank_reconcile` can do grows:** beside a fee or interest it now books a difference, on the account the company named, up to its limit; both are read again in the act. Functions new to a login, both read and ask `bank_reconcile` (or the tick of who prepares the month) in the company inside: `platform.bank_match_lookup` (`north_star_runtime`: a line and what is open for it, or a match, before the yes); `north_star_internal.bank_source_matches` (`north_star_module_runtime`: the list of matches). Other bodies, same logins: `bank_apply_match`, `bank_apply_line_post`, `bank_apply_discard`, `bank_apply_deposit_void`, `bank_match_review`, `bank_reconciliation_review`, `bank_source_lines`, `bank_source_not_matched`. Booking by itself: section 4, closed.
 
 ## THE ONE PLACE
 **Where.** A payment, credit or deposit is put on its paper by one act: `openItem.apply/v1`, `#apply` in `open-item-capability-executor.ts`. Every way in ends there (alone, after an issue, ticked rows, write-off, a match), and so must every later one. No lane writes an application row, or moves `applied` and `balance`, anywhere else.
@@ -100,3 +103,16 @@ A line over 200 open entries under a second, measured; the list works out only i
 **Slices, each lands whole:** (1) parts, wall, readers, difference and undo, by a person; (2) finder in the act, a payment from papers, exact proof, by itself (closed); (3) money between own accounts. Own companies last, by a note.
 **Left out:** rules on text (BANK-RULES-1), the memory (CHOICE-MEMORY-1; until then earlier sets are asked), cards' signs (BANK-LINES-1), a second currency (CURRENCY-1).
 **With BANK-LINES-1** (its design at 07742d6866 fits; nothing more is asked): parts point at `line_id`; `bank_line_bound` learns "has live parts", so such a line is neither replaced nor withdrawn; a reconciliation counts the parts of the lines it holds. Lock order: company, the account's row (shared by a match), the reconciliation, the writer's, the totals.
+
+## 7. Slice 1: what ran, and what is open
+**Decisions.** A match tells its line whole, or it is refused. An entry may be dated up to the end of the reconciliation that holds the line; on none, as many days after the line as the company says (5). By the tick of who prepares the month no difference is booked. Whoever matches takes the account's lock alone, not shared: matches of one account go one after another. A finished reconciliation counts only the parts of its own lines and of earlier finished ones; the rest of an entry is still out.
+**Changed for everybody who reconciles:** a payment, journal or rule's entry that was undone nets with its opposite and is no candidate alone; one that is matched is not undone from its own page while its statement is not finished ("bank.entryMatched"). Discarding a statement keeps the matches of lines that came by a file.
+**Tests, green in the lane.** PostgreSQL: `bank-match` 13 (three entries on one line, one entry on two lines, difference, both walls with two connections, another company, undone entries, a month with a rest, a published design), `bank-match-pages` 8 (real pages, double yes, two people), `bank-reconciliation` 30, `-product` 7, `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 10, `role-shared-month` 11, `books-gaps-month` 6, `money-to-bank` 1, `when-paid-ways` 1. Unit: `find-parts` 21, `match-rule` 5, `declare-matching-customize` 3, and those that list kinds and buttons. Types of both parts, lint of the touched files, `regen-shared --check`.
+**Controls run red and restored:** CONTROLS_HERE
+**Red here because BANK-LINES-1 has not classified its own tables and moved two controls yet:** `tenant-completeness`, `press-undo-tables`, `merge-points-at`, `expected-red-live-target`. From EXCEL-IN-1: `staff-review-kinds` (fields of `declareBudget`). `repository-hygiene`: one test on a lock fails in this sandbox; not looked into whether it did before.
+**Not run:** whole suites, the upgrade test to its end (`customization-upgrade` took longer than nine minutes here), clicking in a browser, a line over 200 open entries through the page, the assistant's draft against a model.
+**Waits for BOOKS-PARTS-1:** the part Bank names these two acts and this list when its register is accepted; until then a company adds each by itself.
+**Limits.** A match of several lines with several entries goes through the act, not through the form. At most 300 open entries are shown for a line, the nearest first, and the form says how many there are.
+
+## Test it yourself
+Customize: add the lists "Lines of accounts with statements" and "Matches with the bank", on the first the button "Match with the books", on the second "Undo a match"; then "Matching with the bank": 5 days, 2.50, account 6100. Bring in a statement with 497.50, open the line, tick an entry of 500.00: the review says that 2.50 goes to 6100. Yes. Undo it on its row: both entries stand in the journal, and the line is open again.
