@@ -648,7 +648,7 @@ test(
               }
               assert.equal(await shown('frame', of, 'pulled'), '0');
               await lay('pull', 'frame', pull, of);
-              assert.equal(await shown('pull', pull, 'width'), '60');
+              assert.equal(await shown('pull', pull, 'width'), '60.00');
               assert.equal(await shown('frame', of, 'pulled'), '20.00');
             },
           );

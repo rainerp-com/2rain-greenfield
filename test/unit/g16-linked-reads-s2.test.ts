@@ -1075,6 +1075,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/buying-orders.ts',
     // CANCELLED-CHARGES-1: when a record was cancelled; see below.
     'packages/postgres-provider/src/called-off-times.ts',
+    // COUNT-ORDER-2: how many lines one action took out of a count; see below.
+    'packages/postgres-provider/src/count-lines-out.ts',
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
@@ -1128,6 +1130,12 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     assert.ok(files.includes(file), `${name} reads no change document`);
     return readFileSync(file, 'utf8');
   };
+  // COUNT-ORDER-2: it counts records by the action that wrote them, no value.
+  assert.doesNotMatch(
+    source('count-lines-out'),
+    /\bchanges\b/u,
+    'the lines taken out of a count read a change document’s values',
+  );
   // LINES-AT-ONCE-1: whether a request of its own made a record: it returns the
   // record's ID and the request's, and no value.
   const withLines = source('record-with-lines');
