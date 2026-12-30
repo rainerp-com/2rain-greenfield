@@ -1817,6 +1817,9 @@ async function handleRequest(
       url.searchParams.has(MENU_COUNTS_PARAMETER)
     ) {
       const company = url.searchParams.get('company');
+      // The AI changed something for this person: what was kept is old.
+      if (url.searchParams.get(MENU_COUNTS_PARAMETER) === 'anew')
+        menuCountMemory.pressed(sessionNow());
       const answer = await entry.run(
         { headers: request.headers },
         // A page somebody else left open in this browser gets none of theirs.

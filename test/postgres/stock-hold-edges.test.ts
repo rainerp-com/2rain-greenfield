@@ -141,16 +141,19 @@ test('LOT-TRACE-1 edges', { timeout: 900_000 }, async (t) => {
               }
             };
             assert.deepEqual(await free(), ['10', '7', '10', '5', '10']);
-            await hold({ item: varnish, lot: 'BAD' });
-            await hold({ place: back });
-            // Of the varnish at the main place the number BAD goes off, 10 - 4;
-            // at the back nothing is free; the rest stands as it was.
-            assert.deepEqual(
-              await free(),
-              ['6', '0', '10', '0', '10'],
-              'a shelf of many tells what is held as free',
-            );
-            await release();
+            try {
+              await hold({ item: varnish, lot: 'BAD' });
+              await hold({ place: back });
+              // Of the varnish at the main place the number BAD goes off, 10 - 4;
+              // at the back nothing is free; the rest stands as it was.
+              assert.deepEqual(
+                await free(),
+                ['6', '0', '10', '0', '10'],
+                'a shelf of many tells what is held as free',
+              );
+            } finally {
+              await release();
+            }
           },
         );
 
