@@ -2,8 +2,10 @@
  * BANK-RULES-1, slice 3: the bank's answer to "could something open be this row
  * instead?". Beside many lines at once it holds every open entry of their accounts,
  * every open paper of any type, the same money the other way round on another own
- * account, and what the company said of each account; `open-beside.ts` compares. A
- * paper that this person may not read is told as not seen, and then no line is free.
+ * account, and what the company said of each account; `open-beside.ts` compares. Whose
+ * an entry is, is read of every type of open items, also of those that pay. A paper, or
+ * whose entry it is, that this person may not read is told as not seen, and then no line
+ * it could be is free.
  */
 import type { Pool } from 'pg';
 
@@ -40,7 +42,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import type { RowAsked, RowHost, RowsBeside } from './row-hosts.js';
-import { placesOf, shownCents, sizeOf } from './row-rule-judge.js';
+import { centsOf, placesOf, shownCents, sizeOf } from './row-rule-judge.js';
 
 /** Of one type of papers, and of the entries; more is said, and no line is free. */
 const READ_MOST = 5_000;
@@ -54,9 +56,21 @@ interface Told {
     readonly lineId: string;
     readonly accountId: string;
     readonly finished: boolean;
+    /** What of it is not matched yet. */
+    readonly left: string;
   }[];
   /** What the company said of matching on each; null: nothing. */
-  readonly accounts: Readonly<Record<string, SaidOfAccount | null>>;
+  readonly accounts: Readonly<
+    Record<
+      string,
+      | (SaidOfAccount & {
+          readonly difference?: { readonly most: string };
+        })
+      | null
+    >
+  >;
+  /** There is another own company whose lines were not looked at. */
+  readonly elsewhere: boolean;
   readonly own: readonly {
     readonly accountId: string;
     readonly code: string;
@@ -89,6 +103,9 @@ interface PaperType {
   readonly item: OpenItemTypeBinding;
   readonly partyEntityId: string;
   readonly sign: 1n | -1n;
+  /** It pays: it is in the books already, as an entry of the account, and no open
+   * paper beside that. Only whose the entry is, is read of it. */
+  readonly pays: boolean;
 }
 
 export const bankBeside =
@@ -139,9 +156,6 @@ export const bankBeside =
       const binding = 'openItem' in one ? one.openItem : undefined;
       if (one.lifecycle !== 'active' || !isOpenItemIssue(binding)) continue;
       const { item } = binding;
-      // What pays is in the books already, as an entry of the account.
-      if (item.posting?.counterRole.allowedRoleIds.includes(LEDGER_CASH_ROLE))
-        continue;
       const partyEntityId = target.relations.find(
         ({ relationId }) => relationId === item.counterpartyRelationId,
       )?.targetEntityId;
@@ -153,9 +167,15 @@ export const bankBeside =
             (item.direction === 'receivable') === (item.side === 'debit')
               ? 1n
               : -1n,
+          pays:
+            item.posting?.counterRole.allowedRoleIds.includes(
+              LEDGER_CASH_ROLE,
+            ) ?? false,
         });
     }
     let kept = false;
+    /** Types that pay, whose open entries are nobody's to this person. */
+    const keptTypes = new Set<string>();
     const readable: PaperType[] = [];
     for (const type of types.values())
       if (
@@ -169,7 +189,15 @@ export const bankBeside =
         )
       )
         readable.push(type);
+      else if (type.pays) keptTypes.add(type.item.entityId);
       else kept = true;
+    const keptOn = new Set(
+      told.entries.flatMap(({ entityId, accountId, currency }) =>
+        entityId !== null && keptTypes.has(entityId)
+          ? [`${accountId} ${currency}`]
+          : [],
+      ),
+    );
     const currencies = [...new Set(rows.map(({ currency }) => currency))];
     const papers = new Map<string, Open[]>();
     const whose = new Map<string, OpenPaper>();
@@ -180,13 +208,13 @@ export const bankBeside =
     let looked = 0;
     await withTrustedRequestRead(pool, context, (client) =>
       withModuleRuntimeRole(client, async () => {
-        for (const { item, partyEntityId, sign } of readable) {
+        for (const { item, partyEntityId, sign, pays } of readable) {
           const how = {
             items: [item],
             partyEntityId,
             nameFieldId: recordLabelFields(view, partyEntityId).title!,
           };
-          for (const currency of currencies) {
+          for (const currency of pays ? [] : currencies) {
             const minorUnit = placesOf(currency)!;
             const found = await readPapers(client, target, how, company, {
               currency,
@@ -248,15 +276,31 @@ export const bankBeside =
     for (const row of rows) {
       const line = lines.get(row.key);
       const why = line
-        ? whyNot(row, line, told, moves.get(row.key), kept, many, () =>
-            finderOf(
-              line.accountId,
-              row.currency,
-            )({ amount: Number(row.cents), text: row.words }),
+        ? whyNot(
+            row,
+            line,
+            told,
+            moves.get(row.key),
+            kept
+              ? 'You may not see every open paper of this company, so one of them may be this.'
+              : keptOn.has(`${line.accountId} ${row.currency}`)
+                ? 'You may not see whose every open entry of this account is, so some of them may be this.'
+                : null,
+            many,
+            () =>
+              finderOf(
+                line.accountId,
+                row.currency,
+              )({
+                amount: Number(row.cents),
+                text: row.words,
+                within: allowedOn(told.accounts[line.accountId], row),
+              }),
           )
         : 'This line is not open any more.';
       if (why) asks.set(row.key, why);
       if (!line) continue;
+      if (told.elsewhere) alone.set(row.key, ELSEWHERE);
       const said = told.accounts[line.accountId];
       // Nothing said does not stop a rule that has a yes of its own.
       if (!said) continue;
@@ -275,6 +319,7 @@ export const bankBeside =
     return {
       asks,
       alone,
+      ...(told.elsewhere && { notes: [ELSEWHERE] }),
       seen: {
         entries: told.entries.length,
         papers: looked,
@@ -283,18 +328,34 @@ export const bankBeside =
     };
   };
 
+const ELSEWHERE =
+  'Not every other company of yours was looked at: you may not match with the bank there, or nothing is set up between the two. Money that came from there or went there may be among these.';
+/** The largest difference the company lets pass in a match on this account: the same
+ * money, as the button that matches has it, whoever may book the difference. */
+function allowedOn(
+  said: Told['accounts'][string] | undefined,
+  { cents, currency }: RowAsked,
+): number {
+  const most = centsOf(said?.difference?.most ?? '0', placesOf(currency)!);
+  const size = sizeOf(cents);
+  return most === null ? 0 : Number(most < size ? most : size - 1n);
+}
+
 /** The first thing that stands in the way of one line, in a sentence. */
 function whyNot(
   row: RowAsked,
   line: Told['lines'][number],
   { books, own }: Told,
   move: Told['moves'][number] | undefined,
-  kept: boolean,
+  /** Why something open was not seen. */
+  kept: string | null,
   many: boolean,
   find: () => Beside<Open> | null,
 ): string | null {
   if (line.finished)
     return 'It is on a bank statement that is finished. Reopen the statement first.';
+  if (BigInt(line.left) !== row.cents)
+    return 'A part of it is matched already. Match what is left of it by hand.';
   if (books?.closed && row.on !== null && row.on <= books.closed)
     return `The books are closed through ${books.closed}. Book it by hand on an open day.`;
   if (books?.start && row.on !== null && row.on < books.start)
@@ -327,8 +388,7 @@ function whyNot(
         return `So much is open of ${first!.name ?? 'one party'} that not everything could be tried.`;
     }
   }
-  if (kept)
-    return 'You may not see every open paper of this company, so one of them may be this.';
+  if (kept) return kept;
   if (many)
     return 'More is open than could be looked at, so something of it may be this.';
   return null;

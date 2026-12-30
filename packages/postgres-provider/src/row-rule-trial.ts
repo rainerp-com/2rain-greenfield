@@ -1,7 +1,8 @@
 /**
  * BANK-RULES-1: what a new or changed rule would have done with the rows of the
  * last 31 days, for whoever is asked to agree to it. It reads as that person and
- * books nothing; that it was shown is noted for a rule that is to go by itself, and says what it could not look at.
+ * books nothing, and says what it could not look at. That it was shown is noted, for a
+ * rule that is to go by itself, only when all of the page is ready (`looked`).
  */
 import type { Pool } from 'pg';
 
@@ -20,6 +21,7 @@ import {
   missesOf,
   placesOf,
   readRow,
+  readsKept,
   shownCents,
   splitRow,
   valueFor,
@@ -58,11 +60,42 @@ export interface RuleTried {
     readonly amount: string;
     readonly would: string;
   }[];
+  /** The rule, where all of what it would have done in this company is told here: only
+   * then may it go by itself there, once that is noted. */
+  readonly whole: RowRule | null;
+}
+/** A rule that was shown whole for a company. */
+export interface RuleLook {
+  readonly company: string;
+  readonly rule: RowRule;
 }
 
-export const rowRuleTrial =
-  (options: { readonly pool: Pool; readonly rowsOf: SourceRowsOfRecord }) =>
-  async (
+export const rowRuleTrial = (options: {
+  readonly pool: Pool;
+  readonly rowsOf: SourceRowsOfRecord;
+}) => ({
+  /** Notes what was shown, all of it or nothing. Who may not read in one of these
+   * companies what the rule makes leaves no note. */
+  looked: async (
+    view: RequestRuntimeView,
+    looks: readonly RuleLook[],
+  ): Promise<void> => {
+    if (!looks.length) return;
+    await withTrustedRequestTransaction(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        for (const { company, rule } of looks)
+          await client.query('SELECT platform.row_rule_looked($1,$2,$3)', [
+            company,
+            view.release.releaseId,
+            JSON.stringify(rule),
+          ]);
+      },
+      'read committed',
+    );
+  },
+  tries: async (
     view: RequestRuntimeView,
     company: string,
     { changed, all, sources, labels }: DraftedRules,
@@ -81,7 +114,7 @@ export const rowRuleTrial =
     for (const rule of changed) {
       const { label } = rule;
       const nothing = (sentence: string) =>
-        tried.push({ label, says: [sentence], rows: [] });
+        tried.push({ label, says: [sentence], rows: [], whole: null });
       const source = sourceOf(rule.sourceId);
       if (!source?.carries) {
         nothing('Its rows cannot be looked at.');
@@ -139,7 +172,8 @@ export const rowRuleTrial =
           rowIds: own.map(({ key }) => key),
           most: own.length,
         }).catch(() => null);
-        if (!there || there.leftOut) untold.push(of.label);
+        if (!there || there.leftOut || readsKept(of, others, there.withheld))
+          untold.push(of.label);
         elsewhere.set(
           id,
           new Map(
@@ -246,11 +280,22 @@ export const rowRuleTrial =
           would: words.join(' '),
         });
       }
-      // Seen whole, and every account can be booked on: only then may this very rule
-      // go by itself in this company, once it is agreed to.
-      const whole =
-        !seen.more && !seen.leftOut && !untold.length && !accounts.problem;
-      if (rule.alone && whole) await looked(pool, view, company, rule);
+      /** A rule of this list goes by something that is kept from this person. */
+      const kept = readsKept(source, [rule, ...others], seen.withheld);
+      // Seen whole, every row that it fits is shown, and every account can be booked
+      // on: only then may this very rule go by itself in this company.
+      const stops =
+        seen.more ||
+        seen.leftOut ||
+        kept ||
+        untold.length > 0 ||
+        accounts.problem !== null
+          ? 'not all of it could be looked at or booked'
+          : more
+            ? 'not every row that it fits is shown here'
+            : !rows.length
+              ? 'there is no row yet to look at'
+              : null;
       const largest = fitting
         .filter((row) => rows.includes(row) && row.cents !== null)
         .sort((a, b) => (size(a) > size(b) ? -1 : 1))[0];
@@ -266,9 +311,9 @@ export const rowRuleTrial =
           ...(accounts.problem ? [accounts.problem] : []),
           ...(rule.alone
             ? [
-                whole
+                stops === null
                   ? 'Once this is agreed to, the rule may go by itself in this company, for what is exact alone.'
-                  : 'In this company the rule does not go by itself, because not all of it could be looked at or booked. A person is asked.',
+                  : `In this company the rule does not go by itself, because ${stops}. A person is asked.`,
               ]
             : []),
           ...(untold.length
@@ -282,40 +327,21 @@ export const rowRuleTrial =
                 `There are more than ${String(ROWS_LOOKED_THROUGH)} rows, and only so many were looked at.`,
               ]
             : []),
-          ...(seen.leftOut || seen.withheld.length
+          ...(seen.leftOut || kept
             ? [
                 'Something of these rows is not shown to you, so it may fit others too.',
               ]
             : []),
         ],
         rows: told,
+        whole: rule.alone && stops === null ? rule : null,
       });
     }
     return tried;
-  };
+  },
+});
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
-/** Notes that this was shown for this company; who may not read there what the rule
- * makes leaves no note. */
-const looked = async (
-  pool: Pool,
-  view: RequestRuntimeView,
-  company: string,
-  rule: RowRule,
-): Promise<void> => {
-  await withTrustedRequestTransaction(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    (client) =>
-      client.query('SELECT platform.row_rule_looked($1,$2,$3)', [
-        company,
-        view.release.releaseId,
-        JSON.stringify(rule),
-      ]),
-    'read committed',
-  );
-};
-
 /** The accounts a rule names, by name, and what stands in the way of booking on
  * them here. */
 async function accountsOf(

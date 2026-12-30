@@ -6,6 +6,7 @@
  */
 import {
   conditionMisses,
+  conditionReads,
   conditionWords,
   type Condition,
   type ConditionValue,
@@ -246,6 +247,54 @@ export const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
     );
   return misses;
 };
+
+/**
+ * Whether one of these rules of a source goes by a column that is kept from the person:
+ * it comes as empty, so a rule would seem not to fit, or make something with a gap. What
+ * no rule goes by stops nothing.
+ */
+export function readsKept(
+  { sourceId, carries, columns }: ProvidedSource,
+  rules: readonly RowRule[],
+  withheld: readonly { readonly columnId: string }[],
+): boolean {
+  if (!withheld.length) return false;
+  const kept = new Set(withheld.map(({ columnId }) => columnId));
+  const amount = columns.find(
+    ({ columnId }) => columnId === carries?.amount?.columnId,
+  );
+  const unit =
+    amount?.value.kind === 'money' && typeof amount.value.currency !== 'string'
+      ? amount.value.currency.columnId
+      : undefined;
+  return rules.some((rule) => {
+    if (rule.sourceId !== sourceId || !fitsRows(rule)) return false;
+    const { direction, amount: size, when, once, make } = rule;
+    const values = [
+      ...make.fields,
+      ...(make.lines?.whole ?? []),
+      ...(make.lines?.parts ?? []).flatMap(({ fields }) => fields),
+    ].map(({ value }) => value);
+    const from = (...kinds: readonly RowValue['from'][]) =>
+      values.some((value) => kinds.includes(value.from));
+    return [
+      // Whether it is done already is asked of every row.
+      carries?.done?.columnId,
+      ...(direction || size || make.lines || from('direction', 'size')
+        ? [amount?.columnId, unit]
+        : []),
+      ...(once || from('day') ? [carries?.day?.columnId] : []),
+      ...(when
+        ? conditionReads(when).map((one) =>
+            one.kind === 'engine' ? one.valueId : undefined,
+          )
+        : []),
+      ...values.map((value) =>
+        value.from === 'column' ? value.columnId : undefined,
+      ),
+    ].some((id) => id !== undefined && kept.has(id));
+  });
+}
 
 /** A row as the other rows of its rule are told of it; null: the rule does not fit. */
 export const fittingRow = (rule: RowRule, row: RowRead): Fitting | null =>

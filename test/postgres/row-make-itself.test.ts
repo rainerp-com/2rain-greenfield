@@ -139,16 +139,24 @@ test(
         const rules = rowRulesIn(booksAuthored(chain));
         /** What whoever agrees to the rules is shown, for one company. */
         const look = (company: string) =>
-          as((view) =>
-            w.app.runtime.ruleTrial(view, company, {
+          as(async (view) => {
+            const { tries, looked } = w.app.runtime.ruleTrial;
+            const tried = await tries(view, company, {
               changed: rules.filter((one) => one.alone),
               all: rules,
               sources:
                 (view as { engines?: { sources: never[] } }).engines?.sources ??
                 [],
               labels: {},
-            }),
-          );
+            });
+            await looked(
+              view,
+              tried.flatMap(({ whole }) =>
+                whole ? [{ company, rule: whole }] : [],
+              ),
+            );
+            return tried;
+          });
 
         /** Lines that nobody booked go again, so that no part leans on another. */
         const fresh = async () => {

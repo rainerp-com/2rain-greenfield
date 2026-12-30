@@ -10,9 +10,10 @@
 --     record (asked at commit); and it is undone only when the record was taken back: archived, its entry turned
 --     back, or a bill or invoice that is voided. row_made_back alone says so, to the undo and at commit.
 --   * A line of the bank that something was made of is bound as a matched one is, and its match is not undone alone.
--- No role, permission or table grant. Eight functions are new to a login (at the end). Stated again, with the same
--- callers: bank_line_bound, bank_match_undo, bank_lines_matched_stay and bank_lines_plan of 0413,
--- bank_completion_review of 0412.
+-- No role, permission or table grant. Eight functions are new to a login (at the end). Seven are stated again, with the
+-- same callers: bank_line_bound, bank_match_undo, bank_lines_matched_stay and bank_lines_plan of 0413,
+-- bank_completion_review of 0412, bank_match_parts (one line of what stands last) and staff_member_closed_part of 0415.
+-- row_rule_alone and bank_line_by_rule are called by no login.
 --
 -- Lock order: the key of the rule and the key of the row (both by whoever presses), then as 0413 has it.
 
@@ -116,8 +117,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
 CREATE CONSTRAINT TRIGGER row_make_whole AFTER UPDATE ON platform.row_makes DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.row_make_whole();
 
--- That what a rule would have done with the last days was shown for this company: of which rule, word for word, to whom and
--- when. It is no yes and books nothing. A rule goes by itself only in a company for which it stands here.
+-- That what a rule would have done with the last days was shown for this company, as the program says: of which rule, word for
+-- word, to whom and when. It is no yes and books nothing. A rule goes by itself only in a company for which it stands here.
 CREATE TABLE platform.row_rule_looks (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -492,6 +493,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- What stands open beside these lines, for a rule that would book them: every open entry of their accounts whatever its day,
 -- the same amount the other way round on another own account (of another own company only to who matches there and books
 -- between the two, as bank_match_lookup of 0415 has it), what the company said of each account, and its own accounts by name.
+-- 'elsewhere': another company was not looked at, though this person may not match there or it has lines; which one is not told.
 -- It tells for many lines what bank_match_lookup tells for one. NULL for who may not match here by their own right.
 CREATE FUNCTION platform.bank_rows_open(company uuid, released uuid, pinned_fence bigint, lines text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
@@ -529,13 +531,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT jsonb_build_object(
       'books', (SELECT jsonb_build_object('start', c.books_start, 'closed', c.closed_through) FROM platform.ledger_companies c
         WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)),
-      'lines', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', q.line_id, 'accountId', q.account_id, 'finished', q.finished)), '[]') FROM asked q),
+      'lines', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', q.line_id, 'accountId', q.account_id, 'finished', q.finished, 'left', q.remains::text)), '[]') FROM asked q),
       'accounts', (SELECT coalesce(jsonb_object_agg(k.account_id, north_star_internal.bank_match_rule(released, company, k.account_id)), '{}')
         FROM (SELECT DISTINCT c.account_id FROM kinds c) k),
       'own', (SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', a.account_id, 'code', a.account_code, 'label', a.label)), '[]') FROM platform.ledger_accounts a
         WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
           AND (a.kind_role_id = 'northstar.ledger:role.cash' OR north_star_internal.bank_has_lines(company, a.account_id))),
       'moves', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', m.line_id, 'day', to_char(m.day, 'YYYY-MM-DD'), 'label', m.label, 'other', m.other)), '[]') FROM moves m),
+      'elsewhere', EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id) = (t, e)
+        AND c.company_id <> company AND NOT c.company_id = ANY (partners) AND north_star_internal.ledger_company_live(c.company_id, false) IS NOT NULL
+        AND (NOT north_star_internal.bank_lines_may(c.company_id, released, pinned_fence) OR EXISTS (SELECT FROM platform.bank_lines b
+          WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, c.company_id) AND b.live))),
       'more', (SELECT count(*) > 20000 FROM open),
       'entries', (SELECT coalesce(jsonb_agg(jsonb_build_object('entryId', o.entry_id, 'number', o.entry_number, 'accountId', o.account_id, 'currency', o.currency_code,
         'day', to_char(o.accounting_date, 'YYYY-MM-DD'), 'left', o.remains::text, 'entityId', o.source_type_id, 'recordId', o.record_id)), '[]') FROM open o))); END $$;

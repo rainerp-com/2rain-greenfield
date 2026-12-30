@@ -996,7 +996,8 @@ export interface CustomizeScreenService {
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockDefinition | null>;
-  /** BANK-RULES-1: the rules for rows a recorded change makes or changes. */
+  /** BANK-RULES-1: the rules for rows a recorded change makes or changes; `live`:
+   * those of the live design that may go by themselves. */
   draftedRules?(
     patchId: string,
     actor?: TrustedRequestContext,
@@ -3549,6 +3550,12 @@ async function overview(
         ],
       };
     });
+  // BANK-RULES-1: a company that came later has not been looked at yet.
+  const rulesAlone =
+    status.patches.some(
+      ({ kind, state }) =>
+        state === 'live' && ['declareRowRule', 'changeSet'].includes(kind),
+    ) && (await service.draftedRules?.('live', actor));
   const groups = overviewGroups(service, targets);
   const starters = await service.starters?.(actor);
   return [
@@ -3573,7 +3580,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
-    }</section>`,
+    }${rulesAlone ? '<p data-rules-alone><a href="/?customize&amp;ruleRows=live">Look again at the rules for rows that may go by themselves</a>. A rule goes by itself only in a company for which this was shown.</p>' : ''}</section>`,
     starters ? starterSections(starters) : '',
     `<section class="customize-editors"><h2>Describe a change</h2>
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
@@ -6117,7 +6124,11 @@ async function rulesTried(
   try {
     const rules = await service.draftedRules(patchId, actor);
     if (!rules)
-      return not('This change makes no rule, or the design changed since.');
+      return not(
+        patchId === 'live'
+          ? 'No rule of the live design may go by itself.'
+          : 'This change makes no rule, or the design changed since.',
+      );
     const { shown, left } = await tryRules(rules);
     if (!shown.length)
       return not('You may open no company, so it has no rows.');

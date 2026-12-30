@@ -46,6 +46,7 @@ import {
   judged,
   placesOf,
   readRow,
+  readsKept,
   type RowRead,
   shownCents,
   sizeOf,
@@ -98,6 +99,8 @@ interface Looked {
   readonly none: number;
   /** Lists that were not read, each with why. */
   readonly unread: readonly string[];
+  /** What else was not looked at, in the words of the thing. */
+  readonly notes: readonly string[];
 }
 
 /** One run of the AI. It belongs to the person of the view, whose rights hold; the
@@ -175,7 +178,7 @@ export interface RowsAtOnceOptions {
     plan: RowPlan,
     key: string,
     proof: Readonly<Record<string, unknown>>,
-    stillSo: () => Promise<boolean>,
+    stillSo: (() => Promise<boolean>) | null,
     run?: string,
   ) => Promise<{ readonly books: boolean }>;
   readonly postsBy: (view: RequestRuntimeView, rule: RowRule) => boolean;
@@ -230,6 +233,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
     const ready: Ready[] = [];
     const left: Left[] = [];
     const unread: string[] = [];
+    const notes: string[] = [];
     let none = 0;
     for (const [thing, rules] of meantOn(view, on)) {
       if (one && one.thing !== thing) continue;
@@ -266,11 +270,12 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
           if (isTooMany(error)) return undefined;
           throw error;
         });
-        if (!seen || seen.more || seen.leftOut) {
+        const kept = seen && readsKept(source, rules, seen.withheld);
+        if (!seen || seen.more || seen.leftOut || kept) {
           unread.push(
             seen === undefined || seen?.more
               ? `“${source.label}” holds more rows than can be read at once, so nothing of it was looked at.`
-              : `“${source.label}” is not shown to you whole, so nothing of it was looked at.`,
+              : `“${source.label}” is not shown to you whole${kept ? ': one of its rules goes by a column that is kept from you' : ''}, so nothing of it was looked at.`,
           );
           whole = false;
           break;
@@ -461,6 +466,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
             goesTo: codesOf.get(rule.ruleId)!,
           });
       const beside = host?.beside && (await host.beside(view, company, asked));
+      notes.push(...(beside?.notes ?? []));
       for (const { row, rule, misses } of free) {
         const why = beside?.asks.get(row.key);
         if (why) {
@@ -515,7 +521,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
       }
     }
     left.sort((a, b) => ((a.row.day ?? '') < (b.row.day ?? '') ? -1 : 1));
-    return { ready, left, none, unread };
+    return { ready, left, none, unread, notes };
   };
 
   /** Books one row that was looked at, if it is still exactly that. */
@@ -592,7 +598,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
           },
         ]
       : [];
-  const told = ({ left, none, unread }: Looked): readonly string[] => [
+  const told = ({ left, none, unread, notes }: Looked): readonly string[] => [
     ...(left.length > LEFT_SHOWN
       ? [
           `${String(left.length - LEFT_SHOWN)} more rows are left and are not shown here.`,
@@ -602,6 +608,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
       ? [`${String(none)} ${none === 1 ? 'row fits' : 'rows fit'} no rule.`]
       : []),
     ...unread,
+    ...notes,
   ];
 
   const engine: StepEngine = {
@@ -728,9 +735,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
                 stopped = `It ended at “${nameOf(one.row)}”. What was booked before that stays.`;
                 break;
               }
-              says.push(
-                `${nameOf(one.row)}: ${short(why.sentence ?? WHY[why.reason] ?? WHY.changed!)}`,
-              );
+              says.push(`${nameOf(one.row)}: ${whyWords(why)}`);
             }
           }
           const rest = later + now.length - begun;
@@ -751,6 +756,24 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
         },
       };
     },
+  };
+
+  /** Why it would be refused in this run, found by doing all of it and undoing that. */
+  const tried = async (
+    view: RequestRuntimeView,
+    company: string,
+    { row, plan, proof }: Ready,
+    run: string,
+  ): Promise<string | null> => {
+    try {
+      const key = openedRecordKey(run, `try ${row.thing} ${row.key}`);
+      await options.make(view, company, row, plan, key, proof, null, run);
+      return null;
+    } catch (error) {
+      const why = rowRefusal(error);
+      if (!why) throw error;
+      return whyWords(why);
+    }
   };
 
   const itself: BookRowsItself = async (view, company, requestKey, run) => {
@@ -789,6 +812,13 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
         waits.push({ what: nameOf(row), why: no });
         continue;
       }
+      // The whole of it is tried first: what the books or the database refuse is told
+      // without a deed, which would count in the limits.
+      const refusedAs = await tried(view, company, one, run.runId);
+      if (refusedAs !== null) {
+        waits.push({ what: nameOf(row), why: refusedAs });
+        continue;
+      }
       await run.begins(movesOf(deed, may.length), row.key);
       // It counts from here on, whatever becomes of it.
       mine.push({
@@ -803,10 +833,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
       } catch (error) {
         const why = rowRefusal(error);
         if (!why) throw error;
-        waits.push({
-          what: nameOf(row),
-          why: short(why.sentence ?? WHY[why.reason] ?? WHY.changed!),
-        });
+        waits.push({ what: nameOf(row), why: whyWords(why) });
       }
     }
     return { booked, left: waits, unread };
@@ -821,6 +848,8 @@ const bookedWords = (count: number) =>
     : count === 1
       ? 'One row is booked.'
       : `${String(count)} rows are booked.`;
+const whyWords = ({ sentence, reason }: StepRefused) =>
+  short(sentence ?? WHY[reason] ?? WHY.changed!);
 /** What a refusal without a sentence of its own says of one row. */
 const WHY: Readonly<Record<string, string>> = {
   changed: 'Something changed since you looked.',

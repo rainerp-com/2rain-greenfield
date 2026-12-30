@@ -360,7 +360,7 @@ const ruleTrial =
   (
     view: RequestRuntimeView,
     gateways: SurfaceRuntimeGateways,
-    tries: NonNullable<SurfaceRuntimeGateways['ruleTrial']>,
+    { tries, looked }: NonNullable<SurfaceRuntimeGateways['ruleTrial']>,
   ): RuleTrial =>
   async (rules) => {
     // A rule holds in every company, so each this person opens is shown, the main
@@ -369,8 +369,15 @@ const ruleTrial =
       ...(await openAccountsCompanies(view, gateways.queryGateway)),
     ].sort((a, b) => Number(b.main) - Number(a.main));
     const shown = [];
-    for (const { label, recordId } of companies.slice(0, RULE_COMPANIES))
-      shown.push({ company: label, tried: await tries(view, recordId, rules) });
+    const looks = [];
+    for (const { label, recordId } of companies.slice(0, RULE_COMPANIES)) {
+      const tried = await tries(view, recordId, rules);
+      shown.push({ company: label, tried });
+      for (const { whole } of tried)
+        if (whole) looks.push({ company: recordId, rule: whole });
+    }
+    // Only now all of the page is there.
+    await looked(view, looks);
     return {
       shown,
       left: companies.slice(RULE_COMPANIES).map(({ label }) => label),

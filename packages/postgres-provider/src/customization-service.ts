@@ -1,6 +1,9 @@
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
-import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
+import {
+  type RowRule,
+  rowRulesIn,
+} from '../../canonical-model/src/row-rule.js';
 import { rowRuleLabels } from '../../customization/src/row-rule-words.js';
 import type { DraftedRules } from './row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
@@ -3730,14 +3733,40 @@ export class PostgresCustomizationService {
    * BANK-RULES-1: the rules for rows that a recorded change makes or changes,
    * beside all of its design, for whoever is asked to agree to it to try on their
    * own rows. Null: there is no such change on the live design, or it has none.
+   * `live`: those of the live design that may go by themselves, to be looked at again,
+   * such as for a company that came later.
    */
   async draftedRules(
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<DraftedRules | null> {
-    if (!/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    if (patchId !== 'live' && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
     const context = await this.#context(actor);
     const active = await this.#active(context);
+    const beside = (
+      design: unknown,
+      all: readonly RowRule[],
+      changed: readonly RowRule[],
+    ): DraftedRules | null =>
+      changed.length
+        ? {
+            changed,
+            all,
+            sources: enginesInUse(design)?.sources ?? [],
+            labels: rowRuleLabels(design, changed),
+          }
+        : null;
+    if (patchId === 'live') {
+      const design: unknown = parseNormalizedApplicationPackageJson(
+        (await this.#live(context, active)).normalizedDefinitionBytes,
+      );
+      const all = rowRulesIn(design);
+      return beside(
+        design,
+        all,
+        all.filter((one) => one.alone),
+      );
+    }
     const record = (await this.#patches(context)).find(
       (one) => one.patchId === patchId,
     );
@@ -3757,14 +3786,7 @@ export class PostgresCustomizationService {
     const changed = all.filter(
       (one) => !before.has(canonicalize(one as never)),
     );
-    return changed.length
-      ? {
-          changed,
-          all,
-          sources: enginesInUse(now)?.sources ?? [],
-          labels: rowRuleLabels(now, changed),
-        }
-      : null;
+    return beside(now, all, changed);
   }
 
   /**

@@ -51,6 +51,8 @@ export interface RowsBeside {
   readonly asks: ReadonlyMap<string, string>;
   /** The same, of those that may not go with nobody asked. */
   readonly alone: ReadonlyMap<string, string>;
+  /** What was not looked at, for whoever reads it before a yes. */
+  readonly notes?: readonly string[];
   /** How much was looked at, for the proof. */
   readonly seen: Readonly<Record<string, number>>;
 }
