@@ -23,8 +23,8 @@
       "name": "currency-home-follows-from-the-rate",
       "claim": "What an entry says it is worth at home follows from the rate it names, worked out again at commit.",
       "file": "db/migrations/0408_home_currency.sql",
-      "original": "WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint)",
-      "replacement": "WHERE false)",
+      "original": "OR debits <> north_star_internal.currency_home_total(whole, x.rate, x.currency_code, home)",
+      "replacement": "OR false",
       "test": {
         "files": ["test/postgres/home-currency.test.ts"]
       },
