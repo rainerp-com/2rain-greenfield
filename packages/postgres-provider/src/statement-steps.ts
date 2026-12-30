@@ -249,8 +249,9 @@ const UNSURE = [
       'Some lines are here, and the file shows their days without them. Say what becomes of them.',
   },
 ] as const;
-const COLUMNS =
-  'day days amount sign out in numbers words words2 number'.split(' ');
+const COLUMNS = 'day days amount sign out in numbers words words2 number'.split(
+  ' ',
+);
 const choices = (of: Readonly<Record<string, string>>): StepChoice[] =>
   Object.entries(of).map(([id, label]) => ({ id, label }));
 

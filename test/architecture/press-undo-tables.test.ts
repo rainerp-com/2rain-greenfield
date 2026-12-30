@@ -20,6 +20,9 @@ const AUTOMATION = 'an automation; what it did leaves its own change';
 /** Left out, each with its reason. */
 const NOT_ASKED: Readonly<Record<string, string>> = {
   address_geocodes: 'where an address is on the map, worked out by itself',
+  bank_lines:
+    'a line that a bank wrote: its key is its own, and names no record',
+  bank_statement_lines: 'which of those lines a reconciliation holds',
   bill_clearing_claims: POSTED,
   bill_clearing_settlements: POSTED,
   billing_charge_lines: 'the lines of a charge set, which is asked',

@@ -136,11 +136,6 @@
       "kills": [
         {
           "file": "test/postgres/books-gaps-month.test.ts",
-          "name": "it goes once it is cured",
-          "expected": "a matched line still waits"
-        },
-        {
-          "file": "test/postgres/books-gaps-month.test.ts",
           "name": "the same source is an ordinary list of its own",
           "expected": "7.50 CAD"
         }

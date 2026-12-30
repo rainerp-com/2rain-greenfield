@@ -486,10 +486,10 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
-  several: 'gate',
-  file: '4f0c4a0e-6f0e-4b0e-9b0e-6f0e4b0e9b0e may.csv',
   record: RECORD,
   company: COMPANY,
+  file: `${randomUUID()} may.csv`,
+  several: 'one,two',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.
