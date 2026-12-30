@@ -276,6 +276,130 @@
           "expected": "passed as a press"
         }
       ]
+    },
+    {
+      "name": "match-own-money-needs-both-names",
+      "claim": "Money booked on the amount alone: a line of another own account is an exact answer only where each of the two texts names the other side; with one of them any payment of the same amount passes as a move.",
+      "file": "packages/canonical-model/src/find-parts.ts",
+      "original": "      (!mirror ||\n",
+      "replacement": "      (true ||\n",
+      "test": {
+        "files": ["test/unit/find-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "is exact only where each text names the other side",
+          "expected": "notNamed"
+        }
+      ]
+    },
+    {
+      "name": "match-own-money-sure-from-both-sides",
+      "claim": "Money booked on an answer that is not the only one: by itself own money is matched only where the other line, asked too, has this one as its only answer.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "      seen?.found.sure === 'exact' &&\n",
+      "replacement": "      seen !== undefined &&\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "by itself only where it is so from both sides",
+          "expected": "Seen from the other account|toString|Expected|input"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-both-rights",
+      "claim": "A crossed company boundary: a line of another own company is told only to who books between the two and matches there; without it whoever matches here reads the statement of the other.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": "      AND north_star_internal.ledger_may_intercompany(company) AND north_star_internal.ledger_may_intercompany(d.counterparty_company_id)\n      AND north_star_internal.bank_lines_may(d.counterparty_company_id, released, pinned_fence)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "no right in is told"
+        }
+      ]
+    },
+    {
+      "name": "match-made-journal-is-of-this-press",
+      "claim": "Somebody else's journal is turned back: a match keeps as made with it only a journal whose yes its own transaction used up; without it the undo of the match takes back a journal that stands for itself.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": " AND x.reverses_entry_id IS NULL AND EXISTS (SELECT FROM platform.ledger_approval_grants g",
+      "replacement": " AND x.reverses_entry_id IS NULL AND NOT EXISTS (SELECT FROM platform.ledger_approval_grants g",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a journal is taken as made with the match only under a yes that this very transaction used up",
+          "expected": "somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-ticked-only-what-is-exact",
+      "claim": "Money booked that nobody looked at: of several ticked lines only what fits exactly is matched; without it a guess is booked with the others.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "    if (together && found.sure !== 'exact')",
+      "replacement": "    if (false && together && found.sure !== 'exact')",
+      "test": {
+        "files": ["test/postgres/bank-match-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-list.test.ts",
+          "name": "of the ticked what is exact is matched with one yes, and the rest is named with its reason",
+          "expected": "2 answers fit this amount"
+        }
+      ]
+    },
+    {
+      "name": "match-happened-once-for-each-change",
+      "claim": "A workflow started twice, or for nothing: that a record is matched is told only when it changes; without the check a part of its money tells it too.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": "    CONTINUE WHEN now_shown = coalesce(last.shown, false);\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "half of the money is not all of it; all of it lets the action through once",
+          "expected": "not_matched|deep"
+        }
+      ]
+    },
+    {
+      "name": "match-waits-for-all-the-money",
+      "claim": "An action goes through too early: it waits until the bank showed the money of every linked record; without the count a trip is closed on takings nobody saw.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "  if (rows.length && !open) return null;",
+      "replacement": "  if (rows.length) return null;",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "nothing is booked yet, then not matched: refused in words",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "half of the money is not all of it; all of it lets the action through once",
+          "expected": "is not matched with the bank yet|revision|succeeded"
+        }
+      ]
     }
   ]
 }

@@ -2275,6 +2275,7 @@ export const CHOICES = {
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
+    'packages/canonical-model/src/bank-matched.ts': ['books+auto'],
     'packages/canonical-model/src/booking.ts': ['booking+auto'],
     'packages/canonical-model/src/time-clock.ts': ['time+auto'],
   },

@@ -487,6 +487,19 @@ test(
               );
               assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
             }
+            // Who has every right here and none in the other company is told nothing of it.
+            await g.holds('buyer', COMPANY);
+            const { html: theirs } = await http('buyer').open(
+              await pathOf(LINES),
+              tie.actionId,
+              out,
+            );
+            assert.match(theirs, /TO BOAT SHED LTD/u);
+            assert.doesNotMatch(
+              theirs,
+              /Boat Shed Ltd|other way/u,
+              'a line of a company they have no right in is told',
+            );
             const form = await open(out);
             assert.match(
               form.text,

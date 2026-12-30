@@ -20,7 +20,7 @@ const MONEY = new Set([
 ]);
 
 /** The types whose records can stand on an account with statements, where the design matches at
- * all: each belongs to one company, because its books do. */
+ * all: each belongs to one company, because every engine that posts asks for that. */
 export function bankedTypes(revision: unknown): ReadonlySet<string> {
   const operations = rows(revision, 'operations').filter(active);
   const effectOf = (op: Json) => op.effect as Json | undefined;
@@ -44,12 +44,12 @@ export function bankedTypes(revision: unknown): ReadonlySet<string> {
       rows(rule, 'legs').some((leg) => MONEY.has(String(leg.roleId)))
     )
       found.add(String(rule.sourceTypeId));
-  const owned = new Set(
+  const live = new Set(
     rows(revision, 'entities')
-      .filter((one) => active(one) && one.companyOwnership === 'entityOwned')
+      .filter(active)
       .map((one) => String(one.entityId)),
   );
-  return new Set([...found].filter((one) => owned.has(one)));
+  return new Set([...found].filter((one) => live.has(one)));
 }
 
 /** A link between a record and what books its money: from the one to the other, or back. */
