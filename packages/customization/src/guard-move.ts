@@ -56,6 +56,7 @@ import {
 import {
   stateFieldIdOf,
   stockOfType,
+  whatItAsks,
 } from '../../canonical-model/src/record-fact.js';
 import { z } from 'zod';
 
@@ -688,8 +689,7 @@ function askedThings(source: Source, entityId: string) {
   const machine = activeMachine(source, entityId);
   for (const move of (machine?.transitions ?? []) as Row[])
     for (const one of (move.conditions ?? []) as Row[]) {
-      const { askedWhen: _of, ...asks } = one;
-      add([move.transitionId, asks], one);
+      add([move.transitionId, whatItAsks(one)], one);
     }
   for (const rule of source.formulaRules ?? [])
     if (
@@ -1762,12 +1762,8 @@ export function moveConditionLines(from: Source, to: Source): string[] {
       : [];
   /** OUTSIDE-1-A1: the same thing, asked of other records before. */
   const asIt = (key: string) => {
-    const [of, end, { askedWhen: _of, ...asks }] = JSON.parse(key) as [
-      string,
-      string,
-      Row,
-    ];
-    return JSON.stringify([of, end, asks]);
+    const [of, end, one] = JSON.parse(key) as [string, string, Row];
+    return JSON.stringify([of, end, whatItAsks(one)]);
   };
   const askedBefore = new Map(
     [...before].map(([key, one]) => [asIt(key), one]),
