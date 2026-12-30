@@ -59,7 +59,14 @@ function billedFrom(revision: unknown, entityId: string): boolean {
     rows(revision, 'documentGenerations').some((button) => {
       const bill = button.target as Json | undefined;
       return (
-        invoices.has(String(bill?.documentEntityId)) &&
+        // A button that collects stands on the invoice itself.
+        invoices.has(
+          String(
+            bill?.kind === 'collect'
+              ? button.sourceEntityId
+              : bill?.documentEntityId,
+          ),
+        ) &&
         (bill?.kind === 'collect'
           ? rows(bill, 'sources').some((one) => one.entityId === entityId)
           : bill?.kind === 'bill' && button.sourceEntityId === entityId)

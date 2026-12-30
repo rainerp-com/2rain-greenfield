@@ -54,7 +54,7 @@ const billed = (type: string, label: string): Step => ({
     return draftLineBilling(offers, lineBillingKey(offers[0]!), label).member;
   },
 });
-const held = (label: string, prefix: string, heldFor: string): Step => ({
+export const held = (label: string, prefix: string, heldFor: string): Step => ({
   name: label,
   draft: (authored) => {
     const made = draftCustomerCreditRefund(authored, label, {
