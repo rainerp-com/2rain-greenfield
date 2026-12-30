@@ -37,7 +37,7 @@ How to work
 | FIRST-GUESS-1 | merge packet/CHOICE-MEMORY-1 when it says CODE FINAL CHOICE-MEMORY-1 LAST (look every 15 minutes), then the final gates | CODE FINAL FIRST-GUESS-1 |
 | TOGETHER-1 | the last gates of slice 1, then go on with slice 2 without waiting | CODE FINAL TOGETHER-1 SLICE 1, then CODE FINAL TOGETHER-1 |
 | AI-SEND-1 | slice 1 on the join: "What comes next, for whoever goes on" and the three small things under point (a). Nothing of slices 2 and 3 | CODE FINAL AI-SEND-1 slice 1 on the join |
-| OUTSIDE-1-A8 | only the closing checks your record names as open | CODE FINAL OUTSIDE-1-A8 |
+| OUTSIDE-1-A8 | the newest note FOR THE LANE on your branch: the one must with its cure, and the five shoulds | CODE FINAL OUTSIDE-1-A8 AGAIN |
 | YEAR-SLIPS-1 | part C, with every ruling of the last note's review written into the record in the first commit; no second design read | CODE FINAL YEAR-SLIPS-1 |
 | DOOR-1 | the newest note on the branch (a real order, not the stop): two musts, the shoulds it names, and the control that was not run again | CODE FINAL DOOR-2 THIRD |
 | BATCH-291 | the newest note on the branch (a real order, not the stop): the must, the owner's table, the merge of batch 290. Your brief is BATCH-291.md | JOINED BATCH-291 |
