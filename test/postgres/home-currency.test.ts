@@ -448,10 +448,14 @@ test('an entry in another currency carries what it is worth at home', async (t) 
               { reasonCode: 'bank.postReversal', ...named },
             );
           assert.equal(await refusal(back({})), 'ledger.takesBackUnnamed');
-          assert.deepEqual(await w.lines(await back({ takesBackEntry: fee })), [
-            ['C', 555, 749],
-            ['D', 555, 749],
-          ]);
+          assert.deepEqual(
+            await w.lines(await back({ takesBackEntry: fee })),
+            [
+              ['C', 555, 749],
+              ['D', 555, 749],
+            ],
+            'not its own cents',
+          );
           assert.deepEqual(await w.lines(fee), [
             ['D', 555, 749],
             ['C', 555, 749],

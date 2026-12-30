@@ -153,7 +153,7 @@ test(
             /done already/u,
           );
           const late = await on(setUp.actionId).yes(second);
-          assert.notEqual(late.status, 200);
+          assert.notEqual(late.status, 200, 'the second was not told');
           assert.deepEqual(await told(), {
             home: 'CAD',
             from: 'said',
@@ -168,7 +168,11 @@ test(
         const review = await on(rate.actionId).review(typed);
         for (const kept of [TYPE, RATES]) {
           await g.holds('buyer', null, [kept]);
-          assert.notEqual((await buyer.yes(review)).status, 200);
+          assert.notEqual(
+            (await buyer.yes(review)).status,
+            200,
+            `a rate was typed without ${kept}`,
+          );
         }
         assert.deepEqual(await rates(), []);
         await g.holds('buyer', COMPANY);
