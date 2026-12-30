@@ -71,32 +71,40 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
     await t.test(
       'the yes asks how many a day, and says when there is no limit',
       async () => {
-        assert.equal(await choose('Yard app', 2), 'needsPasskey');
-        assert.match(await sign(), /"changesADay":"At most 2 a day"/u);
-        assert.equal((await make('Alder')).status, 200);
-        // One that is refused, or sent again, is no change.
-        assert.equal((await make('x'.repeat(5000).slice(0, 190))).status, 200);
-        assert.equal((await make('Alder')).status, 200, 'sent again');
-        const third = await make('Cedar');
-        assert.equal(third.status, 429, JSON.stringify(third.body));
-        assert.match(
-          third.body.error!,
-          /as many changes today as the owner allows/u,
-        );
-        const { rows } = await pool.query<{ n: number }>(
-          "SELECT refused::int AS n FROM platform.connection_refusals WHERE connection_id=$1 AND code='tooManyToday'",
-          [connection],
-        );
-        assert.equal(rows[0]?.n, 1);
-        // Fewer holds at once; more, and no limit, waits for the passkey.
-        assert.equal(await choose('Yard app', 1), 'holds');
-        assert.equal(await choose('Yard app', 2), 'needsPasskey');
-        assert.equal(await choose('Yard app', null), 'needsPasskey');
-        assert.match(
-          await sign(),
-          /"changesADay":"No limit: as many a day as it likes".*"untilNowADay":"At most 1 a day"/u,
-        );
-        assert.equal((await make('Cedar')).status, 200);
+        try {
+          assert.equal(await choose('Yard app', 2), 'needsPasskey');
+          assert.match(await sign(), /"changesADay":"At most 2 a day"/u);
+          assert.equal((await make('Alder')).status, 200);
+          // One that is refused, or sent again, is no change.
+          assert.equal(
+            (await make('x'.repeat(5000).slice(0, 190))).status,
+            200,
+          );
+          assert.equal((await make('Alder')).status, 200, 'sent again');
+          const third = await make('Cedar');
+          assert.equal(third.status, 429, JSON.stringify(third.body));
+          assert.match(
+            third.body.error!,
+            /as many changes today as the owner allows/u,
+          );
+          const { rows } = await pool.query<{ n: number }>(
+            "SELECT refused::int AS n FROM platform.connection_refusals WHERE connection_id=$1 AND code='tooManyToday'",
+            [connection],
+          );
+          assert.equal(rows[0]?.n, 1);
+          // Fewer holds at once; more, and no limit, waits for the passkey.
+          assert.equal(await choose('Yard app', 1), 'holds');
+          assert.equal(await choose('Yard app', 2), 'needsPasskey');
+          assert.equal(await choose('Yard app', null), 'needsPasskey');
+          assert.match(
+            await sign(),
+            /"changesADay":"No limit: as many a day as it likes".*"untilNowADay":"At most 1 a day"/u,
+          );
+          assert.equal((await make('Cedar')).status, 200);
+        } finally {
+          // The steps after this one work without a limit, however it went.
+          if ((await choose('Yard app', null)) === 'needsPasskey') await sign();
+        }
       },
     );
 
