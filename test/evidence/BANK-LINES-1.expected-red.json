@@ -73,7 +73,7 @@
     {
       "name": "bl1-alike-at-an-edge",
       "claim": "A line alike on the day where one file ends and the next begins is asked (money; silent harm: a second real line is dropped).",
-      "file": "db/migrations/0413_bank_match_parts.sql",
+      "file": "db/migrations/0414_row_makes.sql",
       "original": "          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'",
       "replacement": "          WHEN k.line_id IS NOT NULL THEN 'here'",
       "test": {

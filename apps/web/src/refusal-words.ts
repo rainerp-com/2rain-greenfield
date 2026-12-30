@@ -793,6 +793,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'You need the right to make what this makes, and to do each step of it here.',
   'rowMake.notTakenBack':
     'What was made still stands, so its row is not let go. Nothing was changed.',
+  'rowMake.kept':
+    'What was made of a row stays written down as it was. It is undone, never changed or deleted.',
   'rowMake.notTied':
     'What was made does not stand with the line of the bank. Nothing was changed.',
   'bank.lineTaken': 'Somebody matched this line just now. Look again.',

@@ -19,9 +19,9 @@ import {
   neverAlone,
   ROW_RULE_OPERATION_READER,
   rowActs,
-  rowRuleProblem,
   rowRulesIn,
 } from '../../packages/canonical-model/src/row-rule.js';
+import { rowRuleProblem } from '../../packages/canonical-model/src/row-rule-problem.js';
 import {
   BANK_LEFT_SOURCE,
   BANK_LINES_SOURCE,

@@ -12,12 +12,12 @@ import {
   neverAlone,
   ROW_RULES_MOST,
   rowActsIn,
-  rowRuleProblem,
   rowRulesIn,
   type RowField,
   type RowRule,
   type RowValue,
 } from '../../../canonical-model/src/row-rule.js';
+import { rowRuleProblem } from '../../../canonical-model/src/row-rule-problem.js';
 import { sourceConditionProblem } from '../../../canonical-model/src/source-condition.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { writtenParts, type WrittenPart } from '../row-rule-parts.js';
