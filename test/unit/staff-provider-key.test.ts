@@ -60,66 +60,67 @@ const probe =
      process.on('exit', () => tell('end', held()));`,
   );
 
-// OUTSIDE-1: the site runs beside no other service, so it is started by itself.
-for (const services of [all.filter((one) => one !== 'site'), ['site']])
-  test(`the running services (${services.join(', ')}): only the ERP process is started with the key, and none keeps it in its environment`, async () => {
-    const child = spawn(
-      process.execPath,
-      [
-        '--import',
-        'tsx',
-        '--import',
-        probe,
-        'apps/api/src/staff-main.ts',
-        'services',
-      ],
-      {
-        env: {
-          PATH: process.env.PATH,
-          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
-          HOME: '/nonexistent',
-          STAFF_SERVICES: services.join(','),
-          STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
-          ...KEYS,
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
+test('the running services: only the ERP process is started with the key, and none keeps it in its environment', async () => {
+  // OUTSIDE-1: the site runs beside no other service, so it is started by itself.
+  await started(all.filter((one) => one !== 'site'));
+  await started(['site']);
+});
+
+async function started(services: readonly StaffService[]) {
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--import',
+      probe,
+      'apps/api/src/staff-main.ts',
+      'services',
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+        HOME: '/nonexistent',
+        STAFF_SERVICES: services.join(','),
+        STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+        ...KEYS,
       },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += String(chunk)));
+  child.stderr.on('data', (chunk) => (output += String(chunk)));
+  const exit = new Promise((resolve) => child.once('exit', resolve));
+  const held = () =>
+    [...output.matchAll(/^HELD (.*)$/gmu)].map(
+      ([, line]) =>
+        JSON.parse(line!) as { mode: string; when: string; keys: string[] },
     );
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += String(chunk)));
-    child.stderr.on('data', (chunk) => (output += String(chunk)));
-    const exit = new Promise((resolve) => child.once('exit', resolve));
-    const held = () =>
-      [...output.matchAll(/^HELD (.*)$/gmu)].map(
-        ([, line]) =>
-          JSON.parse(line!) as { mode: string; when: string; keys: string[] },
-      );
-    try {
-      // Without a realm each service refuses its setup and ends at once.
-      const deadline = Date.now() + 60_000;
-      while (
-        !services.every((mode) =>
-          held().some((line) => line.mode === mode && line.when === 'end'),
-        )
-      ) {
-        assert.ok(
-          Date.now() < deadline,
-          'not every service started: ' + output,
-        );
-        assert.equal(child.exitCode, null, output);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    } finally {
-      child.kill('SIGTERM');
-      await exit;
+  try {
+    // Without a realm each service refuses its setup and ends at once.
+    const deadline = Date.now() + 60_000;
+    while (
+      !services.every((mode) =>
+        held().some((line) => line.mode === mode && line.when === 'end'),
+      )
+    ) {
+      assert.ok(Date.now() < deadline, 'not every service started: ' + output);
+      assert.equal(child.exitCode, null, output);
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    for (const { mode, when, keys } of held())
-      assert.deepEqual(
-        keys,
-        when === 'start' && ['erp', 'services'].includes(mode)
-          ? Object.keys(KEYS).sort()
-          : [],
-        `${mode} held provider settings at its ${when}`,
-      );
-    assert.doesNotMatch(output, /made-up/u, 'a value was printed');
-  });
+  } finally {
+    child.kill('SIGTERM');
+    await exit;
+  }
+  for (const { mode, when, keys } of held())
+    assert.deepEqual(
+      keys,
+      when === 'start' && ['erp', 'services'].includes(mode)
+        ? Object.keys(KEYS).sort()
+        : [],
+      `${mode} held provider settings at its ${when}`,
+    );
+  assert.doesNotMatch(output, /made-up/u, 'a value was printed');
+}
