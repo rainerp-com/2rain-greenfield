@@ -11,7 +11,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { asDrafted } from './as-drafted.js';
 import { pageFrom } from './books-in-designs.js';
 import { jobsOf, type Page } from './file-jobs-world.js';
-import { MOVE_IN_STEPS } from './move-in-design.js';
+import { MOVE_IN_STEPS, openBills } from './move-in-design.js';
 import { moveInWorld } from './move-in-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { composeSteps } from './three-in-one-setup.js';
@@ -21,6 +21,8 @@ import { workbook } from './workbook.js';
 const NS = 'northstar.app';
 export const JOURNAL = 'bookkeeping_draft';
 export const COMPANIES = 'legal_entity';
+/** What a customer paid and is not used yet: open as well when books start. */
+export const PAYMENT = 'custom_customer_payments';
 type Json = Record<string, unknown>;
 
 /** The page a step of the catalogue starts with, as the form sends it back. */
@@ -43,6 +45,7 @@ let made: ReturnType<typeof composeSteps> | undefined;
 export const movingOverDesign = () =>
   (made ??= composeSteps([
     ...MOVE_IN_STEPS,
+    openBills(PAYMENT),
     pageStep(COMPANIES),
     pageStep(JOURNAL, 'openBooks'),
   ] as Parameters<typeof composeSteps>[0]));

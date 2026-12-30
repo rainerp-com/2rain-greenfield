@@ -75,13 +75,19 @@ export function openBillsPage(def: unknown, entityId: string) {
   const party = String(item.counterpartyRelationId);
   const carry = item.carryIn as { readonly operationId: string } | undefined;
   return {
-    title: 'Open bills at the start day',
+    title:
+      item.side === 'credit'
+        ? 'Unused credit at the start day'
+        : 'Open bills at the start day',
     button: 'Bring in',
     columns: [
       { column: party },
       number,
       { column: String(item.documentDateFieldId), label: 'Date' },
-      { column: String(item.dueDateFieldId ?? NEW_DUE_DATE) },
+      // What is not used yet is due on no day.
+      ...(item.side === 'credit'
+        ? []
+        : [{ column: String(item.dueDateFieldId ?? NEW_DUE_DATE) }]),
       outstanding,
     ],
     totals: [{ column: outstanding.column }],
@@ -210,6 +216,10 @@ function stepsOf(item: Facts): RowStep[] {
   const named = nameFieldId !== undefined;
   const payable = item.direction === 'payable';
   const owed = payable ? 'what you owe suppliers' : 'what customers owe';
+  const lowers =
+    item.side === 'credit'
+      ? ' It lowers what is owed there, and can be used later.'
+      : '';
   const gone = { fieldId: item.stateFieldId, values: [item.voided] };
   const written = [
     item.numberFieldId,
@@ -229,7 +239,7 @@ function stepsOf(item: Facts): RowStep[] {
   ];
   const steps: RowStep[] = [];
   const CARRY = STEP_CATALOG.carryIn.onRow!;
-  if (item.carryIn && item.side === 'debit')
+  if (item.carryIn)
     steps.push({
       kind: 'carryIn',
       operationId: item.carryIn.operationId,
@@ -264,7 +274,7 @@ function stepsOf(item: Facts): RowStep[] {
       key: ['asked.number', ...(payable ? [item.counterpartyRelationId] : [])],
       undo,
       gone,
-      says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
+      says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start.${lowers} No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
     });
   // One whose amount is typed, or (BOOKS-IN-1) one that comes with its lines: a
   // document of lines without any has nothing to issue.

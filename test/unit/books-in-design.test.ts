@@ -42,7 +42,7 @@ test('journals take a list only with their lines and their step', () => {
   );
   assert.deepEqual(
     offers.map(({ step }) => step?.label),
-    ['Post it with its lines'],
+    ['Post it with its lines', 'Bring in as the balances when the books start'],
     'a journal is offered without being posted, or not at all',
   );
   // What the step or the ledger writes is no column.

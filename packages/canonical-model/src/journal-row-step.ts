@@ -88,6 +88,7 @@ function openingFrom(operationId: string, posting: Posting): RowStep {
     label: STEP_CATALOG.openBooks.onRow!.label,
     known: 'byEngine',
     mostLines: OPENING_LINES,
+    rest: 'rest',
     ...(roles.account && { once: roles.account }),
     ...(roles.date && { dated: roles.date }),
     asks: STEP_CATALOG.openBooks.onRow!.asks.map((ask) => ({

@@ -816,7 +816,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.assetUnknown':
     'There is no asset with that number in this company. Check the number.',
   'fixedAsset.costLineRefused':
-    'No such line: type the number of the journal entry and of a debit line on a fixed asset account.',
+    'No such line: type the number of the journal entry and of a debit line on a fixed asset account. A line of the balances that were brought in when the books started cannot be taken: what is worn already would be written off again.',
   'fixedAsset.costLineRegistered':
     'That line is in service as another asset already.',
   'fixedAsset.costReversalDue':

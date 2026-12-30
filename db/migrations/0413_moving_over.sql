@@ -4,8 +4,9 @@
 --
 -- New: ledger_moving_in, ledger_opening_review and ledger_account_rests read; ledger_apply_opening writes, under the
 -- single-use yes of the journal's own Post. No table, role, right or login.
--- Said anew, whole: ledger_write_entry (0326; one mirror more: balances that were brought in) and
--- fixed_asset_entry_stands (0406; a line of such balances is no cost of a machine). One check is widened: such an
+-- Said anew, whole: ledger_write_entry (0326; one mirror more: balances that were brought in),
+-- fixed_asset_entry_stands (0406; a line of such balances is no cost of a machine) and opening_bills_read (0309; whether
+-- balances were held against those papers). One check is widened: such an
 -- opposite carries the link to its first entry, so the guards that look for a reversal see it.
 
 ALTER TABLE platform.ledger_entries DROP CONSTRAINT ledger_entries_reversal_shape;
@@ -328,6 +329,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.ledger_amount_text(minor bigint, places smallint) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT round(minor::numeric / power(10::numeric, places), places)::text $$;
 
+-- What "opening balances" holds, where it is anything: nothing once the balances are in and no paper changed since.
+CREATE FUNCTION north_star_internal.ledger_opening_left(c uuid) RETURNS TABLE(currency_code text, amount text)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT h.currency_code, north_star_internal.ledger_amount_text(h.minor, h.minor_unit) FROM (SELECT l.currency_code, y.minor_unit,
+        sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::bigint AS minor
+      FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+      JOIN platform.ledger_currencies y ON y.currency_code = l.currency_code
+      WHERE (l.tenant_id, l.environment_id, l.company_id, a.kind_role_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), c, 'northstar.ledger:role.opening_balance')
+      GROUP BY l.currency_code, y.minor_unit) h WHERE h.minor <> 0 $$;
+
 -- What moving in rests on, before anybody asks: NULL without the right.
 CREATE FUNCTION platform.ledger_moving_in(released uuid, operation text, company uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -345,14 +357,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'standing', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', x.currency_code, 'entryNumber', x.entry_number, 'recordId', x.record_id)
         ORDER BY x.currency_code), '[]') FROM platform.ledger_currencies y
       CROSS JOIN LATERAL north_star_internal.ledger_opening_stands(company, y.currency_code) x WHERE x.entry_id IS NOT NULL),
-    -- What "opening balances" holds: 0 once the balances are in and nothing of the papers changed since.
-    'left', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', h.currency_code, 'amount', north_star_internal.ledger_amount_text(h.minor, h.minor_unit))
-        ORDER BY h.currency_code), '[]') FROM (SELECT l.currency_code, y.minor_unit,
-          sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::bigint AS minor
-        FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
-        JOIN platform.ledger_currencies y ON y.currency_code = l.currency_code
-        WHERE (l.tenant_id, l.environment_id, l.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.opening_balance')
-        GROUP BY l.currency_code, y.minor_unit) h WHERE h.minor <> 0),
+    'left', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', h.currency_code, 'amount', h.amount) ORDER BY h.currency_code), '[]')
+      FROM north_star_internal.ledger_opening_left(company) h),
     'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'kind', split_part(a.kind_role_id, ':role.', 2),
         'active', a.active, 'holder', north_star_internal.ledger_opening_holder(company, a.account_id)) ORDER BY a.account_code), '[]')
       FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company))); END $$;
@@ -535,6 +541,29 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       ELSE jsonb_build_array(jsonb_build_object('fact', 'state', 'old', b.binding#>>'{state,from}', 'new', b.binding#>>'{state,to}'),
         jsonb_build_object('fact', 'entryNumber', 'old', NULL, 'new', entry_no::text)) END); END $$;
 
+-- 0309 whole; new: the balances that were held against the papers of that day, and what is left on "opening balances", which
+-- is told only to who may read the books.
+CREATE OR REPLACE FUNCTION platform.opening_bills_read(released uuid,expected_fence bigint,read_query text,c uuid,entity text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); books platform.ledger_companies; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,expected_fence))
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'queries') q
+      WHERE q->>'queryId'=read_query AND north_star_internal.stock_route_permitted(released,
+        jsonb_build_object('readBackQueryId',read_query,'permissionId',q->>'permissionId','stockBinding',jsonb_build_object('familyId',entity)),c)) THEN RETURN NULL; END IF;
+  SELECT * INTO books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  RETURN jsonb_build_object('start',books.books_start,'day',books.books_start-1,
+    'open',coalesce(books.cutover_sealed_at IS NULL AND books.books_start-1<=north_star_internal.ledger_business_day(c,clock_timestamp())
+      AND (books.closed_through IS NULL OR books.closed_through<books.books_start-1),false),
+    'bills',coalesce((SELECT jsonb_agg(jsonb_build_object('recordId',i.record_id,'number',i.legacy_number,
+        'date',i.document_date,'currency',i.currency_code,
+        'amount',trim_scale(i.outstanding::numeric/('1'||repeat('0',y.minor_unit))::numeric)::text) ORDER BY i.document_date,i.legacy_folded,i.record_id)
+      FROM platform.open_item_carry_ins i JOIN platform.ledger_currencies y ON y.currency_code=i.currency_code
+      WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND i.released_at IS NULL),'[]'),
+    'balances',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',x.currency_code,'entryNumber',x.entry_number,'left',
+        CASE WHEN north_star_internal.ledger_may(c,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal')
+          THEN (SELECT o.amount FROM north_star_internal.ledger_opening_left(c) o WHERE o.currency_code=x.currency_code) END) ORDER BY x.currency_code),'[]')
+      FROM platform.ledger_currencies y CROSS JOIN LATERAL north_star_internal.ledger_opening_stands(c,y.currency_code) x WHERE x.entry_id IS NOT NULL)); END $$;
+
 -- Of these codes: which accounts are there, how they stand, and whether anything rests on one. Any row of the platform that
 -- names an account counts, by the database's own list of what leads to one, so a later table is asked by itself.
 CREATE FUNCTION platform.ledger_account_rests(company uuid, codes text[]) RETURNS jsonb
@@ -557,6 +586,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_may_move_in(uuid,text,uuid), north_star_internal.ledger_opening_holder(uuid,uuid),
   north_star_internal.ledger_holds(uuid,uuid,text,date), north_star_internal.ledger_opening_stands(uuid,text), north_star_internal.ledger_amount_text(bigint,smallint),
+  north_star_internal.ledger_opening_left(uuid),
   north_star_internal.ledger_opening_plan(uuid,text,uuid,uuid), north_star_internal.ledger_opening_back_plan(text,uuid,uuid),
   platform.ledger_moving_in(uuid,text,uuid), platform.ledger_opening_review(uuid,text,uuid,uuid,boolean),
   platform.ledger_apply_opening(uuid,uuid,bigint,text,uuid,text,text,jsonb), platform.ledger_account_rests(uuid,text[]) FROM PUBLIC;

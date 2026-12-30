@@ -273,6 +273,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   // own yes covers it: for the digest of its lines, which the ledger compares.
   assert.deepEqual(callers('issueJournalGrant'), [
     'packages/postgres-provider/src/journal-post-step.ts',
+    // Part 2: the balances of the day before the books start, and their way
+    // back, for the digest of all that was read and what it was held against.
+    'packages/postgres-provider/src/opening-balances-step.ts',
   ]);
   // The review of an engine hands a grant out too, for whoever shows it. Where it
   // is only looked at, the caller says so and none is made.
@@ -290,6 +293,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-IN-1: the company's own Put account for each row of a list, with the
+    // number, name and kind that were read at the one yes to all of them.
+    'packages/postgres-provider/src/account-put-step.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.

@@ -356,7 +356,7 @@ export function plannedFile(
   const empty = {
     headers,
     ...(sided && { choices: sided.choices, currencies: sided.currencies }),
-    notes: [...read.notes, ...(wide?.notes ?? [])],
+    notes: [...read.notes, ...(wide?.notes ?? []), ...(sided?.notes ?? [])],
     asks: read.asks,
     repeated: { groups: 0, some: [] },
     apart: { count: 0, some: [] },

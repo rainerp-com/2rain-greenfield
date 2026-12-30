@@ -14,6 +14,7 @@ import {
   chooses,
   COMPANIES,
   JOURNAL,
+  PAYMENT,
   withMovingOver,
 } from '../helpers/moving-over-world.js';
 
@@ -62,6 +63,7 @@ test(
       await w.books();
 
       let accounts = '';
+      let credit = '';
       await t.test('accounts: a word of the file is asked once', async () => {
         const asked = await w.brought(COMPANIES, ACCOUNTS);
         assert.match(asked.html, /data-import-words/u, asked.text);
@@ -149,9 +151,40 @@ test(
         );
         await bills(INVOICE, [
           ['Customer', 'Number', 'Date', 'Due date', 'Amount left'],
-          ['Aspen', 'INV-82', '2026-01-10', '', '300'],
+          ['Aspen', 'INV-82', '2026-01-10', '', '500'],
         ]);
       });
+      await t.test(
+        'what a customer paid too much, from a workbook',
+        async () => {
+          const start = await w.start(PAYMENT);
+          assert.match(
+            start.text,
+            /Unused credit at the start day/u,
+            start.text,
+          );
+          const page = await w.brought(PAYMENT, [
+            ['Customer', 'Number', 'Date', 'Amount left'],
+            ['Aspen', 'P-5', '2026-01-08', '200.00'],
+          ]);
+          assert.match(page.text, /New 1 record/u, page.text);
+          assert.match(page.text, /lowers what is owed there/u);
+          assert.equal((await w.net())['1100'], 170000);
+          credit = page.jobId;
+          const done = await w.begun(PAYMENT, page);
+          assert.match(done.text, /Saved: 1\./u, done.text);
+          assert.equal((await w.net())['1100'], 150000);
+          const again = await w.brought(PAYMENT, [
+            ['Customer', 'Number', 'Date', 'Amount left'],
+            ['Aspen', 'P-5', '2026-01-08', '200.00'],
+          ]);
+          assert.match(
+            again.text,
+            /Nothing to save|not added again/u,
+            again.text,
+          );
+        },
+      );
       await t.test('a list that does not add up', async () => {
         const page = await w.brought(
           JOURNAL,
@@ -222,6 +255,28 @@ test(
           );
         },
       );
+      await t.test('papers under the balances do not go back', async () => {
+        const done = await w.back(PAYMENT, credit);
+        assert.match(
+          done.review,
+          /The balances in CAD were held against these: journal entry \d+\. Take the balances back first\./u,
+        );
+        assert.match(done.text, /Taken back: 0\. Stay: 1\./u, done.text);
+        assert.match(done.text, /Take the balances back first/u);
+        assert.deepEqual(await w.net(), net);
+        // One more by its own page is allowed, and every page tells it.
+        const more = await w.read(INVOICE, [
+          ['Customer', 'Number', 'Date', 'Due date', 'Amount left'],
+          ['Aspen', 'INV-99', '2026-01-11', '', '40'],
+        ]);
+        await w.confirm(INVOICE, more);
+        for (const list of [JOURNAL, INVOICE, PAYMENT])
+          assert.match(
+            (await w.start(list)).text,
+            /Opening balances is 40\.00 credit CAD and no longer 0\.00/u,
+            list,
+          );
+      });
       await t.test('accounts that were used stay, the others go', async () => {
         const done = await w.back(COMPANIES, accounts);
         assert.match(done.review, /An account cannot be deleted/u);
@@ -251,27 +306,41 @@ test(
         assert.match(done.review, /exact opposite/u);
         assert.match(done.text, /Taken back: 1\./u, done.text);
         assert.deepEqual(await w.net(), {
-          '1100': 150000,
+          '1100': 154000,
           '2000': -45000,
-          '3900': -105000,
+          '3900': -109000,
         });
+        // Nothing is held against the credit any more: it goes back now.
+        const gone = await w.back(PAYMENT, credit);
+        assert.match(gone.text, /Taken back: 1\./u, gone.text);
         assert.deepEqual((await w.openings()).at(-1), {
           day: DAY_BEFORE,
           reason: 'opening.balancesBack',
           linked: true,
           lines: 8,
         });
+        const corrected = new Map([
+          ['1010', ['5,100.00', '']],
+          ['1100', ['1,740.00', '']],
+          ['4000', ['', '4,790.00']],
+          ['6000', ['3,600.00', '']],
+          ['', ['18,440.00', '18,440.00']],
+        ]);
         const again = await w.brought(
           JOURNAL,
-          changed('6000', '3,600.00', '').map((row) =>
-            row[0] === '1010' ? ['1010', 'Bank', '5,100.00', ''] : row,
-          ),
+          OLD.map(([code, name, ...amounts]) => [
+            code!,
+            name!,
+            ...(corrected.get(code!) ?? amounts),
+          ]),
         );
         assert.match(again.text, /New 1 record/u, again.text);
         await w.begun(JOURNAL, again);
         assert.deepEqual(await w.net(), {
           ...net,
           '1010': 510000,
+          '1100': 174000,
+          '4000': -479000,
           '6000': 360000,
         });
         const [{ n }] = (await w.asOwner<{ n: number }>(

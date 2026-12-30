@@ -1754,12 +1754,7 @@ export function recordFileImport(
     const t = await target(view, input);
     if (file.job !== undefined && !files) throw new FileImportUnavailable();
     // A workbook, and rows that are lines, are read as a job from the start.
-    if (
-      files &&
-      file.job === undefined &&
-      (!t.part.step || t.part.lines || t.part.step.act) &&
-      asksJob(t, file)
-    )
+    if (files && file.job === undefined && asksJob(t, file))
       return { t, state: await asJob(view, t, file) };
     if (t.part.lines || t.part.step?.act)
       return {
@@ -1775,7 +1770,6 @@ export function recordFileImport(
     } catch (error) {
       if (
         files &&
-        !t.part.step &&
         error instanceof RecordImportInputError &&
         ['import.tooManyRecords', 'import.fileTooLarge'].includes(error.code)
       )
@@ -2448,6 +2442,7 @@ export function recordFileImport(
       );
     },
     givenBackText: (headers, lines) => givenBackText(headers, lines),
+    currencyStored,
   };
   const files = options.jobs
     ? fileImportJobs({
@@ -2500,8 +2495,7 @@ export function recordFileImport(
         ...companyOf(t),
         start: {
           ...startOf(t),
-          ...(files &&
-            (!step || t.lines || step.act) && { many: true as const }),
+          ...(files && { many: true as const }),
           ...standingOf(reading),
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
@@ -2885,6 +2879,8 @@ export interface RowsOfFile {
     values: Readonly<Record<string, unknown>>,
   ): Readonly<Record<string, string>>;
   givenBackText(headers: readonly string[], lines: readonly string[]): string;
+  /** The code of a currency, where a record holds it as a choice. */
+  currencyStored(t: Target, fieldId: string, value: string): string;
 }
 
 class ConfirmedCheckChanged extends Error {}

@@ -388,6 +388,14 @@ export interface StepEngine {
     thing: StepThing,
     words: readonly string[],
   ): Promise<readonly StepWord[]>;
+  /** BOOKS-IN-1: what in this company rests on what it did to such records, so
+   * that a list of them is not taken back from under it; in words, with what to
+   * do first. Asked with the currency it moved, where it moved an amount. */
+  holds?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    currency: string | null,
+  ): Promise<string | null>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,

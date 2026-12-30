@@ -156,7 +156,12 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { foldedKey, recordsOfKeys, takenIds } from './row-matches.js';
+import {
+  cleanWords,
+  foldedKey,
+  recordsOfKeys,
+  takenIds,
+} from './row-matches.js';
 import { WRITE_FENCE_REFUSAL_CODE } from './write-fence.js';
 import { placeOfTotal } from './two-sided-amount.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
@@ -185,6 +190,8 @@ export interface FileOfJob {
   readonly choices?: readonly (string | null)[];
   readonly currencies?: readonly (string | null)[];
   readonly kinds?: readonly string[];
+  /** What was said before there was this file: only held against it. */
+  readonly told?: FileImportFile['told'];
   /** The type of the role beside each record. */
   readonly kindType?: string;
   /** The day a person named for what stayed because its month was closed. */
@@ -273,6 +280,9 @@ const recordOf = (one: { readonly after: unknown }): RecordOfJob =>
   one.after as RecordOfJob;
 const stored = (one: RecordOfJob) =>
   one as unknown as Readonly<Record<string, Json>>;
+/** The rows of one record: its lines, or the one it is. */
+const rowsOf = (record: RecordOfJob): readonly RowOfJob[] =>
+  record.rows ?? [record as RowOfJob];
 const cellsOf = ({ w, c }: Pick<RowOfJob, 'w' | 'c'>): readonly string[] =>
   w.map((word, at) => c?.[at] ?? word);
 
@@ -728,7 +738,12 @@ export function fileImportJobs(parts: FileJobParts): {
     ...(file.reads && { reads: file.reads }),
     filled: t.currencies.map(({ fieldId }) => fieldId),
     ...rows.acrossOf(t),
-    ...(t.part.sides && { sides: t.part.sides }),
+    ...(t.part.sides && {
+      sides: {
+        ...t.part.sides,
+        ...(t.part.step?.rest && { rest: t.part.step.rest }),
+      },
+    }),
     ...(t.part.same && { keyed: rows.keyOf(t)! }),
     ...(t.lines && { lineFields: t.lines.fieldIds }),
     ...(t.part.step?.once && {
@@ -949,6 +964,7 @@ export function fileImportJobs(parts: FileJobParts): {
                   ...(t.part.step.act && { act: true as const }),
                 },
               }),
+              ...(file.told?.length && { told: file.told }),
               notes: head.notes,
               leftOut: head.leftOut,
               leftOutCount: head.leftOutCount,
@@ -956,7 +972,7 @@ export function fileImportJobs(parts: FileJobParts): {
             }),
             mark,
             // A record with lines has a transaction of its own, and so has an act.
-            !t.lines && !t.part.step?.act,
+            !t.lines && !t.part.step,
           );
         },
         async (records) => {
@@ -973,6 +989,7 @@ export function fileImportJobs(parts: FileJobParts): {
                   ? numbered(jobId, next + at)
                   : rows.rowId(view, t, one.content, one.same),
                 Boolean(t.lines),
+                Boolean(t.part.step),
               ),
             ),
           );
@@ -1029,7 +1046,7 @@ export function fileImportJobs(parts: FileJobParts): {
   ): Promise<void> {
     const until = performance.now() + milliseconds;
     const t = await targetOf(view, job);
-    const alone = Boolean(t.lines ?? t.part.step?.act);
+    const alone = Boolean(t.lines ?? t.part.step);
     const most = alone ? 1 : PIECE;
     let after = 0;
     do {
@@ -1068,7 +1085,7 @@ export function fileImportJobs(parts: FileJobParts): {
         // The writer looks at one record with its lines at a time.
         for (const one of waiting) {
           await keepFound(view, job, [
-            await (t.lines ? checkWhole : checkAct)(view, job, t, one),
+            await (t.part.step?.act ? checkAct : checkWhole)(view, job, t, one),
           ]);
           if (signal?.aborted || performance.now() >= until) return;
         }
@@ -1713,9 +1730,9 @@ export function fileImportJobs(parts: FileJobParts): {
   ): RecordWithLinesRequest {
     const file = fileOf(job);
     const chosen = rows.chosen(t, file.choices, file.headers!.length)!;
-    const own = new Set(t.lines!.fieldIds);
+    const own = new Set(t.lines?.fieldIds);
     const said = rows.saidCurrencies(t, chosen, saidOf(file));
-    const all = record.rows!.map(cellsOf);
+    const all = rowsOf(record).map(cellsOf);
     const { step } = t.part;
     const start = t.start ?? {};
     const given = (
@@ -1736,6 +1753,8 @@ export function fileImportJobs(parts: FileJobParts): {
         );
         if (ask) {
           if (ask.before) before.push([ask.before, cell.trim()]);
+          // The old number is its name too, and what is left its whole amount.
+          for (const id of ask.fills) values[id] = cleanWords(cell);
           continue;
         }
         if (field.linkTo) links[field.fieldId] = cell.trim();
@@ -1750,7 +1769,9 @@ export function fileImportJobs(parts: FileJobParts): {
           .trim();
       return { values, links };
     };
-    const lines = all.map((cells) => given(true, (at) => cells[at]!));
+    const lines = t.lines
+      ? all.map((cells) => given(true, (at) => cells[at]!))
+      : [];
     const head = given(
       false,
       (at) => all.map((cells) => cells[at]!).find((cell) => cell !== '') ?? '',
@@ -1795,9 +1816,43 @@ export function fileImportJobs(parts: FileJobParts): {
       },
       ...head,
       values,
-      lines: [{ entityId: t.lines!.entityId, rows: lines }],
+      lines: t.lines ? [{ entityId: t.lines.entityId, rows: lines }] : [],
     };
   }
+  /** What the row says to the step itself: a number, an amount. */
+  const askedOf = (
+    job: BulkJob,
+    t: Target,
+    record: RecordOfJob,
+    request: RecordWithLinesRequest,
+  ): Readonly<Record<string, string>> => {
+    const { step } = t.part;
+    if (!step || step.lines || !step.asks.length) return {};
+    const chosen = rows.chosen(
+      t,
+      fileOf(job).choices,
+      fileOf(job).headers!.length,
+    )!;
+    const [cells] = rowsOf(record).map(cellsOf);
+    const money = step.asks.find((ask) => ask.currencyFieldId);
+    return {
+      ...Object.fromEntries(
+        step.asks.map(({ name, column }) => [
+          name,
+          cleanWords(
+            cells![chosen.findIndex((one) => one?.fieldId === column)] ?? '',
+          ),
+        ]),
+      ),
+      ...(money && {
+        currency: rows.currencyStored(
+          t,
+          money.currencyFieldId!,
+          String(request.values?.[money.currencyFieldId!] ?? ''),
+        ),
+      }),
+    };
+  };
   /** "Row 14, Pieces: …": where a doubt about a line stands in the file. */
   const doubtsOf = (
     record: RecordOfJob,
@@ -1806,7 +1861,7 @@ export function fileImportJobs(parts: FileJobParts): {
     doubts
       .slice(0, 12)
       .map((doubt) => {
-        const at = doubt.line === null ? null : record.rows![doubt.line - 1];
+        const at = doubt.line === null ? null : rowsOf(record)[doubt.line - 1];
         const words = doubtWords({ ...doubt, line: null, kind: null });
         return at ? `Row ${String(at.n)}, ${words}` : words;
       })
@@ -1820,13 +1875,19 @@ export function fileImportJobs(parts: FileJobParts): {
     t: Target,
     storage: StorageTargetPayloadV1,
     request: RecordWithLinesRequest,
+    said: Readonly<Record<string, string>>,
   ): Promise<string | null> {
     // Others of the type have the same values: its engine says what is there.
     if (t.part.step?.known === 'byEngine') return null;
     const parts: string[] = [];
     for (const { column, as } of rows.keyOf(t)!) {
       // Nothing of the record keeps it: it is known by where it came from.
-      if (t.part.step?.asks.some((ask) => ask.column === column)) return null;
+      const ask = t.part.step?.asks.find((one) => one.column === column);
+      if (ask) {
+        if (!ask.keptIn) return null;
+        parts.push(rows.compared(as, said[ask.name] ?? ''));
+        continue;
+      }
       const name = request.links?.[column];
       if (name === undefined)
         parts.push(rows.compared(as, String(request.values?.[column] ?? '')));
@@ -1924,6 +1985,7 @@ export function fileImportJobs(parts: FileJobParts): {
     record: RecordOfJob,
     mode: 'try' | 'yes',
     heard: Heard,
+    said: Readonly<Record<string, string>>,
   ): RecordWithLinesFollow | undefined {
     const { step } = t.part;
     if (!step) return undefined;
@@ -1945,6 +2007,7 @@ export function fileImportJobs(parts: FileJobParts): {
       };
       return withConfirmedStepRequest(view, idOf('request'), async (child) => {
         const answers = {
+          ...said,
           operation: step.operationId,
           revision: String(made.revision),
           mode,
@@ -1964,7 +2027,7 @@ export function fileImportJobs(parts: FileJobParts): {
                   .slice(0, 12)
                   .map(
                     ({ line, says }) =>
-                      `Row ${String(record.rows![line - 1]?.n ?? record.n)}: ${says}`,
+                      `Row ${String(rowsOf(record)[line - 1]?.n ?? record.n)}: ${says}`,
                   )
                   .join(' ')
               : reading.kind === 'refused'
@@ -2017,7 +2080,8 @@ export function fileImportJobs(parts: FileJobParts): {
     let again = 0;
     let request = wholeRequest(view, job, t, one.ordinal, record, again);
     const heard: Heard = { totals: [], missing: [] };
-    const follow = followOf(view, t, record, 'try', heard);
+    const said = askedOf(job, t, record, request);
+    const follow = followOf(view, t, record, 'try', heard, said);
     const names = t.part
       .same!.columns.map(
         (column) => t.fields.find((f) => f.fieldId === column)?.label ?? column,
@@ -2054,7 +2118,7 @@ export function fileImportJobs(parts: FileJobParts): {
             { id: numbered(job.jobId, one.ordinal), why: SAYS.same },
           );
     const storage = await storageFor(view);
-    const key = await keyOfWhole(view, t, storage, request);
+    const key = await keyOfWhole(view, t, storage, request, said);
     const {
       live: found,
       archived,
@@ -2111,7 +2175,15 @@ export function fileImportJobs(parts: FileJobParts): {
           after: seen.followed,
           t: heard.totals,
           ...(heard.moves && { a: heard.moves }),
-          ...(heard.tells && { tells: heard.tells }),
+          ...(heard.tells && {
+            tells: {
+              ...heard.tells,
+              sentences: [
+                ...toldBefore(t, fileOf(job).told, request),
+                ...heard.tells.sentences,
+              ],
+            },
+          }),
         }),
         kept: seen.kept,
         ...(seen.differs.length && {
@@ -2119,7 +2191,7 @@ export function fileImportJobs(parts: FileJobParts): {
             .slice(0, 5)
             .map(
               ({ line, column, given, ours, kept }) =>
-                `${line === null ? '' : `Row ${String(record.rows![line - 1]?.n ?? 0)}, `}${column ?? ''}: ${given} in the file, ${ours} by your own setup; ${kept === 'given' ? 'the file’s' : 'your setup’s'} is taken`,
+                `${line === null ? '' : `Row ${String(rowsOf(record)[line - 1]?.n ?? 0)}, `}${column ?? ''}: ${given} in the file, ${ours} by your own setup; ${kept === 'given' ? 'the file’s' : 'your setup’s'} is taken`,
             ),
         }),
       },
@@ -2569,16 +2641,22 @@ export function fileImportJobs(parts: FileJobParts): {
     }
     if (job.undoOf && step) return undoStep(view, job, taken);
     const record = recordOf(taken);
-    if (job.undoOf || !record.rows || record.k !== 'new') return undefined;
+    if (job.undoOf || !(record.rows || step) || record.k !== 'new')
+      return undefined;
     return (async (): Promise<BulkMark | null> => {
       const { ordinal } = taken;
       const t = await targetOf(view, job);
       const request = wholeRequest(view, job, t, ordinal, record);
       let revision = 1;
-      const follow = followOf(view, t, record, 'yes', {
-        totals: [],
-        missing: [],
-      });
+      const said = askedOf(job, t, record, request);
+      const follow = followOf(
+        view,
+        t,
+        record,
+        'yes',
+        { totals: [], missing: [] },
+        said,
+      );
       // The page has another step now than when it was checked.
       if (Boolean(follow) !== (record.after !== undefined))
         return { ordinal, state: 'failed', why: SAYS.otherwise };
@@ -2588,7 +2666,7 @@ export function fileImportJobs(parts: FileJobParts): {
         follow &&
         (async (_view, came) => {
           const storage = await storageFor(view);
-          const key = await keyOfWhole(view, t, storage, request);
+          const key = await keyOfWhole(view, t, storage, request, said);
           const others =
             key === null
               ? []
@@ -2610,7 +2688,7 @@ export function fileImportJobs(parts: FileJobParts): {
           beside: async (client, came) => {
             const own = client as PoolClient;
             const storage = await storageFor(view);
-            const key = await keyOfWhole(view, t, storage, request);
+            const key = await keyOfWhole(view, t, storage, request, said);
             const live =
               key === null || t.part.step
                 ? []
@@ -2623,7 +2701,7 @@ export function fileImportJobs(parts: FileJobParts): {
               ...came.lines.map((line, at) => ({
                 e: line.entityId,
                 r: line.recordId,
-                n: record.rows![at]!.n,
+                n: rowsOf(record)[at]!.n,
               })),
             ]);
             await own.query('SELECT platform.bulk_job_mark($1,$2,$3)', [
@@ -2666,6 +2744,31 @@ export function fileImportJobs(parts: FileJobParts): {
 
   // ---- Taking it back -----------------------------------------------------------
 
+  /** What rests on what the step did to these, so that it stays: its own word. */
+  const heldBy = async (
+    view: RequestRuntimeView,
+    job: BulkJob,
+    records: readonly RecordOfJob[],
+  ): Promise<string | null> => {
+    const { step, entityId } = fileOf(job);
+    const kind =
+      step && (step.kind ?? rowStepNow(view, entityId, step.run)?.kind);
+    const { holds } = (kind && parts.engines.of(kind)) || {};
+    if (!holds) return null;
+    const thing = {
+      entityId,
+      company: job.companyId,
+      recordId: null,
+      rowId: null,
+    };
+    const moved = new Set(records.map(({ a }) => a?.[1] ?? null));
+    const said = new Set<string>();
+    for (const currency of moved) {
+      const word = await holds(view, thing, currency);
+      if (word) said.add(word);
+    }
+    return said.size ? [...said].join(' ') : null;
+  };
   /** A record whose step was run is not archived: it is undone by the step's own
    * way back, in a transaction of its own, with the word that it went and its
    * mark. What cannot be undone stays, in the engine's words. */
@@ -2758,6 +2861,8 @@ export function fileImportJobs(parts: FileJobParts): {
         ? null
         : no('changed', SAYS.notAsLeft);
     };
+    const held = await heldBy(view, job, [before as unknown as RecordOfJob]);
+    if (held) return stays(held);
     try {
       await commitConfirmedSteps(
         pool,
@@ -3516,18 +3621,25 @@ export function fileImportJobs(parts: FileJobParts): {
     const now = step && rowStepNow(view, entityId, step.run, step.kind);
     const records = job.total - job.skipped;
     let late = 0;
+    const first = new Map<string | null, RecordOfJob>();
     const books = movesTogether();
     if (step)
       for await (const some of allOf(view, job, ['open', 'alone']))
         for (const { before } of some) {
           const record = before as unknown as RecordOfJob;
           if (record.late) late++;
+          first.set(record.a?.[1] ?? null, record);
           books.add(record);
         }
+    const held = await heldBy(view, job, [...first.values()]);
     return {
       records,
       ...(step && books.said()),
-      ...(step && { how: now?.undoes ?? SAYS.ownWayBack }),
+      ...(step && {
+        how: held
+          ? `${held} Until then each of them stays.`
+          : (now?.undoes ?? SAYS.ownWayBack),
+      }),
       ...(late > 0 && {
         later: {
           records: late,
@@ -3859,6 +3971,50 @@ const closedMonth = (error: unknown): boolean => {
 /** So many records tell something of their own in one review. */
 const TOLD = 12;
 /** What a step says beside its sums, in plain cells. */
+/** Amounts that were said before there was the file, held against it: the file
+ * counts, and each that it has otherwise or not at all is named. */
+function toldBefore(
+  t: Target,
+  told: FileImportFile['told'],
+  request: RecordWithLinesRequest,
+): readonly string[] {
+  const { sides, step } = t.part;
+  if (!told?.length || !sides || !step?.once) return [];
+  const second = t.fields.find(({ fieldId }) => fieldId === sides.side)!
+    .options![1]!;
+  const listed = new Map<string, bigint>();
+  const add = (to: Map<string, bigint>, of: string, units: bigint) =>
+    to.set(of, (to.get(of) ?? 0n) + units);
+  for (const { rows: lines } of request.lines)
+    for (const { values = {} } of lines)
+      add(
+        listed,
+        String(values[step.once] ?? ''),
+        (values[sides.side] === second.optionId ? -1n : 1n) *
+          tenThousandths(String(values[sides.amount] ?? '0')),
+      );
+  const said = new Map<string, bigint>();
+  for (const { of, sides: own } of told)
+    add(said, of, tenThousandths(own[0]) - tenThousandths(own[1]));
+  const words = (units: bigint) => {
+    const digits = String(units < 0n ? -units : units).padStart(5, '0');
+    const part = digits.slice(-4).replace(/0{1,2}$/u, '');
+    return `${digits.slice(0, -4).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${part}${units < 0n ? ` ${second.label.toLowerCase()}` : ''}`;
+  };
+  return [...said].flatMap(([of, units]) => {
+    const now = listed.get(of);
+    if (now === units) return [];
+    return [
+      now === undefined
+        ? `${of}: ${words(units)} was typed before, and the list does not have it. The list counts, so it does not come in.`
+        : `${of}: ${words(units)} was typed before, and the list says ${words(now)}. The list counts.`,
+    ];
+  });
+}
+const tenThousandths = (amount: string): bigint => {
+  const [whole = '0', part = ''] = amount.trim().split('.');
+  return BigInt((whole || '0') + part.slice(0, 4).padEnd(4, '0'));
+};
 const tellsOf = (parts: readonly StepPart[]): FileTells => ({
   sentences: parts.flatMap((part) =>
     part.kind === 'follows' ? part.sentences.map(plainSentence) : [],
@@ -3965,6 +4121,7 @@ function gathered(
   one: PlannedRecord,
   id: string,
   lines: boolean,
+  step: boolean,
 ): BulkGathered {
   const rows = one.rows.map((row): RowOfJob => {
     const c = Object.fromEntries(
@@ -3981,7 +4138,9 @@ function gathered(
   });
   const record: RecordOfJob = {
     k: one.why === undefined ? 'waits' : 'wrong',
-    ...(lines ? { rows, key: one.content } : rows[0]!),
+    // What makes one of the rows is known by its key as well.
+    ...(lines ? { rows } : rows[0]!),
+    ...((lines || step) && { key: one.content }),
     ...(one.same > 1 && { o: one.same }),
     n: rows[0]!.n,
   };

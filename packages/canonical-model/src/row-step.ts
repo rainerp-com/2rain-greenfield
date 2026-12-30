@@ -70,6 +70,9 @@ export interface RowStep {
   readonly known?: 'byEngine';
   /** The date the engine gives the record (`starts.day` of its first reading). */
   readonly dated?: string;
+  /** One row may say this word in place of its amount: it takes what makes both
+   * sides of the record the same. */
+  readonly rest?: string;
   /** So many lines one record may have. */
   readonly mostLines?: number;
   /** Numbers of the record or its lines that are money, with the field that

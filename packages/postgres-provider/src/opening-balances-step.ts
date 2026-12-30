@@ -384,8 +384,6 @@ export function openingBalancesEngine(options: {
       if (answers.way === 'back') return back(view, thing, acts.post);
       if (!filled || !thing.recordId) {
         const now = await movingIn(view, thing, acts.post);
-        if (process.env.DEV_PG)
-          console.error('NOW', JSON.stringify(now)?.slice(0, 300), thing);
         if (!now) return { kind: 'refused', reason: 'notAllowed' };
         if (!now.booksStart) return { kind: 'nothing', says: NOT_STARTED };
         if (!now.open)
@@ -476,6 +474,10 @@ export function openingBalancesEngine(options: {
   } satisfies StepEngine);
 }
 
+/** Something of the papers or the stock changed after the balances were held
+ * against them. */
+export const openingLeft = (currency: string, amount: string) =>
+  `Opening balances is ${stands(amount)} ${currency} and no longer 0.00: something was brought in or taken back since. Look at the open papers of that day, or take the balances back and bring them in again.`;
 /** What stands so far: the balances that are in, and whether anything of the
  * papers or stock they were held against changed since. */
 export const standingOf = (now: MovingIn) =>
@@ -486,11 +488,7 @@ export const standingOf = (now: MovingIn) =>
     ),
     ...now.standing.flatMap(({ currency }) => {
       const left = now.left.find((one) => one.currency === currency);
-      return left
-        ? [
-            `Opening balances is ${stands(left.amount)} ${currency} and no longer 0.00: something was brought in or taken back since. Look at the open papers of that day, or take the balances back and bring them in again.`,
-          ]
-        : [];
+      return left ? [openingLeft(currency, left.amount)] : [];
     }),
   ].map((value) => ({ label: '', value }));
 
@@ -548,6 +546,7 @@ export function wordsOf(
 ): readonly StepWord[] {
   const by = new Map(now.accounts.map((one) => [one.code, one]));
   const all = now.accounts.filter(({ active }) => active);
+  const stocked = all.some(({ kind }) => kind === 'inventory_asset');
   const named = ({ code, label }: MovingIn['accounts'][number]) => ({
     id: code,
     label: `${code} ${label}`,
@@ -572,11 +571,14 @@ export function wordsOf(
           choices: plain,
         },
       ];
-    if (one.kind === 'inventory_asset' && !now.stockChosen)
+    // The two accounts that a company chooses to keep stock on: its goods, and
+    // what they wait on until their bill comes.
+    const waits = one.kind === 'accrued_liability' && stocked;
+    if ((one.kind === 'inventory_asset' || waits) && !now.stockChosen)
       return [
         {
           word,
-          says: `${word} ${one.label} is stock. Will you keep stock in the books? Then choose its accounts and count first; afterwards it is no longer possible.`,
+          says: `${word} ${one.label} ${waits ? 'can be the account that goods wait on until their bill comes' : 'is stock'}. Will you keep stock in the books? Then choose its accounts and count first; afterwards it is no longer possible${waits ? ' with this account' : ''}.`,
           choices: [
             {
               id: word,

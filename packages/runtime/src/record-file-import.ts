@@ -469,6 +469,15 @@ export interface FileImportFile {
   readonly typed?: Readonly<Record<string, string>>;
   /** What each of them is (customer, supplier), where the type has such roles. */
   readonly kinds?: readonly string[];
+  /** BOOKS-IN-1: amounts somebody said before there was this file. The file
+   * counts; these are only held against it, and each difference is named. */
+  readonly told?: readonly FileTold[];
+}
+/** One value of the column that a step asks about once (an account), and what
+ * stands on either side of it, as plain numbers; empty where nothing does. */
+export interface FileTold {
+  readonly of: string;
+  readonly sides: readonly [string, string];
 }
 
 /** Records of several rows of which nobody can tell whether they were written
