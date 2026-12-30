@@ -6,7 +6,7 @@
 - **A new customer has 10 boxes. A cleaner needs one: the name.** Among the rest: credit limit, credit hold, salesperson, tax code, delivery address. The customer's page then offers 7 buttons more. One of them, "Set credit limit", says itself: "Nothing reads this yet."
 - **A new item has 16 boxes. A small shop needs three or four:** name, price, and "tell me when only so many are left". Prices in three currencies stand there for everybody.
 - **The menu has "Price lists", "Contact roles" and "Buying worklist" from the first minute**, all three empty.
-- **A shop cannot start by selling.** In the ready-made set "Sales orders" stays locked until "Purchase orders" and "Goods receipts" are there, because the set always works out what goods cost. A shop that only wants "I have 10, I sold 2" is made to build buying first. The page offers every open step already ticked, and lists 22 more that the owner "can ask whoever set this system up" to open.
+- **A shop cannot start by selling.** In the ready-made set "Sales orders" stays locked until "Purchase orders" and "Goods receipts" are there, because the set always works out what goods cost. A shop that only wants "I have 10, I sold 2" is made to build buying first. (By hand, on the long form "New record with lines", it can sell by pieces: I did that.) Beside the 6 steps the owner reads of 22 more, which they "can ask whoever set this system up" to open.
 
 **What the biggest one lacks**
 - **A shop that starts by counting pieces can never add "what did it cost me" to the same orders.** The app refuses, with a sentence about a slip that "already exists". This is the worst wall for a company that grows.
@@ -14,9 +14,9 @@
 - At most 4 kinds of record count in the stock lists, and 2,000 items in "What to order".
 - Holding goods, taking from stock and the credit limit can be added but not taken off again.
 
-**What I propose.** Leave the engines as they are and cut what is SHOWN into small parts, each added by itself: 34 parts, of which one, "customers, suppliers and lines that are sold", is there for everybody. A part is offered once, at the moment it is needed, and what was typed is kept when it is taken off.
+**What I propose.** Keep one engine for all companies, mend five things in it, and cut what is SHOWN into small parts, each added by itself: 34 parts, of which one, "customers, suppliers and lines that are sold", is there for everybody. A part is offered once, at the moment it is needed, and what was typed is kept when it is taken off.
 
-**One worked example.** Ada bakes. A new customer asks her for a name, nothing else. She sells 2 of 10 buns and sees 8. In May a café pays late for the third time. When she makes its next bill the app says once: "This customer owes 340.00 from two late bills. Do you want a limit on what a customer may owe?" She says yes, reads what will change, and types 300. From then on, and only in her company, customers have the box "May owe at most". Next year she wants to know what a bun costs her: her old orders stay, and from that day on new ones carry a cost.
+**One worked example.** Ada bakes. A new customer asks her for a name, nothing else. She sells 2 of 10 buns and sees 8. In May a café has three bills that are late. When she makes its next bill the app says once: "This customer owes 340.00 from three late bills. Do you want a limit on what a customer may owe?" She says yes, reads what will change, and types 300. From then on, and only in her company, customers have the box "May owe at most". Next year she wants to know what a bun costs her: her old orders stay, and from that day on new ones carry a cost.
 
 ---
 
@@ -86,7 +86,7 @@ One sale of my made-up shop has 8 boxes that must be filled; 4 are truly needed.
 
 `some` = only some people in the company need it. Checked on a made-up business that is none of these, a beekeeper who sells honey at a market: needs the core, a price on the item, lines that take from stock and nothing else of this lane.
 
-**What cannot stand beside what.** Nothing in this lane excludes another part for good. Three limits exist: a record type holds stock for one table of lines (`line-stock.ts:140`); lines that stand for sets cannot also be counted themselves (`item-flow.ts:89`, "everything would be bought twice"); "over the limit" has to come before the limit.
+**What cannot stand beside what.** Nothing in this lane excludes another part for good. Three limits exist: a record type holds stock for one table of lines (`line-stock.ts:140`); lines that stand for sets cannot also be counted themselves (`item-flow.ts:95`, "everything would be bought twice"); "over the limit" has to come before the limit.
 
 **What is good already.** Everything that `declareLineStock`, `declareItemFlow`, `declareBuyingOrders` and `declareDocumentMatch` make is there only when a company adds it (RAN D: "On order" and "Committed" are absent from the stock lists until the first order type is live). The leaks are in the shipped record types for customers, items and price lists, and in the ready-made set.
 
@@ -97,11 +97,11 @@ One sale of my made-up shop has 8 boxes that must be filled; 4 are truly needed.
 
 | # | Leak | Met | Where | Seen a second way |
 |---|---|---|---|---|
-| 1 | New customer: 10 boxes, 8 of them of parts (or a number that could be given) | at every customer | `party/definition.ts:260-360` | RAN W; the design has the same 10 fields (RAN D) |
-| 2 | New item: 16 boxes, 3 must be filled; 7 are of this lane's parts (3 prices, 2 levels, the rule, and "to reorder" on Today) | at every item | `catalog/definition.ts:164-174, 471` | RAN W and D |
+| 1 | New customer: 10 boxes, 7 of them of parts, and a number that the app could give | at every customer | `party/definition.ts:260-360` | RAN W; the design has the same 10 fields (RAN D) |
+| 2 | New item: 16 boxes, 3 must be filled; 6 are of this lane's parts (3 prices, 2 levels, the rule) | at every item | `catalog/definition.ts:164-174, 471` | RAN W and D |
 | 3 | The customer's page: 7 buttons and 7 facts nobody asked for, "Credit: No limit" among them | at every customer | `party/workspace.ts:125-560` | RAN W; `credit-limit.ts:516` says nothing reads it |
 | 4 | Menu and Today: Price lists, Contact roles, Buying worklist, "To reorder 0" | every day | `builder.ts:182, 191, 194`; `today.ts:69` | RAN W and D |
-| 5 | "Sales orders" locked until "Goods receipts" is live; steps ticked beforehand | once, on the first day, and it stops B | `starter.ts:642`; `customize-starter.ts:79` | RAN D (the refusal) and W (the page) |
+| 5 | "Sales orders" locked until "Goods receipts" is live; on the page of whoever sets the system up, all open steps are ticked beforehand | once, on the first day, and it stops B | `starter.ts:642`; `customize-starter.ts:79` | RAN D (the refusal) and W (the page); the ticks READ |
 | 6 | Every arrival line and slip line has "Lot or serial" | at every arrival | `linked-document-draft.ts:830`; `line-stock.ts:1444` | RAN D: 2 fields in the full set |
 | 7 | Location and Currency on each sale, with one of each | at every sale | `linked-document-draft.ts:787, 795` | RAN W; in the full set 10 types ask a currency (RAN D) |
 | 8 | "Stock by item" says "Projected", "Reorder point" and, after one open sale, "Shortage" | when looking at stock | `list-declarations.ts` | RAN W |
@@ -154,13 +154,13 @@ Tried on designs (T); the answers are the app's own.
 
 **What would make "cost later" safe.** The posting of a slip is already frozen with it, and a return brings back what its own slip froze (comment at the `costing` choice in `line-stock.ts`). So the choice needs a day: slips before it stay "by quantity" and come back without a cost, slips after it are at cost. What lies on the shelf that day needs a worth: the person reads the list of items, types a cost or leaves it empty, and an item without one is refused on the first take at cost, by name, never taken at 0. How that worth is booked is lane COST's.
 
-**When H sells its rental side.** Of this lane: its order types stop making new records, the open ones are listed and closed, and their part of "Committed" ends by itself. Then the record type leaves menu, search, rights, reports and the assistant, and stays readable from the customer. Today a record type of a company has no such end; I found no change kind that retires one.
+**When H sells its rental side.** Of this lane: its order types stop making new records, the open ones are listed and closed, and their part of "Committed" ends by itself. Then the record type leaves menu, search, rights, reports and the assistant, and stays readable from the customer. I found no kind of change that ends a record type; the only ones that end something by name are for papers, signatures, posting rules and company code (READ, search over `customization/src`).
 
 ## 7. The top end
 | Limit | Number | Where |
 |---|---|---|
 | Kinds of record that count in the stock lists, both directions together | 4 | `canonical-model/src/item-flow.ts:36`, RAN T |
-| Record types the buying list can order into | 1 | `ordersInto` is one key; a second replaces the first. READ `surface-list` and `declare-buying-orders.ts` |
+| Record types the buying list can order into | 1 | `ordersInto` is one key; a second replaces the first. READ `declare-buying-orders.ts` |
 | Items "What to order" reads at once; more and it stops with a sentence | 2,000 | `buying-figures.ts:26` |
 | Drafts one press can make | 50 | `buying-needs.ts:128` |
 | Open agreed lines of one customer that the credit limit adds up | 5,000 | `credit-exposure.ts:37` |
@@ -180,9 +180,9 @@ In a company of 40 (E):
 | Person | Needs of this lane | Spared the rest today? |
 |---|---|---|
 | Driver | who, where, what is on the slip | **No.** The address comes only with the tick "customers", and that shows the credit limit and the hold too (`role-choices.ts:96-106`). The tick for names alone shows no address |
-| Warehouse | orders to pick, arrivals, places | Yes, by rights on record types; costs can be withheld |
-| Seller | customers, prices, what is free, "over the limit" is asked, not pressed | Partly: the seven buttons of a customer stand on one right, "update" |
-| Buyer | What to order, orders, prices of suppliers | Yes |
+| Warehouse | orders to pick, arrivals, places | Mostly: a tick lets stock be taken without showing its cost (`role-choices.ts`, `takeStock`). READ |
+| Seller | customers, prices, what is free; asks for "over the limit", does not press it | Partly: limit, hold, terms, salesperson and tax code all stand on one right, "change a customer" (`party/workspace.ts`, `party_update`) |
+| Buyer | What to order, orders, prices of suppliers | NOT CHECKED beyond the rights on each record type |
 | Bookkeeper | bills, match, credit limit | Partly: whoever may set a limit may change the whole customer |
 | Owner | all | - |
 
@@ -207,6 +207,8 @@ The shipped fields become parts the same way: the seven options in `builder.ts` 
 | Goods at cost | cost on arrivals, value, margin | counts pieces and says nothing of cost | Types what is on the shelf is worth; picks the day |
 | Hold, wait, order for a line, deliver direct | the choices on the one form that is there | sells to who takes first | Reads: "Open holds. Close and Cancel let go." Confirms |
 | Returns, goods back, match | button, records, difference | whole slips come back; bills are taken as typed | Tries it on one slip |
+
+**The moment of need** stands in the `.json` for every part (`moment`). The ones a small company meets first: the same price typed a third time (price on the item); an item reaches zero (say when to order); less arrives than was ordered (arrivals); two open orders want the last pieces (hold); a new bill for a customer with several late ones (credit limit); somebody asks what was earned (cost). Each is offered once to a person who may change the app, never to a driver.
 
 ### 9.2 What the ENGINE needs changed
 1. **Cost from a day on** for lines that take by quantity (6). The one large piece. Money and stock: full read.

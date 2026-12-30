@@ -50,6 +50,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "The first bill.",
    "addLater": "Is there from the first day.",
    "takeOff": "Cannot be taken off.",
    "oneWay": false
@@ -120,6 +121,7 @@
    "F": "only some people",
    "G": "needs",
    "H": "only some people",
+   "moment": "The same list is asked for \"only those who sell to us\".",
    "addLater": "Old contacts have no kind. Ask once: who sells to us, who buys? Propose it from the records that name them.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -198,6 +200,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "A second address is typed for the same customer.",
    "addLater": "An empty column that may stay empty; nothing is counted again.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -245,6 +248,7 @@
    "F": "never",
    "G": "only some people",
    "H": "later",
+   "moment": "A second person sells, and somebody asks whose customer it is.",
    "addLater": "An empty column that may stay empty; nothing is counted again.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -331,6 +335,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "The same currency, term or tax code is chosen by hand for one customer the third time.",
    "addLater": "An empty column that may stay empty; nothing is counted again. New records start from it, saved ones do not change.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -434,6 +439,7 @@
    "F": "never",
    "G": "only some people",
    "H": "later",
+   "moment": "A new bill for a customer with several late ones.",
    "addLater": "Every 0 typed before becomes empty once, for good, and the approver reads how many. Records that are agreed already count from then on.",
    "takeOff": "Today: the rule cannot be taken off by a change (tried 4 ways). Wanted: take it off, keep the limits, say how many customers are on hold and ask first.",
    "oneWay": true
@@ -465,6 +471,7 @@
    "F": "never",
    "G": "only some people",
    "H": "later",
+   "moment": "The first time the limit stops an order that somebody wants to let go.",
    "addLater": "Has to be added BEFORE the credit limit; after it the step reads \"Left out\" for good. Wanted: may come later.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -512,6 +519,7 @@
    "F": "later",
    "G": "needs",
    "H": "needs",
+   "moment": "The same price is typed for the same item the third time.",
    "addLater": "Saved lines keep their price. Only new lines start from it.",
    "takeOff": "Can be taken off by the same change with \"remove\" (tried).",
    "oneWay": false
@@ -551,6 +559,7 @@
    "F": "never",
    "G": "needs",
    "H": "later",
+   "moment": "The first order in another currency.",
    "addLater": "An empty column that may stay empty; nothing is counted again. Only CAD, USD and EUR exist.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -621,6 +630,7 @@
    "F": "never",
    "G": "needs",
    "H": "later",
+   "moment": "One customer gets another price for the same item for the second time.",
    "addLater": "Saved lines keep their price. The own price of the item stays the last answer, so nothing must be filled in.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -651,6 +661,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "A supplier's price differs from the last one paid.",
    "addLater": "The last price paid is used until a price is there.",
    "takeOff": "Can be taken off by the same change with \"remove\" (tried on the list price).",
    "oneWay": false
@@ -722,6 +733,7 @@
    "F": "later",
    "G": "needs",
    "H": "needs",
+   "moment": "An item reaches zero, or an order cannot be filled.",
    "addLater": "An empty column that may stay empty; nothing is counted again. An item without a level is never due.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -760,6 +772,7 @@
    "F": "never",
    "G": "later",
    "H": "later",
+   "moment": "The same level share is typed for many items.",
    "addLater": "Items keep their own level until somebody chooses the rule.",
    "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
    "oneWay": false
@@ -798,6 +811,7 @@
    "F": "missing",
    "G": "missing",
    "H": "later",
+   "moment": "The same item is ordered from the same supplier twice.",
    "addLater": "An empty column that may stay empty; nothing is counted again.",
    "takeOff": "Nothing to take off: no page has it.",
    "oneWay": false
@@ -837,6 +851,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "Goods come in, and somebody asks what is still to come.",
    "addLater": "Orders from before have to be typed as new records; the lines count from the stage \"Open\".",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself. The figure cannot be taken off the stock lists.",
    "oneWay": true
@@ -883,6 +898,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "Less arrives than was ordered.",
    "addLater": "Orders that are open can be received against from then on.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -900,8 +916,8 @@
     {
      "kind": "choice",
      "page": "Customize, New record with lines",
-     "words": "Receive stock without an order · Actual cost",
-     "at": "apps/web/src/component-registry.ts:5614",
+     "words": "Receive stock · Quantity only",
+     "at": "apps/web/src/component-registry.ts:5608",
      "keptAwayBy": "company adds it",
      "proof": "READ"
     }
@@ -914,6 +930,7 @@
    "F": "later",
    "G": "later",
    "H": "never",
+   "moment": "Goods come in for the first time after the first count.",
    "addLater": "Starts empty.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -945,6 +962,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "Several items are due on one day.",
    "addLater": "Works at once on the open orders and the levels that are there.",
    "takeOff": "Can be taken off: the same change says \"no\".",
    "oneWay": false
@@ -1008,6 +1026,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "The first item with a number of pieces is sold.",
    "addLater": "Lines without a link to an item get one, empty for old lines; then they can take from stock (tried).",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1038,6 +1057,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "An order is made for goods that leave later.",
    "addLater": "Every open record counts from that day, by itself.",
    "takeOff": "Today: cannot be taken off. Wanted: may be taken off when nothing open counts, or after a yes that names the number.",
    "oneWay": true
@@ -1078,6 +1098,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "Somebody asks what was earned, or the books begin.",
    "addLater": "MISSING. Lines that take by quantity can never take at cost; the refusal says a slip \"already exists\" (tried). A second record type has to be made and the history stays behind.",
    "takeOff": "Missing as well.",
    "oneWay": true
@@ -1108,6 +1129,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "Two open orders want the same last pieces.",
    "addLater": "Records past the step hold nothing until they pass it again; the page says so.",
    "takeOff": "Refused today: at least one move has to go on holding.",
    "oneWay": true
@@ -1139,6 +1161,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "Goods arrive while two held orders are short.",
    "addLater": "Lines wait since the day they were made, so old lines take part.",
    "takeOff": "Can be taken off: \"waits from\" may be empty.",
    "oneWay": false
@@ -1170,6 +1193,7 @@
    "F": "needs",
    "G": "needs",
    "H": "later",
+   "moment": "A supplier order is made on the day a customer order is short.",
    "addLater": "Old order lines are for nobody: empty link.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1203,6 +1227,7 @@
    "F": "never",
    "G": "needs",
    "H": "later",
+   "moment": "An arrival and a delivery of the same goods on one day.",
    "addLater": "Only new lines can be marked.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1233,6 +1258,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "A customer brings back some of what a slip took.",
    "addLater": "Slips from before can come back in part; returns from before stay whole.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1264,6 +1290,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "Something came back that was billed.",
    "addLater": "Works for goods that came back before, too: what is not credited yet.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1294,6 +1321,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "An arrival is counted down with the reason damaged.",
    "addLater": "Arrivals from before can go back at the cost they came with.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1326,6 +1354,7 @@
    "F": "later",
    "G": "needs",
    "H": "later",
+   "moment": "A supplier bill is for more, or dearer, than what arrived.",
    "addLater": "Bills that are issued are not judged again.",
    "takeOff": "Today: a rule can be neither changed nor taken off by a change: \"already declares a match rule\".",
    "oneWay": true
@@ -1366,6 +1395,7 @@
    "F": "later",
    "G": "later",
    "H": "never",
+   "moment": "A supplier bill is entered for which there is no order.",
    "addLater": "Both ways stand beside each other; old papers stay as they are.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1397,6 +1427,7 @@
    "F": "needs",
    "G": "needs",
    "H": "later",
+   "moment": "An order is billed in two parts.",
    "addLater": "Worked out for old records too.",
    "takeOff": "NOT CHECKED whether its three fields can be taken off again.",
    "oneWay": false
@@ -1436,6 +1467,7 @@
    "F": "only some people",
    "G": "only some people",
    "H": "later",
+   "moment": "An open order is changed by another person than who opened it.",
    "addLater": "Open orders fall under it at once.",
    "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
    "oneWay": true
@@ -1467,6 +1499,7 @@
    "F": "needs",
    "G": "needs",
    "H": "later",
+   "moment": "The same few items are sold together again and again.",
    "addLater": "Lines already saved keep their goods.",
    "takeOff": "Can be taken off (the form has \"none\").",
    "oneWay": false
@@ -1514,6 +1547,7 @@
    "F": "needs",
    "G": "needs",
    "H": "needs",
+   "moment": "The first day: three questions about what the company does.",
    "addLater": "Steps can be taken later; what is live is recognised.",
    "takeOff": "Rolled back, the steps of one change go together.",
    "oneWay": false
