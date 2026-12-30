@@ -312,8 +312,8 @@
       "name": "c5-second-press-takes-the-first-away",
       "claim": "Of two presses of one guest at once neither takes away what the other kept.",
       "file": "db/migrations/0415_outside_guest.sql",
-      "original": "make_interval(days => north_star_internal.outside_guest_days())\n    FOR UPDATE OF o;\n  RETURN g; END $$;",
-      "replacement": "make_interval(days => north_star_internal.outside_guest_days());\n  RETURN g; END $$;",
+      "original": "make_interval(days => north_star_internal.outside_guest_days())\n    FOR UPDATE OF o;",
+      "replacement": "make_interval(days => north_star_internal.outside_guest_days());",
       "test": {
         "files": ["test/postgres/outside-guest.test.ts"],
         "namePattern": "^(?:a press that comes while another of the same guest is not finished waits for it, and both count)$"

@@ -35,6 +35,8 @@ No migration, right, login or setting changed. Each new test was red on the code
 - 6: the third statement that may delete is compared to its end; one with a further condition is refused.
 - 7: tests for a price that changed after it was kept, for "forget me" while a press is not committed (and the other way round), and for two presses where the first is held open. New control `c5-second-press-takes-the-first-away` takes the lock on the guest's row away. The made-up machines of the tests show their price in that view for it.
 
+- **Ran on the last text of this push:** PostgreSQL `outside-guest` (16), `outside-site` (18), `outside-site-browser`, `outside-more`, `outside-more-preview`, `outside-parts`, `outside-lines-preview`; unit `site-guest`, `site-limits`, `site`, `outside-page` (69 tests); architecture `dependency-boundaries`, `repository-hygiene` (red as known without a real Docker: three and one) and `expected-red-live-target`; both parts of the types; lint and prettier on what changed; `regen-shared --check`; `check-expected-red.sh` (8,901). **28 controls, each red for its own reason and back:** the 18 of this packet and ten older ones on the changed files of the site. The section "Ran and passed on the last text" below is of the push before.
+
 ## Differs from the design, and why
 - "Empty and forget me" stands on the basket's page, one press from every page, and not on every page: the read wants those the same with and without a key.
 - The 30 days begin with the last use of the basket, not with the last page looked at, for the same reason.
@@ -67,4 +69,4 @@ No migration, right, login or setting changed. Each new test was red on the code
 The number of the migration (the controls, `outside_guest` in the check against deleting goes by name), shard 869, `CLASSIFIED`, the count of tables, and for E1 an answer for `outside_guests` and `outside_begun`: no value of a record.
 
 ## Next
-The gates of the last push are running; then nothing more here. C6 and C7 are orders of their own; their conditions stand in `reviews/OUTSIDE-1-C5-code-1.md`.
+Nothing more here: the packet is whole. C6 and C7 are orders of their own; their conditions stand in `reviews/OUTSIDE-1-C5-code-1.md`.
