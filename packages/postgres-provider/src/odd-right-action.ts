@@ -99,6 +99,8 @@ export function sayRightEngine(options: {
     kind: 'sayRight',
     may,
     there: async (view, thing) => {
+      // A list asks once for all its rows; each row is read when it is pressed.
+      if (!thing.rowId) return {};
       const row = await rowAt(view, thing);
       return row && createOf(view, row.rule) && !isYes(row.values[ODD.right])
         ? {}

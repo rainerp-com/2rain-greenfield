@@ -30,39 +30,44 @@ export const CASK_GROWER = `${NS}:relation.custom_cask_grower`;
 /** What the cask's grower is called, as a column of the list of casks. */
 export const GROWER_NAME = `${NS}:linked.relation.custom_cask_grower.to.field.custom_grower_name`;
 
+/** What the company adds before any rule: its types, and a cask's grower. */
+export const CASK_TYPES = [
+  {
+    kind: 'addRecordType',
+    label: 'Grower',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Cask',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Cellar', type: 'choice', options: ['Upper', 'Lower'] },
+      { label: 'Filled on', type: 'date' },
+      { label: 'Sealed on', type: 'date' },
+      { label: 'Litres', type: 'quantity', scale: 2, unit: 'l' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Checked entry',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Mark', type: 'text', required: true, unique: 'company' },
+      { label: 'Reason', type: 'text' },
+    ],
+  },
+] as const;
+export const GROWER_LINK = {
+  kind: 'addLink',
+  label: 'Grower',
+  entity: CASK,
+  target: GROWER,
+} as const;
 export const withCasks = (authored: Json): Json =>
-  applied(
-    applied(authored, [
-      {
-        kind: 'addRecordType',
-        label: 'Grower',
-        companyOwnership: 'entityOwned',
-        fields: [{ label: 'Name', type: 'text', required: true }],
-      },
-      {
-        kind: 'addRecordType',
-        label: 'Cask',
-        companyOwnership: 'entityOwned',
-        fields: [
-          { label: 'Name', type: 'text', required: true },
-          { label: 'Cellar', type: 'choice', options: ['Upper', 'Lower'] },
-          { label: 'Filled on', type: 'date' },
-          { label: 'Sealed on', type: 'date' },
-          { label: 'Litres', type: 'quantity', scale: 2, unit: 'l' },
-        ],
-      },
-      {
-        kind: 'addRecordType',
-        label: 'Checked entry',
-        companyOwnership: 'entityOwned',
-        fields: [
-          { label: 'Mark', type: 'text', required: true, unique: 'company' },
-          { label: 'Reason', type: 'text' },
-        ],
-      },
-    ]),
-    [{ kind: 'addLink', label: 'Grower', entity: CASK, target: GROWER }],
-  );
+  applied(applied(authored, CASK_TYPES), [GROWER_LINK]);
 
 export const RIGHT = { right: checked('mark'), why: checked('reason') };
 const over = (label: string, more: object) => ({
