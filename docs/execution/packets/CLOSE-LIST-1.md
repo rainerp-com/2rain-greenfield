@@ -1,6 +1,6 @@
 # CLOSE-LIST-1: "ready before", a list that holds back a step until it is empty
 
-Status: SLICE 1 CODE FINAL (slice 2 to come)
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/CLOSE-LIST-1` from main b4d5630f7. Critical: the close, a migration (0408, provisional; the join renumbers). Invented names and amounts only. No PR, no full run.
 
@@ -28,44 +28,50 @@ No new login, role or table grant. Going past needs the right to the press itsel
 ## The rulings of the design read
 | Ruling | Done |
 |---|---|
-| M1 offered only where really asked | `PRESSES_THAT_ASK`; `ready-before-doors.test.ts` lists every door with "asks" or "not offered". Moves are asked by the one state writer |
+| M1 offered only where really asked | `PRESSES_THAT_ASK`; `ready-before-doors.test.ts` of the architecture tests lists every door with "asks" or "not offered". Moves are asked by the one state writer |
 | M2 a source that looks back some days | it says so (`tellsAll`) and is read whole for a check; one that cannot is not offered and the form says why |
 | M3 `readyPast` | taken out in one place, part of the yes and of the form's key; the reason is tied to the press at commit |
 | M4 all rows, or rows that name this record | the check says which, by a chosen link; the approver reads it |
-| Locks | asked once before the lock, then after it within five seconds in total, else refused in words |
+| Locks | asked once before the lock, then after it within five seconds in total, else refused in words; READ COMMITTED is asked at the press and tested with two connections |
 | Never design, roles or sign-in | not offered; one sentence in the code and a test |
 | Who and until when have rights of their own | a name that may not be read is left out, tested |
 | Logs and automation | they keep the name of the list, no rows and no number |
 | Fingerprint | over each row, its version and its values |
 | The wall | for `close` rows of the ledger; a small table names boundary and press; an unnamed boundary refuses, so a later piece adds its own |
-| READ COMMITTED | asked at the press, tested with two connections |
 | Opening the books again | allowed; the approver reads that it can shut the way back |
 
 ## The close
 The ledger's own function runs first and unchanged under the lock, then the lists are asked in the same transaction. A close by a road that forgot to ask is refused by the database at commit. One difference in words: the look before the lock comes first, so when a list is open and the books refuse as well, the person reads the lists first.
 
 ## Limits, said plainly
-- A list of an engine stops at its own number of rows (1,000 to 20,000); above that the press refuses.
-- More than 100 open rows cannot be gone past: nobody has read them.
+- A list of an engine stops at its own number of rows (1,000 to 20,000); above that the press refuses. More than 100 open rows cannot be gone past: nobody has read them.
 - An automation, a linked step, the assistant and a company's own code never go past.
-- A draft made after the lists were read is a draft in a closed month, as today, and cannot be posted there.
-- A check knows now, not an earlier day.
+- A draft made after the lists were read is a draft in a closed month, as today, and cannot be posted there. A check knows now, not an earlier day.
 - "Gone past" shows a company's rows only to whoever may read that company in the list of companies.
 
-## Slice 2, not built yet
-The presses of stock, bookings and clocks; answers by a link and the online card; the part "Ready before" on a record's page; the assistant's words. Until then they are not offered, so nobody can set a check that holds nothing back.
+## The other doors (slice 2)
+| Press | Now |
+|---|---|
+| Taking, sending, receiving and returning stock on a record of one company | asks before it locks, and again in the transaction that moves the goods |
+| Bookings: hold, confirm, hand over, return, exchange, cancel; also as a step of another press | the same |
+| Starting a clock, correcting time, a pay rate, the work log | the same; nobody confirms these, so no reason and no going past |
+| Stopping a clock | never offered: it would write down hours nobody worked |
+| Stock papers and counts that belong to every company | not offered: a list is of one company |
+| A customer's answer by a link, a signature | not offered: they have no right to a list, so nobody could say for them that it is empty |
+| The online card | not offered: money that was paid is written down whatever stands open |
+**On a record's page** the company places the part "Ready before": per step what is open, who has it, until when. Nothing appears by itself. **The assistant** says the same before it asks for a yes, and stops when something new is open by then.
 
 ## Proofs
 - `ready-before.test.ts` (PostgreSQL): the close with one draft bill and one bank line names both; past one with a kept reason; a made-up type; two people; no right; too slow; the wall; a second company; 100,000 rows in about 0.1 s (all open, and one open).
 - `ready-before-clicks.test.ts` (PostgreSQL): the pages, and a linked step that is held back.
 - `declare-ready-before-customize.test.ts`: every member; taken off, the design is exactly as before.
-- Controls, each seen red and put back: who may not see all of a list passes; a list that is too slow passes; other rows than the ones shown pass; the wall at commit; the reasons of another company; a reason outside the form's key.
+- `ready-before-doors.test.ts` (PostgreSQL): parts from stock with a reason, a booking pressed twice, a clock clicked on its page.
+- Controls, each seen red and put back: who may not see all of a list passes; a list that is too slow passes; other rows than the ones shown pass; the wall at commit; the reasons of another company; a reason outside the form's key; stock and a booking whose lists were not asked with their locks held.
 
 ## Checks
-- PostgreSQL, green: the two files above, `ledger-close` (23 cases, the same before and after), `linked-step`, `approved-linked-step`, `linked-step-move`, `guard-move`, `source-lists`, `source-list-clicks`, `books-gaps-month`, `books-gaps-money`, `money-asks-void`, `bank-reconciliation`, `step-posting-approval`, `trust-substrate`, `staff-open-kinds`, `workflow-engine-transition`, `migrations`.
+- PostgreSQL, green: the two files above, `ledger-close` (23 cases, the same before and after), `linked-step`, `approved-linked-step`, `linked-step-move`, `guard-move`, `source-lists`, `source-list-clicks`, `books-gaps-month`, `books-gaps-money`, `money-asks-void`, `bank-reconciliation`, `step-posting-approval`, `document-stock-issue`, `unit-stock-custody`, `line-stock`, `booking-edges-exchange`, `clock-corrections`, `work-log`, `record-parts-rights`, `trust-substrate`, `staff-open-kinds`, `workflow-engine-transition`, `migrations`.
 - Unit, compiler and integration, whole: green in parts; what was red was put right and run again with its neighbours. Architecture the same. Left red here and not by this packet: tests that need the pinned Node 22.22.2 or a real docker (zone-data entries, container guard). "Ready before" goes together with every other part of Customize (part-pairs, none refused).
 - Types (both), ESLint, Prettier, regen --check, expected-red list: clean. No full run was started.
-- Two controls of other packets were pointed at the text as it stands now (X30-APPROVAL-BLOCK) or counted anew.
 
 ## Test it yourself
 1. In Customize, make the list "Not in the books yet", then "Ready before": the press "Close books through", that list, "may be gone past".
