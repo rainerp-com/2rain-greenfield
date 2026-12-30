@@ -274,6 +274,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // TAX-BOXES-1: the one yes to a tax return, filed or taken back, over the
+    // digest of the boxes and rows that were read; the database works them out
+    // again under its lock and compares before anything is written.
+    'packages/postgres-provider/src/tax-return-step.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their
