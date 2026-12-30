@@ -57,6 +57,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { ReadySetPatch } from './change-kinds/declare-ready-set.js';
 import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
@@ -1098,6 +1099,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ResultMarkPatch,
   FarDatesPatch,
   EnginePartPatch,
+  ReadySetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

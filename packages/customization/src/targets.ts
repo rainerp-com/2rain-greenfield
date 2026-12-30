@@ -49,6 +49,7 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { ReadySetOffer } from './change-kinds/declare-ready-set.js';
 import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
@@ -604,6 +605,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly readySetOffers?: readonly ReadySetOffer[];
   readonly enginePartOffers?: readonly EnginePartOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];

@@ -397,6 +397,7 @@ export async function startComposedApplication(
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
         stepButtons: runtime.stepButtons,
+        readySets: runtime.readySets,
         figuresOfRecord: runtime.figuresOfRecord,
         rowsOfRecord: runtime.rowsOfRecord,
       },

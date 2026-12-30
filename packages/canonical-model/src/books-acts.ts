@@ -10,6 +10,7 @@ import { registerEnginePart } from './engine-parts.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
+import type { StepInSet } from './step-catalog.js';
 
 export type BooksActKind =
   | 'setBooksStart'
@@ -63,6 +64,8 @@ export interface BooksAct {
   /** The ledger proposes the whole of it, and that is what is confirmed: no
    * answer is an argument (`ends` names a cost that is booked to its end). */
   readonly proposed?: true;
+  /** BOOKS-START-1: it may stand in a ready-made set (`StepInSet`). */
+  readonly inSet?: StepInSet;
 }
 
 const LEDGER = 'northstar.ledger';
@@ -116,6 +119,16 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       day('expectedPrior', 'Current books start (empty the first time)', true),
     ],
     undo: 'Set another day, as long as nothing is recorded.',
+    inSet: {
+      // A set begins what is not there yet, so it expects no day.
+      says: { expectedPrior: '' },
+      // Without accounts every issue from that day on would be refused.
+      takenBack: {
+        stays:
+          'The first day of the books stays. It can be moved by its own button while nothing is recorded.',
+        keeps: ['putAccount'],
+      },
+    },
   },
   {
     kind: 'putAccount',
@@ -131,6 +144,22 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       yesNo('expectedActive', 'Currently active (empty for a new code)', true),
     ],
     undo: 'Put the account again with its earlier name, or switch it off.',
+    inSet: {
+      // A new account: one that is there is refused, never overwritten.
+      says: { active: 'yes', expectedLabel: '', expectedActive: '' },
+      takenBack: {
+        act: 'putAccount',
+        // Renamed or switched off by somebody since: refused, so it stays.
+        answers: {
+          code: { same: 'code' },
+          kind: { same: 'kind' },
+          label: { same: 'label' },
+          active: { says: 'no' },
+          expectedLabel: { same: 'label' },
+          expectedActive: { says: 'yes' },
+        },
+      },
+    },
   },
   {
     kind: 'setUpChart',

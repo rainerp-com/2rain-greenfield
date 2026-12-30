@@ -212,6 +212,20 @@ function control(ask: StepAskShown, search: string, called = ''): string {
   }
 }
 
+/** BOOKS-START-1: the box of one question, and the parts of what is read, for
+ * whoever asks and shows several acts at once. */
+export const stepAskControl = (ask: StepAskShown, called = ''): string =>
+  control(ask, '', called);
+export const stepParts = (
+  parts: readonly StepPart[],
+  words: ChangesInWords,
+): string =>
+  parts
+    .map((part) =>
+      drawn(part, (one) => h(typeof one === 'string' ? one : one.label), words),
+    )
+    .join('');
+
 /** What the yes really does, in the platform's words: the company's own words
  * on the button and on the yes may say anything. */
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>

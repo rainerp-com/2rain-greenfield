@@ -151,6 +151,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
+import { createReadySetGateway } from './ready-set-run.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
@@ -1288,7 +1289,17 @@ export function composeServingGateways(
     queryGateway,
     engines,
   });
+  // BOOKS-START-1: ready-made sets that ask and act.
+  const readySets = createReadySetGateway({
+    pool: runtimePool,
+    engines,
+    queryGateway,
+    rowsOfSource: sourceLists.rowsOfRecord,
+    definition: async (releaseId) =>
+      (await servingFor(releaseId)).openItems().definition,
+  });
   return {
+    readySets,
     workflowAnswers,
     companyCivilDays,
     companyQueries,

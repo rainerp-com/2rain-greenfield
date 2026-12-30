@@ -1,5 +1,9 @@
 import { askedOperations } from '../../canonical-model/src/books-acts.js';
 import {
+  READY_SETS_AGENT_READER,
+  readySetsOf,
+} from '../../canonical-model/src/ready-set.js';
+import {
   PLACED_THINGS_AGENT_READER,
   placedThingsOf,
 } from '../../canonical-model/src/placed-things.js';
@@ -765,6 +769,9 @@ export function lowerBaseProjectionPayloads(
     reversibility ? REVERSIBILITY_AGENT_READER : 1,
     placedThingsOf(verificationPackageRevision)
       ? PLACED_THINGS_AGENT_READER
+      : 1,
+    readySetsOf(verificationPackageRevision).length
+      ? READY_SETS_AGENT_READER
       : 1,
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,

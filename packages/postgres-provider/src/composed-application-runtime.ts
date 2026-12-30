@@ -33,6 +33,7 @@ import type { OpenAccountsGateway } from './open-accounts.js';
 import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
+import type { ReadySetGateway } from './ready-set-run.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -388,6 +389,9 @@ export interface ComposedApplicationRuntime {
   readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** BOOKS-START-1: ready-made sets that ask and act. The local app only, until
+   * the owner opens them where people sign in. */
+  readonly readySets: ReadySetGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
@@ -730,6 +734,7 @@ export async function createComposedApplicationRuntime(
       engines,
       ledgerFiles,
       stepButtons,
+      readySets,
       figuresOfRecord,
       rowsOfRecord,
     } = composeServingGateways(
@@ -804,6 +809,7 @@ export async function createComposedApplicationRuntime(
       workflowAnswers,
       engines,
       stepButtons,
+      readySets,
       figuresOfRecord,
       rowsOfRecord,
       taskInputReview: composedTaskInputReview(

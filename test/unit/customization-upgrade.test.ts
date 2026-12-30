@@ -298,6 +298,32 @@ declaration(
   'entityId',
   countsForAssemblies.entity,
 ).lifecycle = 'retired';
+const YARD_SET = {
+  kind: 'declareReadySet',
+  show: true,
+  set: {
+    setId: id('ready_set.custom_open_the_berth_yard'),
+    label: 'Open the berth yard',
+    about: 'The first day of a new yard.',
+    lifecycle: 'active',
+    questions: [
+      {
+        questionId: 'day',
+        label: 'First day',
+        type: 'day',
+        required: true,
+      },
+    ],
+    steps: [
+      {
+        stepId: 'start',
+        label: 'First day',
+        act: 'setBooksStart',
+        answers: [{ ask: 'date', answer: 'day' }],
+      },
+    ],
+  },
+};
 const BANK_PART = {
   kind: 'declareEnginePart',
   part: 'northstar.ledger:part.bank',
@@ -2251,6 +2277,13 @@ const cases = {
     change: BANK_PART,
     code: 'ID_COLLISION',
     subject: BANK_PART.page,
+  },
+  // BOOKS-START-1: on a base that has the very same set already.
+  declareReadySet: {
+    conflict: applied(base, [YARD_SET]),
+    change: YARD_SET,
+    code: 'ID_COLLISION',
+    subject: id('ready_set.custom_open_the_berth_yard'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
