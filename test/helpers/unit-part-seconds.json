@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. FIRST-GUESS-1's three and choice-memory: measured on its lane's machine, alone.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -61,6 +61,8 @@
     "test/unit/booking-slot-tracked.test.ts": 40,
     "test/unit/booking-slot-ui-states.test.ts": 27,
     "test/unit/booking-slot-ui.test.ts": 30,
+    "test/unit/books-exam-first-day.test.ts": 9,
+    "test/unit/books-exam-marker.test.ts": 19,
     "test/unit/brought-buttons-saved.test.ts": 3,
     "test/unit/builtin-links-2.test.ts": 32,
     "test/unit/builtin-links.test.ts": 26,
@@ -90,6 +92,7 @@
     "test/unit/change-title.test.ts": 7,
     "test/unit/charge-page.test.ts": 7,
     "test/unit/charge-so-far.test.ts": 40,
+    "test/unit/choice-memory.test.ts": 11,
     "test/unit/ci-times.test.ts": 8,
     "test/unit/clearing-relief.test.ts": 7,
     "test/unit/clock-asks.test.ts": 23,
@@ -236,6 +239,7 @@
     "test/unit/filtered-aggregates.test.ts": 15,
     "test/unit/find-and-notice.test.ts": 18,
     "test/unit/finished-goods.test.ts": 24,
+    "test/unit/first-guess.test.ts": 9,
     "test/unit/first-page-customize.test.ts": 41,
     "test/unit/fixed-asset-depreciation.test.ts": 7,
     "test/unit/fixed-asset-review.test.ts": 7,
