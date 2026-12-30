@@ -177,7 +177,7 @@ void test('OUTSIDE-1-A5: the form’s choice, the listed offer and the member ar
     documentGenerationSentence(target, member),
     '“Make a quillon” on a Zibbet creates a Quillon that links back, copying Name into Name, From into Begins, Spot into Site, Pace into Speed, each Things line that is Lend in Use as a Lent things line, each Things line that is Sell in Use as a Sold things line, each Helpers line as a Crew line; once per record.',
   );
-  const { answers: _, ...without } = draftedQuillon(target);
+  const without = { ...draftedQuillon(target), answers: undefined };
   assert.throws(
     () => draftDocumentGeneration(targets, without),
     /Say what “Quick”, “Slow” of Pace becomes in Speed on Quillon: Fast, Calm, Other/u,

@@ -154,9 +154,9 @@ export function addressWrite(copied: string) {
   const parts = Object.fromEntries(
     addressComponents.map((part) => [part, part]),
   ) as Record<AddressComponent, string>;
-  const { revision: _, ...address } = readAddress(
-    parts,
-    JSON.parse(copied) as Record<string, unknown>,
-  )!;
+  const address: Partial<SavedAddress> = {
+    ...readAddress(parts, JSON.parse(copied) as Record<string, unknown>)!,
+  };
+  delete address.revision;
   return address;
 }
