@@ -92,6 +92,7 @@ import {
   menuSession,
   menuTurns,
   pressBegins,
+  pressOfDoor,
   sessionNow,
 } from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
@@ -146,7 +147,6 @@ import {
 import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
   doorNamed,
-  pressOfDoor,
   listeningForSide,
   servedBy,
   toldSide,

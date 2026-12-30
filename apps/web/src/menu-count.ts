@@ -313,6 +313,23 @@ export const menuTurns = new MenuTurns();
  * while it is worked out. `none`: the page asked by itself.
  */
 export type PressKind = 'press' | 'streamed' | 'none';
+/** What the script of a door asks for by itself: while a page is open it looks
+ * at its talks every few seconds. */
+const BY_ITSELF: readonly (string | null)[] = [
+  null,
+  'list',
+  'chats',
+  'watch',
+  'older',
+  'history',
+  'latest',
+  'tasks',
+  'employees',
+];
+/** MENU-COUNT-1: whether somebody pressed, by what is asked of a door. The
+ * answer to `ask` stays open while it is worked out. */
+export const pressOfDoor = (what: string | null): PressKind =>
+  what === 'ask' ? 'streamed' : BY_ITSELF.includes(what) ? 'none' : 'press';
 
 /** A press of this sign-in, until what this returns is called: the numbers of
  * its menu are asked anew, and whatever is still to be counted lets it go

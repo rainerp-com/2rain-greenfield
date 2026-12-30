@@ -824,6 +824,9 @@ const PINNED_UNCLASSIFIED = [
   'as-closed-sql', // DO block (it adds the steps' own name to staff_part_waits; nothing later rewrites it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
+  // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
+  'b294-by-itself-in-a-set',
+  'b294-words-in-a-set',
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)

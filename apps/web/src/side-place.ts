@@ -1,4 +1,3 @@
-import type { PressKind } from './menu-count.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -60,24 +59,6 @@ export const doorNamed = (
   url: URL,
 ): LiveDoor | undefined =>
   doors?.find(({ name }) => url.searchParams.has(name));
-
-/** What the script of a door asks for by itself: while a page is open it looks
- * at its talks every few seconds. */
-const BY_ITSELF: readonly (string | null)[] = [
-  null,
-  'list',
-  'chats',
-  'watch',
-  'older',
-  'history',
-  'latest',
-  'tasks',
-  'employees',
-];
-/** MENU-COUNT-1: whether somebody pressed, by what is asked of a door. The
- * answer to `ask` stays open while it is worked out. */
-export const pressOfDoor = (what: string | null): PressKind =>
-  what === 'ask' ? 'streamed' : BY_ITSELF.includes(what) ? 'none' : 'press';
 
 /** One source as it is served to the person of one request. */
 export type LiveServed = NonNullable<RecordPartAnswer['live']>;
