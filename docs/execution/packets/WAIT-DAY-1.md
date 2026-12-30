@@ -1,6 +1,6 @@
 # WAIT-DAY-1: a workflow that waits for a day says so when the company has no calendar
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/WAIT-DAY-1` from main b8ffbb94cf. No migration, right, page, account or outside service.
 
@@ -34,3 +34,11 @@ Smallest cure: one row for each company and workflow with such starts, in the li
 Not clean, and not clean without this packet either: the same 79 files conflict with main b8ffbb94cf alone. This packet adds one conflict in each of its two code files, both with an empty other side: keep `NO_CALENDAR` in `workflow-execution.ts` and the entry `WAITS_FOR_DAY_NO_CALENDAR` in `run-ends.ts`. The rule in `#flow` merges by itself. Then run `workflow-wait-day.test.ts`: it also compares BILL-IN-1's new reasons with the database.
 
 ## Gates
+Run here, Node 22.22.2, PostgreSQL 16, on the final code:
+- `workflow-wait-day`: 8 of 8. The 24 other `test/postgres/workflow-*` files: 224 of 224.
+- `test/unit/workflow-*` and `test/integration/workflow-*`: 116 of 117, one skips itself. `refusal-words` and `find-and-notice`: 24 of 24.
+- Both type checks, eslint and prettier on the files touched, `regen-shared --check`, `check-expected-red.sh`: green.
+- `test/architecture`, 58 files: 55 green; the other three stand below. `ci-checkout` was red in the shallow clone and is green with the whole history (12 of 12).
+
+**For the joiner to run where there is a real Docker:** `dependency-boundaries` 18, 19, 20 and `repository-hygiene` 10 are red here ("docker ps failed", the stand-in has no `ps`). `test-lock-observability` did not end in 400 seconds here (as root); its first five tests passed, the rest is not known.
+The test runs in shard `postgres-835`, not in one of its own. `ci.yml` differs only by the order of the shards, which `regen-shared` wrote: take main's side and run it again.
