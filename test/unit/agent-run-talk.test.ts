@@ -483,6 +483,7 @@ test('BOOKS-HANDS-1: what a run wrote itself is known after a summary and a rest
   kept.restore(
     {
       learnNews: (one: object) => learned.push(one),
+      learnWords: () => undefined,
       noteRequest: () => undefined,
     } as never,
     { waits: [], steps: [] } as never,
