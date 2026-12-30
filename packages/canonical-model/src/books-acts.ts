@@ -686,6 +686,7 @@ registerEnginePart({
   about:
     'Papers and accounts in another currency than the books, at rates that somebody types.',
   acts: ['setUpCurrencies', 'sayCurrency', 'typeRate'],
+  lists: ['northstar.currency:source.rates'],
   needs: BEGIN,
   takenOff: [
     STAYS,

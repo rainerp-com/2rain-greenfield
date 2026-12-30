@@ -1103,7 +1103,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
         AND a.kind_role_id IN ('northstar.ledger:role.exchange_gain', 'northstar.ledger:role.exchange_loss'))); END $$;
 
--- The rates of a company, every version, newest day first, and how many entries stand at each.
+-- The rates of a company, every version, newest day first, and how many entries stand at each: what the review of a rate shows.
 CREATE FUNCTION platform.currency_rates_read(company uuid, money text, until_day date, most integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -1121,6 +1121,25 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM platform.dated_factors f WHERE (f.tenant_id, f.environment_id, f.company_id, f.unit_kind, f.source) = (t, e, currency_rates_read.company, 'currency', 'person')
         AND (money IS NULL OR f.from_unit = money) AND (until_day IS NULL OR f.factor_date <= until_day)
       ORDER BY f.factor_date DESC, f.from_unit, f.revision DESC LIMIT most) r); END $$;
+
+-- The same rates as rows that any list can show. It answers whoever may read the
+-- journals of this company; "only_asks" says only whether.
+CREATE FUNCTION north_star_internal.currency_source_rates(company uuid, released uuid, pinned_fence bigint, epoch text, only_asks boolean)
+RETURNS TABLE (row_id text, currency text, day date, rate numeric, home text, version integer, counts boolean, booked bigint, who text, typed_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT coalesce(platform.ledger_report_access(company, released, pinned_fence, epoch), false) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::numeric, NULL::text, NULL::integer, NULL::boolean, NULL::bigint,
+    NULL::text, NULL::timestamptz; RETURN; END IF;
+  RETURN QUERY SELECT f.factor_id::text, f.from_unit, f.factor_date, trim_scale(f.factor), f.to_unit, f.revision,
+      f.revision = max(f.revision) OVER (PARTITION BY f.from_unit, f.to_unit, f.factor_date),
+      (SELECT count(*) FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.rate_factor_id, x.company_id, x.rate_from)
+        = (t, e, f.factor_id, f.company_id, 'rate')),
+      (SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id, s.environment_id, s.principal_id) = (t, e, f.recorded_by)), f.recorded_at
+    FROM platform.dated_factors f WHERE (f.tenant_id, f.environment_id, f.company_id, f.unit_kind, f.source) = (t, e, currency_source_rates.company, 'currency', 'person'); END $$;
 
 INSERT INTO platform.capability_engine_grants (capability_id, binding, permission_id, resource_id, explicit_only) VALUES
   ('northstar.ledger:capability.currency_setup', '', 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books', false),
@@ -1140,3 +1159,5 @@ REVOKE ALL ON FUNCTION north_star_internal.currency_home_fixed(), north_star_int
 GRANT EXECUTE ON FUNCTION platform.currency_apply_setup(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_rate(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_setup_read(uuid), platform.currency_rates_read(uuid, text, date, integer) TO north_star_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.currency_source_rates(uuid, uuid, bigint, text, boolean) FROM PUBLIC, north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_rates(uuid, uuid, bigint, text, boolean) TO north_star_module_runtime;

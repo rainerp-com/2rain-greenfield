@@ -169,7 +169,7 @@
     {
       "name": "bank-void-dated-into-completed-month",
       "claim": "Wrong amount (ruling B ii): a deposit matched in a completed month is voided only with a void dated after the latest completed reconciliation of its account; without the date check the void lands inside the completed month and changes its books' balance after completion.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0408_home_currency.sql",
       "original": "       OR day <= (SELECT max(x.period_end) FROM platform.bank_reconciliations x",
       "replacement": "       OR day < (SELECT min(x.period_start) FROM platform.bank_reconciliations x",
       "test": {
@@ -191,7 +191,7 @@
     {
       "name": "bank-void-matched-on-open-month",
       "claim": "Wrong amount (ruling B ii): a deposit matched on a reconciliation that is still open is not voided (unmatch first); without the check the open month keeps a matched deposit whose void it also holds.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0408_home_currency.sql",
       "original": "           AND x.state <> 'completed')",
       "replacement": "           AND false)",
       "test": {
@@ -208,7 +208,7 @@
     {
       "name": "bank-void-after-completed-month",
       "claim": "A month that cannot be closed (review M2/L0, ruling B ii): a deposit matched in a completed month and returned the next month is voided without reopening anything; refused as before, the return can only be recorded by unwinding the completed month.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0408_home_currency.sql",
       "original": "     AND (EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_reconciliations x",
       "replacement": "     AND (true OR EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_reconciliations x",
       "test": {

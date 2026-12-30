@@ -260,6 +260,18 @@ registerEngineSourceProvider({
   },
 });
 
+/** The lists of the journals people write: who reads them all reads the books. */
+export const journalLists = (definition: unknown): readonly string[] =>
+  listsOf(
+    definition,
+    rows(definition, 'operations').flatMap((one) => {
+      const binding = one.documentPosting as Json | undefined;
+      return active(one) && binding?.engine === JOURNAL_ENGINE
+        ? [String((binding.header as Json).entity)]
+        : [];
+    }),
+  );
+
 registerEngineSourceProvider({
   provider: BANK_PROVIDER,
   sources: (definition): readonly EngineSourceDeclaration[] => {
@@ -270,15 +282,7 @@ registerEngineSourceProvider({
           ?.targetId === 'northstar.ledger:capability.bank_match',
     );
     const own = companyType(definition);
-    const journals = listsOf(
-      definition,
-      rows(definition, 'operations').flatMap((one) => {
-        const binding = one.documentPosting as Json | undefined;
-        return active(one) && binding?.engine === JOURNAL_ENGINE
-          ? [String((binding.header as Json).entity)]
-          : [];
-      }),
-    );
+    const journals = journalLists(definition);
     if (!match || !own.length || !journals.length) return [];
     return [
       {
@@ -490,3 +494,11 @@ registerEngineSourceProvider({
     ];
   },
 });
+
+/** For the engines that say columns of the same kinds. */
+export {
+  companyColumn as ownCompanyColumn,
+  companyType as ownCompanyType,
+  money as moneyColumn,
+  text as textColumn,
+};

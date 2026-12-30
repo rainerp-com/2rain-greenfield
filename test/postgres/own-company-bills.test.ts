@@ -17,6 +17,7 @@ import {
   today,
   withOwnBills,
 } from '../helpers/own-company-bills-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 test(
   'INTERCO-BILL-1: an invoice to one of our own companies becomes its draft bill, once',
@@ -193,6 +194,9 @@ test(
           });
           assert.equal((await w.offer(draft.recordId))!.issued, false);
           await said(draft.recordId, /Only an issued invoice becomes a bill/u);
+          await useOtherCurrencies(w.pool, w.shop, {
+            USD: [[today(), '1.35']],
+          });
           const usd = await w.invoiceTo(customer, undefined, {
             currency: 'USD',
           });

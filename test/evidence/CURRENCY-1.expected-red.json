@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "packet": "CURRENCY-1",
+  "entries": [
+    {
+      "name": "currency-both-sums-agree",
+      "claim": "An entry in another currency is never stored whose two sides differ in the currency of the books.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "  IF debits <> credits THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a stored home amount that does not follow from its rate cannot commit",
+          "expected": "homeUnbalanced"
+        }
+      ]
+    },
+    {
+      "name": "currency-home-follows-from-the-rate",
+      "claim": "What an entry says it is worth at home follows from the rate it names, worked out again at commit.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint)",
+      "replacement": "WHERE false)",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a stored home amount that does not follow from its rate cannot commit",
+          "expected": "homeAmountWrong"
+        }
+      ]
+    },
+    {
+      "name": "currency-caller-sends-no-home-amount",
+      "claim": "No caller hands the writer a home amount.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "'costObject','dimensions','expectedRoleId']",
+      "replacement": "'costObject','dimensions','expectedRoleId','converted']",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a caller cannot send a home amount or a rate",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "currency-missing-rate-refused",
+      "claim": "Without a rate nothing is booked in another currency, never at 1.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "    IF SQLERRM = 'ledger.rateMissing' THEN RAISE EXCEPTION 'ledger.rateMissing: %, %', currency, to_char(day, 'YYYY-MM-DD'); END IF;",
+      "replacement": "    IF SQLERRM = 'ledger.rateMissing' THEN SELECT * INTO found_row FROM platform.dated_factors f WHERE f.from_unit = currency LIMIT 1; RETURN found_row; END IF;",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a missing and an old rate refuse; five days are taken",
+          "expected": "rateMissing"
+        },
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a rate is of one company",
+          "expected": "rateMissing"
+        }
+      ]
+    },
+    {
+      "name": "currency-tax-refused",
+      "claim": "No tax is booked in another currency before the accountant named its rate.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "    RAISE EXCEPTION 'ledger.currencyTax'; END IF;\n  IF kind_role IN",
+      "replacement": "    RETURN; END IF;\n  IF kind_role IN",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "tax, goods and what nobody thought about are refused",
+          "expected": "currencyTax"
+        }
+      ]
+    },
+    {
+      "name": "currency-closed-list",
+      "claim": "A kind of entry nobody thought about is refused in another currency.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "IN ('', 'bank.deposit', 'bank.fee', 'bank.interest')",
+      "replacement": "IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "tax, goods and what nobody thought about are refused",
+          "expected": "currencyNotHere"
+        }
+      ]
+    },
+    {
+      "name": "currency-taken-back-at-its-own-cents",
+      "claim": "What takes an entry back carries that entry's home cents, whatever the rate says since.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "  IF foreign_money AND copied IS NOT NULL THEN",
+      "replacement": "  IF foreign_money AND copied IS NOT NULL AND false THEN",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "what takes an entry back carries its cents, not the rate of today",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-rate-of-one-company",
+      "claim": "A rate of one company is never used in another.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "      AND (f.company_id = company OR f.company_id IS NULL)\n      AND (f.unit_kind",
+      "replacement": "      AND (f.unit_kind",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a rate is of one company",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-home-stays",
+      "claim": "The currency of books that hold an entry never changes.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "    RAISE EXCEPTION 'ledger.homeCurrencyFrozen: %', coalesce(OLD.home_currency, 'none'); END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/home-currency.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a filled database keeps every posted entry, fingerprint and figure",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-rate-needs-its-right",
+      "claim": "Nobody types a rate without the right to.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "  IF NOT north_star_internal.ledger_may(company, permission, resource) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-acts.test.ts",
+          "name": "nobody types a rate until a role names it",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-second-setup-is-told",
+      "claim": "Of two people who set up currencies at once the second is told, and nothing of theirs is written.",
+      "file": "db/migrations/0408_home_currency.sql",
+      "original": "  IF coalesce(prior.revision::text, '') <> coalesce(args->>'expectedSetup', '') THEN RAISE EXCEPTION 'ledger.priorChanged'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-acts.test.ts",
+          "name": "one form counts once, and of two the second is told",
+          "expected": "."
+        }
+      ]
+    }
+  ]
+}

@@ -92,3 +92,23 @@ export async function sayHomeCurrency(
     [company, currency],
   );
 }
+
+/** A company whose books held several currencies before there was a home currency: it has none,
+ * and everything of it stays apart by currency. Only the migration makes one. */
+export async function withoutHomeCurrency(
+  pool: Pool,
+  company: string,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role = 'replica'");
+    await client.query(
+      'UPDATE platform.ledger_companies SET home_currency=NULL WHERE company_id=$1',
+      [company],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}

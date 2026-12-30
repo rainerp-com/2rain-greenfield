@@ -33,11 +33,11 @@ import { dueStorage } from './meter-readings.js';
 
 const NOTHING: EngineRelation = { kind: 'rows', rows: [] };
 /** The company as the column `company` names it. */
-const companyOf = ({ storage }: EngineReadAt) =>
+export const companyTypeOf = ({ storage }: EngineReadAt) =>
   storage.entities.find(({ entityId }) =>
     entityId.endsWith(':entity.legal_entity'),
   )!.entityId;
-const gate = ({ companies, view }: EngineReadAt) => [
+export const booksGate = ({ companies, view }: EngineReadAt) => [
   companies[0]!.company,
   view.release.releaseId,
   view.pointer.fence,
@@ -49,7 +49,7 @@ const booksAnswer = async (at: EngineReadAt) =>
   (
     await at.client.query(
       'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
-      gate(at),
+      booksGate(at),
     )
   ).rows.length > 0;
 const issued = ({ view }: EngineReadAt): readonly OpenItemTypeBinding[] =>
@@ -106,7 +106,7 @@ registerEngineSourceReader({
   source: (at, _sourceId, partIds) => {
     const values: unknown[] = [at.companies[0]!.company];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
-    const own = bind(`${companyOf(at)} ${at.companies[0]!.company}`);
+    const own = bind(`${companyTypeOf(at)} ${at.companies[0]!.company}`);
     const text = drafts(at)
       .filter(({ entityId }) => partIds.includes(unpostedPartId(entityId)))
       .map((one) => {
@@ -148,15 +148,15 @@ registerEngineSourceReader({
     // missing in words, and is no error.
     const { rows } = await at.client.query(
       'SELECT FROM north_star_internal.bank_source_not_matched($1, $2, $3, true)',
-      gate(at).slice(0, 3),
+      booksGate(at).slice(0, 3),
     );
     if (!rows.length) return { kind: 'refused' };
     return {
       kind: 'statement',
       text: `SELECT b.*, $4::text AS company FROM north_star_internal.bank_source_not_matched($1, $2, $3, false) b`,
       values: [
-        ...gate(at).slice(0, 3),
-        `${companyOf(at)} ${at.companies[0]!.company}`,
+        ...booksGate(at).slice(0, 3),
+        `${companyTypeOf(at)} ${at.companies[0]!.company}`,
       ],
       columns: {
         account: BANK_LEFT.account,
@@ -180,11 +180,11 @@ const CURE = {
 registerEngineSourceReader({
   provider: OWED_PROVIDER,
   source: async (at, _sourceId, partIds) => {
-    const [company, ...rest] = gate(at);
+    const [company, ...rest] = booksGate(at);
     if (!(await booksAnswer(at))) return { kind: 'refused' };
     const values: unknown[] = [company, ...rest];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
-    const own = bind(`${companyOf(at)} ${String(company)}`);
+    const own = bind(`${companyTypeOf(at)} ${String(company)}`);
     const day = bind(at.companies[0]!.day);
     const text = (['receivable', 'payable'] as const)
       .filter((one) => partIds.includes(`${OWED_PROVIDER}:part.${one}`))
@@ -238,8 +238,8 @@ registerEngineSourceReader({
       text: `SELECT s.*, 'Stock' AS what, $6::text AS cure, $5::text AS company
           FROM north_star_internal.stock_source_beside_books($1, $2, $3, $4) s`,
       values: [
-        ...gate(at),
-        `${companyOf(at)} ${at.companies[0]!.company}`,
+        ...booksGate(at),
+        `${companyTypeOf(at)} ${at.companies[0]!.company}`,
         'Movements that wait to be booked, and journals on the stock account that no movement made.',
       ],
       columns: {

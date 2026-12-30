@@ -18,6 +18,7 @@ import {
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { partReturns } from '../helpers/part-return-world.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 test(
   'a move between two companies is refused whole and in words',
@@ -215,12 +216,20 @@ test(
           const foreign = await p.newItem();
           await p.receive(foreign, [['2', '5']]);
           // CURRENCY-1: goods that are paid in dollars do not come into books in
-          // CAD, so there is none that a move could meet there.
-          await assert.rejects(
+          // CAD; books that held dollars before there was a home currency do.
+          const dollars = () =>
             m.receiveIn(RENTAL, foreign, [
               { quantity: '1', unitCost: '7', currency: 'USD' },
-            ]),
+            ]);
+          await assert.rejects(
+            dollars(),
             /This cannot be booked in USD: these books are kept in CAD/u,
+          );
+          await withoutHomeCurrency(w.pool, RENTAL);
+          await dollars();
+          await m.refused(
+            m.goods(SHOP, RENTAL, [{ item: foreign, quantity: '1' }]),
+            /in another currency than DEFAULT\. Nothing is converted/u,
           );
         });
 

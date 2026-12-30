@@ -26,6 +26,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
 const ITEM = 'northstar.app:entity.item';
@@ -564,6 +565,8 @@ test('goods bought in another currency than the part that stayed are refused in 
   const { rows } = await w.pool.query<{ id: string }>(
     `SELECT record_id::text AS id FROM ${w.table(w.ns + 'entity.party')}`,
   );
+  // Books that held dollars before there was a home currency still take them.
+  await withoutHomeCurrency(w.pool, COMPANY);
   const usd = await stockReceipts({ ...w, item: kept }, rows[0]!.id).receive(
     [{ quantity: '1', unitCost: '4', currency: 'USD' }],
     COMPANY,

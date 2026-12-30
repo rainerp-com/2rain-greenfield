@@ -5,7 +5,7 @@
     {
       "name": "entry-outside-the-plan",
       "claim": "In a transaction with a plan, an entry whose rows are not in it is refused. The mutant asks only the marker, so an entry of a series nobody locked is written.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0408_home_currency.sql",
       "original": "  IF NOT planned OR (planned IS NULL",
       "replacement": "  IF (planned IS NULL",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "second-entry-balance",
       "claim": "Each entry balances on its own, the second one too.",
-      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "file": "db/migrations/0408_home_currency.sql",
       "original": "RAISE EXCEPTION 'ledger.unbalanced",
       "replacement": "RAISE NOTICE 'ledger.unbalanced",
       "test": {
