@@ -672,9 +672,9 @@ const onNoForm = (change: unknown): boolean => {
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
-          (carries(one, 'within') ||
-            carries(one, 'rhythm') ||
-            carries(one, 'taxCode'))) ||
+          (carries(one, 'within') || carries(one, 'rhythm'))) ||
+        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+          carries(one, 'taxCode')) ||
         (one.kind === 'addDocumentTemplateRevision' &&
           [
             'retireCustomerLinks',
