@@ -107,7 +107,7 @@
     },
     {
       "name": "jg-closed-in-sign-in",
-      "file": "db/migrations/0407_bill_first.sql",
+      "file": "db/migrations/0414_bank_match_papers.sql",
       "claim": "The database, not only the worker, keeps amounts of a fill closed for a signed-in owner until their own review.",
       "original": "      ('declareLineFill','$.**.amounts'),\n",
       "replacement": "",

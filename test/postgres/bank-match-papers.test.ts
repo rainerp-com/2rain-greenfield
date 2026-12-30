@@ -333,7 +333,7 @@ test(
             const back = await undoOf('KESSLER ROWING LESS FEE');
             assert.match(
               back.asked,
-              /was made with it: it is taken off its papers/u,
+              /was made with it\. It is taken off MI-\d+, open again after that, and is made void today/u,
               back.asked.slice(-1500),
             );
             const undone = await yes(matchesAt, back.html);

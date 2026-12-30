@@ -511,7 +511,8 @@ export function bankMatching(options: {
       ids.length === 1 &&
       sum > 0n === amount > 0n &&
       size(sum) > size(amount) &&
-      (size(apart) > BigInt(mostOf(line)) || partly);
+      // What the company allows as a difference is one, also where this person books none.
+      (size(apart) > BigInt(line.most) || partly);
     return {
       entries: entries.map(({ entryId, lineNumber, left }) => ({
         entryId,
@@ -1116,14 +1117,19 @@ export function bankMatching(options: {
             );
             if (!rows[0]) return null;
             const uses = [];
-            for (const { use, unapply } of shape.opens) {
+            for (const { use, unapply, item } of shape.opens) {
               const type = storage.entity(use.entityId);
+              const paper = storage.entity(item.entityId);
               const { rows: live } = await client.query<{
                 id: string;
                 target: string;
+                number: string;
               }>(
-                `SELECT ${storage.id(type)}::text AS id, ${storage.relation(type, use.targetRelationId)}::text AS target FROM ${storage.table(type)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.relation(type, use.sourceRelationId)}=$3 AND ${storage.archived(type)} IS NULL
+                `SELECT u.${storage.id(type)}::text AS id, u.${storage.relation(type, use.targetRelationId)}::text AS target,
+                        coalesce(p.${columnOf(paper, item.numberFieldId)}::text, '') AS number
+                   FROM ${storage.table(type)} u JOIN ${storage.table(paper)} p ON p.tenant_id=u.tenant_id AND p.environment_id=u.environment_id
+                    AND p.${storage.id(paper)}=u.${storage.relation(type, use.targetRelationId)}
+                  WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.${storage.relation(type, use.sourceRelationId)}=$3 AND u.${storage.archived(type)} IS NULL
                   ORDER BY 1`,
                 [view.tenantId, view.environmentId, recordId],
               );
@@ -1203,7 +1209,8 @@ export function bankMatching(options: {
           sentences: [
             ...payments.map(
               ({ number, uses }) =>
-                `Payment ${number} was made with it: it is taken off ${uses.length ? 'its papers, which are open again,' : 'nothing, as it is on no paper any more,'} and made void today.`,
+                // As it stands now: somebody may have used it on other papers since.
+                `Payment ${number} was made with it. ${uses.length ? `It is taken off ${uses.flatMap(({ live }) => live.map((one) => one.number)).join(', ')}, open again after that, and` : 'It is on no paper any more, and'} is made void today.`,
             ),
             made.posted
               ? 'What was booked with it is turned back in the books.'

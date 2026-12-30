@@ -183,7 +183,7 @@
         {
           "file": "test/postgres/bank-match.test.ts",
           "name": "a payment is taken as made with the match only where this very transaction wrote it",
-          "expected": "bank\\\\.entryUnavailable"
+          "expected": "would make somebody else"
         }
       ]
     },
