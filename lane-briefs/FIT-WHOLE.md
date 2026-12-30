@@ -34,6 +34,9 @@ Write down what you did NOT take from the lanes and why. The smallest mechanism 
 7. A clock taken off while it runs leaves its person stuck (WORK; `0398_time_rules.sql` about 777).
 8. An approval without a named approver can never be answered by somebody alone (FLOW; `0300_approve_by_amount.sql` about 83).
 9. A thing that can be booked can never stop being bookable, and a running hand-over can not be brought in (BOOKING).
+10. In the ready-made set nobody reaches an invoice without buying and stock at cost first (SEEN: 99 clicks and 6 approvals; `packages/domain/src/starters/distribution.ts`: the invoice belongs to the step `sales-orders`, which takes `demandAndTakeWithCost`), and what comes out cannot be printed or sent from its page (SEEN, PAPER). A must be able to add "invoices" with a paper, alone.
+11. The ordinary stock correction is refused without a text that no box marks as required, in words nobody can read (SEEN; `inventory-posting-service.ts` about 6764), and "From location" with 8 shows +8 (SEEN; NOT CHECKED further).
+12. Archived test records of our own release check stand among "Show archived" and in "Stock by item" (SEEN: 91 contacts, 143 rows; written by `release-verification-service.ts`). Find out whether a real customer meets them, and what keeps them out of every list, count and total for good.
 Read all reports for more of the same kind and add them. For each: check it in the code yourself, say whether an open branch already cures it (name it), what cures it, and what could go wrong with money, stock, bookings or rights. Where one general cure closes several, say so.
 
 **E. The order of building.** Packets a builder lane can take, each with: what a company notices, the leaks and doors it closes (by lane and number), the files it touches, what it must wait for (packets and open branches), the risk, its test on a made-up company, small or large. Put side by side what does not touch the same files. Every leak of every lane stands in exactly one packet or under "left, because". One test for ALL parts comes early: a company with the core alone, and nothing of any part anywhere, so that new work cannot bring the clutter back.
@@ -41,6 +44,7 @@ Read all reports for more of the same kind and add them. For each: check it in t
 **F. The questions for the owner.** The lanes ask about 60. Many are one question. Decide yourself what follows from a rule that stands or is a plain matter of building, and list those decisions, one line each. What is left (a decision of theirs that would change, access, money, tax): at most EIGHT, in plain words, each with an example and your recommendation, in the order in which the building needs them. Mark which wait for an accountant.
 
 ## 3. Where the lanes disagree
+A start, found by comparing them with a script: of 163 places the design lanes call "always there" in a menu, field, column, button or page, 131 were seen on the real screen; look at the other 32. OWED says a person can invoice and be paid today without books: true, but only behind door 10. The rights in the role form are 124 (PEOPLE) or 125 (SEEN) in an empty company, 235 with the ready-made set.
 Look for it and settle it, with the reason: the same place counted twice, two owners for one part, one lane's core that is another's part, "is on from the start" against "a company adds it", different cures for one door. A table of these stands in the design.
 
 ## 4. What you hand in, on branch `claude/fit-whole`
