@@ -8,7 +8,6 @@
  * to who asked it, and each value to who may read all it was worked out from.
  */
 import { TRAIL_ACTS_SOURCE } from './ai-trail-names.js';
-import { listsOf } from './books-sources.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
@@ -67,8 +66,23 @@ export function trailSources(
   const types = rows(definition, 'entities').flatMap((entity) => {
     const typeId = String(entity.entityId);
     if (!active(entity)) return [];
-    const [list] = listsOf(definition, [typeId]);
-    const queryId = list ?? recordGetOf(definition, typeId)?.queryId;
+    // Where it has several lists, the one that goes with its read of one record.
+    const own = recordGetOf(definition, typeId);
+    const lists = rows(definition, 'queries').filter(
+      (one) =>
+        active(one) &&
+        one.queryType === 'list' &&
+        one.readModel === undefined &&
+        target(one.sourceEntity) === typeId,
+    );
+    const queryId = (
+      lists.find(
+        ({ queryId }) =>
+          String(queryId) === String(own?.queryId).replace(/_get$/u, '_list'),
+      ) ??
+      lists[0] ??
+      own
+    )?.queryId;
     return queryId
       ? [{ typeId, label: String(entity.label), queryId: String(queryId) }]
       : [];

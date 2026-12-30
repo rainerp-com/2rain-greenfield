@@ -454,7 +454,8 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     const head: EngineRow = {
       [T.when]: part.at,
       [T.who]: nameOf(row),
-      [T.what]: didWhat(view, row),
+      // An act that is not told leaves its place empty: never another word.
+      [T.what]: row.kind === 'act' ? didWhat(view, row) : null,
       [T.record]: recordOf(row),
     };
     if (part.erased || !isBag(part.body) || !isBag(part.body.said)) {
@@ -470,7 +471,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
       const days = daysOf(answer);
       const from: EngineRow = {
         ...head,
-        [T.from]: may ? answer.reads : NOT_SHOWN,
+        [T.from]: may ? answer.reads : null,
         [T.time]:
           may && days.through
             ? days.from
@@ -521,8 +522,8 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
         rowId: rowIdOf(part, n),
         values: {
           ...head,
-          [T.from]: state ? typeLabel(view, state.typeId) : 'Records',
-          [T.figure]: state ? `Version ${state.revision}` : 'A record',
+          [T.from]: state && fields ? typeLabel(view, state.typeId) : null,
+          [T.figure]: state && fields ? `Version ${state.revision}` : null,
           [T.then]: fields
             ? recordWords(view, values, (id) => told(id) || fields.has(id))
             : NOT_SHOWN,
@@ -535,6 +536,10 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     : new Map<string, EngineRow>();
   return {
     kind: 'rows',
+    // What is kept back is said of the whole list too, beside its own row.
+    ...(lines.some(({ values }) => values[T.then] === NOT_SHOWN) && {
+      partly: true as const,
+    }),
     rows: lines.map(({ rowId, values }) => ({
       rowId,
       values: { ...values, ...late.get(rowId) },

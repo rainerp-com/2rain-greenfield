@@ -3,7 +3,7 @@
 Status: BUILDING
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at 437b508dd0, on BOOKS-ASK-1. The design read and its five musts are on `claude/review-BOOKS-ASK-1-design`; each is built.
+Base: packet/AI-JOIN-1 at d9fea245bf, on BOOKS-ASK-1. The design read and its five musts are on `claude/review-BOOKS-ASK-1-design`; each is built.
 
 **A company adds this by** placing "What the assistant did and answered" or "What the assistant read, then and now" in Customize: a list, or a part of any record's page. **It sees then** each act and answer with its proof, and one press that takes an act back where its step can be. **Without it** there is no list, part or button; the proof is kept all the same.
 
@@ -47,10 +47,17 @@ Base: packet/AI-JOIN-1 at 437b508dd0, on BOOKS-ASK-1. The design read and its fi
 - Controls: `bp1-figure-for-all`, `bp1-any-record`, `bp1-any-value`, `bp1-answer-for-all`, `bp1-other-company`, `bp1-act-without`, `bp1-changed-after`.
 
 ## What ran
-RUNS
+On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service was called.
+- `books-proof`, `books-proof-back`, `books-proof-own`, `books-gaps-money`, `books-ask-rights` green; all seven controls red as declared, one kill each.
+- Neighbours green: `bulk-jobs`, `person-ask`, `ai-five-together`, `agent-limits-amount`, `agent-run-store`, `ai-employee`, `trust-substrate`, `source-rights-everywhere`, `role-choices-source-report`, `open-documents`, `ai-limits-button`, `source-list-clicks`; without a database the lists that ask for every new step, table, source or offer, and the drafter; the architecture tests, less those of GitHub and Docker; `regen-shared --check`; `check-expected-red`; the schema snapshot.
+- Pins taken again for the new offers in Customize: `company-rule-pins.json` (`targets`, `prompt`); the drafter keeps its size.
+- Types: none from this piece; the one of the base stands on the page of BOOKS-ASK-1.
+- Not run: the full run, which is GitHub's, and the matrix tests that need Docker.
 
 ## Found in the base, not changed here
 - **"Turn back" on a journal is refused at its yes where journals carry a job or shop mark** (`journal-turn-back.ts`: `issueConfirmationGrant` wants a review of the gateway for those). Not a figure is wrong; the press fails. The trail's button meets the same there.
+- `standing-authority`: `person_works_in` of migration 0410 (ASK-PERSON-1) has no test with a robot yet.
+- `agent-run-worker`, "Undo, after a restart too", is red on the base alone as well: the party was named anew by an earlier case, and the lookup by its old name finds nothing.
 - `bulk-agent`, "a status with money", is red between midnight UTC and midnight in the company's zone: it dates its bills by UTC, and the books refuse tomorrow.
 
 ## Decisions, one line each

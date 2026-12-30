@@ -10,7 +10,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { TRAIL_READS_SOURCE } from '../../packages/canonical-model/src/ai-trail-source.js';
+import {
+  TRAIL,
+  TRAIL_READS_SOURCE,
+} from '../../packages/canonical-model/src/ai-trail-source.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { KETTLE, KETTLES, kettle } from '../helpers/books-ask-design.js';
@@ -24,6 +27,7 @@ import {
   type Told,
   withTrail,
 } from '../helpers/books-proof-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -299,6 +303,34 @@ test(
             'another company was told of it',
           );
         });
+        await t.test(
+          'each right away in turn: less, never another',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: app.runtime.queryGateway as never,
+              run: (work) => as('manager', work),
+              company,
+              // Judged one by one: a value that is kept back leaves its place empty.
+              emptied: [
+                TRAIL.what,
+                TRAIL.record,
+                TRAIL.title,
+                TRAIL.from,
+                TRAIL.time,
+                TRAIL.row,
+                TRAIL.figure,
+                TRAIL.now,
+                TRAIL.change,
+              ],
+              instead: { [TRAIL.then]: 'Not shown to you' },
+            });
+            assert.deepEqual([...asked].sort(), [
+              'northstar.aitrail:source.acts',
+              'northstar.aitrail:source.reads',
+            ]);
+          },
+        );
         await app.close();
       },
       false,

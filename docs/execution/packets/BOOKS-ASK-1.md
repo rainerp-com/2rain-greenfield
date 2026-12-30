@@ -3,7 +3,7 @@
 Status: CODE FINAL
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
+Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f and d9fea245bf. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
 
 **A company adds this by** adding a report, or a list or part over what an engine lists, in Customize. **It sees then** answers of its assistant with figures and the way down to the entries. **Without it** the assistant has nothing about that source: not its name, not its columns. Taken off, it is gone from the assistant too.
 
@@ -50,7 +50,7 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - Before the merge, on the same code of this piece: the four controls red as declared; `source-report-sql`, `-clicks`, `-stock`, `source-rights-everywhere`, `books-gaps-money`, `when-paid-real`, `person-ask`, `agent-limits-amount`, `role-choices-source-report`, `monthly-books-clicks`, the governed read of a Today card and `notice-to-a-person` green.
 - The control `br1-void-counts-as-in` now points at migration 0412, where the function is live; red as declared.
 - Types: none from this piece. One is in the base: `test/helpers/compiled-by-tsx.ts` line 21, `import.meta` (TS1470). It came with main b4d5630f7b; this lane did not touch it.
-- `agent-run-worker` is red on the merged tree, and red in the same places on the base alone (e9552dd16f, this lane not in it): the first is "no limit: an order is made at once, and said". Before the merge it was 25 of 25 here. It belongs to AI-JOIN-1.
+- `agent-run-worker` was red on the base alone at e9552dd16f; the page of BOOKS-PROOF-1 says what is left of that on the newer base.
 - Not run: four tests of the matrix script that need Docker, and the full run, which is GitHub's.
 
 ## Decisions, one line each
