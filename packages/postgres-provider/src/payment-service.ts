@@ -77,7 +77,8 @@ export interface PaymentServiceDeclaration {
     readonly kind: Place;
     /** Its words for what happened. Any other word is `other`. */
     readonly kinds: Readonly<Record<string, 'paid' | 'cameBack' | 'payout'>>;
-    /** Whether the reference it names is that of the page or of the payment. */
+    /** Whether the reference it names is that of the page or of the payment. Of the payment:
+     * then `payment.page` has to be there (`paymentServices` refuses it otherwise). */
     readonly about: 'page' | 'payment';
     readonly reference: Place;
     readonly account: Place;

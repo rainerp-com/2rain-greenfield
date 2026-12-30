@@ -52,7 +52,25 @@ const PAYOUT_COLUMNS = {
   stands: PAYOUT.stands,
   why: PAYOUT.why,
   service: PAYOUT.service,
+  way: PAYOUT.way,
 } as const;
+/** An amount as a person reads it, with its currency. */
+const said = (amount: string) =>
+  `to_char(trunc(abs(${amount})), 'FM999,999,999,990') || coalesce(substring(${amount}::text from '[.][0-9]+$'), '') || ' ' || p.currency`;
+/**
+ * What becomes of a payout that this program never brings to the bank: a person books it with a
+ * journal entry, and matches that with the line of the bank. `stuck` is what its payments stand
+ * with in the money that waits for the bank; that entry takes it off to the cent.
+ */
+const WAY = `CASE WHEN p.stuck IS NULL THEN NULL
+  WHEN p.why = 'before' THEN 'Book what arrived, ' || ${said('p.net')} || ', with a journal entry, and match it with the line of the bank.'
+    || CASE WHEN p.stuck <> 0 THEN ' Payments booked in this company are in it with ' || ${said('p.stuck')} || ': take that off the money that waits for the bank in the same entry.' ELSE '' END
+  WHEN p.why = 'account' THEN 'Ask whoever made the connection. If it is money of this company, book it with a journal entry and match that with the line of the bank.'
+  ELSE 'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, '
+    || CASE WHEN p.net < 0 THEN ${said('p.net')} || ' off the bank account' ELSE ${said('p.net')} || ' to the bank account' END
+    || CASE WHEN p.stuck <> 0 THEN ' and ' || ${said('p.stuck')} || CASE WHEN p.stuck < 0 THEN ' back to' ELSE ' off' END || ' the money that waits for the bank' ELSE '' END
+    || CASE WHEN p.stuck <> p.net THEN ', the ' || ${said('(p.stuck - p.net)')} || ' between them to where it belongs: what the service kept is a cost, what it holds back is still yours' ELSE '' END
+    || '. Then match the entry with the line of the bank.' END`;
 const SHOWN =
   'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service, p.paid_out_at, p.went_back';
 
@@ -75,7 +93,7 @@ registerEngineSourceReader({
         ? {
             kind: 'statement',
             text: `SELECT p.row_id, ${Object.keys(PAYOUT_COLUMNS)
-              .map((name) => `p.${name}`)
+              .map((name) => (name === 'way' ? `${WAY} AS way` : `p.${name}`))
               .join(', ')}
               FROM north_star_internal.pay_source_payouts($1, $2, $3, false) p
              WHERE ($4::text[] IS NULL OR p.row_id = ANY($4::text[]))`,

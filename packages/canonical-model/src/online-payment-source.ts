@@ -29,6 +29,7 @@ import {
   PAYOUT_STANDS,
   PAYOUT_WHY,
   PAYOUTS_SOURCE,
+  paidOnlineFields,
   paidOnlineTypes,
 } from './online-payment-types.js';
 
@@ -122,7 +123,12 @@ registerEngineSourceProvider({
         ],
         standsFor: { columnId: PAY.record },
         parts: [
-          ...typeParts(P, types),
+          ...typeParts(P, types, ({ entityId }) => ({
+            fieldIds: paidOnlineFields(
+              designRows(revision, 'openItems'),
+              entityId,
+            ),
+          })),
           // Money nobody here asked for: it is of no paper yet.
           {
             partId: `${P}:part.unknown`,
@@ -180,11 +186,13 @@ registerEngineSourceProvider({
             empty: true,
           },
           text(PAYOUT.service, 'Account there'),
+          text(PAYOUT.way, 'What to do'),
         ],
         parts: [
           {
             partId: PAYOUTS_PART,
             label: 'Payouts',
+            // Its rows name a payout, its account and its sums, and no paper.
             rests: { queryIds: [types[0]!.queryId], fieldIds: [] },
           },
         ],
@@ -209,6 +217,7 @@ registerEngineSourceProvider({
                   PAYOUT.charges,
                   PAYOUT.stands,
                   PAYOUT.why,
+                  PAYOUT.way,
                 ],
               },
             ],
@@ -224,7 +233,13 @@ registerEngineSourceProvider({
     ).flatMap(({ entityId, queryId }) => {
       const common = {
         ofTypeId: entityId,
-        rests: { queryIds: [queryId], fieldIds: [] },
+        rests: {
+          queryIds: [queryId],
+          fieldIds: paidOnlineFields(
+            designRows(revision, 'openItems'),
+            entityId,
+          ),
+        },
         known: 'every' as const,
         speaksOf: 'now' as const,
         limits: { rows: LIMIT },

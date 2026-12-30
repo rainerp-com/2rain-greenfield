@@ -25,6 +25,12 @@ export const paymentServices = (
   );
   if (services.size !== declared.length)
     throw new Error('Two services have one connector ID');
+  // Else a payment on a page of ours stands for up to a day as one nobody asked for.
+  for (const { transport, message, payment } of declared)
+    if (message.about === 'payment' && !payment.page)
+      throw new Error(
+        `${transport.connectorId} tells of payments and never says on which page: a message has to be about the page, or a payment has to name it`,
+      );
   return services;
 };
 /** The services this program knows. None ships. */

@@ -202,12 +202,24 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     {
       company = COMPANY as string,
       currencies = ['CAD'],
-    }: { company?: string; currencies?: readonly string[] } = {},
+      account,
+    }: {
+      company?: string;
+      currencies?: readonly string[];
+      /** The account of an earlier connection, as somebody types it; else a new one. */
+      account?: string;
+    } = {},
   ): Promise<Connected> => {
-    there.account = `acct-${randomUUID().slice(0, 8)}`;
+    if (account === undefined)
+      there.account = `acct-${randomUUID().slice(0, 8)}`;
     const [made] = await asPerson<{ id: string }>(
       'SELECT platform.pay_connection_add($1,$2,1,$3,$4) AS id',
-      [company, there.service.transport.connectorId, there.account, currencies],
+      [
+        company,
+        there.service.transport.connectorId,
+        account ?? there.account,
+        currencies,
+      ],
     );
     const id = made!.id;
     await keyFor(id, company, CALLING_SLOT, randomBytes(24).toString('hex'));
@@ -231,6 +243,65 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     return { id, company, there };
   };
 
+  /** The owner ends it; `knowingly`: with money still out. */
+  const end = async (of: Connected, knowingly = false) => {
+    const [now] = await w.asOwner<{ revision: string }>(
+      'SELECT revision::text FROM platform.connections WHERE connection_id=$1',
+      [of.id],
+    );
+    return (
+      await asPerson<{ said: string }>(
+        'SELECT platform.pay_connection_end($1,$2,$3,$4) AS said',
+        [of.company, of.id, now!.revision, knowingly],
+      )
+    )[0]!.said;
+  };
+  /** A robot of this company with every right to payments and the bank; it stands for no person. */
+  const robot = async (company: string = COMPANY) => {
+    const id = randomUUID();
+    const client = await w.pool.connect();
+    try {
+      await client.query("SET session_replication_role = 'replica'");
+      await client.query(
+        'INSERT INTO platform.standing_robots(tenant_id,environment_id,company_id,principal_id,schedule_id,created_by) VALUES ($1,$2,$3,$4,gen_random_uuid(),gen_random_uuid())',
+        [scope.tenantId, scope.environmentId, company, id],
+      );
+      // Every role the manager has. No page gives a robot one of them: this is a robot gone wrong.
+      await client.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) SELECT tenant_id,environment_id,gen_random_uuid(),$2,role_id,legal_entity_id FROM platform.current_policy_memberships WHERE principal_id=$1 AND revoked_at IS NULL',
+        [await principalOf('manager'), id],
+      );
+    } finally {
+      await client.query("SET session_replication_role = 'origin'");
+      client.release();
+    }
+    const actor = `robot-${id}`;
+    principals.set(actor, id);
+    return actor;
+  };
+
+  /** One question or answer of the worker's own, without a service. */
+  const asWorker = async <T>(
+    sql: string,
+    values: readonly unknown[] = [],
+  ): Promise<T> => {
+    const client = await worker.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        [scope.tenantId, scope.environmentId],
+      );
+      const { rows } = await client.query<{ told: T }>(sql, [...values]);
+      await client.query('COMMIT');
+      return rows[0]!.told;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
   /** Everything the worker has to ask now, at this service. */
   const work = async (there: StandInService): Promise<string[]> => {
     const said: string[] = [];
@@ -271,11 +342,15 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       client.release();
     }
   };
+  /** What is counted after an answer went out. */
+  const counting: Promise<void>[] = [];
+  const counted = () => Promise.all(counting.splice(0));
   const hear = (now?: () => number) =>
     paymentListener({
       pool: listener,
       services: DECLARED,
       keyring: signingRing,
+      after: (one) => counting.push(one),
       ...(now && { now }),
     });
   const tell = (to: Connected, message: StandInMessage) =>
@@ -427,6 +502,10 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     named,
     mayConnect,
     connect,
+    end,
+    robot,
+    asWorker,
+    counted,
     keyFor,
     work,
     wait,
@@ -440,6 +519,7 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     logins: { runtime, worker, listener },
     rings: { callingRing, signingRing },
     close: async () => {
+      await counted();
       await Promise.all([runtime.end(), worker.end(), listener.end()]);
     },
   };

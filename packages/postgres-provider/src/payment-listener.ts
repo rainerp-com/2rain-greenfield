@@ -45,8 +45,16 @@ export function paymentListener(options: {
   /** The sealing keys of signing keys, and of nothing else. */
   readonly keyring: SecretKeyring;
   readonly now?: () => number;
+  /** Given what is still being counted after the answer; who closes the pool waits for it. */
+  readonly after?: (work: Promise<void>) => void;
 }) {
-  const { pool, services, keyring, now = Date.now } = options;
+  const {
+    pool,
+    services,
+    keyring,
+    now = Date.now,
+    after = () => undefined,
+  } = options;
   /** The same work for an address that is not there. */
   const nobody: PaymentServiceDeclaration | undefined = [
     ...services.values(),
@@ -79,6 +87,16 @@ export function paymentListener(options: {
       connectionId: address,
       slot: SIGNING_SLOT,
     };
+    /** The answer is out before anything is written, as for an address that is not there. */
+    const falsely = (): Heard => {
+      after(
+        pool.query('SELECT platform.pay_message_refused($1)', [address]).then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return 'refused';
+    };
     const signed = await new SecretResolver(
       { status: 'ready', keyring },
       {
@@ -93,15 +111,17 @@ export function paymentListener(options: {
         latestVersion: () => Promise.resolve(key.version),
         write: () => Promise.reject(new Error('pay.unavailable')),
       },
-    ).use(slot, 'webhook-signing', (value) =>
-      Promise.resolve(
-        messageIsSigned(service, value.reveal(), headers, body, now()),
-      ),
-    );
-    const falsely = async (): Promise<Heard> => {
-      await pool.query('SELECT platform.pay_message_refused($1)', [address]);
-      return 'refused';
-    };
+    )
+      .use(slot, 'webhook-signing', (value) =>
+        Promise.resolve(
+          messageIsSigned(service, value.reveal(), headers, body, now()),
+        ),
+      )
+      .catch(() => {
+        // A key that cannot be opened: from outside it is an address that is not there.
+        messageIsSigned(service, 'nobody', headers, body, now());
+        return false;
+      });
     if (!signed) return falsely();
     let message;
     try {

@@ -477,22 +477,22 @@ test(
             try {
               await client.query("SET session_replication_role = 'replica'");
               await client.query(
-                `WITH l AS (INSERT INTO platform.pay_links (tenant_id,environment_id,company_id,connection_id,entity_id,record_id,party_id,paper,currency,amount,
+                `WITH l AS (INSERT INTO platform.pay_links (tenant_id,environment_id,company_id,connection_id,at_service,entity_id,record_id,party_id,paper,currency,amount,
                    open_until,client_key,asked_by,state,settled_at,next_at)
-                 SELECT k.tenant_id,k.environment_id,k.company_id,k.connection_id,k.entity_id,k.record_id,k.party_id,k.paper,k.currency,100+n,
+                 SELECT k.tenant_id,k.environment_id,k.company_id,k.connection_id,k.at_service,k.entity_id,k.record_id,k.party_id,k.paper,k.currency,100+n,
                    k.open_until,gen_random_uuid(),k.asked_by,'paid',now(),NULL
                    FROM (SELECT * FROM platform.pay_links WHERE record_id=$1 LIMIT 1) k, generate_series(1,10000) n RETURNING *)
-               INSERT INTO platform.pay_payments (tenant_id,environment_id,company_id,connection_id,link_id,about,reference,state,confirmed_at,amount,currency,paid_at,trial,next_at)
-                 SELECT l.tenant_id,l.environment_id,l.company_id,l.connection_id,l.link_id,'payment',l.link_id::text,'confirmed',now(),l.amount,l.currency,now(),false,NULL FROM l`,
+               INSERT INTO platform.pay_payments (tenant_id,environment_id,company_id,connection_id,at_service,link_id,about,reference,state,confirmed_at,amount,currency,paid_at,trial,next_at)
+                 SELECT l.tenant_id,l.environment_id,l.company_id,l.connection_id,l.at_service,l.link_id,'payment',l.link_id::text,'confirmed',now(),l.amount,l.currency,now(),false,NULL FROM l`,
                 [paper],
               );
               // All of them paid out, a hundred at a time.
               await client.query(
                 `WITH y AS (SELECT p.*, 1 + (row_number() OVER (ORDER BY p.payment_id) - 1) / 100 AS g FROM platform.pay_payments p WHERE p.reference = p.link_id::text),
-                 o AS (INSERT INTO platform.pay_payouts (tenant_id,environment_id,company_id,connection_id,reference,state,net,currency,sent_at,trial,digest,next_at)
-                   SELECT y.tenant_id,y.environment_id,y.company_id,y.connection_id,'many-'||y.g,'sent',sum(y.amount),'CAD',now(),false,'x',NULL FROM y GROUP BY 1,2,3,4,y.g RETURNING *)
-                 INSERT INTO platform.pay_payout_parts (tenant_id,environment_id,company_id,payout_id,part,connection_id,kind,reference,gross,fee)
-                   SELECT o.tenant_id,o.environment_id,o.company_id,o.payout_id,row_number() OVER (PARTITION BY y.g),o.connection_id,'payment',y.reference,y.amount,0
+                 o AS (INSERT INTO platform.pay_payouts (tenant_id,environment_id,company_id,connection_id,at_service,reference,state,net,currency,sent_at,trial,digest,next_at)
+                   SELECT y.tenant_id,y.environment_id,y.company_id,y.connection_id,y.at_service,'many-'||y.g,'sent',sum(y.amount),'CAD',now(),false,'x',NULL FROM y GROUP BY 1,2,3,4,5,y.g RETURNING *)
+                 INSERT INTO platform.pay_payout_parts (tenant_id,environment_id,company_id,payout_id,part,connection_id,at_service,kind,reference,gross,fee)
+                   SELECT o.tenant_id,o.environment_id,o.company_id,o.payout_id,row_number() OVER (PARTITION BY y.g),o.connection_id,o.at_service,'payment',y.reference,y.amount,0
                      FROM y JOIN o ON o.reference = 'many-'||y.g`,
               );
             } finally {

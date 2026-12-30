@@ -320,6 +320,7 @@ test(
             'refused',
           );
           assert.equal(await say(at.there.tell(invented), 'x'), 'refused');
+          await w.counted();
           const [knocks] = await w.asOwner<{
             refused: string;
             at_other: string;

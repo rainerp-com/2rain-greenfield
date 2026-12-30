@@ -49,6 +49,13 @@ export const mooringPayment = (
     prefix: 'MP',
     ...(goesTo && { goesTo }),
   });
+/** Beside one that waits to be banked: a payment that goes straight into a bank account. */
+export const mooringTransfer = (chain: readonly Json[]) =>
+  settled(chain, 'Mooring transfer', {
+    applicationLabel: 'Transfer use',
+    prefix: 'MT',
+    goesTo: 'bank',
+  });
 /** What was billed and is taken back: less income. */
 export const takenBack = (chain: readonly Json[]) =>
   settled(chain, 'Berth credit', {

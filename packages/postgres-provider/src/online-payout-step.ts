@@ -66,7 +66,9 @@ const SAID: Readonly<Record<string, string>> = {
   'pay.payoutOnlyCosts':
     'It holds no payment, only what the service charged. There is nothing to bring: post its line of the bank as a cost.',
   'pay.payoutDiffers':
-    'What the service says of this payout and what stands in the books do not agree. Its row says why.',
+    'What the service says of this payout and what stands in the books do not agree. Its row says why, and what to do.',
+  'pay.payoutBefore':
+    'It holds money from before this company connected the account, so it is not brought here. Its row says what to do.',
 };
 const NAMED = /\b(pay\.[A-Za-z]+)\b/u;
 function refusalOf(error: unknown): StepRefused | null {
@@ -190,7 +192,13 @@ export function onlinePayoutEngine(options: {
           { label: 'Sent on', value: payout.sentOn },
           { label: 'Payments and returns in it', value: String(payout.parts) },
           { label: 'They come to', value: money(total) },
-          { label: 'The service kept', value: money(kept) },
+          {
+            label:
+              kept < 0n
+                ? 'The service gave back of its fees'
+                : 'The service kept',
+            value: money(kept < 0n ? -kept : kept),
+          },
           { label: 'Arrives at the bank', value: money(net) },
         ],
       };
@@ -220,6 +228,10 @@ export function onlinePayoutEngine(options: {
         company,
       );
       if (revision === undefined) return refused('notFound');
+      const whatOfIt =
+        kept > 0n
+          ? `The ${money(kept)} that the service kept`
+          : `The ${money(-kept)} that the service gave back of its fees`;
       const late = Math.round(
         (Date.parse(payout.day) - Date.parse(payout.sentOn)) / DAY,
       );
@@ -238,9 +250,11 @@ export function onlinePayoutEngine(options: {
               ...(kept === 0n
                 ? []
                 : [
-                    account.keptOn
-                      ? `The ${money(kept)} that the service kept is booked on ${account.keptOn} when you match the line of the bank, not now.`
-                      : `The service kept ${money(kept)}. Your company has not said on which account such a difference is booked for ${account.label}: say it in Customize, or the line of the bank cannot be matched.`,
+                    total === 0n
+                      ? `${whatOfIt} is not booked by this, for there is no entry to match: post its line of the bank as a cost.`
+                      : account.keptOn
+                        ? `${whatOfIt} is booked on ${account.keptOn} when you match the line of the bank, not now.`
+                        : `${whatOfIt} is booked nowhere yet: your company has not said on which account such a difference is booked for ${account.label}. Say it in Customize, or the line of the bank cannot be matched.`,
                   ]),
               ...(late > account.after
                 ? [

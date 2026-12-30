@@ -826,8 +826,8 @@ export function bankMatching(options: {
 
   /** What an answer stands for, in the words of the form and of the list. */
   const wordsOf = (line: Line, whose: Answered['whose']) => {
-    const paperWords = ({ party, number }: OpenPaper) =>
-      `${[party, number].filter(Boolean).join(', ')}, not paid yet`;
+    const paperWords = ({ party, number, came }: OpenPaper) =>
+      `${[party, number].filter(Boolean).join(', ')}, ${came ? `${came} ${line.currency} came for it online and waits to be booked` : 'not paid yet'}`;
     return {
       entryWords: (one: Line['entries'][number]) => {
         const paper = whose.get(entryKey(one));
@@ -955,6 +955,8 @@ export function bankMatching(options: {
       // The text itself says that it is another one.
       found.unsure?.why !== 'namesAnother' &&
       found.unsure?.why !== 'longerName' &&
+      // It was paid online, and that money comes with a payout.
+      found.unsure?.why !== 'cameOnline' &&
       (found.unsure?.why !== 'several' || (named(best) && !others.some(named)));
     const waits = waitsFor(
       found,
@@ -969,6 +971,10 @@ export function bankMatching(options: {
       );
     });
     const payout = !likely && payouts.length === 1 ? payouts[0]! : null;
+    const keptWords = (units: bigint) =>
+      units < 0n
+        ? `and it gave back ${money(-units)} of its fees`
+        : `of which it kept ${money(units)}`;
     // Of several ticked lines nobody looks at each: only what is sure.
     if (together && found.sure !== 'exact')
       return refused(
@@ -1009,7 +1015,7 @@ export function bankMatching(options: {
       hints: [
         ...(payout
           ? [
-              `Entry ${String(payout.number)} is payout ${kept.get(payout.entryId)!.reference} of a payment service: ${money(payout.left)}, of which it kept ${money(kept.get(payout.entryId)!.kept)}.`,
+              `Entry ${String(payout.number)} is payout ${kept.get(payout.entryId)!.reference} of a payment service: ${money(payout.left)}, ${keptWords(kept.get(payout.entryId)!.kept)}.`,
             ]
           : waits
             ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
@@ -1152,7 +1158,9 @@ export function bankMatching(options: {
               : [
                   ...(chosen.payout
                     ? [
-                        `${money(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`,
+                        chosen.payout.kept > 0n
+                          ? `${money(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`
+                          : `${money(size(apart))} is what the payment service gave back of its fees in payout ${chosen.payout.reference}, as it says itself. It is booked whole, as less cost: ask your accountant whether tax is in it.`,
                       ]
                     : []),
                   `The difference of ${money(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
