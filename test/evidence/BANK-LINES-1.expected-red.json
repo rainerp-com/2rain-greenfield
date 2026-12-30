@@ -48,6 +48,11 @@
       "kills": [
         {
           "file": "test/postgres/bank-lines.test.ts",
+          "name": "a file of an account that owes comes with both balances, or with the word that it prints none",
+          "expected": "bank\\.statementDoesNotAddUp"
+        },
+        {
+          "file": "test/postgres/bank-lines.test.ts",
           "name": "the balances of a file have to agree with its lines, also with those that stand",
           "expected": "bank.statementDoesNotAddUp"
         }
