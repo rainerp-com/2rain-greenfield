@@ -293,6 +293,7 @@ import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
+import { readyBeforeSentences } from './change-kinds/declare-ready-before.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
@@ -1302,6 +1303,10 @@ export function renderReleaseDiff(input: {
     // COPY-RECORD-1: what a copy takes along.
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // CLOSE-LIST-1: which steps wait until a list is empty.
+  lines.push(
+    ...readyBeforeSentences(from as unknown as Json, to as unknown as Json),
   );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(

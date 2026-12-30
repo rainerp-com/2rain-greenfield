@@ -1,4 +1,4 @@
-// postgres-suite: postgres-807 (estimate 170 s)
+// postgres-suite: postgres-880 (estimate 170 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL: presses that write more than one record. A list
  * of steps is judged as a whole; an action is asked again after its own steps;

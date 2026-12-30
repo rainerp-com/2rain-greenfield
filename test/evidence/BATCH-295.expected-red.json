@@ -18,6 +18,23 @@
           "expected": "off.status === 'refused'"
         }
       ]
+    },
+    {
+      "name": "b295-button-waits-before-its-yes",
+      "claim": "An act of the books behind a button shows what is still open, and has no yes until each list is empty or gone past with a reason.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "    if (seen.waits && holding.length)\n",
+      "replacement": "    if (seen.waits && holding.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/ready-before-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-clicks.test.ts",
+          "name": "closing the month, with a reason",
+          "expected": "Count the bricks"
+        }
+      ]
     }
   ]
 }

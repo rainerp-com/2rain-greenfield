@@ -221,7 +221,7 @@ test(
           },
         );
       },
-      design,
+      { authored: design },
     );
   },
 );

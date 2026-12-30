@@ -46,6 +46,7 @@
   "declareFileImport",
   "declareRecordCodes",
   "declareRecordCopy",
+  "declareReadyBefore",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",

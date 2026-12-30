@@ -2705,6 +2705,17 @@ part(
   { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
 );
 part(
+  'step.readyBefore',
+  'The books are not closed while an order is open',
+  'declareReadyBefore',
+  {
+    kind: 'declareReadyBefore',
+    step: 'northstar.app:operation.bookkeeping_books_close',
+    list: listOf(ORDER),
+    past: 'yes',
+  },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',

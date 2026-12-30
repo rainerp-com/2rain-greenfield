@@ -561,7 +561,7 @@ test(
           await browser.close();
         }
       },
-      jobsDesign(),
+      { authored: jobsDesign() },
     );
   },
 );

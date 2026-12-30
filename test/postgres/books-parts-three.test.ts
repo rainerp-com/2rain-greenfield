@@ -97,7 +97,7 @@ const company = (
   name: string,
   design: Design,
   work: (w: MonthlyBooksWorld) => Promise<void>,
-) => withMonthlyBooks(name, [], work, design);
+) => withMonthlyBooks(name, [], work, { authored: design });
 
 test('a company with the bank alone', { timeout: 300_000 }, () =>
   company(

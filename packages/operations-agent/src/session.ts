@@ -1,3 +1,8 @@
+import {
+  READY_SENTENCES,
+  standingWords,
+} from '../../canonical-model/src/ready-before.js';
+import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -230,6 +235,7 @@ export type AgentRuntime = Pick<
       | 'ownMoney'
       | 'bulkJobs'
       | 'fileImport'
+      | 'readyBefore'
     >
   >;
 
@@ -3142,6 +3148,8 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
+    /** What the step is given beside its record: the day it is about. */
+    given?: unknown,
   ): Promise<readonly string[]> {
     const { operationGateway } = this.#options.runtime;
     const { companyId } = this.#options;
@@ -3165,7 +3173,35 @@ export class OperationsAgentSession {
       view.projections.operation.payload,
       operation.operationId,
     );
+    // CLOSE-LIST-1: what it waits for, in the words the press itself uses. A
+    // reason to go past it is a person's own, given on the page of the record.
+    const ready = await this.#options.runtime.readyBefore?.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company: companyId,
+      input: { arguments: given },
+    });
+    const open = (ready?.checks ?? []).flatMap(
+      ({ label, standing, mayPass }) =>
+        standing.state === 'empty'
+          ? []
+          : [{ said: standingWords(label, standing), mayPass }],
+    );
+    const waits =
+      open.length > 0
+        ? READY_SENTENCES.before(
+            ready!.label,
+            open.map(({ said }) => said),
+          )
+        : null;
     return [
+      ...(waits
+        ? [
+            open.every(({ mayPass }) => mayPass)
+              ? `${waits} ${READY_SENTENCES.passOnPage}`
+              : waits,
+          ]
+        : []),
       ...(stop ? [stop] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
@@ -3473,12 +3509,21 @@ export class OperationsAgentSession {
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
+        if (
+          !step.bulk &&
+          (warnsBeforeMove(catalog.operations, step.operation) ||
+            readyBeforePress(view, step.operation.operationId))
+        )
           steps[index] = {
             ...step,
             warnings:
               typeof step.recordId === 'string'
-                ? await this.#moveWarnings(view, step.operation, step.recordId)
+                ? await this.#moveWarnings(
+                    view,
+                    step.operation,
+                    step.recordId,
+                    step.arguments,
+                  )
                 : [],
           };
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -4668,9 +4713,17 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
+          if (
+            warnsBeforeMove(pinnedCatalog(view).operations, step.operation) ||
+            readyBeforePress(view, step.operation.operationId)
+          ) {
             const unread = (
-              await this.#moveWarnings(view, step.operation, recordId)
+              await this.#moveWarnings(
+                view,
+                step.operation,
+                recordId,
+                step.arguments,
+              )
             ).filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
               notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;

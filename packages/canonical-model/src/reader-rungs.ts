@@ -113,6 +113,7 @@ import { PARTNER_CODE_OPERATION_READER } from './partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from './record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
 import { NEW_BESIDE_SURFACE_READER } from './new-beside.js';
+import { READY_BEFORE_OPERATION_READER } from './ready-before.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
@@ -763,6 +764,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   RECORD_CODE_OPERATION_READER,
   RECORD_COPY_OPERATION_READER,
   PARTNER_CODE_OPERATION_READER,
+  READY_BEFORE_OPERATION_READER,
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_LINES_OPERATION_READER,
   COMPANY_BUDGET_OPERATION_READER,

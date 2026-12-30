@@ -90,6 +90,7 @@ import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
+import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
 import { newBesideSchemas } from './new-beside.js';
@@ -3997,6 +3998,7 @@ const recordCopies = recordCopySchemas(CanonicalIdSchema);
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
+const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4610,6 +4612,7 @@ const v6NormalizedShape = {
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,
+  ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
@@ -4820,6 +4823,7 @@ const v6AuthoredShape = {
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,
+  ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,

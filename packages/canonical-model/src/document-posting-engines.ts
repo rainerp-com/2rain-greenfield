@@ -65,6 +65,10 @@ import {
   RECORD_COPY_OPERATION_READER,
 } from './record-copy.js';
 import {
+  READY_BEFORE_OPERATION_READER,
+  declaresReadyBefore,
+} from './ready-before.js';
+import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
@@ -886,6 +890,9 @@ export function postingOperationReaderFloors(
   // PARTNER-CODES-1: one below this would let a code stand for two records.
   if (declaresPartnerCodes(revision))
     declared.push(PARTNER_CODE_OPERATION_READER);
+  // CLOSE-LIST-1: a runtime below this rung would let the press through.
+  if (declaresReadyBefore(revision))
+    declared.push(READY_BEFORE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // EXCEL-IN-1: nor rows that are lines, or a name that becomes a record.

@@ -58,6 +58,11 @@ import {
   tickedWords,
 } from '../../canonical-model/src/ask-list.js';
 import { dayText } from '../../canonical-model/src/day-text.js';
+import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import {
+  holdingBack,
+  type ReadyStanding,
+} from '../../runtime/src/ready-before-press.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { RecordChange } from '../../canonical-model/src/change-history.js';
 import {
@@ -281,6 +286,8 @@ export interface StepYes {
   readonly stillAgreed: (again: unknown) => boolean;
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
+  /** The lists this person goes past with this yes, and why. */
+  readonly past: readonly GonePast[];
 }
 export interface StepDone {
   readonly kind: 'done';
@@ -347,7 +354,16 @@ export interface StepReading {
   readonly locks: readonly StepLock[] | null;
   /** A grant for the write, where its operation wants one. */
   readonly proof?: () => string;
+  /** CLOSE-LIST-1: the press this act makes waits for lists, and what each says
+   * now. What is still open is shown before any yes, and the press itself asks
+   * everything again. */
+  readonly waits?: StepWaits;
   readonly run: (yes: StepYes) => Promise<StepDone | StepRefused>;
+}
+export interface StepWaits {
+  readonly operationId: string;
+  readonly company: string;
+  readonly ready: ReadyStanding;
 }
 /** Nothing is to be done here now. */
 export interface StepNothing {
@@ -623,7 +639,18 @@ export type StepAnswer =
       readonly digest: string;
       readonly proof: string | null;
       readonly givesFile?: true;
+      /** CLOSE-LIST-1: what the yes goes past, by the name of its list. */
+      readonly past?: readonly (GonePast & { readonly label: string })[];
     })
+  /** CLOSE-LIST-1: lists that are not empty hold it back: there is no yes yet. */
+  | (Named &
+      StepWaits & {
+        readonly kind: 'waits';
+        readonly answers: StepAnswers;
+        readonly past: readonly GonePast[];
+        /** Each may be gone past, with a reason. */
+        readonly mayGoOn: boolean;
+      })
   | (Named &
       Omit<StepDone, 'carry'> & {
         /** From where the same yes goes on, and that yes; what it does stands
@@ -640,11 +667,14 @@ export interface StepConfirm {
   readonly proof: string | null;
   readonly requestKey: string;
   readonly carry: string | null;
+  /** CLOSE-LIST-1: what this yes goes past, with the reason of who gave it. */
+  readonly past?: readonly GonePast[];
 }
 /** What a person filled in; null while the form only opens. */
 export interface StepTyped {
   readonly answers: StepAnswers;
   readonly search: StepAnswers;
+  readonly past?: readonly GonePast[];
 }
 /** SCAN-1: a button of a page that a scan starts there. */
 export interface StepScanStart {
@@ -982,6 +1012,21 @@ export function createStepButtonGateway(options: {
 
   /** The digest of a yes: the same button of the same release, the same thing,
    * answers and reading. */
+  /** Of what was typed, only what a list that is open now is gone past with. */
+  const pastHere = (
+    waits: StepWaits | undefined,
+    past: readonly GonePast[] = [],
+  ) =>
+    past.filter(({ key }) =>
+      waits?.ready.checks.some(
+        (one) => one.key === key && one.standing.state === 'open',
+      ),
+    );
+  /** The yes is to what is gone past as well, and to the reasons. */
+  const agreedPast = (agreed: unknown, past: readonly GonePast[]) =>
+    past.length
+      ? { agreed, readyPast: past.map((one) => ({ ...one })) }
+      : agreed;
   const digestOf = (
     view: RequestRuntimeView,
     { revision, entry }: Button,
@@ -1970,7 +2015,12 @@ export function createStepButtonGateway(options: {
         seen.problem === null &&
         seen.closed &&
         wordedAsks(button).top.every(
-          ({ ask, open: asks }) => !asks || Object.hasOwn(seen.closed!, ask.id),
+          ({ ask, open: asks }) =>
+            !asks ||
+            (Object.hasOwn(seen.closed!, ask.id) &&
+              // BOOKS-EASE-1: a list this person may not see closes a question
+              // that is asked: that is said, and nothing goes on by itself.
+              (ask.type === 'lines' || !ask.from)),
         )
       ) {
         filled = true;
@@ -2392,13 +2442,39 @@ export function createStepButtonGateway(options: {
       );
     if (seen.kind === 'onward')
       return { ...seen, button: shown(button), act: act(answers) };
+    const past = pastHere(seen.waits, typed?.past);
+    const holding = seen.waits ? holdingBack(seen.waits.ready, past) : [];
+    if (seen.waits && holding.length)
+      return {
+        kind: 'waits' as const,
+        button: shown(button),
+        ...seen.waits,
+        answers: taken(button, answers),
+        past: typed?.past ?? [],
+        mayGoOn: holding.every(({ mayPass }) => mayPass),
+      };
     return {
       kind: 'review' as const,
       button: shown(button),
       act: act(answers),
       parts: seen.parts,
       answers: taken(button, answers),
-      digest: digestOf(view, button, press, answers, seen.agreed, ticked),
+      digest: digestOf(
+        view,
+        button,
+        press,
+        answers,
+        agreedPast(seen.agreed, past),
+        ticked,
+      ),
+      ...(past.length && {
+        past: past.map((one) => ({
+          ...one,
+          label:
+            seen.waits?.ready.checks.find(({ key }) => key === one.key)
+              ?.label ?? one.key,
+        })),
+      }),
       proof: seen.proof?.() ?? null,
       ...(seen.givesFile && { givesFile: true as const }),
     };
@@ -2453,8 +2529,16 @@ export function createStepButtonGateway(options: {
     // There is no yes to it here, however it was sent.
     if (seen.kind === 'onward')
       return { ...seen, button: shown(button), act: actNow(answers) };
+    const past = yes.past ?? [];
     const sameAs = (agreed: unknown) =>
-      digestOf(view, button, press, answers, agreed, ticked) === yes.digest;
+      digestOf(
+        view,
+        button,
+        press,
+        answers,
+        agreedPast(agreed, past),
+        ticked,
+      ) === yes.digest;
     if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });
     const done = await seen
       .run({
@@ -2462,6 +2546,7 @@ export function createStepButtonGateway(options: {
         proof: yes.proof,
         stillAgreed: sameAs,
         carry,
+        past,
       })
       .catch((error: unknown): StepRefused => {
         // The yes ran out while the page stood open: nothing was started.

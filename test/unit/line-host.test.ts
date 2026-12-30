@@ -150,6 +150,7 @@ import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/do
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from '../../packages/canonical-model/src/record-copy.js';
+import { READY_BEFORE_OPERATION_READER } from '../../packages/canonical-model/src/ready-before.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
@@ -549,6 +550,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_STOCK_SETS_OPERATION_READER,
     // PARTNER-CODES-1.
     PARTNER_CODE_OPERATION_READER,
+    // CLOSE-LIST-1.
+    READY_BEFORE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
     // REPORT-TWO-1: a report with a second side.

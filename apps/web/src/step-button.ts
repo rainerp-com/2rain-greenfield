@@ -43,6 +43,14 @@ import {
 } from '../../../packages/canonical-model/src/ask-list.js';
 import { escapeHtml as h } from './html.js';
 import { refusalSentence } from './plain-refusals.js';
+import {
+  gonePastFields,
+  gonePastOf,
+  isReadyField,
+  pastToldHtml,
+  readyBeforeHtml,
+} from './ready-before-page.js';
+import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
@@ -78,6 +86,10 @@ export interface StepSubmission {
   /** What a link put in a box, by the ask: for the mark beside it alone. */
   readonly linked: Readonly<Record<string, string>>;
   readonly yes: StepConfirm;
+  /** CLOSE-LIST-1: the lists that are gone past, and why; and whether the form
+   * that was sent had already asked for a reason. */
+  readonly past: readonly GonePast[];
+  readonly asked: boolean;
 }
 
 /** What the page's own form sent; null for anything else. */
@@ -115,10 +127,13 @@ export function readStepSubmission(
     if (id && added && value)
       ticked[id] = ticked[id] ? `${ticked[id]}, ${added}` : added;
   }
+  const past = gonePastOf(submission);
   return {
     actionId,
     rowId: stepRow || null,
     step,
+    past,
+    asked: Object.keys(submission).some(isReadyField),
     answers: { ...named(ANSWER), ...ticked },
     search: named(SEARCH),
     linked: named(LINKED),
@@ -127,6 +142,7 @@ export function readStepSubmission(
       proof: stepProof || null,
       requestKey: stepKey,
       carry: stepCarry || null,
+      ...(past.length && { past }),
     },
   };
 }
@@ -370,6 +386,7 @@ export function stepPage(
   answer: StepAnswer,
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
     readonly yes?: StepConfirm;
+    readonly asked?: boolean;
     readonly linked?: StepSubmission['linked'];
   },
   page: {
@@ -392,6 +409,11 @@ export function stepPage(
      * of that record's own page. */
     readonly changes: ChangesInWords;
     readonly beside?: BesideAsked;
+    /** CLOSE-LIST-1: the address of a list a press waits for. */
+    readonly readyList?: (
+      operationId: string,
+      company: string,
+    ) => (surfaceId: string, viewId: string | undefined) => string;
     /** The sign-in's own address; null where this app has none. */
     readonly signIn?: string | null;
   },
@@ -421,11 +443,13 @@ export function stepPage(
       .join('');
   // What was found by its letters goes on by its ID.
   const typed = `${Object.entries(
-    answer.kind === 'review' ? answer.answers : from.answers,
+    answer.kind === 'review' || answer.kind === 'waits'
+      ? answer.answers
+      : from.answers,
   )
     .map(([id, value]) => hidden(ANSWER + id, value))
     .join('')}${
-    answer.kind === 'review'
+    answer.kind === 'review' || answer.kind === 'waits'
       ? ''
       : Object.entries(from.search)
           .map(([id, value]) => hidden(SEARCH + id, value))
@@ -435,7 +459,7 @@ export function stepPage(
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
-    `${hidden('stepDigest', yes.digest)}${yes.proof ? hidden('stepProof', yes.proof) : ''}${hidden('stepKey', yes.requestKey)}${yes.carry ? hidden('stepCarry', yes.carry) : ''}`;
+    `${hidden('stepDigest', yes.digest)}${yes.proof ? hidden('stepProof', yes.proof) : ''}${hidden('stepKey', yes.requestKey)}${yes.carry ? hidden('stepCarry', yes.carry) : ''}${gonePastFields(yes.past ?? [])}`;
   const paragraphs = (sentences: readonly string[], mark: string) =>
     sentences.map((one) => `<p ${mark}>${h(one)}</p>`).join('');
   const parts = (all: readonly StepPart[]) =>
@@ -640,11 +664,19 @@ export function stepPage(
         }`,
       );
     }
+    case 'waits':
+      return whole(
+        `${form(
+          'review',
+          `${from.asked ? `<p role="alert" data-ready-before-refused>Something is still open. ${answer.mayGoOn ? 'Say why you go past it, or finish it first.' : 'It has to be empty first.'}</p>` : ''}<p>Nothing has been done yet.</p>${typed}${key}${readyBeforeHtml(answer.ready, answer.past, page.readyList?.(answer.operationId, answer.company) ?? (() => page.url))}${answer.mayGoOn ? '<button class="primary-action">Go on with the reason</button>' : '<button class="secondary-action">Look again</button>'}`,
+          ' data-step-waits',
+        )}${form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`)}`,
+      );
     case 'review':
       return whole(
         `${parts(answer.parts)}${acts(answer.act)}${form(
           'confirm',
-          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
+          `${typed}${pastToldHtml(answer.past ?? [])}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
           ' data-step-review',
         )}${Object.keys(answer.answers).length || Object.keys(from.answers).length ? form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`) : ''}`,
       );

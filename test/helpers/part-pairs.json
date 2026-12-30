@@ -699,7 +699,9 @@
     ["books.bank","books.bill","booking.tracked","price.booked","view.charge"],
     ["books.bank","time.job","cost.job","cost.labour","books.lineJob"],
     ["stage.plain","paper.template","paper.decideDays","books.bank","paper.email","paper.decide"],
-    ["books.bank","stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","step.bills"]
+    ["books.bank","stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","step.bills"],
+    ["step.readyBefore","time.job","time.day","time.asks","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.copy","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes"],
+    ["step.readyBefore","stock.expected","stage.locked","rule.linkedHere","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.order","time.task","time.taskNamed"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],

@@ -45,6 +45,12 @@ import {
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { booksActAsks, type BooksAsked } from './books-act-asks.js';
 import { booksRefused } from './books-refused.js';
+import { saysItWaits } from './ready-before.js';
+import {
+  duringPress,
+  readyBeforePress,
+  type ReadyBeforeGateway,
+} from '../../runtime/src/ready-before-press.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { recordLabelFields } from './record-labels.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
@@ -95,6 +101,8 @@ const refusalOf = (error: unknown): StepRefused | null => {
     const message = at.message.trim();
     if (message === 'ledger.unavailable') return refused('notAllowed');
     if (message === 'ledger.staleRevision') return refused('changed');
+    // CLOSE-LIST-1: what the press waits for, in its own words.
+    if (saysItWaits(at)) return refused('refused', { sentence: message });
     // A sentence for the person stands before the name it was made of.
     if (
       (at as { code?: unknown }).code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
@@ -158,6 +166,8 @@ export function companyActEngines(options: {
   readonly queryGateway: SemanticQueryGateway;
   /** The one reader of every source. */
   readonly rowsOfRecord: SourceRowsOfRecord;
+  /** CLOSE-LIST-1: which lists an act waits for, asked before its yes. */
+  readonly readyBefore: ReadyBeforeGateway;
 }): readonly StepEngine[] {
   const { pool, operationGateway, mediation, queryGateway, rowsOfRecord } =
     options;
@@ -744,8 +754,18 @@ export function companyActEngines(options: {
           throw error;
         }
         const { input, parts } = found;
+        const { operationId } = operation;
+        const ready = readyBeforePress(view, operationId)
+          ? await options.readyBefore.standing(view, {
+              operationId,
+              recordId: company,
+              company,
+              input,
+            })
+          : null;
         return {
           kind: 'review',
+          ...(ready && { waits: { operationId, company, ready } }),
           parts: [
             {
               kind: 'facts',
@@ -765,24 +785,43 @@ export function companyActEngines(options: {
           agreed: { input, picked: words },
           // The ledger finds what it locks under its own first lock.
           locks: null,
-          run: async ({ requestKey }: StepYes) => {
+          run: async ({ requestKey, past }: StepYes) => {
             try {
+              const press =
+                way === 'tick'
+                  ? mediation.issueTickPress(view as Held, company)
+                  : mediation.issueInvocation(view as Held, 'UI', company);
+              // The yes is to what is gone past too, so its grant is given
+              // inside that press.
+              const confirmationGrant = await duringPress(
+                {
+                  view,
+                  operationId,
+                  input: input as never,
+                  past,
+                  byPerson: true,
+                },
+                () =>
+                  Promise.resolve(
+                    mediation.issueConfirmationGrant(
+                      view as Held,
+                      operationId,
+                      input as never,
+                    ),
+                  ),
+              );
               const done = await operationGateway.invoke(
                 view as Held,
                 {
                   schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: operation.operationId,
+                  operationId,
                   input: input as never,
                   idempotencyKey: requestKey,
-                  confirmationGrant: mediation.issueConfirmationGrant(
-                    view as Held,
-                    operation.operationId,
-                    input as never,
-                  ),
+                  confirmationGrant,
                 },
-                way === 'tick'
-                  ? mediation.issueTickPress(view as Held, company)
-                  : mediation.issueInvocation(view as Held, 'UI', company),
+                past.length
+                  ? mediation.goingPast(view as Held, press, past)
+                  : press,
               );
               if (done.outcome !== 'succeeded') return refused('unavailable');
             } catch (error) {

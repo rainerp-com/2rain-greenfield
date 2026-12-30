@@ -291,6 +291,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
+    readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
     stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',

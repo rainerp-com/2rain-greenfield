@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'what a step of the record waited for when it was taken, and why somebody went past it; nobody acts on it again and it keeps the name it had':
+    words('ready_before_answers'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -258,7 +260,8 @@ const NO_RECORD = [
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
-    open_item_number_counters progress_chain_releases receipt_key_events
+    open_item_number_counters progress_chain_releases ready_before_boundaries
+    receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
     record_move_approval_decisions record_template_assignments
@@ -440,6 +443,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCopies',
       'partnerCodes',
       'newBeside',
+      'readyBefore',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

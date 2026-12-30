@@ -178,7 +178,7 @@ test(
           ),
         );
       },
-      design,
+      { authored: design },
     );
   },
 );

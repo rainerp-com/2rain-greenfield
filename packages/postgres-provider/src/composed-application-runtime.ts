@@ -31,6 +31,7 @@ import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -397,6 +398,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
+  /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
+  readonly readyBefore: ReadyBeforeGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
@@ -763,6 +766,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
       fileImports,
       recordWithLines,
       pressTold,
@@ -888,6 +892,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,

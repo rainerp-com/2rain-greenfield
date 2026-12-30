@@ -369,6 +369,24 @@ export function withoutClosed<T extends object>(
   };
 }
 
+/** The design without the pages of parts that are not placed; the acts stay, for
+ * what is said of one holds again once its button is back. */
+export function withoutUnplacedPages<T extends object>(
+  design: T,
+  closed = unplacedThings(design),
+): T {
+  return closed.size
+    ? {
+        ...design,
+        surfaces: rows(design, 'surfaces').map((one) =>
+          closed.has(String(one.surfaceId))
+            ? { ...one, lifecycle: 'retired' }
+            : one,
+        ),
+      }
+    : design;
+}
+
 /** The rights that open nothing now, because all they are for is not placed. */
 export function idleRights(design: unknown): ReadonlySet<string> {
   const closed = unplacedThings(design);

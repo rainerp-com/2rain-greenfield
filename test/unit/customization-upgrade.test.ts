@@ -1047,6 +1047,14 @@ const guardSource = applied(base, [
 const retiredFabrication = structuredClone(guardSource);
 declaration(retiredFabrication, 'entities', 'entityId', fabrication).lifecycle =
   'retired';
+// CLOSE-LIST-1: the type whose step waits, retired.
+const retiredAssembly = structuredClone(guardSource);
+declaration(
+  retiredAssembly,
+  'entities',
+  'entityId',
+  id('entity.custom_assembly'),
+).lifecycle = 'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
 const docgenBase = applied(base, [docgenTypes()]);
@@ -2414,6 +2422,18 @@ const cases = {
     change: BANK_PART,
     code: 'ID_COLLISION',
     subject: BANK_PART.page,
+  },
+  // CLOSE-LIST-1: the step that waits identifies it; here its type retired.
+  declareReadyBefore: {
+    source: guardSource,
+    conflict: retiredAssembly,
+    change: {
+      kind: 'declareReadyBefore',
+      step: id('operation.custom_assembly_action_start'),
+      list: id('surface.custom_assembly_list'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('operation.custom_assembly_action_start'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

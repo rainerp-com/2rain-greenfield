@@ -221,6 +221,7 @@ export const BLOCKS = {
       'declareRecordCodes',
       'declarePartnerCodes',
       'declareNewBeside',
+      'declareReadyBefore',
       'declareBudget',
       'declareMonthlyBooks',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.

@@ -115,6 +115,8 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { createRecordCodesGateway } from './record-codes.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
+import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
 import { openLabelsEngine } from './open-labels.js';
@@ -1128,6 +1130,16 @@ export function composeServingGateways(
   });
   const outsideDoors = createOutsideDoorsGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
+  const readyBefore: ReadyBeforeGateway = createReadyBeforeGateway(runtimePool);
+  // CLOSE-LIST-1: a press asks the same lists, on its own connection.
+  readListsWith(runtimePool, {
+    queryGateway,
+    mayDo,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    // Not `storage`: that is there only where files are set up, and a press asks
+    // everywhere.
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+  });
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
     pool: runtimePool,
@@ -1425,6 +1437,7 @@ export function composeServingGateways(
       pool: runtimePool,
       queryGateway,
       rowsOfRecord: sourceLists.rowsOfRecord,
+      readyBefore,
     }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
@@ -1452,6 +1465,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     recordCodes,
+    readyBefore,
     fileImports,
     recordWithLines: withLines,
     pressTold,

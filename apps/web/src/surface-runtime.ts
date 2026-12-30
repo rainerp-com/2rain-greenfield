@@ -1,5 +1,19 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
+import {
+  duringPress,
+  holdingBack,
+  pressUnderWay,
+  readyBeforePress,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastHtml,
+  gonePastOf,
+  isReadyField,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
+import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -1920,6 +1934,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
+  /** CLOSE-LIST-1: what a press waits for. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -12984,6 +13000,78 @@ async function submitSurfaceRuntimeIntentInContext(
       step === 'asked' ? '' : await linesOverBefore(),
     );
   };
+  // CLOSE-LIST-1: what the press goes past is part of the yes, so every yes that
+  // is given or read below is one to these reasons.
+  const past = gonePastOf(submission);
+  if (past.length && pressUnderWay()?.operationId !== operation.operationId)
+    return duringPress(
+      {
+        view,
+        operationId: operation.operationId,
+        input: {},
+        past,
+        byPerson: true,
+      },
+      () =>
+        submitSurfaceRuntimeIntentInContext(
+          view,
+          requestUrl,
+          submission,
+          gateways,
+          transport,
+          sameOrigin,
+        ),
+    );
+  const waitsFor = async (): Promise<SurfaceRuntimeResponse | null> => {
+    const recordId = submission.recordId ?? '';
+    const company = binding.query.sourceEntityId.endsWith(
+      ':entity.legal_entity',
+    )
+      ? recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+    if (
+      !gateways.readyBefore ||
+      typeof submission.confirmationGrant === 'string' ||
+      operation.confirmation !== 'humanRequired' ||
+      !readyBeforePress(view, operation.operationId) ||
+      !recordId ||
+      !company ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible' ||
+      // Asked for its approval first: the lists are looked at with the yes.
+      (approvalMove && (await approvalStep()).step)
+    )
+      return null;
+    const ready = await gateways.readyBefore.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company,
+      input: {},
+    });
+    const holding = ready ? holdingBack(ready, past) : [];
+    return ready && holding.length
+      ? renderReadyBefore(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          readyBeforeHtml(
+            ready,
+            past,
+            readyListHref(view, operation.operationId, company),
+          ),
+          holding.every(({ mayPass }) => mayPass),
+        )
+      : null;
+  };
+  const waiting = await waitsFor();
+  if (waiting) return waiting;
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
@@ -13469,6 +13557,12 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       operation.operationId,
     );
+  const goesPast = (
+    invocation: ReturnType<typeof gateways.operationMediation.issueInvocation>,
+  ) =>
+    past.length
+      ? gateways.operationMediation.goingPast(view, invocation, past)
+      : invocation;
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -13479,13 +13573,17 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.idempotencyKey ?? '',
       ),
       tickCompany
-        ? gateways.operationMediation.issueTickPress(view, tickCompany)
-        : gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
+        ? goesPast(
+            gateways.operationMediation.issueTickPress(view, tickCompany),
+          )
+        : goesPast(
+            gateways.operationMediation.issueInvocation(
+              view,
+              'UI',
+              undefined,
+              undefined,
+              followsReadOf(submission),
+            ),
           ),
     );
   try {
@@ -14306,6 +14404,7 @@ async function submitStepButton(
     turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     beside: (entityId, linkId) => besideOffer(view, entityId, linkId),
+    readyList: (operationId, one) => readyListHref(view, operationId, one),
     changes: ({ changes, zone }) =>
       changeWords(
         view,
@@ -20237,7 +20336,9 @@ function renderConfirmationTransition(
           STILL_TO_COME,
           STILL_TO_COME_SEEN,
           FOLLOWS_READ,
-        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
+        ].includes(key) &&
+        !key.startsWith(ARRIVAL_DAY) &&
+        !isReadyField(key),
     )
     .map(
       ([key, value]) =>
@@ -20248,31 +20349,40 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}
+${gonePastHtml(pressUnderWay())}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
     statusCode: 200,
   });
 }
 
-/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
-function renderVoidQuestion(
+/** What a step asks before its yes: the question itself, and a way on where there
+ * is one. Nothing is confirmed by it. */
+function renderStepQuestion(
   surface: CompiledSurfaceDefinition,
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
-  question: string,
-  nothing = 'Nothing is voided yet.',
+  {
+    question,
+    nothing,
+    answers,
+    mark = '',
+    goesOn = true,
+  }: {
+    readonly question: string;
+    readonly nothing: string;
+    /** The fields this question fills itself, so they are not carried along. */
+    readonly answers: (name: string) => boolean;
+    readonly mark?: string;
+    readonly goesOn?: boolean;
+  },
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        ![
-          'confirmationGrant',
-          'confirmed',
-          VOID_REASON_FIELD,
-          VOID_AGAIN_FIELD,
-        ].includes(key),
+        !['confirmationGrant', 'confirmed'].includes(key) && !answers(key),
     )
     .map(
       ([key, value]) =>
@@ -20281,10 +20391,42 @@ function renderVoidQuestion(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
-    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"${mark}><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    statusCode: goesOn ? 200 : 422,
   });
 }
+
+/** CLOSE-LIST-1: what the step waits for; no way on where nobody goes past it. */
+const renderReadyBefore = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  goesOn: boolean,
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing: 'Nothing has been done yet.',
+    answers: isReadyField,
+    goesOn,
+  });
+
+/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
+const renderVoidQuestion = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  nothing = 'Nothing is voided yet.',
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing,
+    answers: (name) => [VOID_REASON_FIELD, VOID_AGAIN_FIELD].includes(name),
+    mark: ' data-void-question',
+  });
 
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
