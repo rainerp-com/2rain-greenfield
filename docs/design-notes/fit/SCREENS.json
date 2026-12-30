@@ -1,0 +1,1279 @@
+{
+ "lane": "SCREENS",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "screens.frame",
+   "name": "Menu, top bar and search",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Stock (10 pages), Contacts (3), Catalog (3), Locations, Books",
+     "at": "packages/domain/src/app/builder.ts:69",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Custom, inside \"More\": the company's own lists",
+     "at": "packages/customization/src/apply/own-records-group.ts:30",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "More",
+     "at": "packages/compiler/src/projections.ts:3697",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Settings",
+     "at": "apps/web/src/surface-runtime.ts:23470",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "search",
+     "page": "Every page",
+     "words": "Find a stock document or item by its number or SKU",
+     "at": "packages/domain/src/app/today.ts:78",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "message",
+     "page": "Account menu",
+     "words": "Diagnostics: Tenant, Environment, Principal, Pinned release, Release root, Fence",
+     "at": "apps/web/src/surface-runtime.ts:23181",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Account menu",
+     "words": "Light or dark: Standard, Light, Dark",
+     "at": "apps/web/src/surface-runtime.ts:23180",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Lists a person may not open are left out",
+     "at": "apps/web/src/linked-records.ts:210",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Groups at the top level of the menu; the rest goes under More",
+     "number": "5",
+     "at": "packages/compiler/src/projections.ts:614"
+    },
+    {
+     "what": "Menu groups a company can make itself for its lists",
+     "number": "0 (one fixed group, Custom)",
+     "at": "packages/customization/src/apply/record-type.ts:127"
+    }
+   ],
+   "addLater": "Nothing: there from the first day.",
+   "takeOff": "Never.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company of piano tuners with one own record type \"Tuning\" opens the application: the menu holds Today, Customers and Tuning and no other link."
+  },
+  {
+   "id": "screens.first_page",
+   "name": "Today, the page a person lands on",
+   "core": true,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "first page",
+     "page": "Today",
+     "words": "To reorder: Items at or below their reorder point.",
+     "at": "packages/domain/src/app/today.ts:70",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "first page",
+     "page": "Today",
+     "words": "Pick a queue to start, or search for any order, document or item above.",
+     "at": "apps/web/src/surface-launcher.ts:762",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "setup step",
+     "page": "Today (real sign-in)",
+     "words": "First add a location. Then open it and choose Customize",
+     "at": "apps/web/src/surface-launcher.ts:347",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Queues on it",
+     "number": "6",
+     "at": "packages/canonical-model/src/schemas.ts:2558"
+    },
+    {
+     "what": "Queues beside the menu that show a number",
+     "number": "3",
+     "at": "apps/web/src/surface-runtime.ts:23734"
+    }
+   ],
+   "addLater": "Nothing.",
+   "takeOff": "Never. A page the company made for a role takes its place for that role today already.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without stock opens Today: no word about stock, items or reordering is in the page."
+  },
+  {
+   "id": "screens.today_cards",
+   "name": "Number cards on Today",
+   "core": false,
+   "needs": [
+    "screens.first_page",
+    "screens.list"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addMetricCard"
+   ],
+   "shows": [
+    {
+     "kind": "first page",
+     "page": "Today",
+     "words": "The company's own card with a count or a sum",
+     "at": "apps/web/src/surface-launcher.ts:750",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "column",
+     "page": "Customize",
+     "words": "Lists a card can count",
+     "at": "packages/customization/src/apply/metric-card.ts:37",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Cards in the whole company",
+     "number": "8",
+     "at": "packages/customization/src/apply/metric-card.ts:64"
+    }
+   ],
+   "addLater": "A card reads what is there; records from before count at once.",
+   "takeOff": "NOT POSSIBLE today: the change has no \"take off\" (tried: \"Unrecognized key: off\"). Only by going back to an earlier version of the whole design.",
+   "oneWay": true,
+   "provesNotThere": "A made-up dance school without a card sees no box of numbers on Today, and after taking its only card off sees none again."
+  },
+  {
+   "id": "screens.list",
+   "name": "A list: rows, search, New",
+   "core": true,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Every list",
+     "words": "Show archived",
+     "at": "apps/web/src/component-registry.ts:2808",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Every list with a design",
+     "words": "Filter, Sort by, Order",
+     "at": "apps/web/src/component-registry.ts:10527",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Every list with a design",
+     "words": "Display: Group by, Columns",
+     "at": "apps/web/src/component-registry.ts:10296",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Lists with fields to type in",
+     "words": "Edit rows",
+     "at": "apps/web/src/component-registry.ts:10631",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Lists made for a file",
+     "words": "Export CSV, Excel",
+     "at": "apps/web/src/component-registry.ts:10145",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "8 of 17 menu pages, such as Items, Price lists, Tax codes",
+     "words": "Select (a tick box; with no button there is nothing to do with it)",
+     "at": "apps/web/src/component-registry.ts:2126",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "8 shipped lists with no design",
+     "words": "Every stored field as a column (customers: 12 columns; companies: \"Is default\", \"Lists only\")",
+     "at": "apps/web/src/component-registry.ts:8128",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Rows on one page",
+     "number": "100",
+     "at": "packages/canonical-model/src/schemas.ts:2358"
+    },
+    {
+     "what": "Rows of one file",
+     "number": "5,000; more is refused",
+     "at": "packages/canonical-model/src/list-file.ts:33"
+    },
+    {
+     "what": "Columns",
+     "number": "16",
+     "at": "packages/canonical-model/src/schemas.ts:2371"
+    }
+   ],
+   "addLater": "Nothing.",
+   "takeOff": "Never.",
+   "oneWay": false,
+   "provesNotThere": "A made-up list \"Tunings\" with no button and no file shows no tick boxes and no Export."
+  },
+  {
+   "id": "screens.saved_views",
+   "name": "Own views and columns of a list",
+   "core": false,
+   "needs": [
+    "screens.list"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "saveListView",
+    "arrangeLayout"
+   ],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "A list",
+     "words": "The columns, names and order the company chose",
+     "at": "packages/customization/src/apply/list-view.ts:47",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "A list",
+     "words": "A tab for each saved view with its number",
+     "at": "apps/web/src/component-registry.ts:10107",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Shipped lists",
+     "words": "All, Stocked, Non-stocked; Shortage, Reorder; Drafts, Adjustments, Transfers",
+     "at": "packages/domain/src/app/list-declarations.ts:765",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "message",
+     "page": "Customize",
+     "words": "\"... is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.\"",
+     "at": "packages/customization/src/apply/shared.ts:187",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Saved views of one list",
+     "number": "8",
+     "at": "packages/customization/src/apply/list-view.ts:547"
+    },
+    {
+     "what": "Shipped record types whose list may be arranged",
+     "number": "5 names; 3 are in the application",
+     "at": "packages/canonical-model/src/layout.ts:40"
+    }
+   ],
+   "addLater": "A view reads what is there; nothing is filled in.",
+   "takeOff": "A view is taken off by one tick (off). Columns are shown again the same way. Nothing is lost.",
+   "oneWay": false,
+   "provesNotThere": "A made-up list \"Tunings\" without a saved view has no tabs."
+  },
+  {
+   "id": "screens.form",
+   "name": "A form",
+   "core": true,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New Item",
+     "words": "16 fields, 3 of them needed: Reorder point, Reorder up to, Preferred location, Standard cost (CAD, USD, EUR), Inventory policy, Reorder rule, Tracking, Price (CAD, USD, EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:176",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New Party",
+     "words": "10 fields, 2 of them needed: Default currency, Default salesperson party, Default ship to address, Default tax code, Credit limit, Credit hold",
+     "at": "packages/domain/src/party/definition.ts:296",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Any form",
+     "words": "More details",
+     "at": "apps/web/src/component-registry.ts:6404",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Ways to leave a field off a form",
+     "number": "0: a field may only move to More details",
+     "at": "packages/canonical-model/src/layout.ts:73"
+    }
+   ],
+   "addLater": "Nothing.",
+   "takeOff": "Never.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without stock, buying and costs opens New Item: SKU, Name, Description, Base unit and one Price, nothing else."
+  },
+  {
+   "id": "screens.arrange",
+   "name": "Own order of a form or a record page",
+   "core": false,
+   "needs": [
+    "screens.form",
+    "screens.record"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addLayoutRevision"
+   ],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "A form",
+     "words": "Sections, order, More details, a field that waits for an answer",
+     "at": "packages/customization/src/layout-revision.ts:60",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "field",
+     "page": "A record page",
+     "words": "What the system knows",
+     "at": "packages/canonical-model/src/record-parts.ts:58",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Sections of a page",
+     "number": "40",
+     "at": "packages/canonical-model/src/layout.ts:87"
+    },
+    {
+     "what": "Shipped forms (new and edit) that may be arranged",
+     "number": "6 of 36",
+     "at": "packages/canonical-model/src/layout.ts:304"
+    }
+   ],
+   "addLater": "The arrangement counts for old records at once; no record is touched.",
+   "takeOff": "Arrange it back; there is no single \"as it was\".",
+   "oneWay": false,
+   "provesNotThere": "A made-up form that was never arranged is drawn exactly as its record type says."
+  },
+  {
+   "id": "screens.record",
+   "name": "The page of one record",
+   "core": true,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "Every record",
+     "words": "Files: Attachments",
+     "at": "apps/web/src/component-registry.ts:11012",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "Every record",
+     "words": "Technical details: Record, Activity, Revision",
+     "at": "apps/web/src/component-registry.ts:8371",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "Item",
+     "words": "Stock by location; Recent movements; Aliases, each with \"None yet\"",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:155",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Item",
+     "words": "Add alias; Merge into another item",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:328",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Add role, Set order defaults, Set default salesperson, Set default tax code, Set credit limit, Put on credit hold, Add ship-to address",
+     "at": "packages/domain/src/party/workspace.ts:487",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "Customer",
+     "words": "Customer setup",
+     "at": "packages/domain/src/party/workspace.ts:125",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Parts \"What the system knows\" on one page",
+     "number": "40",
+     "at": "packages/canonical-model/src/record-parts.ts:29"
+    }
+   ],
+   "addLater": "Nothing.",
+   "takeOff": "Never.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without stock opens an item: no table of places, movements or aliases and no button about them."
+  },
+  {
+   "id": "screens.engine_pages",
+   "name": "Pages that belong to another engine's part",
+   "core": false,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Inventory value, Warehouse, Buying worklist, Stock by item, Stock by location, Stock counts, Stock movements, Period locks, Inventory transactions",
+     "at": "packages/domain/src/app/builder.ts:180",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Companies, Contact roles, Price lists, Tax codes, Locations, Books",
+     "at": "packages/domain/src/app/builder.ts:191",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Tax codes is meant to be left out while it has no record; in the local application it still stood there",
+     "at": "apps/web/src/surface-runtime.ts:23973",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "only some people",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "needs",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Pages the compiler lets us leave out while their record type stays",
+     "number": "only second lists; a type without its own list, form and page is refused",
+     "at": "packages/compiler/src/conformance.ts:5196"
+    }
+   ],
+   "addLater": "The engine's part brings its pages with it. Records from before stand in them at once.",
+   "takeOff": "The pages go, the records stay; what is still open is counted and named before the yes.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company that added no part of stock asks for the address of Stock counts and is told that this page is not in its application."
+  },
+  {
+   "id": "screens.board",
+   "name": "A board of stages",
+   "core": false,
+   "needs": [
+    "screens.list",
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBoardViewRevision"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Beside its list",
+     "words": "Columns by stage, cards, moves",
+     "at": "apps/web/src/board.ts:289",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Cards shown in one stage before \"next\"",
+     "number": "10",
+     "at": "apps/web/src/board.ts:294"
+    },
+    {
+     "what": "Stages side by side",
+     "number": "6",
+     "at": "apps/web/src/board.ts:295"
+    },
+    {
+     "what": "Facts on a card",
+     "number": "3",
+     "at": "packages/canonical-model/src/board.ts:50"
+    }
+   ],
+   "addLater": "Records stand in their stage at once.",
+   "takeOff": "Retire it; the list and records stay.",
+   "oneWay": false,
+   "provesNotThere": "A made-up type \"Tuning\" with stages and no board has no link \"Board\" on its list."
+  },
+  {
+   "id": "screens.calendar",
+   "name": "A calendar by date",
+   "core": false,
+   "needs": [
+    "screens.list"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addCalendarViewRevision"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Beside its list",
+     "words": "Day, Week, Month, Unscheduled, Interval diagnostics",
+     "at": "apps/web/src/calendar.ts:120",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Facts on an entry",
+     "number": "3",
+     "at": "packages/customization/src/calendar-revision.ts:39"
+    }
+   ],
+   "addLater": "Records with a date stand in it at once; those without one are under Unscheduled.",
+   "takeOff": "Retire it.",
+   "oneWay": false,
+   "provesNotThere": "A made-up type with a date and no calendar has no link \"Calendar\"."
+  },
+  {
+   "id": "screens.resource_calendar",
+   "name": "A day timeline with a row for each booked thing",
+   "core": false,
+   "needs": [
+    "screens.list",
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addCalendarResourceRowsRevision"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Beside its list",
+     "words": "A row for each unit, truck or person",
+     "at": "packages/customization/src/resource-rows-revision.ts:35",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Roles in one calendar",
+     "number": "20",
+     "at": "packages/customization/src/resource-rows-revision.ts:35"
+    },
+    {
+     "what": "Days shown at once",
+     "number": "31",
+     "at": "apps/web/src/calendar.ts:399"
+    },
+    {
+     "what": "Rows read at a time",
+     "number": "20",
+     "at": "packages/runtime/src/timeline-read.ts:183"
+    }
+   ],
+   "addLater": "Bookings from before stand in it.",
+   "takeOff": "Retire it.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without bookings is offered no such calendar."
+  },
+  {
+   "id": "screens.timeline",
+   "name": "Bars from a start to a finish, grouped by a link",
+   "core": false,
+   "needs": [
+    "screens.list"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addTimelineViewRevision"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Beside its list",
+     "words": "A bar for each record, percent done",
+     "at": "packages/customization/src/timeline-view-revision.ts:59",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Facts on a bar",
+     "number": "3",
+     "at": "packages/customization/src/timeline-view-revision.ts:46"
+    }
+   ],
+   "addLater": "Records with both dates stand in it.",
+   "takeOff": "Retire it.",
+   "oneWay": false,
+   "provesNotThere": "A made-up type with two dates and no timeline has no link \"Timeline\"."
+  },
+  {
+   "id": "screens.reports",
+   "name": "Reports: groups, sums and charts",
+   "core": false,
+   "needs": [
+    "screens.list"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addReportRevision"
+   ],
+   "shows": [
+    {
+     "kind": "report",
+     "page": "Beside its list, never in the menu by itself",
+     "words": "A table by up to four groupings",
+     "at": "packages/customization/src/report-revision.ts:364",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "report",
+     "page": "A report",
+     "words": "Export CSV, Export Excel",
+     "at": "apps/web/src/component-registry.ts:12425",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Records one report over a list may read; more asks to narrow it",
+     "number": "10,000",
+     "at": "packages/runtime/src/declared-report.ts:91"
+    },
+    {
+     "what": "Rows of one report",
+     "number": "500",
+     "at": "packages/runtime/src/declared-report.ts:92"
+    },
+    {
+     "what": "Time for one read",
+     "number": "2 seconds",
+     "at": "packages/runtime/src/declared-report.ts:95"
+    },
+    {
+     "what": "Lines of a laid-out report",
+     "number": "40",
+     "at": "packages/canonical-model/src/source-report.ts:89"
+    }
+   ],
+   "addLater": "A report reads old records at once.",
+   "takeOff": "Retire it; own pages that show it say so first.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without a report finds the word \"report\" on no list."
+  },
+  {
+   "id": "screens.measures",
+   "name": "A named measure used by several reports",
+   "core": false,
+   "needs": [
+    "screens.reports"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addMeasureRevision"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Report in Customize",
+     "words": "The name of the measure",
+     "at": "packages/customization/src/measure-revision.ts:33",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "needs",
+   "G": "only some people",
+   "H": "later",
+   "limits": [],
+   "addLater": "Reports take it when chosen.",
+   "takeOff": "Retire it; reports that use it are named.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company without a named measure is offered only the fields of its list."
+  },
+  {
+   "id": "screens.buttons",
+   "name": "Own buttons",
+   "core": false,
+   "needs": [
+    "screens.record"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addPopupActionRevision"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record, list, rows, section",
+     "words": "The company's words on an act that is there",
+     "at": "packages/customization/src/apply/popup.ts:21",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Buttons in one place",
+     "number": "16",
+     "at": "packages/canonical-model/src/popup-actions.ts:47"
+    }
+   ],
+   "addLater": "Stands on old records at once.",
+   "takeOff": "Retire it. An act that went leaves the button idle.",
+   "oneWay": false,
+   "provesNotThere": "A made-up record page without a button of its own shows only what its type can do."
+  },
+  {
+   "id": "screens.look_rules",
+   "name": "Colours, hidden columns and greyed buttons by rule",
+   "core": false,
+   "needs": [
+    "screens.list",
+    "screens.record"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addPresentationRevision"
+   ],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "A list or a record page",
+     "words": "A colour with its reason; a part that hides or greys out",
+     "at": "packages/customization/src/presentation-revision.ts:473",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Colour rules on one page",
+     "number": "24",
+     "at": "packages/canonical-model/src/surface-presentation-schema.ts:173"
+    },
+    {
+     "what": "Rules that hide or grey out",
+     "number": "24",
+     "at": "packages/canonical-model/src/surface-presentation-schema.ts:123"
+    }
+   ],
+   "addLater": "Judged on old records at once.",
+   "takeOff": "Retire it.",
+   "oneWay": false,
+   "provesNotThere": "A made-up list without a rule carries no colour and no reason."
+  },
+  {
+   "id": "screens.far_dates",
+   "name": "Asking back when a date is far off",
+   "core": true,
+   "needs": [
+    "screens.form"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareFarDates"
+   ],
+   "shows": [
+    {
+     "kind": "confirm step",
+     "page": "Any form with a date",
+     "words": "\"... is further away than a year. Check that it is the date you mean.\"",
+     "at": "packages/canonical-model/src/far-dates.ts:194",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "setting",
+     "page": "Customize",
+     "words": "How many days",
+     "at": "packages/customization/src/apply/declare-far-dates.ts:86",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "limits": [
+    {
+     "what": "Record types with a number of their own",
+     "number": "512",
+     "at": "packages/canonical-model/src/far-dates.ts:18"
+    }
+   ],
+   "addLater": "The question is a check and is there from the first day. Another number of days counts from then on; old records are not asked.",
+   "takeOff": "Goes back to a year.",
+   "oneWay": false,
+   "provesNotThere": "A made-up form with a date asks at 400 days ahead and says nothing at 40; no page shows a setting for it."
+  },
+  {
+   "id": "screens.look",
+   "name": "The company's own colours",
+   "core": false,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareCompanyLook"
+   ],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Customize",
+     "words": "Colour, corners, rows, light or dark",
+     "at": "packages/customization/src/apply/declare-company-look.ts:11",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Looks in one application, for all its companies together",
+     "number": "1",
+     "at": "packages/canonical-model/src/company-look.ts:77"
+    }
+   ],
+   "addLater": "Every page at once.",
+   "takeOff": "Choose the standard look; nothing stays stored.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company that chose nothing has no trace of a look in its pages."
+  },
+  {
+   "id": "screens.menu_place",
+   "name": "Where a list stands in the menu, and own groups",
+   "core": false,
+   "needs": [
+    "screens.frame"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Today only own pages have a place",
+     "at": "packages/canonical-model/src/own-page.ts:51",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "missing",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "later",
+   "limits": [
+    {
+     "what": "Own pages",
+     "number": "64",
+     "at": "packages/canonical-model/src/own-page.ts:23"
+    },
+    {
+     "what": "Things on one own page; lists among them",
+     "number": "12; 4",
+     "at": "packages/canonical-model/src/own-page.ts:26"
+    }
+   ],
+   "addLater": "Only places change.",
+   "takeOff": "Everything stands where its part puts it.",
+   "oneWay": false,
+   "provesNotThere": "A made-up company that placed nothing has no group of its own."
+  }
+ ],
+ "leaks": 14,
+ "leakList": [
+  {
+   "rank": 1,
+   "what": "Menu: 16 of 19 links that A never needs (all but Today, Customers and suppliers, Items); 10 that B never needs",
+   "met": "every page",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 2,
+   "what": "New Item: 11 of 16 fields are for stock, buying, cost or a second and third currency",
+   "met": "each new item",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 3,
+   "what": "New customer: 6 of 10 fields are for selling on credit, tax, addresses or a second currency",
+   "met": "each new customer",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 4,
+   "what": "The company's own lists stand last, two levels down: More, then Custom",
+   "met": "every page",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 5,
+   "what": "Today speaks of reordering and stock; it belongs to the stock module",
+   "met": "first page of every day",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 6,
+   "what": "Item page: Stock by location, Recent movements, Aliases and an explanation of each, all empty",
+   "met": "each item opened",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 7,
+   "what": "Customer page: 7 buttons for credit, tax, salesperson, roles, addresses",
+   "met": "each customer opened",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 8,
+   "what": "The search box asks for a stock document or item; a customer's name typed there opens nothing (the exact number does)",
+   "met": "every page",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 9,
+   "what": "Eight shipped lists show every stored field; the one of customers has 12 columns",
+   "met": "each list opened",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 10,
+   "what": "A company may not change those lists, except customers: refused in words about \"a platform capability\"",
+   "met": "when it tries to clean up",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 11,
+   "what": "Tick boxes on lists where nothing can be done with a tick",
+   "met": "each list opened",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 12,
+   "what": "Warehouse and Today cannot be kept from anybody by a role",
+   "met": "every person",
+   "keptAwayBy": "always there",
+   "proof": "READ"
+  },
+  {
+   "rank": 13,
+   "what": "Technical details on records and Diagnostics in the account menu, for everybody",
+   "met": "when a menu is opened",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  },
+  {
+   "rank": 14,
+   "what": "Filter, Display, Group by and Show archived on a list with no row",
+   "met": "each empty list",
+   "keptAwayBy": "always there",
+   "proof": "RAN"
+  }
+ ],
+ "handedOver": [
+  {
+   "to": "STOCK",
+   "what": "The nine stock pages, the tables of the item page, Tracking, Inventory policy, Preferred location"
+  },
+  {
+   "to": "TRADE",
+   "what": "Buying worklist, Reorder point, Reorder up to, Reorder rule, Price lists, Aliases, credit limit and hold, addresses, Contact roles"
+  },
+  {
+   "to": "COST",
+   "what": "Inventory value, Standard cost in three currencies"
+  },
+  {
+   "to": "COMPANIES",
+   "what": "Companies in the menu, \"Is default\", \"Lists only\", three prices in three currencies, Tax codes"
+  },
+  {
+   "to": "BOOKS",
+   "what": "Books in the menu (being done in BOOKS-PARTS-1)"
+  },
+  {
+   "to": "PEOPLE",
+   "what": "Customize is reached only from the page of a location; own pages and first pages (declareFirstPage); no form differs by role"
+  },
+  {
+   "to": "RECORDS",
+   "what": "A customer needs a number typed by hand; which record types may be changed at all"
+  },
+  {
+   "to": "BOOKING",
+   "what": "Maps (addMapPlacement, addMapViewRevision)"
+  },
+  {
+   "to": "ASSIST",
+   "what": "The assistant must speak only of pages that are there, and offer a part once"
+  }
+ ],
+ "notChecked": [
+  "Why Tax codes stays in the menu of the local application with no record, where the code means to leave it out",
+  "The real sign-in: all runs used the local demo application, with its two demo people",
+  "A board, calendar, timeline, report or button on a running page: read in the code only",
+  "Speed with many records",
+  "How a phone shows any of this"
+ ]
+}
