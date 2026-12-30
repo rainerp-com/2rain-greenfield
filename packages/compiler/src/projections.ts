@@ -1,4 +1,8 @@
 import {
+  EXPLAIN_SURFACE_READER,
+  saysWhatChanged,
+} from '../../canonical-model/src/source-explain-schema.js';
+import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
@@ -1066,6 +1070,10 @@ export function lowerBaseProjectionPayloads(
           usesTwoSides(s.report.body.engine),
       )
         ? BESIDE_SURFACE_READER
+        : 0,
+      // EXPLAIN-1: so it does the choice to say what changed.
+      surfaces.some((s) => saysWhatChanged(s.report?.body))
+        ? EXPLAIN_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER

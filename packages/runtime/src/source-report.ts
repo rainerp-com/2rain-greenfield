@@ -21,6 +21,7 @@ import type {
   SourceReportRow,
 } from '../../canonical-model/src/source-report-read.js';
 import type { SourceBeside } from '../../canonical-model/src/source-beside.js';
+import type { SourceExplained } from '../../canonical-model/src/source-explain.js';
 import {
   besideColumns,
   type BesideCell,
@@ -85,6 +86,8 @@ export interface SourceReportPage {
   /** CODE-READ-1: a company's program gave the rows. Its time is no part of
    * what the report says. */
   readonly workedOut?: WorkedOutMark;
+  /** EXPLAIN-1: the lines over their limit, taken apart. */
+  readonly explained?: SourceExplained;
   readonly resultDigest: string;
 }
 /** The choices of a report over a source, or null for every other report. */

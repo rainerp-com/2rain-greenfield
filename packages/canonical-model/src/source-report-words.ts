@@ -8,6 +8,7 @@ import {
   reportColumns,
   type SourceReportChoices,
 } from './source-report.js';
+import { causeColumns } from './source-explain-schema.js';
 import type { BoundCondition } from './condition.js';
 import {
   answersThereAre,
@@ -159,9 +160,49 @@ export function sourceReportWords(
             : 'Sets the same period of the year before beside it.',
         ]
       : []),
+    ...(choices.explain ? explainWords(source, theirs, choices) : []),
     choices.csv
       ? 'Can be downloaded by who may download reports.'
       : 'Cannot be downloaded.',
+  ];
+}
+
+/** From which change on a line is taken apart, and by what. */
+function explainWords(
+  source: EngineSource,
+  theirs: EngineSource | undefined,
+  { explain, figures }: SourceReportChoices,
+): string[] {
+  if (!explain) return [];
+  const { limits, most, on } = explain;
+  const causes = causeColumns(explain).map(
+    (id, i) =>
+      `${sourceColumnLabel(source, id)}${theirs && on?.[i] ? ` (${sourceColumnLabel(theirs, on[i].columnId)} beside it)` : ''}`,
+  );
+  return [
+    ...limits.map(({ columnId, show, more, percent, over }) => {
+      const label =
+        figures.find((f) => f.columnId === columnId && f.show === show)
+          ?.label ?? sourceColumnLabel(source, columnId);
+      const parts = [
+        ...(more
+          ? [
+              listed(
+                more.map(
+                  ({ per, amount }) => `${amount}${per ? ` ${per}` : ''}`,
+                ),
+                'or',
+              ),
+            ]
+          : []),
+        ...(percent === undefined ? [] : [`${percent} percent`]),
+      ];
+      return `Says what changed where ${quoted(label)} changed by more than ${parts.join(over === 'both' ? ' and more than ' : ', or by more than ')}.`;
+    }),
+    explain.by
+      ? `Such a line is taken apart by ${listed(causes, 'and')} together.`
+      : `Such a line is taken apart by the first of these that explains at least half of what moved: ${causes.join(', ')}.`,
+    `The ${most === 1 ? 'largest cause stands' : `${String(most)} largest causes stand`} by name, all others are “the rest”; together they make the whole change.`,
   ];
 }
 

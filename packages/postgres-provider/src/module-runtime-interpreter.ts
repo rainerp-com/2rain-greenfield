@@ -1643,13 +1643,19 @@ export class PostgresModuleRuntimeInterpreter
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     const answer = await runSourceReport(
-      this.#sourceRun(view, input.company, queries, remaining, limits),
+      {
+        ...this.#sourceRun(view, input.company, queries, remaining, limits),
+        ...(input.export && { figuresOnly: true as const }),
+      },
       engine,
       input.parameters,
     );
     if (answer.kind !== 'source') return answer;
     // The minute it was made is no part of what it says: a file asked for a
-    // little later holds the same.
+    // little later holds the same. Nor is by what its lines are taken apart:
+    // the file has the figures alone.
+    const { explained: _apart, ...figures } = answer;
+    void _apart;
     const resultDigest = reportHash([
       view.principalId,
       view.tenantId,
@@ -1661,7 +1667,7 @@ export class PostgresModuleRuntimeInterpreter
       report.revision.revisionId,
       input.parameters,
       {
-        ...answer,
+        ...figures,
         made: null,
         ...(answer.workedOut && {
           workedOut: { ...answer.workedOut, asAt: null },

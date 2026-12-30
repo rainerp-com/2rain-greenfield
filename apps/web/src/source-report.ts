@@ -38,6 +38,7 @@ import {
   type ChartHtml,
   type RecordHref,
 } from './source-beside.js';
+import { changedMark, explainedHtml } from './source-explain.js';
 import { figureText } from './figure-text.js';
 import { escapeHtml as h } from './html.js';
 
@@ -137,6 +138,7 @@ function partHtml(
   hrefOf: RecordHref,
 ): string {
   const { choices, source } = engine;
+  const mine = page.parts.indexOf(part);
   const nameHtml = (said: string, record: SourceRecord | null | undefined) => {
     const href = record && hrefOf(record);
     return href ? `<a href="${h(href)}">${h(said)}</a>` : h(said);
@@ -174,7 +176,10 @@ function partHtml(
                 : (key ?? 'Not given'),
               row.opens?.[i],
             ),
-          ),
+          ) +
+            (i
+              ? ''
+              : changedMark(page.explained, mine, part.rows.indexOf(row))),
         ),
       )
       .join('')}${row.cells
@@ -403,6 +408,10 @@ export function sourceReportHtml(
     );
   if (page.opened)
     return panel(openedRowsHtml(engine, page, page.opened, kept, hrefOf));
+  const lineName = (part: number, row: number) => {
+    const { rows: all } = page.beside ?? page.parts[part]!;
+    return all[row]!.keys.map((key) => key ?? 'Not given').join(', ');
+  };
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
@@ -421,11 +430,19 @@ export function sourceReportHtml(
       empty
         ? '<p>There is nothing to list for this.</p>'
         : beside
-          ? besideHtml(engine, beside, report.label, kept, hrefOf, chartHtml)
+          ? besideHtml(
+              engine,
+              beside,
+              report.label,
+              kept,
+              hrefOf,
+              chartHtml,
+              page.explained,
+            )
           : page.parts
               .map((part) => partHtml(engine, page, part, report.label, hrefOf))
               .join('')
-    }<details><summary>How it is made</summary><ul>${sourceReportWords(
+    }${empty ? '' : explainedHtml(engine, page.explained, lineName, hrefOf)}<details><summary>How it is made</summary><ul>${sourceReportWords(
       engine.source,
       engine.choices,
       engine.theirs,

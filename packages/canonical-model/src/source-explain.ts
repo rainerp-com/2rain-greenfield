@@ -7,60 +7,33 @@
  * Exact decimals only. The parts and "the rest" always make the difference that
  * the report shows; where they do not, nothing is explained and that is said.
  */
-import { z } from 'zod';
-
 import type {
   EngineColumnDeclaration,
   EngineSourceDeclaration,
 } from './engine-sources.js';
-import { sourceExact, sourceExactText } from './source-report-read.js';
+import { meetingColumns, meetingOf } from './source-beside.js';
+import { percentOf, type BesidePart } from './source-beside-read.js';
+import {
+  causeColumns,
+  MOST_TRIED,
+  type ExplainLimit,
+  type SourceExplain,
+} from './source-explain-schema.js';
+import type { SourceReportChoices } from './source-report.js';
+import {
+  recordOf,
+  sourceExact,
+  sourceExactText,
+  type SourceRecord,
+  type SourceReportPart,
+} from './source-report-read.js';
 
-export const MOST_CAUSES = 10;
-export const MOST_TRIED = 8;
+export * from './source-explain-schema.js';
+
 /** A column with more answers than this in one line says nothing of it. */
 export const MOST_CAUSE_ANSWERS = 200;
-
-const amount = z
-  .string()
-  .regex(/^\d{1,15}(?:\.\d{1,6})?$/u)
-  .describe('A number such as 500.00; 0 for every change');
-export function explainSchema<Id extends z.ZodType<string>>(columnId: Id) {
-  return z.strictObject({
-    /** For each figure of the report that is explained, its own limit. */
-    limits: z
-      .array(
-        z
-          .strictObject({
-            columnId,
-            show: z.enum(['net', 'in', 'out']),
-            /** By currency or unit; empty for a figure without one. */
-            more: z
-              .array(z.strictObject({ per: z.string().max(40), amount }))
-              .min(1)
-              .max(6)
-              .optional(),
-            /** Of the size of the column compared with. */
-            percent: amount.optional(),
-            over: z.enum(['both', 'either']),
-          })
-          .refine(
-            ({ more, percent }) => more !== undefined || percent !== undefined,
-            'A limit is an amount, a percent, or both.',
-          ),
-      )
-      .min(1)
-      .max(6),
-    /** Columns that together make one cause. */
-    by: z.array(columnId).min(1).max(3).optional(),
-    /** Columns to try, the first that says enough counts. */
-    try: z.array(columnId).min(1).max(MOST_TRIED).optional(),
-    most: z.int().min(1).max(MOST_CAUSES),
-  });
-}
-export type SourceExplain = z.infer<
-  ReturnType<typeof explainSchema<z.ZodType<string>>>
->;
-export type ExplainLimit = SourceExplain['limits'][number];
+/** More lines than this over a limit say that the limit is too low. */
+export const MOST_LINES_EXPLAINED = 200;
 
 type Exact = ReturnType<typeof sourceExact>;
 const plus = (a: Exact, b: Exact, sign = 1n): Exact => ({
@@ -116,6 +89,8 @@ export interface CausesFound {
   /** The largest changes, the largest first. */
   readonly parts: readonly {
     readonly keys: readonly (string | null)[];
+    /** What the keys are called, where that is not the key itself. */
+    readonly labels?: readonly (string | null)[];
     readonly now: string;
     readonly before: string;
   }[];
@@ -126,6 +101,7 @@ export interface CausesFound {
 }
 export interface Cause {
   readonly keys: readonly (string | null)[];
+  readonly labels?: readonly (string | null)[];
   readonly now: string;
   readonly before: string;
   readonly change: string;
@@ -162,8 +138,9 @@ export function explainLine(
 ): Explained {
   const chosen = together ? found[0] : found.find(saysEnough);
   if (!chosen?.answers) return { kind: 'nothingSaysWhy' };
-  const parts = chosen.parts.map(({ keys, now, before }): Cause => ({
+  const parts = chosen.parts.map(({ keys, labels, now, before }): Cause => ({
     keys,
+    ...(labels && { labels }),
     now,
     before,
     change: sourceExactText(plus(sourceExact(now), sourceExact(before), -1n)),
@@ -234,6 +211,8 @@ export function explainProblem(
     }[];
     readonly twoColumns: boolean;
     readonly against: boolean;
+    /** The second list, where the report has one. */
+    readonly theirs?: EngineSourceDeclaration | undefined;
   },
 ): string | null {
   if (!report.twoColumns)
@@ -268,5 +247,394 @@ export function explainProblem(
     if (report.rows.includes(id))
       return `“${column.label}” is a row of this report already.`;
   }
+  if (!report.theirs)
+    return explain.on
+      ? 'A column meets another only where a second list stands beside this one.'
+      : null;
+  if (explain.on?.length !== columns.length)
+    return `Say for each column a line is taken apart by what it meets in “${report.theirs.label}”.`;
+  for (const [i, id] of columns.entries()) {
+    const on = explain.on[i]!;
+    const other = report.theirs.columns.find((c) => c.columnId === on.columnId);
+    if (!other)
+      return `“${report.theirs.label}” no longer has a column a line is taken apart by.`;
+    const met = meetingOf(
+      source.columns.find((c) => c.columnId === id)!,
+      other,
+      on,
+    );
+    if ('why' in met) return met.why;
+  }
   return null;
+}
+
+/** What of a report the question above is asked of. */
+export const explainedReport = (
+  { rows, figures, compare, beside }: SourceReportChoices,
+  theirs?: EngineSourceDeclaration,
+): Parameters<typeof explainProblem>[2] => ({
+  rows: rows.kind === 'by' ? rows.columns.map((c) => c.columnId) : [],
+  figures,
+  twoColumns: compare !== undefined || beside !== undefined,
+  against: rows.kind === 'lines' && rows.against,
+  theirs,
+});
+/** Every column each side is asked for to take a line apart, cause by cause:
+ * its own, the words two records meet by, and the record behind them. */
+export function causesMeet(
+  { explain }: Pick<SourceReportChoices, 'explain'>,
+  source: EngineSourceDeclaration,
+  theirs: EngineSourceDeclaration,
+): readonly {
+  readonly ours: readonly string[];
+  readonly theirs: readonly string[];
+}[] {
+  if (!explain) return [];
+  return causeColumns(explain).map((id, i) => {
+    const on = explain.on?.[i];
+    const a = source.columns.find((c) => c.columnId === id);
+    const b = theirs.columns.find((c) => c.columnId === on?.columnId);
+    const met = a && b && on ? meetingOf(a, b, on) : null;
+    const how = met && !('why' in met) ? [met] : [];
+    return {
+      ours: [id, ...meetingColumns(source, how, 'ours')],
+      theirs: [
+        ...(on ? [on.columnId] : []),
+        ...meetingColumns(theirs, how, 'theirs'),
+      ],
+    };
+  });
+}
+/** Which columns of both lists go together to take a line apart: the ones a
+ * form starts with. */
+export function meetingCauses(
+  source: EngineSourceDeclaration,
+  theirs: EngineSourceDeclaration,
+  rows: readonly string[],
+): readonly {
+  readonly columnId: string;
+  readonly on: NonNullable<SourceExplain['on']>[number];
+}[] {
+  const kinds = ['text', 'record', 'choice'];
+  return columnsToTry(source, rows).flatMap((columnId) => {
+    const ours = source.columns.find((c) => c.columnId === columnId)!;
+    const same = theirs.columns.filter(
+      (c) =>
+        kinds.includes(c.value.kind) &&
+        c.known !== 'shown' &&
+        !('why' in meetingOf(ours, c, {})) &&
+        (c.columnId === columnId ||
+          (ours.value.kind === 'record' && c.value.kind === 'record') ||
+          c.label === ours.label),
+    );
+    const one = same.find((c) => c.columnId === columnId) ?? same[0];
+    return one ? [{ columnId, on: { columnId: one.columnId } }] : [];
+  });
+}
+
+// ---- Which lines, and what is said of each ----------------------------------
+
+/** One line of a report with its two columns, whatever they are. */
+export interface ComparedLine {
+  readonly part: number;
+  readonly row: number;
+  /** What the database knows the line by. */
+  readonly keys: readonly (string | null)[];
+  readonly turned: boolean;
+  /** For each figure; null: nothing is told or worked out of it. */
+  readonly figures: readonly ({
+    readonly amounts: readonly {
+      readonly per: string | null;
+      readonly now: string;
+      readonly before: string;
+    }[];
+    readonly unknown: number;
+  } | null)[];
+}
+
+/** The lines of a report with two times. Sums and the total are left out: the
+ * lines in them are explained. */
+export const linesOfTimes = (
+  parts: readonly SourceReportPart[],
+): readonly ComparedLine[] =>
+  parts.flatMap(({ rows }, part) =>
+    rows.flatMap(({ kind, raw, turned, cells }, row): ComparedLine[] => {
+      const [now, before] = cells;
+      if (!raw || kind === 'sum' || kind === 'total' || !now || !before)
+        return [];
+      return [
+        {
+          part,
+          row,
+          keys: raw,
+          turned: turned === true,
+          figures: now.map((one, i) => {
+            const other = before[i]!;
+            if (one.hidden || other.hidden) return null;
+            const pers = [
+              ...new Set([...one.amounts, ...other.amounts].map((a) => a.per)),
+            ];
+            return {
+              amounts: pers.map((per) => ({
+                per,
+                now: one.amounts.find((a) => a.per === per)?.value ?? '0',
+                before: other.amounts.find((a) => a.per === per)?.value ?? '0',
+              })),
+              unknown: one.unknown + other.unknown,
+            };
+          }),
+        },
+      ];
+    }),
+  );
+/** The rows of two lists: only where a difference is worked out. */
+export const linesOfLists = ({
+  rows,
+}: Pick<BesidePart, 'rows'>): readonly ComparedLine[] =>
+  rows.map(({ raw, pairs }, row) => ({
+    part: 0,
+    row,
+    keys: raw,
+    turned: false,
+    figures: pairs.map(({ ours, theirs, difference }) => {
+      const [worked] = difference.amounts;
+      if (!worked || difference.none !== undefined) return null;
+      return {
+        amounts: [
+          {
+            per: worked.per,
+            now: ours.amounts[0]?.value ?? '0',
+            before: theirs.amounts[0]?.value ?? '0',
+          },
+        ],
+        unknown: (ours.unknown ?? 0) + (theirs.unknown ?? 0),
+      };
+    }),
+  }));
+
+/** A line that is over its limit, as it is taken apart. */
+export interface LineOver {
+  readonly part: number;
+  readonly row: number;
+  readonly figure: number;
+  readonly per: string | null;
+  readonly keys: readonly (string | null)[];
+  readonly turned: boolean;
+  readonly now: string;
+  readonly before: string;
+  readonly unknown: number;
+}
+export function linesOver(
+  { limits }: SourceExplain,
+  figures: SourceReportChoices['figures'],
+  lines: readonly ComparedLine[],
+): {
+  readonly over: readonly LineOver[];
+  /** What is not explained, and why, in words. */
+  readonly said: readonly string[];
+} {
+  const over: LineOver[] = [];
+  const none = new Set<string>();
+  const limitOf = figures.map(({ columnId, show }) =>
+    limits.find((one) => one.columnId === columnId && one.show === show),
+  );
+  for (const { part, row, keys, turned, figures: cells } of lines)
+    for (const [figure, cell] of cells.entries()) {
+      const limit = limitOf[figure];
+      if (!cell || !limit) continue;
+      for (const { per, now, before } of cell.amounts) {
+        const found = overLimit(limit, per, now, before);
+        if (found === 'noLimit')
+          none.add(
+            `“${figures[figure]!.label}” has no limit in ${per ?? 'a figure without a unit'}, so no change in it is taken apart.`,
+          );
+        if (found !== 'over' && found !== 'nothingBefore') continue;
+        over.push({
+          part,
+          row,
+          figure,
+          per,
+          keys,
+          turned,
+          now,
+          before,
+          unknown: cell.unknown,
+        });
+      }
+    }
+  const without = figures.filter((_, i) => !limitOf[i]);
+  return {
+    over,
+    said: [
+      ...(without.length
+        ? [
+            `${without.map(({ label }) => `“${label}”`).join(' and ')} ${without.length === 1 ? 'has' : 'have'} no limit, so ${without.length === 1 ? 'its' : 'their'} changes are not taken apart.`,
+          ]
+        : []),
+      ...none,
+    ],
+  };
+}
+
+/** What the page and the assistant are told of one line over its limit. */
+export interface ExplainedLine {
+  readonly part: number;
+  readonly row: number;
+  readonly figure: number;
+  readonly per: string | null;
+  readonly change: string;
+  /** Null: nothing stood in the other column. */
+  readonly percent: string | null;
+  /** Rows without a figure: they are in no part. */
+  readonly unknown: number;
+  readonly why:
+    | {
+        readonly kind: 'causes';
+        /** The columns that make a cause. */
+        readonly by: readonly string[];
+        readonly parts: readonly {
+          readonly names: readonly (string | null)[];
+          readonly opens?: readonly (SourceRecord | null)[];
+          readonly now: string;
+          readonly before: string;
+          readonly change: string;
+        }[];
+        readonly rest: { readonly causes: number; readonly change: string };
+      }
+    | {
+        readonly kind:
+          | 'nothingSaysWhy'
+          | 'doNotAddUp'
+          /** By none of them for a right this person does not have. */
+          | 'notShown'
+          | 'tooMuch';
+      };
+}
+export interface SourceExplained {
+  readonly lines: readonly ExplainedLine[];
+  /** A column was passed over that is not shown to this person. */
+  readonly passedOver: boolean;
+  readonly said: readonly string[];
+}
+
+const turnedText = (value: string, turned: boolean): string => {
+  const exact = sourceExact(value);
+  return turned
+    ? sourceExactText({ units: -exact.units, places: exact.places })
+    : value;
+};
+/** Every line over its limit, with what was found of it. */
+export function explainedLines({
+  explain,
+  over,
+  found,
+  passedOver,
+  name,
+  said,
+}: {
+  readonly explain: SourceExplain;
+  readonly over: readonly LineOver[];
+  /** For each line what each column gave; or why nothing was asked. */
+  readonly found: readonly (readonly CausesFound[])[] | 'notShown' | 'tooMuch';
+  readonly passedOver: boolean;
+  /** What an answer of a column is called. */
+  readonly name: (columnId: string, key: string | null) => string | null;
+  readonly said: readonly string[];
+}): SourceExplained {
+  return {
+    passedOver,
+    said,
+    lines: over.map((line, at): ExplainedLine => {
+      const { part, row, figure, per, unknown, now, before, turned } = line;
+      // Every figure of a line is written with the places of the line itself.
+      const places = Math.max(
+        sourceExact(now).places,
+        sourceExact(before).places,
+      );
+      const like = (value: string) =>
+        sourceExactText({ units: sourceExact(value).units, places });
+      const say = (value: string) => like(turnedText(value, turned));
+      const change = like(
+        sourceExactText(plus(sourceExact(now), sourceExact(before), -1n)),
+      );
+      const about = {
+        part,
+        row,
+        figure,
+        per,
+        unknown,
+        change,
+        percent: percentOf(change, before),
+      };
+      if (typeof found === 'string') return { ...about, why: { kind: found } };
+      const why = explainLine(
+        // The database knows no turned signs.
+        { now: turnedText(now, turned), before: turnedText(before, turned) },
+        found[at] ?? [],
+        explain.by !== undefined,
+      );
+      if (why.kind !== 'causes') return { ...about, why };
+      return {
+        ...about,
+        why: {
+          kind: 'causes',
+          by: why.columns,
+          rest: { causes: why.rest.causes, change: say(why.rest.change) },
+          parts: why.parts.map((one) => {
+            const said = one.labels ?? one.keys;
+            const opens = said.map((key) => recordOf(key));
+            return {
+              names: why.columns.map((id, i) => name(id, said[i] ?? null)),
+              ...(opens.some(Boolean) && { opens }),
+              now: say(one.now),
+              before: say(one.before),
+              change: say(one.change),
+            };
+          }),
+        },
+      };
+    }),
+  };
+}
+
+/** Which of the columns are asked: those this person may see. Of columns that
+ * go together one that is kept leaves nothing. */
+export function askedCauses(
+  explain: SourceExplain,
+  kept: (columnId: string, at: number) => boolean,
+): { readonly asked: readonly number[]; readonly passedOver: boolean } {
+  const all = causeColumns(explain).map((id, at) => ({ at, no: kept(id, at) }));
+  const passedOver = all.some(({ no }) => no);
+  return {
+    passedOver,
+    asked:
+      explain.by && passedOver
+        ? []
+        : all.flatMap(({ at, no }) => (no ? [] : [at])),
+  };
+}
+
+/** The sentences of one line, for a page and for the assistant alike: what it
+ * came to, and why where it has no causes to list. */
+export const CHANGE_WORDS = {
+  passedOver: 'Not everything it could be taken apart by is shown to you.',
+  nothingSaysWhy: 'Nothing here says why.',
+  doNotAddUp: 'Its parts do not make this change, so they are not told.',
+  notShown: 'What it is taken apart by is not shown to you.',
+  tooMuch: 'Too much to take apart here. Choose a shorter period.',
+  tooMany: `More than ${String(MOST_LINES_EXPLAINED)} lines are over the limit, so none is taken apart. A higher limit shows what matters.`,
+} as const;
+export function changeWords({
+  change,
+  percent,
+  per,
+  unknown,
+}: Pick<ExplainedLine, 'change' | 'percent' | 'per' | 'unknown'>): string {
+  const less = change.startsWith('-');
+  const amount = `${less ? change.slice(1) : change}${per ? ` ${per}` : ''}`;
+  return `${amount} ${less ? 'less' : 'more'}, ${
+    percent === null
+      ? 'nothing stood there before'
+      : `${percent.replace(/^-/u, '')} %`
+  }${unknown ? `; ${String(unknown)} ${unknown === 1 ? 'row has' : 'rows have'} no figure and ${unknown === 1 ? 'is' : 'are'} in no part` : ''}`;
 }

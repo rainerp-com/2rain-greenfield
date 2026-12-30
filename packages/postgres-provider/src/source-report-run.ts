@@ -68,7 +68,10 @@ import {
   withoutReadSnapshot,
   withTrustedRequestRead,
 } from './request-context.js';
+import { linesOfTimes } from '../../canonical-model/src/source-explain.js';
 import { runBeside } from './source-beside-run.js';
+import { explainLines } from './source-explain-run.js';
+import { causesOfTimes } from './source-explain-sql.js';
 import {
   listSourceRows,
   sortLevelStatement,
@@ -92,6 +95,8 @@ export interface SourceRun {
   readonly remaining: () => number;
   /** Lines and groups one page shows. */
   readonly groups: number;
+  /** EXPLAIN-1: a file holds the figures alone, so nothing is taken apart. */
+  readonly figuresOnly?: true;
 }
 
 /** What this person may see of a source: the parts, and the columns kept. */
@@ -482,12 +487,16 @@ export async function runSource(
           : ({ kind: 'listed', listed, ...answered() } as const);
       }
       const readings: SourceReading[] = [];
+      const inputs: SqlInput[] = [];
       for (const [at, before] of ready.entries()) {
         const time = times[at];
         const lines: SourceSorted | None = await reading(
           time,
           before,
-          (input) => sortSourceStatement(client, input),
+          (input) => {
+            inputs.push(input);
+            return sortSourceStatement(client, input);
+          },
         );
         if ('kind' in lines) return lines;
         if (!stood || !time || hidden.size) {
@@ -500,7 +509,27 @@ export async function runSource(
         if ('kind' in closing) return closing;
         readings.push({ sorted: lines, opening, closing });
       }
-      return { kind: 'read', readings, ...answered() } as const;
+      const parts: SourceReportPart[] = composeSourceReport({
+        source,
+        choices,
+        readings,
+        hidden,
+        only: asked.only,
+      });
+      const [one, two] = inputs;
+      const explained =
+        run.figuresOnly || !one || !two
+          ? undefined
+          : await explainLines(client, {
+              source,
+              choices,
+              lines: linesOfTimes(parts),
+              // A name of which this person has only their own is kept, too.
+              kept: (id) => mine.kept.has(id) || mine.limited.has(id),
+              remaining,
+              read: (asks) => causesOfTimes(client, [one, two], asks),
+            });
+      return { kind: 'read', parts, explained, ...answered() } as const;
     });
   }).catch((error: unknown): None => {
     const why =
@@ -523,13 +552,7 @@ export async function runSource(
     };
   }
   if (answer.kind !== 'read') return answer;
-  const parts: SourceReportPart[] = composeSourceReport({
-    source,
-    choices,
-    readings: answer.readings,
-    hidden,
-    only: asked.only,
-  });
+  const { parts, explained } = answer;
   const rows = parts.reduce(
     (all, part) => all + part.rows.length + (part.balances?.[0]?.length ?? 0),
     0,
@@ -547,5 +570,6 @@ export async function runSource(
     chosen: asked.only.size > 0,
     said: answer.said,
     ...(answer.workedOut && { workedOut: answer.workedOut }),
+    ...(explained && { explained }),
   };
 }
