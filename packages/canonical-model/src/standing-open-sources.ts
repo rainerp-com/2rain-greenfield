@@ -58,6 +58,24 @@ export const BANK_LINE_STANDS = {
   open: 'On one that is open',
   completed: 'On a finished one',
 } as const;
+/** BANK-MATCH-1: what was matched, and what was undone again. */
+export const BANK_MATCHES_SOURCE = `${BANK_PROVIDER}:source.matches`;
+export const BANK_MATCHES = {
+  account: `${BANK_PROVIDER}:column.match_account`,
+  day: `${BANK_PROVIDER}:column.match_day`,
+  words: `${BANK_PROVIDER}:column.match_words`,
+  amount: `${BANK_PROVIDER}:column.match_amount`,
+  entries: `${BANK_PROVIDER}:column.match_entries`,
+  difference: `${BANK_PROVIDER}:column.match_difference`,
+  currency: `${BANK_PROVIDER}:column.match_currency`,
+  stands: `${BANK_PROVIDER}:column.match_stands`,
+  made: `${BANK_PROVIDER}:column.match_made_on`,
+  company: `${BANK_PROVIDER}:column.match_company`,
+} as const;
+export const BANK_MATCH_STANDS = {
+  stands: 'Stands',
+  undone: 'Undone',
+} as const;
 export const BANK_STATEMENTS_SOURCE = `${BANK_PROVIDER}:source.statements`;
 export const BANK_STATEMENTS = {
   account: `${BANK_PROVIDER}:column.statement_account`,
@@ -335,6 +353,7 @@ registerEngineSourceProvider({
     } as const;
     const L = BANK_LINES;
     const S = BANK_STATEMENTS;
+    const M = BANK_MATCHES;
     const day = (columnId: string, label: string) => ({
       columnId,
       label,
@@ -396,6 +415,55 @@ registerEngineSourceProvider({
                   L.matched,
                 ],
                 totals: [L.amount],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        sourceId: BANK_MATCHES_SOURCE,
+        label: 'Matches with the bank',
+        row: 'One match: the lines of a statement, and the entries of the books they stand for.',
+        explains:
+          'A match that was undone stays here and says so. A difference was booked with the match, on the account the company named.',
+        columns: [
+          text(M.account, 'Account'),
+          day(M.day, 'Day'),
+          { ...text(M.words, 'Words'), empty: true },
+          money(M.amount, 'Amount', M.currency),
+          text(M.entries, 'Entries'),
+          money(M.difference, 'Difference', M.currency),
+          text(M.currency, 'Currency'),
+          {
+            columnId: M.stands,
+            label: 'State',
+            value: choice(BANK_MATCH_STANDS),
+          },
+          day(M.made, 'Matched on'),
+          companyColumn(M.company, own),
+        ],
+        standsFor: { columnId: M.company },
+        ...common,
+        narrowedBy: [M.company],
+        order: [
+          { columnId: M.day, direction: 'descending' },
+          { columnId: M.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Matches with the bank',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  M.day,
+                  M.account,
+                  M.words,
+                  M.amount,
+                  M.entries,
+                  M.difference,
+                  M.stands,
+                ],
               },
             ],
           },

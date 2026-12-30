@@ -2238,6 +2238,13 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
   },
+  // BANK-MATCH-1: what the new base says already is refused, as in Customize.
+  declareMatching: {
+    conflict: { ...base, amountMatching: [{ account: null, after: 3 }] },
+    change: { kind: 'declareMatching', days: '3' },
+    code: 'RETIRED_TARGET',
+    subject: 'declareMatching',
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

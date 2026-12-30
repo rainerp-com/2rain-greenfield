@@ -138,6 +138,8 @@ export function shownItems(
   minorUnit: number,
   currency: string,
   page = 1,
+  /** The last day of the statement: an entry after it is out the other way round. */
+  periodEnd = '',
 ): string {
   if (items.length === 0) return 'No outstanding items';
   const first = (page - 1) * SHOWN_ITEMS;
@@ -145,7 +147,7 @@ export function shownItems(
     .slice(first, first + SHOWN_ITEMS)
     .map(
       (item) =>
-        `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}`,
+        `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}${periodEnd && item.date > periodEnd ? ' (on this statement already, booked after it ends)' : ''}`,
     );
   const pages = itemPages(items.length);
   const where =
@@ -499,7 +501,7 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         Number(review.unmatchedLines ?? 0) !== 0
       )
         return refused(
-          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage)}.`,
+          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage, review.periodEnd)}.`,
         );
       // Review fix L1 (ruling C): every page of one review comes from the
       // same items. Page 1 starts a review; a later page must carry the
@@ -533,7 +535,13 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         ...(pageInput && { [pageInput]: String(shownPage) }),
       };
       const shown: Record<string, string> = {
-        [countInput]: shownItems(items, minorUnit, currency, shownPage),
+        [countInput]: shownItems(
+          items,
+          minorUnit,
+          currency,
+          shownPage,
+          review.periodEnd,
+        ),
         [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.${review.notHeld ? ` ${String(review.notHeld)} ${review.notHeld === 1 ? 'line' : 'lines'} of these days came in later and ${review.notHeld === 1 ? 'is' : 'are'} not on it. To take ${review.notHeld === 1 ? 'it' : 'them'}, discard it and start again; otherwise the next one asks.` : ''}`,
         ...(pageInput && {
           [pageInput]: `${String(shownPage)} of ${String(itemPages(items.length))}`,

@@ -364,6 +364,10 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
       'match',
       'unmatch',
       'pairs',
+      // BANK-MATCH-1: one match of parts, and its undo.
+      'act',
+      'parts',
+      'matchSet',
     ],
     LEDGER_BANK_RECONCILE_GRANT,
   ),

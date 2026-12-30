@@ -98,6 +98,7 @@ import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
+import { AMOUNT_MATCHING_OPERATION_READER } from './amount-matching.js';
 import {
   FAR_DATES_OPERATION_READER,
   STOCK_BACK_OPERATION_READER,
@@ -668,6 +669,7 @@ import {
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
 export const OPERATION_READER_RUNGS = rungTable({
+  AMOUNT_MATCHING_OPERATION_READER,
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
   COST_OBJECT_OPERATION_READER,
