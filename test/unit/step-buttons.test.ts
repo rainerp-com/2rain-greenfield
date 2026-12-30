@@ -11,6 +11,10 @@ import {
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  OUTSIDE_FEEDS_SOURCE,
+  OUTSIDE_ROWS_SOURCE,
+} from '../../packages/canonical-model/src/outside-source-ids.js';
 import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
@@ -320,9 +324,13 @@ DESIGNS.push(madeCostDesign() as Row);
 DESIGNS.push(
   applied(
     kilns,
-    ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
-      (source) => readyList(source)(kilns as never),
-    ),
+    ...[
+      BANK_LINES_SOURCE,
+      BANK_STATEMENTS_SOURCE,
+      BANK_MATCHES_SOURCE,
+      OUTSIDE_FEEDS_SOURCE,
+      OUTSIDE_ROWS_SOURCE,
+    ].map((source) => readyList(source)(kilns as never)),
   ),
 );
 
@@ -490,6 +498,7 @@ const GOOD: Readonly<Record<string, string>> = {
   company: COMPANY,
   file: `${randomUUID()} may.csv`,
   several: 'one,two',
+  secret: 'sealed.made-up',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.
@@ -719,6 +728,42 @@ for (const entry of entries)
     assert.ok(later?.kind === 'refused' && later.reason === 'changed');
     assert.equal(did.filter((one) => one === 'run').length, 1);
   });
+
+test('a secret is sealed before anything is done with it, and no page draws it', async () => {
+  // From MAIL-1's text, on an act of this tree.
+  const entry = buttonEntry('connectRows')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), key: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.key',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, key: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, there: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
 
 /** Every kind of ask, lines, and a right in a second company. */
 const SOUTH = randomUUID();

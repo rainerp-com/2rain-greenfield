@@ -374,106 +374,124 @@ export function outsideRowsEngines({
       );
     };
 
-  const halves: Readonly<
-    Partial<Record<StepEngineKind, Pick<StepEngine, 'read' | 'seal'>>>
-  > = {
-    connectRows: { read: connect, seal },
-    askRowsNow: {
-      read: onFeed(({ view, thing, feed, shown }) =>
-        feed.ended
-          ? refused(...REFUSED['outside.ended']!)
-          : review([shown, follows(NOT_RUNNING)], { feed }, () =>
+  const halves: readonly (readonly [
+    StepEngineKind,
+    Pick<StepEngine, 'read' | 'seal'>,
+  ])[] = [
+    ['connectRows', { read: connect, seal }],
+    [
+      'askRowsNow',
+      {
+        read: onFeed(({ view, thing, feed, shown }) =>
+          feed.ended
+            ? refused(...REFUSED['outside.ended']!)
+            : review([shown, follows(NOT_RUNNING)], { feed }, () =>
+                write(
+                  view,
+                  'platform.outside_ask_now($1,$2)',
+                  [thing.company, thing.rowId],
+                  ['It is asked as soon as the part that asks runs.'],
+                ),
+              ),
+        ),
+      },
+    ],
+    [
+      'renewRowsKey',
+      {
+        seal,
+        read: onFeed(async ({ view, thing, feed, shown }, given, filled) => {
+          if (feed.ended) return refused(...REFUSED['outside.ended']!);
+          if ((await keyring()).status !== 'ready') return refused('closed');
+          const key = unsealed(given.key);
+          if (!filled || key?.connectionId !== thing.rowId)
+            return {
+              kind: 'ask',
+              parts: [shown],
+              starts: {},
+              problem: filled ? 'Type the key again.' : null,
+            };
+          return review(
+            [
+              shown,
+              follows(
+                'The new key is sealed and not shown again. The next time the service is asked with it.',
+                `The old key still works at the service. Take it away there too: ${feed.keyEnds}`,
+              ),
+            ],
+            { connection: thing.rowId, version: key!.version },
+            () =>
               write(
                 view,
-                'platform.outside_ask_now($1,$2)',
-                [thing.company, thing.rowId],
-                ['It is asked as soon as the part that asks runs.'],
+                'platform.outside_key($1,$2,$3,$4,$5,$6)',
+                [
+                  thing.company,
+                  thing.rowId,
+                  key!.version,
+                  ...sealedValues(key!),
+                ],
+                ['The connection has its new key.'],
               ),
-            ),
-      ),
-    },
-    renewRowsKey: {
-      seal,
-      read: onFeed(async ({ view, thing, feed, shown }, given, filled) => {
-        if (feed.ended) return refused(...REFUSED['outside.ended']!);
-        if ((await keyring()).status !== 'ready') return refused('closed');
-        const key = unsealed(given.key);
-        if (!filled || key?.connectionId !== thing.rowId)
-          return {
-            kind: 'ask',
-            parts: [shown],
-            starts: {},
-            problem: filled ? 'Type the key again.' : null,
-          };
-        return review(
-          [
-            shown,
-            follows(
-              'The new key is sealed and not shown again. The next time the service is asked with it.',
-              `The old key still works at the service. Take it away there too: ${feed.keyEnds}`,
-            ),
-          ],
-          { connection: thing.rowId, version: key!.version },
-          () =>
-            write(
-              view,
-              'platform.outside_key($1,$2,$3,$4,$5,$6)',
-              [thing.company, thing.rowId, key!.version, ...sealedValues(key!)],
-              ['The connection has its new key.'],
-            ),
-        );
-      }),
-    },
-    endRows: {
-      read: onFeed(({ view, thing, feed, shown }) =>
-        feed.ended
-          ? { kind: 'nothing', says: 'This connection was ended.' }
-          : review(
-              [
-                shown,
-                follows(
-                  'It stops at once. Every line it brought stays.',
-                  ...(feed.waits
-                    ? [
-                        `${String(feed.waits)} rows still wait for an answer. They can be answered afterwards too.`,
-                      ]
-                    : []),
-                  KEY_STAYS(feed),
-                ),
-              ],
-              { feed },
-              () =>
-                write(
-                  view,
-                  'platform.outside_end($1,$2)',
-                  [thing.company, thing.rowId],
-                  ['The connection is ended.', KEY_STAYS(feed)],
-                ),
-            ),
-      ),
-    },
-    rowsKeyGone: {
-      read: onFeed(({ view, thing, feed, shown }) =>
-        feed.keyLeft
-          ? review(
-              [
-                shown,
-                follows(`This is where it is done there: ${feed.keyEnds}`),
-              ],
-              { feed },
-              () =>
-                write(
-                  view,
-                  'platform.outside_key_gone($1,$2)',
-                  [thing.company, thing.rowId],
-                  ['Written down: the old key is taken away there.'],
-                ),
-            )
-          : { kind: 'nothing', says: 'No old key is left to be taken away.' },
-      ),
-    },
-  };
-  return Object.entries(halves).map(([kind, half]) =>
+          );
+        }),
+      },
+    ],
+    [
+      'endRows',
+      {
+        read: onFeed(({ view, thing, feed, shown }) =>
+          feed.ended
+            ? { kind: 'nothing', says: 'This connection was ended.' }
+            : review(
+                [
+                  shown,
+                  follows(
+                    'It stops at once. Every line it brought stays.',
+                    ...(feed.waits
+                      ? [
+                          `${String(feed.waits)} rows still wait for an answer. They can be answered afterwards too.`,
+                        ]
+                      : []),
+                    KEY_STAYS(feed),
+                  ),
+                ],
+                { feed },
+                () =>
+                  write(
+                    view,
+                    'platform.outside_end($1,$2)',
+                    [thing.company, thing.rowId],
+                    ['The connection is ended.', KEY_STAYS(feed)],
+                  ),
+              ),
+        ),
+      },
+    ],
+    [
+      'rowsKeyGone',
+      {
+        read: onFeed(({ view, thing, feed, shown }) =>
+          feed.keyLeft
+            ? review(
+                [
+                  shown,
+                  follows(`This is where it is done there: ${feed.keyEnds}`),
+                ],
+                { feed },
+                () =>
+                  write(
+                    view,
+                    'platform.outside_key_gone($1,$2)',
+                    [thing.company, thing.rowId],
+                    ['Written down: the old key is taken away there.'],
+                  ),
+              )
+            : { kind: 'nothing', says: 'No old key is left to be taken away.' },
+        ),
+      },
+    ],
+  ];
+  return halves.map(([kind, half]) =>
     Object.freeze({
       kind,
       ...half,
