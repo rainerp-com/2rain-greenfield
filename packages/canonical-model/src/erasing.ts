@@ -455,9 +455,9 @@ export const erasingStagesLabel = (def: unknown, rule: Erasing): string => {
 const digestOf = (value: unknown) =>
   createHash('sha256').update(canonicalize(value)).digest('hex');
 const fieldDigest = (def: unknown, fieldId: string): string => {
-  const { orderKey: _order, ...field } = (fieldOf(def, fieldId) ?? {}) as Row;
+  const field = Object.entries((fieldOf(def, fieldId) ?? {}) as Row);
   return digestOf([
-    field,
+    Object.fromEntries(field.filter(([key]) => key !== 'orderKey')),
     rows(def, 'logicalFields').find((one) => one.fieldId === fieldId) ?? null,
   ]);
 };

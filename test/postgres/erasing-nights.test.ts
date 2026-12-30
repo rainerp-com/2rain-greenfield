@@ -196,7 +196,7 @@ nightTest(
     );
     assert.equal(await outcomeOf(w.holdOff(staff, hold, '')), 'erasing.sayWhy');
     await w.holdOff(staff, hold);
-    at = await w.nights(at, 1);
+    await w.nights(at, 1);
     assert.deepEqual(await seen(w, rule, job), [1, false]);
     // Another record of another type, and one of a company they do not see.
     const east = await w.doneJob(AGO(100), {}, w.east);

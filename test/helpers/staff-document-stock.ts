@@ -34,9 +34,11 @@ export async function staffDocumentGateway(
   f: BrowserStaffFixture,
   handle: string,
   queryPolicyNarrowing?: QueryPolicyNarrowingGateway,
+  /** With files, as the staff server has it: lists of an engine need it. */
+  files = false,
 ) {
   return serviceSendsOwnerCommand(f.debts, () =>
-    ownerGateway(f, handle, queryPolicyNarrowing),
+    ownerGateway(f, handle, queryPolicyNarrowing, files),
   );
 }
 
@@ -44,6 +46,7 @@ async function ownerGateway(
   f: BrowserStaffFixture,
   handle: string,
   queryPolicyNarrowing?: QueryPolicyNarrowingGateway,
+  files = false,
 ) {
   assert.ok(f.review);
   const pool = f.review.runtime;
@@ -75,6 +78,7 @@ async function ownerGateway(
       providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
       writeInvariants: INVENTORY_WRITE_INVARIANTS,
     },
+    ...(files ? [{}] : []),
   );
   const entry = new AuthenticatedRequestRuntimeEntryAdapter(
     staffRequestEntry(pool, () => ({

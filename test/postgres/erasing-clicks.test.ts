@@ -25,6 +25,7 @@ import {
   STAGE,
 } from '../helpers/erasing-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { roleReadsRelease, shop } from '../helpers/role-reads-fixture.js';
 import { readyList } from '../helpers/source-lists.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -32,6 +33,7 @@ import {
   launchStaffBrowser,
   ownerPageFor,
 } from '../helpers/staff-browser-sign-in.js';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 
 const CHANGES: Parameters<typeof shop> = [
@@ -53,7 +55,7 @@ test('an owner signs how long jobs are kept, and holds one from the list', async
         max: 1,
       });
       try {
-        const { page } = await ownerPageFor(browser, f);
+        const { context, page } = await ownerPageFor(browser, f);
         const jobs = (erasingShop.storage.entities as Json[]).find(
           ({ entityId }) => entityId === entity(JOB),
         )! as {
@@ -187,6 +189,23 @@ test('an owner signs how long jobs are kept, and holds one from the list', async
           `${erpOrigin}/?${new URLSearchParams({ surface: String(list.surfaceId), company: f.company }).toString()}`,
         );
         await says('Old roof');
+        // Without one list, each in turn, no other day and no other word.
+        const cookie = (await context.cookies(erpOrigin)).find(
+          ({ name }) => name === '__Host-erp-session',
+        );
+        const { entry, queryGateway } = await staffDocumentGateway(
+          f,
+          cookie!.value,
+          undefined,
+          true,
+        );
+        const { asked } = await oneListAway({
+          admin: pool,
+          gateway: queryGateway,
+          run: (work) => entry.run({}, (view) => work(view as never)),
+          company: f.company,
+        });
+        assert.deepEqual(asked, ['northstar.erasing:source.due_to_go']);
         await page
           .getByRole('link', { name: 'Do not erase', exact: true })
           .first()

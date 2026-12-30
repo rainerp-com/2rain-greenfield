@@ -35,6 +35,8 @@ const inOrder = (value: unknown): unknown =>
             .map(([key, one]) => [key, inOrder(one)]),
         )
       : value;
+const saidOf = ({ no, what, line, saidAt }: CopyLine) =>
+  JSON.stringify(inOrder({ no, what, line, saidAt }));
 const sealOf = (before: string, { no, what, line, saidAt }: CopyLine) =>
   createHash('sha256')
     .update(JSON.stringify([before, no, what, inOrder(line), saidAt]))
@@ -81,19 +83,7 @@ async function addTo(
   let text = '';
   for (const line of lines) {
     if (line.no <= kept.length) {
-      const { seal: _seal, ...there } = kept[line.no - 1]!;
-      if (
-        JSON.stringify(inOrder(there)) !==
-        JSON.stringify(
-          inOrder({
-            no: line.no,
-            what: line.what,
-            line: line.line,
-            saidAt: line.saidAt,
-          }),
-        )
-      )
-        return 'differs';
+      if (saidOf(kept[line.no - 1]!) !== saidOf(line)) return 'differs';
       continue;
     }
     if (line.no !== upTo + 1) return 'differs';
