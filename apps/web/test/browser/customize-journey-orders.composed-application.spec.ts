@@ -15,7 +15,7 @@ import {
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 test('a buyer saves and reopens a purchase order with a moved Vendor, totals and next step', async ({
   page,

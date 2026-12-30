@@ -5,3 +5,11 @@
 import { companyCodeRunsHere } from '../../packages/postgres-provider/src/company-code-place.js';
 
 companyCodeRunsHere();
+// A test is loaded in one way and what the application loads on demand (an
+// upgrade being prepared) in another, each with a copy of that module. The
+// built application has one. The second copy is told as well.
+void import('../../packages/postgres-provider/src/company-code-place.js').then(
+  (again) => {
+    again.companyCodeRunsHere();
+  },
+);

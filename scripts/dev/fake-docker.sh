@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local stand-in for the few `docker` calls test/helpers/postgres.ts makes, backed by
+# Local stand-in for the few `docker` calls test/helpers/postgres-container.ts makes, backed by
 # an apt-installed PostgreSQL 16 (initdb as the `postgres` OS user). Dev only; CI uses Docker.
 # Use: put this directory first on PATH as `docker` (see docs/execution/packets/LIST-SEARCH-1.md).
 set -euo pipefail

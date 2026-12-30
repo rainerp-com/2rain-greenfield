@@ -40,7 +40,7 @@ import { inspectionLinkRecords } from '../../../../test/fixtures/inspection-link
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 test('a person builds Goods Receipt Inspection with the Customize screen and uses the generated editor', async ({
   page,

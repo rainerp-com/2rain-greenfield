@@ -12,7 +12,7 @@ import {
 } from '../../../../packages/postgres-provider/src/goods-receipt.js';
 import { governedStorageTarget } from '../../../../test/helpers/governed-storage-target.js';
 import { priceDemoNotebook } from '../../../../test/helpers/price-demo-notebook.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 
 const legalEntityId = '74000000-0000-4000-8000-000000000001';
 const customerPartyId = '71000000-0000-4000-8000-000000000001';

@@ -6,7 +6,7 @@ import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 // CI-FLAKES-1 (class B): twice in CI (runs 48556665212, 48436211047) a draft
 // POST forked its compile sandbox and never answered, and the test ran to its

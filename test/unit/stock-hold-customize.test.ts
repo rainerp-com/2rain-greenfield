@@ -19,7 +19,7 @@ import {
   STOCK_TRACE_SOURCE,
 } from '../../packages/canonical-model/src/stock-sources.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { finishDesign } from '../helpers/finish-world.js';
+import { finishDesign } from '../helpers/finish-designs.js';
 import {
   JOB,
   withGoodsBack,

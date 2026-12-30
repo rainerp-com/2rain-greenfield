@@ -5,7 +5,7 @@
     {
       "name": "postgres-mirror-digest",
       "claim": "The mirror must run the pinned digest.",
-      "file": "test/helpers/postgres.ts",
+      "file": "test/helpers/postgres-container.ts",
       "original": "await start('mirror.gcr.io/library/' + postgresTestImage);",
       "replacement": "await start('mirror.gcr.io/library/postgres:16');",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "postgres-mirror-pull-only",
       "claim": "A throttle without a missing image cannot retry a database startup.",
-      "file": "test/helpers/postgres.ts",
+      "file": "test/helpers/postgres-container.ts",
       "original": "!stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||",
       "replacement": "false ||",
       "test": {
