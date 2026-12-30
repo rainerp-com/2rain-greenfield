@@ -14,6 +14,7 @@ import {
 } from '../../packages/canonical-model/src/row-paper-source.js';
 import { NS } from '../helpers/change-history-fixture.js';
 import { withHistoryWorld } from '../helpers/change-history-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   papersOf,
   PAPERS_LIST,
@@ -309,6 +310,17 @@ test(
         )
       ).text();
       assert.match(listed, /href="\/documents\?mode=report-papers&amp;[^"]+"/u);
+
+      // ---- without one list, each in turn: never another value; and by the
+      // ruling on this source no word that something is left out
+      const { asked } = await oneListAway({
+        admin: w.f.pool,
+        gateway: app.runtime.queryGateway,
+        run: (work) => w.as('manager', (view) => work(view as never)),
+        company: scope,
+        silent: ['northstar.rowpapers:source.made'],
+      });
+      assert.deepEqual(asked, ['northstar.rowpapers:source.made']);
 
       // ---- on the page of a record: its own papers, and nobody else's
       const beside = async (recordId: string, actor = 'manager') =>

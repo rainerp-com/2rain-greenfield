@@ -54,6 +54,7 @@ export async function oneListAway({
   roleKeys = null,
   typed = '',
   emptied = [],
+  silent = [],
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -71,6 +72,10 @@ export async function oneListAway({
    * the row rests on, and says so when the row is opened. Empty, and never
    * another value. */
   readonly emptied?: readonly string[];
+  /** Sources whose every row rests on rights of its own and which, by a ruling
+   * that their record names, say nothing of what they leave out: a word would
+   * tell that there is something. What is still told is the same as ever. */
+  readonly silent?: readonly string[];
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -242,7 +247,7 @@ export async function oneListAway({
         const say = (words: string) =>
           problems.push(`${one.what} without ${permissionId}: ${words}`);
         const missing = [...all.rows.keys()].filter((id) => !told.rows.has(id));
-        if (missing.length && !told.partly)
+        if (missing.length && !told.partly && !silent.includes(one.what))
           say(`${String(missing.length)} rows are gone without a word`);
         for (const [rowId, values] of told.rows) {
           const before = all.rows.get(rowId);
