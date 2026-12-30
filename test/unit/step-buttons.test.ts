@@ -44,6 +44,7 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import { customizationTargets } from '../../packages/customization/src/targets.js';
@@ -85,6 +86,7 @@ import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 
 type Row = Record<string, unknown>;
@@ -310,6 +312,18 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+// TAX-BOXES-1: books with tax, and the list of the returns that were filed.
+const taxed = supplierTaxApplication().authored;
+DESIGNS.push(
+  applied(
+    taxed,
+    ...customizationTargets(taxed as never)
+      .lists.find(({ surfaceId }) => surfaceId === TAX_RETURNS_SOURCE)!
+      .ofSource!.ready![0]!.patches.filter(
+        ({ kind }) => kind === 'saveListView',
+      ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
