@@ -105,6 +105,8 @@ export const TOGETHER_WHY = {
     'Goods that came back are not taken out: the books of the two do not both say so',
   credited:
     'A credit is not taken out: the two do not say the same in this time',
+  unused:
+    'Credits that are used on no invoice or bill of the other: not taken out',
   back: 'Goods sent back on both sides: taken out',
   stocked:
     'Its goods stand in stock with a gain that is not known, and not taken out',

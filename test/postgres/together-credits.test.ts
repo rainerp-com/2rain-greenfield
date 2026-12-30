@@ -11,9 +11,11 @@ import test from 'node:test';
 
 import {
   BILL,
+  BERTH,
   BILL_CREDIT,
   CREDIT,
   INVOICE,
+  PAYMENT,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
 import { today, withOwnBills } from '../helpers/own-company-bills-world.js';
@@ -120,15 +122,15 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           { item: 'Credited', amount, of: line! },
         ]);
       };
-      const takesOff = async (bill: string, amount: string) => {
-        const { recordId } = await w.paper(
-          BILL_CREDIT,
-          w.rental,
-          { supplier },
-          [{ item: 'Credited', amount }],
-        );
-        await w.use(BILL_CREDIT, recordId, w.rental, amount, bill);
-      };
+      /** "Post credit", the first of two presses; the other uses it. */
+      const booksCredit = async (amount: string) =>
+        (
+          await w.paper(BILL_CREDIT, w.rental, { supplier }, [
+            { item: 'Credited', amount },
+          ])
+        ).recordId;
+      const takesOff = async (bill: string, amount: string) =>
+        w.use(BILL_CREDIT, await booksCredit(amount), w.rental, amount, bill);
 
       await w.invoiceTo(outsider, [{ item: 'Hull', amount: '5000' }]);
       const nothing = {
@@ -156,7 +158,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           assert.match(
             text,
             new RegExp(
-              `On INV-\\d+, ${HOME} credited ${AWAY} 1000\\.00 CAD from .*, and ${AWAY} took 0\\.00 off its bill: these credits are not taken out`,
+              `On INV-\\d+, ${HOME} credited ${AWAY} 1000\\.00 CAD from .*, and in that time ${AWAY} used no credit on its bill: this credit is not taken out, so sales are too low by 1000\\.00\\.`,
               'u',
             ),
           );
@@ -169,9 +171,28 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           );
         },
       );
-      await takesOff(workBill, '1000');
+      const posted = await booksCredit('1000');
+      const waits = (amount: string) =>
+        new RegExp(
+          `${AWAY} has ${amount} CAD of credits from ${HOME}, booked from .*, that are used on no bill: they are not taken out, and costs are too low by them`,
+          'u',
+        );
+      await t.test('booked there, and used on no bill yet: said', async () => {
+        const text = await is({ sales: 4000, costs: 1000 });
+        assert.match(text, waits('1000\\.00'));
+        assert.match(text, /so sales are too low by 1000\.00\./u);
+        assert.doesNotMatch(text, /(?:by|took|credited \w+) 0\.00/u);
+        const { rows } = await h.read(DIFFERS);
+        assert.ok(
+          rows.some((row) =>
+            /used on no invoice or bill.*1,000\.00 CAD/u.test(row.join(' ')),
+          ),
+          JSON.stringify(rows),
+        );
+      });
+      await w.use(BILL_CREDIT, posted, w.rental, '1000', workBill);
       await t.test('credited on both sides: sales are 5,000.00', async () => {
-        assert.doesNotMatch(await is(), /these credits are not taken out/u);
+        assert.doesNotMatch(await is(), /not taken out/u);
       });
 
       const rope = await g.item('Rope');
@@ -203,7 +224,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
       await takesOff(first.bill, '400');
       await t.test('and there: stock 600.00, and no result of it', async () => {
         const text = await is({ stock: 600 });
-        assert.doesNotMatch(text, /these credits are not taken out/u);
+        assert.doesNotMatch(text, /credits? (?:is|are) not taken out/u);
         assert.match(text, /goods that had cost 240\.00 CAD went back/u);
         assert.equal((await amounts(BALANCE)).of(HELD), 640);
       });
@@ -225,6 +246,12 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
         };
         await t.test('no right to credits', () =>
           w.without(`northstar.app:permission.${CREDIT}_read`, () =>
+            saysNothing(),
+          ),
+        );
+        // Another kind of bill between them: the pair is unread whole.
+        await t.test('no right to one of two kinds of bills', () =>
+          w.without(`northstar.app:permission.${BERTH}_read`, () =>
             saysNothing(),
           ),
         );
@@ -365,6 +392,33 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           ),
           JSON.stringify(differs),
         );
+      });
+
+      await t.test('a credit on a bill that is paid: it waits', async (t) => {
+        const was = await table();
+        const paid = await w.invoiceTo(customer, [
+          { item: 'Work', amount: '1000' },
+        ]);
+        const paidBill = await booked(paid.recordId);
+        await w.pays(PAYMENT, { supplier }, w.rental, '1000', paidBill);
+        await credits(paid.recordId, '400');
+        await booksCredit('400');
+        const now = await table();
+        // What is shown, and what is said, come to what is right: no change.
+        assert.deepEqual(
+          [now.sales + 400, now.costs - 400, now.result, now.stock],
+          [was.sales, was.costs, was.result, was.stock],
+        );
+        assert.match(now.text, waits('400\\.00'));
+        assert.match(now.text, /so sales are too low by 400\.00\./u);
+        for (const type of [CREDIT, BILL_CREDIT, `${BILL_CREDIT}_use`])
+          await t.test(`no word of it without a right: ${type}`, () =>
+            w.without(`northstar.app:permission.${type}_read`, async () => {
+              const { text } = await amounts(INCOME);
+              assert.match(text, /could not be read whole/u);
+              assert.doesNotMatch(text, /used on no bill|400\.00/u);
+            }),
+          );
       });
     },
     [placesType(), ...more, ...BACK, INCOME, BALANCE, DIFFERS],

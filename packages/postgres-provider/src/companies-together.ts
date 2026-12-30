@@ -8,6 +8,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   creditParts,
+  creditRest,
   goodsBetween,
   type GoodsCredit,
   type GoodsLeft,
@@ -120,11 +121,14 @@ const goodsFacts = z.union([
         ),
       }),
     ),
-    /** Of an invoice or a bill of these, by the record's ID. */
+    /** Of an invoice or a bill of these, by the record's ID; without one, a
+     * credit that is not all used on papers, for the other company. */
     credits: z.array(
       z.object({
         company: z.guid(),
-        paper: z.guid(),
+        paper: z.guid().nullable(),
+        other: z.guid().nullable(),
+        side: z.enum(['seller', 'buyer']).nullable(),
         /** As the credit's own use says it, in the currency. */
         used: z.string().nullable(),
         lines: z.array(goodsPosted),
@@ -295,12 +299,22 @@ export interface TogetherLeft {
   readonly sold: string;
   readonly bought: string;
 }
+/** What one of them has of credits for trade with the other that are used on no
+ * invoice, or no bill, in the time that was read. */
+export interface TogetherLoose {
+  readonly seller: string;
+  readonly buyer: string;
+  /** Whose credits they are. */
+  readonly side: 'seller' | 'buyer';
+  readonly amount: string;
+}
 /** What goods between them still hold of a gain at the end of the last day. */
 export interface TogetherGoods {
   readonly held: string;
   /** A gain that could not follow the goods, in the time that was read. */
   readonly lost: string;
   readonly left: readonly TogetherLeft[];
+  readonly loose: readonly TogetherLoose[];
   /** Of the balance sheet, whenever it came: what makes its stock too high. */
   readonly standing: {
     readonly lost: readonly {
@@ -636,17 +650,39 @@ export function addTogether(
     goods?.credits ?? [],
     ({ company, paper }) => `${company} ${paper}`,
   );
+  const creditOf = (
+    credited: 'seller' | 'buyer',
+    { used, lines }: Pick<GoodsCredit, 'used' | 'lines'>,
+  ): GoodsCredit => ({
+    side: credited,
+    // One that is finer than a cent is told as not the same, never rounded.
+    used: used && (minorOf(used, unit?.minor_unit ?? 2)?.toString() ?? '0'),
+    lines,
+  });
   const creditsOn = (
     credited: 'seller' | 'buyer',
     company: string,
     paper: string,
   ): GoodsCredit[] =>
-    (creditsOf.get(`${company} ${paper}`) ?? []).map(({ used, lines }) => ({
-      side: credited,
-      // One that is finer than a cent is told as not the same, never rounded.
-      used: used && (minorOf(used, unit?.minor_unit ?? 2)?.toString() ?? '0'),
-      lines,
-    }));
+    (creditsOf.get(`${company} ${paper}`) ?? []).map((one) =>
+      creditOf(credited, one),
+    );
+  /** Credits used on no paper, by whose they are and for whom. */
+  const loose = new Map<
+    string,
+    Omit<TogetherLoose, 'amount'> & { sum: bigint }
+  >();
+  for (const { company, other, side: whose, ...credit } of goods?.credits ??
+    []) {
+    if (other === null || whose === null) continue;
+    const [seller, buyer] =
+      whose === 'seller' ? [company, other] : [other, company];
+    const key = `${seller} ${buyer} ${whose}`;
+    const known = loose.get(key) ?? { seller, buyer, side: whose, sum: 0n };
+    for (const { day: on, value } of creditRest(creditOf(whose, credit)))
+      if (on >= facts.from && on <= facts.through) known.sum += value;
+    loose.set(key, known);
+  }
   const between =
     goods &&
     goodsBetween(
@@ -776,6 +812,9 @@ export function addTogether(
           ),
         })),
       ],
+      loose: [...loose.values()].flatMap(({ sum, ...one }) =>
+        sum === 0n ? [] : [{ ...one, amount: money(sum) }],
+      ),
       standing: {
         lost: [...between.standing.lost]
           .filter(([, amount]) => amount !== 0n)

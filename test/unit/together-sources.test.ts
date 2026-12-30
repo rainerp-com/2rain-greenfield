@@ -20,6 +20,7 @@ import {
 } from '../../packages/canonical-model/src/together-sources.js';
 import {
   differenceRows,
+  differenceWords,
   sumOf,
 } from '../../packages/postgres-provider/src/together-source-read.js';
 import { companyNamesAnd } from '../../packages/postgres-provider/src/together-words.js';
@@ -165,6 +166,62 @@ void test('the whole difference has a row wherever the papers do not add up to i
   // 10.00 of a paper, and 14.00 in all: a credit names no paper.
   assert.equal(rows('286.00'), 2);
   assert.equal(rows('290.00'), 1);
+});
+
+void test('of a credit only what is known is said, and five pairs by name', () => {
+  const ids = Array.from({ length: 7 }, (_, n) => `c${String(n)}`);
+  const names = new Map(ids.map((id, n) => [id, `Pier ${String(n)}`]));
+  const paper = { seller: 'c0', buyer: 'c1', number: 'I-1', billNumber: 'B-1' };
+  const answer = {
+    currency: 'CAD',
+    from: '2026-01-01',
+    through: '2026-12-31',
+    owed: [],
+    unset: [],
+    linked: [],
+    unread: ids.slice(1).map((id) => ['c0', id]),
+    goods: {
+      held: '0.00',
+      lost: '0.00',
+      left: [
+        { ...paper, why: 'credited', sold: '400.00', bought: '0.00' },
+        { ...paper, why: 'credited', sold: '0.00', bought: '70.00' },
+        { ...paper, why: 'credited', sold: '80.00', bought: '60.00' },
+      ],
+      loose: [
+        { seller: 'c0', buyer: 'c1', side: 'buyer', amount: '400.00' },
+        { seller: 'c0', buyer: 'c1', side: 'seller', amount: '30.00' },
+        { seller: 'c0', buyer: 'c2', side: 'buyer', amount: '-9.00' },
+      ],
+      standing: { lost: [], stocked: [], twice: [] },
+    },
+  } as never;
+  const words = differenceWords(answer, { names } as never).join('\n');
+  assert.match(words, /Pier 0 to Pier 5 and 1 more\. If/u);
+  assert.doesNotMatch(words, /[^\d]0\.00/u);
+  for (const said of [
+    /so sales are too low by 400\.00\./u,
+    /so costs are too low by 70\.00\./u,
+    /so sales are too low by 80\.00 and costs by 60\.00\./u,
+    /Pier 1 has 400\.00 CAD of credits from Pier 0.*no bill.*costs are too low/u,
+    /Pier 0 has 30\.00 CAD of credits to Pier 1.*no invoice.*sales are too low/u,
+    /Pier 2 took back 9\.00 CAD of credits from Pier 0.*costs are too high/u,
+  ])
+    assert.match(words, said);
+  const says = differenceRows(answer, { names } as never).map((row) =>
+    ['first_says', 'second_says', 'difference'].map(
+      (end) =>
+        Object.entries(row).find(([id]) => id.endsWith(end))?.[1] ?? null,
+    ),
+  );
+  assert.deepEqual(says, [
+    ['400.00', null, null],
+    [null, '70.00', null],
+    ['80.00', '60.00', '20.00'],
+    [null, '400.00', null],
+    ['30.00', null, null],
+    [null, '-9.00', null],
+  ]);
 });
 
 void test('amounts add up to the cent, and two companies of one name stay two', () => {

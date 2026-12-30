@@ -294,6 +294,9 @@ const BOTH_SAY: ReadonlySet<string> = new Set([
   'cost',
   'credited',
 ]);
+/** A credit that only one of the two has on the paper in this time. */
+const oneSided = (one: { readonly sold: string; readonly bought: string }) =>
+  isNothing(one.sold) || isNothing(one.bought);
 const smaller = (one: string, other: string) =>
   sumOf(one, negated(other)).startsWith('-') ? one : other;
 
@@ -371,6 +374,18 @@ export function differenceRows(
     ...(answer.goods?.left ?? []).map((one) => {
       // Only of a sale and of a credit do both sides say something.
       const both = BOTH_SAY.has(one.why);
+      if (one.why === 'credited' && oneSided(one))
+        // What the other did is not seen on this paper: no amount is said of it.
+        return row(one.seller, one.buyer, one.why, undefined, {
+          [C.currency]: currency,
+          [C.firstPaper]: one.number,
+          [C.secondPaper]: one.billNumber,
+          [isNothing(one.sold) ? C.secondSays : C.firstSays]: isNothing(
+            one.sold,
+          )
+            ? one.bought
+            : one.sold,
+        });
       return row(one.seller, one.buyer, one.why, undefined, {
         [C.currency]: currency,
         [C.firstPaper]: one.number,
@@ -382,6 +397,12 @@ export function differenceRows(
           : { [C.twice]: both ? smaller(one.sold, one.bought) : null }),
       });
     }),
+    ...(answer.goods?.loose ?? []).map((one) =>
+      row(one.seller, one.buyer, 'unused', undefined, {
+        [C.currency]: currency,
+        [one.side === 'seller' ? C.firstSays : C.secondSays]: one.amount,
+      }),
+    ),
     ...(['stocked', 'twice'] as const).flatMap((why) =>
       (answer.goods?.standing[why] ?? []).map((one) =>
         row(one.seller, one.buyer, why, undefined, {
@@ -404,9 +425,17 @@ export function differenceRows(
 
 /** Sentences for whoever reads a statement: the first few, and where the rest is. */
 const MOST_SAID = 20;
-/** Papers named in one sentence. */
-const MOST_PAPERS = 5;
-function differenceWords(
+/** Papers, or pairs of companies, named in one sentence. */
+const MOST_NAMED = 5;
+const someOf = (words: readonly string[]) =>
+  joinedWords([
+    ...words.slice(0, MOST_NAMED),
+    ...(words.length > MOST_NAMED
+      ? [`${String(words.length - MOST_NAMED)} more`]
+      : []),
+  ]);
+/** Exported for its own test. */
+export function differenceWords(
   answer: CompaniesTogether,
   { names }: Members,
 ): string[] {
@@ -423,7 +452,7 @@ function differenceWords(
     }),
     ...(answer.unread.length
       ? [
-          `What some of these companies billed and credited each other could not be read whole, so nothing of it is taken out: ${joinedWords(answer.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales, as costs and as owed, and so does any gain in the goods.`,
+          `What some of these companies billed and credited each other could not be read whole, so nothing of it is taken out: ${someOf(answer.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales, as costs and as owed, and so does any gain in the goods.`,
         ]
       : []),
     ...answer.linked.flatMap((one) => {
@@ -477,12 +506,7 @@ function goodsWords(
   const total = (all: readonly { readonly amount: string }[]) =>
     all.reduce((sum, { amount }) => sumOf(sum, amount), '0');
   const papers = (all: readonly { readonly number: string }[]) =>
-    joinedWords([
-      ...all.slice(0, MOST_PAPERS).map(({ number }) => number),
-      ...(all.length > MOST_PAPERS
-        ? [`${String(all.length - MOST_PAPERS)} more`]
-        : []),
-    ]);
+    someOf(all.map(({ number }) => number));
   return [
     // What is too high in the balance sheet comes first: nothing else tells it.
     ...(stocked.length
@@ -510,10 +534,25 @@ function goodsWords(
         case 'returned':
           return `Of ${one.number}, goods went back from ${second} to ${first}, and by ${through} the books of the two do not both say so: ${one.sold}${unit} that they had cost is not taken out, so the costs of ${first} are too low by it.`;
         case 'credited':
+          if (isNothing(one.bought))
+            return `On ${one.number}, ${first} credited ${second} ${one.sold}${unit} from ${from} through ${through}, and in that time ${second} used no credit on its bill: this credit is not taken out, so sales are too low by ${one.sold}.`;
+          if (isNothing(one.sold))
+            return `On ${one.number}, ${second} took ${one.bought}${unit} off its bill from ${from} through ${through}, and in that time ${first} credited nothing on it: this credit is not taken out, so costs are too low by ${one.bought}.`;
           return `On ${one.number}, ${first} credited ${second} ${one.sold}${unit} from ${from} through ${through}, and ${second} took ${one.bought} off its bill: these credits are not taken out, so sales are too low by ${one.sold} and costs by ${one.bought}.`;
         default:
           return `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought} a cost of ${second}, credits not counted, because ${LEFT_BECAUSE[one.why]}.`;
       }
+    }),
+    ...goods.loose.map(({ seller, buyer, side, amount }) => {
+      const [first, second] = [names.get(seller)!, names.get(buyer)!];
+      const [whose, by, paper, what] =
+        side === 'seller'
+          ? [first, `to ${second}`, 'invoice', 'sales']
+          : [second, `from ${first}`, 'bill', 'costs'];
+      const gone = amount.startsWith('-');
+      return gone
+        ? `From ${from} through ${through}, ${whose} took back ${amount.slice(1)}${unit} of credits ${by} that were used on no ${paper}: that is not taken out, and ${what} are too high by it.`
+        : `${whose} has ${amount}${unit} of credits ${by}, booked from ${from} through ${through}, that are used on no ${paper}: they are not taken out, and ${what} are too low by them.`;
     }),
     ...(isNothing(goods.lost)
       ? []

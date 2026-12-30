@@ -694,46 +694,50 @@ export function ownCompanyBills(
     )?.physicalName;
     return derived ? `"${derived}"` : storage.column(entity, fieldId);
   };
-  /** What credits took off each of these papers; null when this person may not
-   * see all of them. */
   /** What takes something off a paper of this type, and all that is read of it:
-   * a credit that names the paper, and one that is used on it and is no money. */
+   * a credit that names the paper, and one that is used on it and is no money;
+   * `uses`: all that says what the latter were used on. */
   const creditsOn = (view: RequestRuntimeView, item: OpenItemTypeBinding) => {
     const named = itemsOf(view).filter(
       (one) => one.credits?.invoice.entityId === item.entityId,
     );
-    const used = parsePinnedOperationCatalog(
+    const every = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).flatMap((op) => {
       const binding = 'openItem' in op ? op.openItem : undefined;
       return op.lifecycle === 'active' &&
-        binding?.bindingVersion === 'openItem.apply/v1' &&
-        binding.target.entityId === item.entityId &&
-        !named.some((one) => one.entityId === binding.source.entityId) &&
-        !MONEY_ROLES.has(
-          binding.source.posting?.counterRole.defaultRoleId ?? '',
-        )
-        ? [{ application: binding.application, source: binding.source }]
+        binding?.bindingVersion === 'openItem.apply/v1'
+        ? [binding]
         : [];
     });
-    return { named, used };
+    const used = every.filter(
+      ({ source, target }) =>
+        target.entityId === item.entityId &&
+        !named.some((one) => one.entityId === source.entityId) &&
+        !MONEY_ROLES.has(source.posting?.counterRole.defaultRoleId ?? ''),
+    );
+    const uses = every.filter(({ source }) =>
+      used.some((one) => one.source.entityId === source.entityId),
+    );
+    return { named, used, uses };
   };
-  /** Whether this person sees all that was credited of such papers. */
+  /** Whether this person sees all that was credited of such papers, and what a
+   * credit was used on. */
   const readsCredits = async (
     view: RequestRuntimeView,
     company: string,
     item: OpenItemTypeBinding,
   ) => {
-    const { named, used } = creditsOn(view, item);
+    const { named, uses } = creditsOn(view, item);
     return (
-      (!named.length && !used.length) ||
+      (!named.length && !uses.length) ||
       readsWhole(
         view,
         company,
         [
           ...new Set([
             ...named.map((one) => one.entityId),
-            ...used.flatMap((one) => [
+            ...uses.flatMap((one) => [
               one.application.entityId,
               one.source.entityId,
             ]),
@@ -741,11 +745,17 @@ export function ownCompanyBills(
         ],
         [
           ...named.flatMap((one) => [one.totalFieldId, one.stateFieldId]),
-          ...used.map((one) => one.application.amountFieldId),
+          ...uses.flatMap(({ application, source }) => [
+            application.amountFieldId,
+            source.counterpartyRelationId,
+            source.totalFieldId,
+          ]),
         ],
       )
     );
   };
+  /** What credits took off each of these papers; null when this person may not
+   * see all of them. */
   const creditedOf = async (
     view: RequestRuntimeView,
     company: string,
@@ -1254,7 +1264,8 @@ export function ownCompanyBills(
      * TOGETHER-1: between which of these companies this person reads every
      * invoice, every bill and every credit of either, none of it hidden, and
      * where no cost of goods is hidden from them. Said by the rights alone,
-     * whether there is a paper or not: `unread` names the pairs that are not.
+     * whether there is a paper or not: `unread` names the pairs that are not. A
+     * pair of which one kind of paper is not read is unread whole.
      */
     async readBetween(
       view: RequestRuntimeView,
@@ -1310,7 +1321,13 @@ export function ownCompanyBills(
           !(await fieldsHiddenFromRoles(policy, view, costs, [company])).length
         )
           costed.push(company);
-      return { pairs, unread: [...unread.values()], costed };
+      return {
+        pairs: pairs.filter(
+          ({ seller, buyer }) => !unread.has(`${seller} ${buyer}`),
+        ),
+        unread: [...unread.values()],
+        costed,
+      };
     },
 
     /** Our other companies and the records that stand for them here. */

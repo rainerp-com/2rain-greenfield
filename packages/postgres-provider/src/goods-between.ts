@@ -267,6 +267,20 @@ export function creditParts(credit: GoodsCredit): readonly {
   ];
 }
 
+/** What of a credit that names no paper is used on none, day by day; `used` is
+ * all that is used of it. */
+export function creditRest({ side, used, lines }: GoodsCredit): readonly {
+  readonly day: string;
+  readonly value: bigint;
+}[] {
+  if (!lines.length) return [];
+  const whole = creditParts({ side, used: null, lines });
+  const spent = BigInt(used ?? '0');
+  if (spent === 0n) return whole;
+  const rest = sum(whole.map(({ value }) => value)) - spent;
+  return rest > 0n ? [{ day: lines[0]!.day, value: rest }] : [];
+}
+
 /** The answer, or the papers whose goods went round in a circle that no order
  * of the books explains: those are named, and it is worked out without them. */
 function worked(
@@ -627,8 +641,8 @@ function worked(
     return circle;
   }
 
-  /** Whether goods of a paper can still be in stock: not once all of the item
-   * was used up as a cost. */
+  /** Whether goods of a paper can still be in stock, there or at an own company:
+   * not once all of the item was used up as a cost. */
   const inStock = (paper: GoodsPaper) =>
     [
       ...new Set((putBy.get(paper) ?? []).map((a) => `${a.company} ${a.item}`)),
@@ -641,7 +655,8 @@ function worked(
           (m) =>
             m.quantity.startsWith('-') &&
             m.reverses === null &&
-            (m.made || m.against?.class !== 'expense'),
+            // Goods sold on to an own company stand there now.
+            (m.made || m.against?.class !== 'expense' || travels(m)),
         )
       );
     });
@@ -781,16 +796,7 @@ function worked(
     }
     // What came back has days of its own, and is taken out on those.
     for (const [item, { home, away }] of gone) {
-      const [homes, aways] = [
-        slipsOf(paper, item).filter((m) => m.reverses !== null),
-        [
-          ...new Set(
-            (putBy.get(paper) ?? [])
-              .filter((a) => a.item === item)
-              .map((a) => `${a.company} ${a.movement}`),
-          ),
-        ].flatMap((id) => returns.get(id) ?? []),
-      ];
+      const homes = slipsOf(paper, item).filter((m) => m.reverses !== null);
       const cost = (all: readonly GoodsMovement[]) =>
         sum(all.map((m) => abs(BigInt(m.amount))));
       const now = homes.filter(({ day }) => within(day));
@@ -806,7 +812,8 @@ function worked(
         continue;
       }
       if (home) twice.push({ ...named, amount: cost(homes) });
-      if (now.length || aways.some(({ day }) => within(day)))
+      // Gone from the one and not at the other yet: no cost is too low by it.
+      if (cost(now) !== 0n)
         left.push({ ...named, why: 'returned', sold: cost(now), bought: 0n });
     }
     const days = [

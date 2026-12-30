@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  creditRest,
   goodsBetween,
   type GoodsAccount,
   type GoodsFacts,
@@ -600,6 +601,13 @@ test('goods sent back between the two', async (t) => {
     assert.deepEqual(december.answer.standing.twice, []);
     assert.equal(w.together(...TIME).result, 0);
   });
+  await t.test('gone from South, not at North yet: no 0.00 is said', () => {
+    const { answer, result, stock } = sentBack({ home: null }).together(
+      ...TIME,
+    );
+    assert.deepEqual([result, stock], [0, 600_00]);
+    assert.deepEqual([answer.left, answer.standing.twice], [[], []]);
+  });
   await t.test('on one side only: the sale is out, the return is named', () => {
     const { answer, income, cost, stock, result } = sentBack({
       away: null,
@@ -687,6 +695,29 @@ test('credits are papers of their own', async (t) => {
     const { result, stock, answer } = w.together(...TIME);
     assert.deepEqual([result, stock, answer.left], [0, 600_00, []]);
   });
+});
+
+test('a credit that names no paper: what of it is used on none', () => {
+  const line = (day: string, cents: number) => ({
+    ...BOUGHT,
+    day,
+    amount: String(cents),
+  });
+  const rest = (used: string | null, ...lines: ReturnType<typeof line>[]) =>
+    creditRest({ side: 'buyer', used, lines }).map(({ day, value }) => [
+      day,
+      value,
+    ]);
+  assert.deepEqual(rest('0', line(NOV, -400_00)), [[NOV, 400_00n]]);
+  assert.deepEqual(rest('10000', line(NOV, -400_00)), [[NOV, 300_00n]]);
+  assert.deepEqual(rest('40000', line(NOV, -400_00)), []);
+  // Booked in November and taken back in December: each month its own.
+  assert.deepEqual(rest('0', line(NOV, -400_00), line(DEC, 400_00)), [
+    [NOV, 400_00n],
+    [DEC, -400_00n],
+  ]);
+  // A draft posted nothing.
+  assert.deepEqual(rest('0'), []);
 });
 
 test('all goods go back the ordinary way: the added cost first', async (t) => {
@@ -789,6 +820,43 @@ test('a balance sheet holds what came before its time', async (t) => {
     // Once all of it is used up as a cost, no stock is too high.
     w.use('South', 10, 1000_00, DEC);
     assert.deepEqual(w.together(...JANUARY).answer.standing.stocked, []);
+  });
+  /** The first paper was typed by hand; what comes after it is tied. */
+  const typedByHand = (w: ReturnType<typeof world>) => {
+    w.papers[0] = { ...w.papers[0]!, goods: [] };
+    const { answer, stock } = w.together(...JANUARY);
+    return {
+      stock,
+      left: answer.left,
+      said: answer.standing.stocked.map(({ number, amount }) => [
+        number,
+        amount,
+      ]),
+    };
+  };
+  await t.test('billed by hand, then all of it sold back: said', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    w.sells(PAIR, 10, [600_00, 1000_00], { day: DEC });
+    w.sells(['South', 'North'], 10, [1000_00, 1000_00], { day: DEC });
+    // 600.00 is right.
+    assert.deepEqual(typedByHand(w), {
+      stock: 1000_00,
+      left: [],
+      said: [['INV-1', 1000_00n]],
+    });
+  });
+  await t.test('billed by hand, then sold on to West: said', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    w.sells(PAIR, 10, [600_00, 1000_00], { day: DEC });
+    w.sells(['South', 'West'], 10, [1000_00, 1200_00], { day: DEC });
+    // 200.00 of South is out; 600.00 is right.
+    assert.deepEqual(typedByHand(w), {
+      stock: 1000_00,
+      left: [],
+      said: [['INV-1', 1000_00n]],
+    });
   });
   await t.test('made into something else: 400.00, in any time after', () => {
     const w = world();
