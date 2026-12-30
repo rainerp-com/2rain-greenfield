@@ -635,7 +635,6 @@ test(
             const [counter, mower] = w.people.more;
             const counted = await w.visitAs(counter!, at);
             assert.equal(counted.status, 200);
-            assert.match(counted.html, /File 1<\/strong>, 2 records, made/u);
             const listed = await filesAs(counter!);
             assert.match(listed.html, /Reed file 1/u);
             for (const { html } of [counted, listed])
@@ -644,6 +643,7 @@ test(
                 /11\.05/u,
                 'PAY-FILE-1 sums: told to who may not see the field',
               );
+            assert.match(counted.html, /File 1<\/strong>, 2 records, made/u);
             const partly = await w.visitAs(mower!, at);
             assert.equal(partly.status, 200);
             assert.match(partly.html, /File 1<\/strong>, made/u);
