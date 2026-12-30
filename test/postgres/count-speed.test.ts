@@ -362,7 +362,11 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
               lines['999'] = Object.values(lines)[0]!;
             };
             try {
-              await assert.rejects(run(), undefined, `${what} was posted`);
+              await assert.rejects(
+                run(),
+                /INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
+                `${what} was posted`,
+              );
             } finally {
               restate = null;
             }
@@ -391,17 +395,29 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
             'SELECT grant_id::text AS grant, moved AS own FROM platform.inventory_legacy_posts LIMIT 1',
           );
           assert.ok(was[0]!.own);
+          // As every posting does: the company whose release is read.
+          await db.query(
+            `SELECT set_config('north_star.tenant_id', tenant_id::text, true),
+                    set_config('north_star.environment_id', environment_id::text, true)
+               FROM platform.inventory_legacy_posts WHERE grant_id = $1`,
+            [was[0]!.grant],
+          );
+          // The yes first, by itself: the database reads the release from it.
+          const { rows: yes } = await db.query<{ id: string }>(
+            `INSERT INTO platform.inventory_legacy_grants
+               SELECT (jsonb_populate_record(g, jsonb_build_object('grant_id', gen_random_uuid()))).*
+                 FROM platform.inventory_legacy_grants g WHERE g.grant_id = $1
+             RETURNING grant_id::text AS id`,
+            [was[0]!.grant],
+          );
           const { rows } = await db.query<{ kept: unknown }>(
-            `WITH yes AS (INSERT INTO platform.inventory_legacy_grants
-                 SELECT (jsonb_populate_record(g, jsonb_build_object('grant_id', gen_random_uuid()))).*
-                   FROM platform.inventory_legacy_grants g WHERE g.grant_id = $1 RETURNING grant_id)
-             INSERT INTO platform.inventory_legacy_posts
-               SELECT (jsonb_populate_record(p, jsonb_build_object('grant_id', yes.grant_id,
+            `INSERT INTO platform.inventory_legacy_posts
+               SELECT (jsonb_populate_record(p, jsonb_build_object('grant_id', $2::uuid,
                  'transaction_id', gen_random_uuid(), 'invocation_id', gen_random_uuid(),
                  'moved', '{"another":{"quantity":"another"}}'::jsonb))).*
-                 FROM platform.inventory_legacy_posts p CROSS JOIN yes WHERE p.grant_id = $1
+                 FROM platform.inventory_legacy_posts p WHERE p.grant_id = $1
              RETURNING moved AS kept`,
-            [was[0]!.grant],
+            [was[0]!.grant, yes[0]!.id],
           );
           assert.deepEqual(rows[0]!.kept, was[0]!.own);
         } finally {
