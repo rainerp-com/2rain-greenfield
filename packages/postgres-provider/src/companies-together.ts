@@ -916,26 +916,36 @@ export function createCompaniesTogetherGateway({
     if (!isDay(from) || !isDay(through)) return { kind: 'badDate' };
     if (from > through) return { kind: 'wrongDays' };
     const context = trustedContextForRequestRuntimeView(view);
-    // What was billed with a kind that was taken off since is read on.
-    const links = await withTrustedRequestRead(
+    const limit = (client: PoolClient) =>
+      client.query("SELECT set_config('statement_timeout',$1,true)", [
+        String(REPORT_READER_POLICY.statementMs),
+      ]);
+    const tooLong = (error: unknown) =>
+      (error as { code?: string }).code === '57014';
+    // What was billed with a kind that was taken off since is read on. When it
+    // is not known in time which kinds there are, nothing is taken out.
+    const links = await withReportReadSnapshot(
       pool,
       context,
-      async (client) =>
-        (
+      async (client) => {
+        await limit(client);
+        return (
           await client.query<{ links: ReadsBetween['pairs'] | null }>(
             `SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,NULL,NULL,NULL)->'links' AS links`,
             [companies, ...accessOf(view)],
           )
-        ).rows[0]?.links ?? [],
-    );
-    const reads = await readBetween(view, companies, links);
+        ).rows[0]?.links;
+      },
+    ).catch((error: unknown) => {
+      if (tooLong(error)) return null;
+      throw error;
+    });
+    const reads = await readBetween(view, companies, links ?? []);
     const [raw, sold] = await withReportReadSnapshot(
       pool,
       context,
       async (client) => {
-        await client.query("SELECT set_config('statement_timeout',$1,true)", [
-          String(REPORT_READER_POLICY.statementMs),
-        ]);
+        await limit(client);
         const ask = async (sql: string, values: readonly unknown[]) =>
           (
             await client.query<{ answer: unknown }>(sql, [
@@ -951,7 +961,7 @@ export function createCompaniesTogetherGateway({
           try {
             return await run();
           } catch (error) {
-            if ((error as { code?: string }).code !== '57014') throw error;
+            if (!tooLong(error)) throw error;
             await client.query('ROLLBACK TO SAVEPOINT goods');
             return { kind: 'narrow' };
           }
@@ -965,12 +975,14 @@ export function createCompaniesTogetherGateway({
           // In the same snapshot, so that a posting in between is in neither.
           refused.safeParse(books).success || books === null
             ? null
-            : await goodsOrTooMany(() =>
-                ask(
-                  'SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,$5,$6::jsonb,$7::uuid[]) AS answer',
-                  [through, JSON.stringify(reads.pairs), reads.costed],
+            : !links
+              ? { kind: 'narrow' }
+              : await goodsOrTooMany(() =>
+                  ask(
+                    'SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,$5,$6::jsonb,$7::uuid[]) AS answer',
+                    [through, JSON.stringify(reads.pairs), reads.costed],
+                  ),
                 ),
-              ),
         ];
       },
     );
