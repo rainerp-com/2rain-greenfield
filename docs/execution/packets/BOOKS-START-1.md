@@ -101,6 +101,7 @@ The owner's yes to the three live changes, before the join. Slice 3 waits for BO
 **Of the last must**
 - **PostgreSQL, green:** `books-start-clicks` (10 parts, 2 new), `ready-set-clicks`, `-first-day`, `-back`, `-changed`, `-people`, `-page-gone`. Types and the lint of the touched files are clean.
 - **Controls, red and restored:** `bs1-put-back-over-issued-papers` (new: the question back to "something stands"), and the two beside it whose code or cases moved, `bs1-begun-over-issued-papers` and `bs1-go-on-over-issued-papers`.
+- **Unit and architecture:** the 5 unit files that name a set (156 parts), `general-blocks` and `refusal-words` green; `repository-hygiene` has its one red that needs a real Docker, as before. `regen-shared --check` and the manifests of the controls are clean.
 - **Not run:** anything else on PostgreSQL. No migration, right or function of the database changed. Node 22.22.2.
 **Of the cures of slice 2**
 - **PostgreSQL, green:** `open-item-carry-in` (12 parts, 1 new), `books-start-clicks` (9, 1 new), `ready-set-clicks` (15, 1 new), `-first-day`, `-people`, `-back`, `-changed`, `-page-gone`, `ledger-books-by-hand`, `ledger-journal-core`, `delegated-ledger`, `staff-books-start`, `application-grants`, `engine-grants-explicit`, `migrations`.
