@@ -5,8 +5,10 @@
  * read (`readableByWorkflow`) has its reader here; a company's own query brings
  * its own.
  */
+import './choice-read.js';
 import './due-again-read.js';
 import './open-documents-read.js';
+import './outside-rows-read.js';
 import './paper-read.js';
 import './ready-before-read.js';
 import './reminders-read.js';

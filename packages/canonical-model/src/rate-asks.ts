@@ -19,7 +19,7 @@ import {
 export const RATE_ASKS_OPERATION_READER = 285;
 /** COST-RATE-1: and one before it would refuse any other field than a choice
  * or a link, and a field one link away. Provisional: renumbered at merge. */
-export const RATE_ANY_FIELD_OPERATION_READER = 313;
+export const RATE_ANY_FIELD_OPERATION_READER = 317;
 /** At most so many things a rate may say, beside its person. */
 export const MOST_RATE_ASKS = 3;
 

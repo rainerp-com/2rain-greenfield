@@ -16,7 +16,7 @@ export interface FlowStages {
  * on the way there, and those after which it was really placed. */
 export function stagesOf(
   view: Pick<RequestRuntimeView, 'projections'>,
-  flow: ItemFlowRead,
+  flow: Pick<ItemFlowRead, 'stateFieldId' | 'states'>,
 ): FlowStages {
   const { operations } = view.projections.operation.payload as {
     readonly operations?: readonly Row[];

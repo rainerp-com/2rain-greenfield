@@ -17,6 +17,7 @@ import { newBesideKind } from './declare-new-beside.js';
 import { menuCountKind } from './declare-menu-count.js';
 import { enginePartKind } from './declare-engine-part.js';
 import { readyBeforeKind } from './declare-ready-before.js';
+import { matchingKind } from './declare-matching.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
@@ -71,6 +72,7 @@ export { newBesideKind } from './declare-new-beside.js';
 export { menuCountKind } from './declare-menu-count.js';
 export { enginePartKind } from './declare-engine-part.js';
 export { readyBeforeKind } from './declare-ready-before.js';
+export { matchingKind } from './declare-matching.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
@@ -168,6 +170,7 @@ export const CHANGE_KINDS = Object.freeze([
   resultMarkKind,
   expectedNeedKind,
   menuCountKind,
+  matchingKind,
   farDatesKind,
   recordCopyKind,
   takenLimitKind,

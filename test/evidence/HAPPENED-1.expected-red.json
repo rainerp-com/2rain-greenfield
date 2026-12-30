@@ -45,8 +45,8 @@
       "name": "happened-older-runtime-refuses",
       "claim": "A release whose automation hears the clock needs the new reader, so an older runtime refuses it.",
       "file": "packages/canonical-model/src/workflow-trigger-events.ts",
-      "original": "            ? ENGINE_HAPPENED_TRIGGER_READER\n            : WORKFLOW_TRIGGER_READER[trigger.kind],",
-      "replacement": "            ? WORKFLOW_TRIGGER_READER[trigger.kind]\n            : WORKFLOW_TRIGGER_READER[trigger.kind],",
+      "original": "            ? ENGINE_HAPPENED_TRIGGER_READER\n            : trigger.kind === 'engineFactChanged' &&",
+      "replacement": "            ? WORKFLOW_TRIGGER_READER[trigger.kind]\n            : trigger.kind === 'engineFactChanged' &&",
       "test": {
         "files": ["test/unit/workflow-happened.test.ts"]
       },

@@ -22,7 +22,7 @@ import type { SurfaceList } from './schemas.js';
 import { VALIDATION_NODE_VERSION } from './formula-validation.js';
 
 /** A lower runtime does not know the key and would let the press through. */
-export const READY_BEFORE_OPERATION_READER = 314;
+export const READY_BEFORE_OPERATION_READER = 318;
 export const MAX_READY_PRESSES = 64;
 export const MAX_READY_CHECKS = 12;
 /** What a person can be shown, and so say yes to: more is never gone past. */

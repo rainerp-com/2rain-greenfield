@@ -45,10 +45,10 @@ export const OWN_RIGHT_ACTION_SURFACE_READER = 289;
 export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
 /** BOOKS-PARTS-1: more buttons in one place than sixteen, which a lower runtime
  * refuses to compile again. */
-export const FULL_PAGE_SURFACE_READER = 313;
+export const FULL_PAGE_SURFACE_READER = 315;
 /** BOOKS-EASE-1: a question that a company lets be picked from a list, which a
  * lower runtime does not know. */
-export const PICKED_ASK_SURFACE_READER = 312;
+export const PICKED_ASK_SURFACE_READER = 314;
 const FULL_BEFORE = 16;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
@@ -548,10 +548,11 @@ export function stepOptions(
         entry.button.on === 'page' ||
         (entry.button.on === 'list') === (role === 'list'),
     ),
-    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row.
+    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row;
+    // MAIL-1: and above them, what acts on the whole of the source.
     ...(role === 'list' && source?.sourceId
-      ? (offers.get(source.sourceId) ?? []).filter(
-          ({ entry }) => placeOf(entry.button.on, role) === 'row',
+      ? (offers.get(source.sourceId) ?? []).filter(({ entry }) =>
+          ['row', 'list'].includes(placeOf(entry.button.on, role)),
         )
       : []),
   ];

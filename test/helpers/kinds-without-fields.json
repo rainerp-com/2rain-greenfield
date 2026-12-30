@@ -33,6 +33,7 @@
   "declareExpectedNeed",
   "declareFarDates",
   "declareTakenLimit",
+  "declareMatching",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",

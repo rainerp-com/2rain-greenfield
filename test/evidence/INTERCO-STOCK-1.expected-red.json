@@ -51,6 +51,16 @@
           "file": "test/postgres/company-moves.test.ts",
           "name": "put together: 24.50 on both sides is taken out whole",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a confirmed line of a move without a movement is refused",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a line of a move moved twice beside one that did not is refused",
+          "expected": "Something changed since you read this"
         }
       ]
     },

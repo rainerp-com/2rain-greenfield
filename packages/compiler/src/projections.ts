@@ -123,8 +123,17 @@ import {
   declaresStepDeadlines,
 } from '../../canonical-model/src/step-deadline.js';
 import {
+  FILE_LAYOUT_SURFACE_READER,
+  surfacesLayFiles,
+} from '../../canonical-model/src/file-layout.js';
+import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
+  issueConditionsOf,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
 import {
@@ -1289,6 +1298,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(usesPaperGaps)
                 ? PAPER_GAPS_SURFACE_READER
                 : 0,
+              // PAY-FILE-1: nor an amount in words.
+              documents.templates?.revisions.some(printsAmountInWords)
+                ? AMOUNT_WORDS_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -2412,6 +2425,7 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  const issueConditions = issueConditionsOf(packageRevision, original);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
   const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
@@ -2544,6 +2558,10 @@ function operationCatalogPayload(
         // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
         ...(openItems.operations.has(operation.operationId)
           ? { openItem: openItems.operations.get(operation.operationId) }
+          : {}),
+        // PAY-FILE-1: what is looked at before it issues its document.
+        ...(issueConditions.has(operation.operationId)
+          ? { issueConditions: issueConditions.get(operation.operationId) }
           : {}),
         // Declared command words (presentation only); absent, the reader derives
         // a label from the id, so every existing catalog byte is unchanged.
@@ -3065,6 +3083,8 @@ function surfaceManifestPayload(
       : 0,
     // BILL-CONTROL-1: likewise a view that is a file.
     surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
+    // PAY-FILE-1: an older reader would write it as a CSV, or twice.
+    surfacesLayFiles(original.surfaces) ? FILE_LAYOUT_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER

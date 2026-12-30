@@ -12,12 +12,13 @@ import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { StaffIdentity } from '../../apps/api/src/staff-identity.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
-const KIND = 'documentEmail';
 
 export async function openSigner(
   connection: object,
   admin: pg.Pool,
   [tenantId, environmentId, principal]: readonly string[],
+  /** Another decision than the one that sends an email. */
+  KIND = 'documentEmail',
 ) {
   const realm = {
     tenantId: tenantId!,

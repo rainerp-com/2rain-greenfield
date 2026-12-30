@@ -41,9 +41,9 @@
     {
       "name": "prs2-bank-trigger-rule-mirror",
       "claim": "Wrong amount (review H2 scenario A): a posting rule's reverse of a record whose receipt line is in a live deposit is refused; without it the mirror posts and the deposit stays live.",
-      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
-      "original": "  WHEN (NEW.reason_code IN ('openItem.void','postingRule.reverse'))",
-      "replacement": "  WHEN (NEW.reason_code IN ('openItem.void'))",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal') OR NEW.reverses_entry_id IS NOT NULL)",
+      "replacement": "  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid') OR NEW.reverses_entry_id IS NOT NULL)",
       "test": {
         "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
         "namePattern": "."

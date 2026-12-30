@@ -129,25 +129,28 @@ export async function clockReadScenarios(t: Steps, desk: ClockDesk) {
         "UPDATE platform.current_policy_roles SET role_key='staff-business:desk:' || role_id, revoked_at=clock_timestamp() WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)",
         [role],
       );
-      assert.deepEqual(
-        await rounds(all),
-        ['North', 'South'],
-        'though it was taken away since',
-      );
-      await assert.rejects(
-        rounds(
-          all,
-          approved(([permission, on, held_in]) => [
-            [permission, on, held_in, randomUUID()],
-          ]),
-        ),
-        { message: LOST },
-        'a role that is not known is no word for anything',
-      );
-      await desk.query(
-        "UPDATE platform.current_policy_roles SET role_key='flow-approver', revoked_at=NULL WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)",
-        [role],
-      );
+      try {
+        assert.deepEqual(
+          await rounds(all),
+          ['North', 'South'],
+          'though it was taken away since',
+        );
+        await assert.rejects(
+          rounds(
+            all,
+            approved(([permission, on, held_in]) => [
+              [permission, on, held_in, randomUUID()],
+            ]),
+          ),
+          { message: LOST },
+          'a role that is not known is no word for anything',
+        );
+      } finally {
+        await desk.query(
+          "UPDATE platform.current_policy_roles SET role_key='flow-approver', revoked_at=NULL WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)",
+          [role],
+        );
+      }
     },
   );
 
@@ -331,39 +334,67 @@ export async function clockRightScenarios(t: Steps, desk: ClockDesk) {
       const fay = await desk.somebody('Fay', opens, {});
       const ivo = await desk.somebody('Ivo', {});
       const run = await begins(fay);
-      await step();
+      // Past its reading: from here on, what it asks for is to write.
+      const before: string[] = [];
+      while (!before.length) {
+        await step();
+        before.push(...(await fresh()).map(({ name }) => name));
+      }
       const other = await desk.pool.connect();
+      let met = false;
       try {
         await other.query('BEGIN');
         await other.query(
           'SELECT 1 FROM platform.current_policy_epochs WHERE tenant_id=$1 FOR UPDATE',
           [desk.tenantId],
         );
-        const going = step();
-        for (let look = 0; look < 200; look += 1) {
-          const { rows } = await desk.pool.query(
-            "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
-          );
-          if (rows.length) break;
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-        // Somebody it has nothing to do with loses a right.
-        await other.query(
-          `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp() FROM platform.current_policy_memberships m
-            WHERE (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id) AND m.principal_id=$1 AND g.permission_id LIKE '%tally_create'`,
-          [ivo.principalId],
+        const { rows } = await other.query<{ pid: number }>(
+          'SELECT pg_backend_pid() AS pid',
         );
-        await other.query('COMMIT');
-        await going;
+        /** The question was answered, and the write waits for the rights, which
+         * are all that is held here. */
+        const stands = async () =>
+          (
+            await desk.pool.query(
+              'SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+              [rows[0]!.pid],
+            )
+          ).rows.length > 0;
+        // Not every pass writes: the first that does is the one that is met.
+        for (let pass = 0; pass < 5 && !met; pass += 1) {
+          let over = false;
+          const going = step().finally(() => {
+            over = true;
+          });
+          while (!over && !met) {
+            met = await stands();
+            if (!met) await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          if (met) {
+            // Somebody it has nothing to do with loses a right.
+            await other.query(
+              `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp() FROM platform.current_policy_memberships m
+                WHERE (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id) AND m.principal_id=$1 AND g.permission_id LIKE '%tally_create'`,
+              [ivo.principalId],
+            );
+            await other.query('COMMIT');
+          }
+          await going;
+        }
       } finally {
         await other.query('ROLLBACK');
         other.release();
       }
+      assert.ok(met, 'the role changed between the question and the write');
+      assert.deepEqual(await fresh(), [], 'that write was not made');
       assert.deepEqual(await run.now(), ['RUNNABLE', null]);
       assert.equal(await desk.tries(run.runId), 0);
       await desk.work();
       assert.deepEqual(await run.now(), ['COMPLETED', null]);
-      assert.equal((await fresh()).length, 3);
+      assert.deepEqual(
+        [...before, ...(await fresh()).map(({ name }) => name)],
+        ['first', 'second', 'third'],
+      );
     },
   );
 
@@ -389,11 +420,8 @@ export async function clockRightScenarios(t: Steps, desk: ClockDesk) {
         );
       }
       assert.equal(await desk.failed(ivy, run.runId), undefined);
-      assert.equal(
-        await desk.asks(ivy, 'workflow_try_again', run.runId),
-        false,
-      );
-      assert.equal(await desk.asks(ivy, 'workflow_stop_run', run.runId), false);
+      for (const asked of ['workflow_try_again', 'workflow_stop_run'])
+        assert.equal(await desk.asks(ivy, asked, run.runId), false, asked);
       assert.equal(await desk.goOn(hal, run.runId), true);
       await stops();
       assert.equal(await desk.goOn(gil, run.runId), true);

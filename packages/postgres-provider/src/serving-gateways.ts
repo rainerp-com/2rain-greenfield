@@ -96,6 +96,7 @@ import './workflow-source-reads.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
+import './files-source-read.js';
 import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
@@ -127,6 +128,7 @@ import {
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
 import { recordWithLines } from './record-with-lines.js';
+import { createListFiles } from './list-files.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import { createPressTold } from './press-told.js';
@@ -157,12 +159,14 @@ import {
   createStepButtonGateway,
   formReceipts,
   stepEngines,
+  type StepFiles,
 } from './step-engines.js';
 import {
   WORKFLOW_CLOCK_PART,
   WORKFLOW_OPEN_SOURCE,
 } from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
+import { forgetChoiceEngine } from './choice-forget.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
@@ -174,6 +178,9 @@ import { wearEngine } from './wear-step.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
+import { bankMatching } from './match-steps.js';
+import { outsideRowsEngines } from './outside-rows-acts.js';
+import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -298,6 +305,7 @@ import { fulfillmentReadModel } from './fulfillment-read-model.js';
 import { unheldAtPlace } from './stock-numbers-read.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
+import { askedPaper, type PaperServices } from './asked-paper.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
 
@@ -341,6 +349,8 @@ export function composeServingGateways(
      * shares. A test names a type of its own with it, in the database as well;
      * production never passes it and has the contacts' list, and nothing else. */
     readonly sharedPressList?: SharedPressList;
+    /** BANK-LINES-1: what reads and scans a paper given to a button. */
+    readonly paperServices?: PaperServices;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1093,6 +1103,8 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Built below; a page asks only once all of this stands.
+    acts: (kind) => engines.of(kind),
     beside: {
       [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
         untold: 0,
@@ -1166,13 +1178,14 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  let filesOfButtons: StepFiles | null = null;
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
     /** EXCEL-IN-1: where jobs are open. */
     jobs?: BulkJobs | null,
-  ): RecordFileImportGateway =>
-    recordFileImport(
+  ): RecordFileImportGateway => {
+    const gateway = recordFileImport(
       runtimePool,
       operationGateway,
       queryGateway,
@@ -1188,6 +1201,9 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    if (gateway.jobs) filesOfButtons = gateway.jobs;
+    return gateway;
+  };
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
   const withLines: RecordWithLinesGateway = recordWithLines(
     runtimePool,
@@ -1280,6 +1296,12 @@ export function composeServingGateways(
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
+  // BANK-LINES-1: where a file of a button is held: with the jobs of files, so it
+  // is open where they are.
+  const heldFiles = (): StepFiles | null => filesOfButtons;
+  const paper = options.paperServices
+    ? askedPaper(options.paperServices)
+    : null;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
@@ -1297,6 +1319,12 @@ export function composeServingGateways(
     sender: NO_MAIL_SERVICE,
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
+  const matching = bankMatching({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    policy,
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1354,6 +1382,21 @@ export function composeServingGateways(
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...codeEngines,
+    forgetChoiceEngine({
+      pool: runtimePool,
+      queryGateway,
+      operationGateway,
+      ask: async (view, company) =>
+        restsAsker(
+          {
+            gateway: queryGateway,
+            policy: (await servingFor(view.release.releaseId)).policy,
+          },
+          view,
+          company,
+        ),
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     goToEngine(runtimePool, queryGateway),
     countLineEngine(queryGateway, recordCodes),
     openCameraEngine,
@@ -1440,6 +1483,15 @@ export function composeServingGateways(
       rowsOfRecord: sourceLists.rowsOfRecord,
       readyBefore,
     }),
+    ...matching.engines,
+    ...outsideRowsEngines({ pool: runtimePool }),
+    ...statementEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      files: heldFiles,
+      papers: paper !== null,
+    }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     wearEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
@@ -1450,6 +1502,8 @@ export function composeServingGateways(
     queryGateway,
     engines,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    files: heldFiles,
+    paper,
   });
   return {
     workflowAnswers,
@@ -1470,6 +1524,11 @@ export function composeServingGateways(
     readyBefore,
     fileImports,
     recordWithLines: withLines,
+    listFiles: createListFiles(runtimePool, operationGateway, {
+      queries: queryGateway,
+      policy,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     pressTold,
     recordMerges,
     companyMoves,
@@ -1478,6 +1537,8 @@ export function composeServingGateways(
     engines,
     ledgerFiles,
     stepButtons,
+    // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
+    matchItself: matching.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
@@ -2003,6 +2064,27 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.suggestLinks(...args));
+  }
+
+  override async suggestStarts(
+    ...args: Parameters<SemanticOperationGateway['suggestStarts']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.suggestStarts(...args));
+  }
+
+  override async proposeChoices(
+    ...args: Parameters<SemanticOperationGateway['proposeChoices']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  override async askChoicesTogether(
+    ...args: Parameters<SemanticOperationGateway['askChoicesTogether']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askChoicesTogether(...args));
   }
 
   override async previewLineFill(

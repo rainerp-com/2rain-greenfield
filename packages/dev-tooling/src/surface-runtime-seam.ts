@@ -681,6 +681,10 @@ function scanForBypass(
     // Its window, a part of the page script (surface-client.ts): a frame with
     // that form and a way out. It holds no field and reads no record.
     'apps/web/src/new-beside-client.ts',
+    // PAY-FILE-1: the presses beside a saved view that keeps its files, imported
+    // only by surface-runtime.ts, which hands in the kind of every value; no
+    // surface authority of its own.
+    'apps/web/src/list-file-pages.ts',
     // SCAN-1: the window that reads a code with the camera, sent by the app server
     // alone. It shows no record and has no way to ask for one.
     'apps/web/src/scan-camera.ts',

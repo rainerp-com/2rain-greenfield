@@ -183,6 +183,9 @@ const GAPS: Answers = {
   'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history':
     words(`
     bulk_job_records`),
+  'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
+    words(`
+    list_file_rows`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -224,8 +227,13 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    bank_deposit_items bank_deposits bank_line_posts
+    choice_memory_forgotten
+    bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
+    bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
+    bank_entry_totals bank_line_totals bank_match_proofs bank_match_sets
+    outside_feeds outside_fetches outside_row_versions outside_rows
+    outside_services outside_takers
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
@@ -258,7 +266,7 @@ const NO_RECORD = [
     ledger_dimension_sets ledger_entry_counters
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
-    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
+    ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases ready_before_boundaries
@@ -413,6 +421,7 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',

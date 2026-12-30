@@ -1,8 +1,10 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
+import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
+import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -38,6 +40,7 @@ import type { OpenAccountsGateway } from './open-accounts.js';
 import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
+import type { MatchItself } from './match-steps.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -199,6 +202,7 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -292,6 +296,8 @@ export type ComposedApplicationRuntimeOptions = (
     readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
+  /** BANK-LINES-1: see `composeServingGateways`. */
+  readonly paperServices?: PaperServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -400,6 +406,8 @@ export interface ComposedApplicationRuntime {
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
   readonly readyBefore: ReadyBeforeGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles: ListFilesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
@@ -414,6 +422,8 @@ export interface ComposedApplicationRuntime {
   readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
+  readonly matchItself: MatchItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
@@ -767,6 +777,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       recordCodes,
       readyBefore,
+      listFiles,
       fileImports,
       recordWithLines,
       pressTold,
@@ -778,6 +789,7 @@ export async function createComposedApplicationRuntime(
       engines,
       ledgerFiles,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
     } = composeServingGateways(
@@ -893,6 +905,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       recordCodes,
       readyBefore,
+      listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,
@@ -903,6 +916,7 @@ export async function createComposedApplicationRuntime(
       workflowAnswers,
       engines,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
@@ -910,6 +924,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),

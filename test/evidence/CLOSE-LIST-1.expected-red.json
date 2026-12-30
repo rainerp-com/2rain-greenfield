@@ -103,7 +103,7 @@
     {
       "name": "ready-before-the-second-wall",
       "claim": "The books cannot be closed while a list the close waits for has no answer from that very transaction, whatever road it came by.",
-      "file": "db/migrations/0427_ready_before.sql",
+      "file": "db/migrations/0435_ready_before.sql",
       "original": "i.action_id, c->>'key', NEW.scope_id, NEW.transaction_id)",
       "replacement": "i.action_id, c->>'key', NEW.scope_id, a.transaction_id)",
       "test": {
@@ -120,7 +120,7 @@
     {
       "name": "ready-before-reasons-of-one-company",
       "claim": "The reasons people gave in one company are never in the list of another.",
-      "file": "db/migrations/0427_ready_before.sql",
+      "file": "db/migrations/0435_ready_before.sql",
       "original": "north_star_internal.trusted_environment_id(), company)\n    AND a.reason IS NOT NULL",
       "replacement": "north_star_internal.trusted_environment_id(), a.company_id)\n    AND a.reason IS NOT NULL",
       "test": {

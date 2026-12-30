@@ -357,6 +357,7 @@ test('COUNT-SPEED-1 in the books', { timeout: 900_000 }, async (t) =>
               [rows[0]!.grant, yes[0]!.id],
             ),
             /stockAccounting\.incomplete/u,
+            'a posting for a release that names no movement table was let through',
           );
         } finally {
           await db.query('ROLLBACK');

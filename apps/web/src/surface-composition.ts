@@ -11,6 +11,7 @@ import {
   readyBeforeHtml,
   readyListHref,
 } from './ready-before-page.js';
+import type { FigureOfField } from './list-file-pages.js';
 import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
@@ -502,6 +503,20 @@ export {
   valueInFile,
 } from './field-value-format.js';
 /** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
+/** PAY-FILE-1: what a field of any record is, for a file that has to write it
+ * exactly: whether it is a number, and the currency or unit it stands in. */
+export const figureOfField =
+  (view: RequestRuntimeView): FigureOfField =>
+  (fieldId, record) => {
+    const field = presentedField(view, fieldId);
+    return field
+      ? {
+          kind: field.kind,
+          unit: field.logical ? logicalSuffix(field.logical, record) : null,
+          money: field.logical?.logicalType === 'money',
+        }
+      : null;
+  };
 export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
   value: (record, fieldId, value) =>
     displayFieldValue(view, record, fieldId, value),

@@ -276,18 +276,29 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
-    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
-    // journal it writes, marks ready and posts, all in one transaction.
-    'packages/postgres-provider/src/money-move-step.ts',
+    // BANK-MATCH-1: the one yes to a match covers the Issue and the use of the
+    // payments it makes, and to its undo what takes them back, over the figures
+    // that were read. By itself (closed, nothing calls it) nobody reads them: it
+    // stands on the owner's list, and the database asks for the run and the rule.
+    'packages/postgres-provider/src/match-steps.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction; so does
+    // the yes to a match of the two lines that are that money (BANK-MATCH-1).
+    'packages/postgres-provider/src/own-money-journal.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
+    // an account that has statements, and to a reconciliation started on its
+    // lines; it posts nothing. What comes in is bound to the plan that was read,
+    // which the ledger works out again under the lock of the account.
+    'packages/postgres-provider/src/statement-steps.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // WEAR-1: how one asset wears, or what is new on an account: for the months
     // the register worked out and the person read, at their own yes.

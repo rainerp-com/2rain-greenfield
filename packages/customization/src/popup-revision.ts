@@ -130,10 +130,12 @@ export function popupCommand(
   options: readonly PopupOption[],
   input: unknown,
   lists: readonly TickedButtonOffer[] = [],
+  /** The IDs a new button gets; new ones at every press unless the caller gives its own. */
+  mint: () => string = randomUUID,
 ) {
   const c = PopupCommandSchema.parse(input);
   const list = lists.find((offer) => tickedOptionId(offer) === c.option);
-  if (list) return tickedButtonMember(list, c);
+  if (list) return tickedButtonMember(list, c, mint);
   const o = options.find((o) => popupOptionId(o) === c.option);
   if (!o || (c.contract && c.contract !== o.target.contractVersion))
     throw new Error('The action contract changed. Reopen the button editor.');
@@ -144,7 +146,7 @@ export function popupCommand(
   )
     throw new Error('The button has changed. Reopen the button editor.');
   const schemaVersion = 'v6' as const;
-  const revisionId = randomUUID();
+  const revisionId = mint();
   if (c.retire && prior)
     return {
       ...prior,
@@ -169,8 +171,7 @@ export function popupCommand(
   const revision = PopupRevisionSchema.parse({
     schemaVersion,
     actionId:
-      prior?.actionId ??
-      o.surface.split(':')[0] + ':action.custom_' + randomUUID(),
+      prior?.actionId ?? o.surface.split(':')[0] + ':action.custom_' + mint(),
     revisionId,
     predecessor: prior?.revisionId ?? null,
     status: 'active',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 260 s)
+// postgres-suite: postgres-893 (estimate 260 s)
 /**
  * LOT-TRACE-1 at the edges of what the trace tells and a hold stops: goods that
  * were finished before a lot was taken, a finish that was undone, one number on
@@ -13,6 +13,12 @@ import {
   STOCK_COLUMNS as C,
   TRACE_STEPS,
 } from '../../packages/canonical-model/src/stock-sources.js';
+import { fulfillmentDecimal } from '../../packages/postgres-provider/src/fulfillment.js';
+import {
+  freeAtAll,
+  holdColumns,
+  lineStockHoldIdentityKey,
+} from '../../packages/postgres-provider/src/line-stock-hold.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -78,6 +84,79 @@ test('LOT-TRACE-1 edges', { timeout: 900_000 }, async (t) => {
               ),
             )
             .toSorted();
+        // BATCH-293
+        await t.test(
+          'many shelves in one question: each loses only what is held there',
+          async () => {
+            const [varnish, pump, glue] = [
+              await w.followed('VARNISH', 'batch'),
+              await w.item('PUMP'),
+              await w.item('GLUE'),
+            ];
+            const back = await w.place('BACK');
+            await w.bought([
+              { item: varnish, quantity: '4', cost: '1', number: 'BAD' },
+              { item: varnish, quantity: '6', cost: '1', number: 'GOOD' },
+              {
+                item: varnish,
+                quantity: '5',
+                cost: '1',
+                number: 'GOOD',
+                at: back,
+              },
+              { item: pump, quantity: '7', cost: '1', at: back },
+              { item: pump, quantity: '10', cost: '1' },
+              { item: glue, quantity: '10', cost: '1' },
+            ]);
+            const shelves = [
+              { item: varnish, location: w.main },
+              { item: pump, location: back },
+              { item: pump, location: w.main },
+              { item: varnish, location: back },
+              { item: glue, location: w.main },
+            ];
+            const free = async () => {
+              const db = await pool.connect();
+              try {
+                await db.query('BEGIN');
+                await db.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                  [w.scope[0]!, w.scope[1]!],
+                );
+                const found = await freeAtAll(
+                  db,
+                  holdColumns(w.storage)!,
+                  { tenantId: w.scope[0]!, environmentId: w.scope[1]! },
+                  COMPANY,
+                  shelves,
+                );
+                return shelves.map(({ item, location }) =>
+                  fulfillmentDecimal(
+                    found.get(lineStockHoldIdentityKey(item, location))!,
+                  ),
+                );
+              } finally {
+                await db.query('ROLLBACK');
+                db.release();
+              }
+            };
+            assert.deepEqual(await free(), ['10', '7', '10', '5', '10']);
+            try {
+              await hold({ item: varnish, lot: 'BAD' });
+              await hold({ place: back });
+              // Of the varnish at the main place the number BAD goes off, 10 - 4;
+              // at the back nothing is free; the rest stands as it was.
+              assert.deepEqual(
+                await free(),
+                ['6', '0', '10', '0', '10'],
+                'a shelf of many tells what is held as free',
+              );
+            } finally {
+              await release();
+            }
+          },
+        );
+
         const job = await w.wanted(
           'Mix 1',
           w.customer,

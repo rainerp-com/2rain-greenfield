@@ -1071,15 +1071,19 @@ test(
                 await client.query('SAVEPOINT raw');
                 const twice = await settled(
                   client.query(
-                    `INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,reconciliation_id,
-                       statement_line,entry_id,entry_line,invocation_id)
-                     VALUES ($1,$2,$3,$4,2,$5,1,gen_random_uuid())`,
-                    [tenant, environment, a.id, id, depositEntry],
+                    `WITH other AS (SELECT * FROM platform.bank_statement_lines WHERE reconciliation_id=$4 AND line_number=2),
+                       made AS (INSERT INTO platform.bank_match_sets (tenant_id,environment_id,company_id,match_set,account_id,currency_code,
+                           principal_id,invocation_id)
+                         VALUES ($1,$2,$3,gen_random_uuid(),$6,'CAD',gen_random_uuid(),gen_random_uuid()) RETURNING match_set)
+                     INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,match_set,line_id,
+                         entry_id,entry_line,amount,invocation_id)
+                       SELECT $1,$2,$3,made.match_set,other.line_id,$5,1,1,gen_random_uuid() FROM made, other`,
+                    [tenant, environment, a.id, id, depositEntry, a.bank],
                   ),
                 );
                 assert.match(
                   twice.outcome,
-                  /bank_matches_entry_once/u,
+                  /bank_(?:entry|line)_totals_wall/u,
                   `a journal line was matched to two statement lines: ${twice.outcome}`,
                 );
                 await client.query('ROLLBACK TO SAVEPOINT raw');
@@ -1311,7 +1315,8 @@ test(
                 );
                 assert.equal(discarded.outcome, 'admitted', discarded.outcome);
                 const live = await client.query<{ n: number }>(
-                  'SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches WHERE reconciliation_id=$1 AND live',
+                  `SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                    WHERE h.reconciliation_id=$1 AND m.live`,
                   [id],
                 );
                 assert.equal(live.rows[0]!.n, 0);
@@ -2294,8 +2299,9 @@ test(
                   (
                     await client.query(
                       `SELECT r.state, r.revision, r.completed_at,
-                        (SELECT jsonb_agg(jsonb_build_array(m.statement_line, m.entry_id, m.entry_line, m.live) ORDER BY m.statement_line, m.entry_id)
-                           FROM platform.bank_reconciliation_matches m WHERE m.reconciliation_id = r.reconciliation_id) AS matches,
+                        (SELECT jsonb_agg(jsonb_build_array(h.line_number, m.entry_id, m.entry_line, m.live) ORDER BY h.line_number, m.entry_id)
+                           FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                          WHERE h.reconciliation_id = r.reconciliation_id) AS matches,
                         (SELECT jsonb_agg(jsonb_build_array(o.completion, o.entry_id, o.entry_line, o.amount) ORDER BY o.completion, o.entry_id)
                            FROM platform.bank_outstanding_items o WHERE o.reconciliation_id = r.reconciliation_id) AS items
                          FROM platform.bank_reconciliations r WHERE r.reconciliation_id = $1`,

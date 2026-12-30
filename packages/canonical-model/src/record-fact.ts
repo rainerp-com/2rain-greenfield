@@ -13,10 +13,12 @@ import {
   compileCreditLimit,
   creditLimitProblem,
 } from './credit-limit.js';
+import { bankedLinksOf, neverBooks } from './bank-matched.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
+import { changeablePlace } from './field-changed.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 import {
   compileListEmpty,
@@ -1176,6 +1178,35 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
+  /** PAY-FILE-1: a field was not changed in the last so many days. */
+  unchangedFor: {
+    problem: (revision, entityId, c) =>
+      changeablePlace(revision, entityId, c.relationId)?.fields.some(
+        (one) => one.fieldId === c.fieldId,
+      )
+        ? null
+        : 'a condition on a change names a field that a person fills in, on the record itself or on the one record a link of it leads to, of a type people can read',
+    compile: (revision, entityId, c) => {
+      const place = changeablePlace(revision, entityId, c.relationId);
+      const field = place?.fields.find((one) => one.fieldId === c.fieldId);
+      return place && field
+        ? {
+            kind: c.kind,
+            entityId: place.entityId,
+            ...(c.relationId ? { relationId: c.relationId } : {}),
+            words: place.words,
+            ...(place.nameFieldId ? { nameFieldId: place.nameFieldId } : {}),
+            fieldId: c.fieldId,
+            fieldLabel: field.label,
+            days: c.days,
+            readQueryId: place.readQueryId,
+            permissionId: place.permissionId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
+  },
   /** A named list of the record has at least one line. */
   hasLine: {
     problem: (revision, entityId, condition) =>
@@ -1200,6 +1231,30 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
+  },
+  /** BANK-MATCH-1: all that the linked records booked on accounts with statements was shown by
+   * the bank. */
+  bankMatched: {
+    problem: (revision, entityId, c) =>
+      bankedLinksOf(revision, entityId).some(
+        (one) => one.relationId === c.relationId,
+      )
+        ? null
+        : 'an action waits for the bank through a link with a record type that books on an account with statements and that people can read',
+    compile: (revision, entityId, c) => {
+      const link = bankedLinksOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      if (!link) return null;
+      const over = neverBooks(revision, link.entityId);
+      return {
+        kind: c.kind,
+        ...link,
+        ...(over && { over }),
+        otherwise: c.otherwise,
+      };
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
   /** GOING-OUT-1: what the bills of the record owe is paid. */
   billsPaid: {

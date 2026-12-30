@@ -22,7 +22,7 @@
     {
       "name": "be-list-of-accounts",
       "claim": "The accounts of a company are listed for nobody who may not read its journals. The mutant lists them for everybody.",
-      "file": "db/migrations/0426_books_ease.sql",
+      "file": "db/migrations/0434_books_ease.sql",
       "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "be-steps-of-another",
       "claim": "A step between two own companies is told only to who may post one in both. The mutant tells it to who may in one.",
-      "file": "db/migrations/0426_books_ease.sql",
+      "file": "db/migrations/0434_books_ease.sql",
       "original": "\n        WHERE north_star_internal.ledger_may(p.other,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')),",
       "replacement": "),",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "be-steps-of-this",
       "claim": "Such steps are told to nobody who may not post one in this company. The mutant asks the right in the other alone.",
-      "file": "db/migrations/0426_books_ease.sql",
+      "file": "db/migrations/0434_books_ease.sql",
       "original": "    OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')\n    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
       "replacement": "    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "be-bought-things",
       "claim": "What was bought is told to nobody who may not read the journals. The mutant tells it to who may choose such things.",
-      "file": "db/migrations/0426_books_ease.sql",
+      "file": "db/migrations/0434_books_ease.sql",
       "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE\n    OR NOT north_star_internal",
       "replacement": "  IF NOT north_star_internal",
       "test": {

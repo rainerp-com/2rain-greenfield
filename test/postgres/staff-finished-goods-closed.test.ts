@@ -199,15 +199,31 @@ test('finished goods are refused in words until the installer opens them by name
         { kind: 'declareOpenItemPosting', lineAccounts: true },
         // BATCH-276: a credit on the accounts its lines were billed to.
         { kind: 'declareOpenItem', creditsLines: { eachAccount: true } },
+        // BANK-MATCH-1: booked by itself, and an action that waits for the bank.
+        { kind: 'declareMatching', days: '5', byItself: 'exact' },
+        { kind: 'guardMove', requires: { kind: 'bankMatched' } },
+        // PAY-FILE-1: the first of these is a kind the ready forms write.
+        {
+          kind: 'addDocumentTemplateRevision',
+          revision: { layout: [{ kind: 'field', words: 'en' }] },
+        },
+        { kind: 'guardMove', requires: { kind: 'unchangedFor' } },
+        { kind: 'saveListView', fileLayout: {} },
+        { kind: 'saveListView', fileOnce: 'yes' },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);
         assert.equal(partWaits(change, openedKinds([...all])), true, name);
-        const { rows } = await pool.query<{ admitted: boolean }>(
-          `SELECT north_star_internal.staff_change_admitted($1,$2,'visualBuilder',$3::jsonb) AS admitted`,
+        const { rows } = await pool.query<{
+          admitted: boolean;
+          waits: boolean;
+        }>(
+          `SELECT north_star_internal.staff_change_admitted($1,$2,'visualBuilder',$3::jsonb) AS admitted,
+             north_star_internal.staff_part_waits($1,$2,$3::jsonb) AS waits`,
           [tenantId, environmentId, JSON.stringify(change)],
         );
         assert.equal(rows[0]!.admitted, false, name);
+        assert.equal(rows[0]!.waits, true, `${name} waits in the database`);
       }
 
       const closed = await drafted('Frames');

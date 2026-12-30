@@ -324,6 +324,11 @@ export interface EngineSourceDeclaration {
    * row is only read.
    */
   readonly standsFor?: EngineColumnRef;
+  /** BANK-MATCH-1: many of its rows stand for one record (the lines of the bank,
+   * for their company), and an act is on the row: each has a box of its own and
+   * is done by itself. Without it two rows of one record are one box. Its rows
+   * are known by a UUID. */
+  readonly eachRow?: true;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;
@@ -591,6 +596,18 @@ export function registerEngineSourceProvider(
     );
   providers.set(provider.provider, provider);
 }
+
+/**
+ * BANK-LINK-1: sources of which the engine tells a person some rows, beside the
+ * records that a view tells of (`notice-source.ts`): one row, one notice, for as long
+ * as it is so. The reading half says of whom and when (`EngineSourceReader.tells`); a
+ * company turns it on by keeping a list of that source, and nobody else is told.
+ */
+const telling = new Set<string>();
+export const registerTellingSource = (sourceId: string): void => {
+  telling.add(sourceId);
+};
+export const sourceTells = (sourceId: string): boolean => telling.has(sourceId);
 
 /** Every provider there is, for a test that none is left out of what holds for
  * all of them. */

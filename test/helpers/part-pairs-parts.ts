@@ -2716,6 +2716,17 @@ part(
   },
 );
 part(
+  'books.matching',
+  'A match with the bank may miss 2.50',
+  'declareMatching',
+  {
+    kind: 'declareMatching',
+    days: '5',
+    most: '2.50',
+    differenceAccount: '6100',
+  },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',

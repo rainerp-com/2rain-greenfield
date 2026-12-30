@@ -1,4 +1,8 @@
 import {
+  AMOUNT_MATCHING_OPERATION_READER,
+  declaresAmountMatching,
+} from './amount-matching.js';
+import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
@@ -24,6 +28,8 @@ import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
+  CHOICE_MEMORY_OPERATION_READER,
+  declaresChoiceMemory,
   declaresStartPlaces,
   START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
@@ -107,6 +113,8 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+  declaresBankMatched,
   declaresHasLine,
   declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
@@ -126,6 +134,10 @@ import {
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
 import { declaresBillsPaid } from './bills-paid.js';
+import {
+  declaresFieldChanged,
+  FIELD_CHANGED_OPERATION_READER,
+} from './field-changed.js';
 import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
@@ -577,6 +589,9 @@ export function postingOperationReaderFloors(
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
+  // PAY-FILE-1: a lower runtime would pay without naming what was changed.
+  if (declaresFieldChanged(revision))
+    declared.push(FIELD_CHANGED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
@@ -594,6 +609,9 @@ export function postingOperationReaderFloors(
   // not ask whether the writer may read it.
   if (declaresStartPlaces(revision))
     declared.push(START_PLACES_OPERATION_READER);
+  // CHOICE-MEMORY-1: a lower runtime would take the field for its own source.
+  if (declaresChoiceMemory(revision))
+    declared.push(CHOICE_MEMORY_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
@@ -886,6 +904,11 @@ export function postingOperationReaderFloors(
     declared.push(CHANGE_HISTORY_OPERATION_READER);
   // GOING-OUT-1: a runtime below this rung would warn after a year only.
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
+  // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
+  if (declaresAmountMatching(revision))
+    declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  if (declaresBankMatched(revision))
+    declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);

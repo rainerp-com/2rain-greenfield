@@ -1,5 +1,5 @@
 /**
- * BOOKS-EASE-1: the ledger's half of the list of its accounts (0426). Their
+ * BOOKS-EASE-1: the ledger's half of the list of its accounts (0434). Their
  * number, name, kind and use come from one function that no entry makes longer;
  * what they hold comes from the trial balance, and where that is too much to
  * read now the list stands without amounts and says so. Both functions ask the

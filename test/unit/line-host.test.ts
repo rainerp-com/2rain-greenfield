@@ -4,6 +4,9 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { AMOUNT_WORDS_SURFACE_READER } from '../../packages/canonical-model/src/amount-words.js';
+import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
+import { FILE_LAYOUT_SURFACE_READER } from '../../packages/canonical-model/src/file-layout.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
@@ -97,6 +100,8 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
+import { BANK_MATCHED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   FAR_DATES_OPERATION_READER,
   STOCK_BACK_OPERATION_READER,
@@ -208,6 +213,7 @@ import {
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
+  CHOICE_MEMORY_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
   PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
@@ -629,6 +635,15 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // FORMULAS-1: one number in two families.
     FORMULA_FUNCTION_QUERY_READER,
     FORMULA_FUNCTION_OPERATION_READER,
+    // BANK-MATCH-1, in the family of operations.
+    AMOUNT_MATCHING_OPERATION_READER,
+    BANK_MATCHED_OPERATION_READER,
+    // CHOICE-MEMORY-1, in the family of operations.
+    CHOICE_MEMORY_OPERATION_READER,
+    // PAY-FILE-1: one in the family of operations, two in that of pages.
+    FIELD_CHANGED_OPERATION_READER,
+    AMOUNT_WORDS_SURFACE_READER,
+    FILE_LAYOUT_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

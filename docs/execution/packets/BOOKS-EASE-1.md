@@ -4,7 +4,7 @@ Status: BUILT
 CI tier: pull request
 Branch `packet/BOOKS-EASE-1` from BOOKS-PARTS-1 5745cb5c6 (its slices 1 and 3 accepted), with BUTTON-FORMS-1 274ca0cd1a merged in: its form is the one that is widened.
 
-**For the owner's list, new.** Migration `0426_books_ease.sql` (number provisional): three functions that only read, for the login `north_star_runtime`. No table, role, login or right is new; no function of the ledger changes.
+**For the owner's list, new.** Migration `0434_books_ease.sql` (number provisional): three functions that only read, for the login `north_star_runtime`. No table, role, login or right is new; no function of the ledger changes.
 - `platform.ledger_account_list`: number, name, kind and in use of the accounts of one company. It asks inside whether the person may read the journals of that company.
 - `platform.ledger_intercompany_steps`: the steps between this company and another own one that were not taken back. It asks inside whether the person may post such a step in both companies.
 - `platform.ledger_bought_things`: what was bought on an account of things you keep and is not in use yet: day, account, amount, entry; the newest 500, and only as many are looked at as it takes. It asks inside for the right to read the journals and the right to choose such things.

@@ -61,6 +61,7 @@ import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/s
 import { supplierReturnReview } from '../../../packages/postgres-provider/src/supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
@@ -258,6 +259,7 @@ export async function createPilotApplication(options: {
       recordChanges,
       recordCodes,
       readyBefore,
+      listFiles,
       fileImports,
       pressTold,
       recordMerges,
@@ -495,6 +497,7 @@ export async function createPilotApplication(options: {
           stockSetupTaskInputReview(pool),
           bankCompletionTaskInputReview(pool),
           bankMatchTaskInputReview(pool),
+          bankDiscardTaskInputReview(pool),
           bankDepositTaskInputReview(pool),
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
@@ -520,6 +523,7 @@ export async function createPilotApplication(options: {
         recordChanges: recordChanges as never,
         recordCodes: recordCodes as never,
         readyBefore: readyBefore as never,
+        listFiles,
         // IMPORT-FILE-1: a missing column goes through the Builder's own draft
         // and review, for whoever may propose changes.
         fileImport: fileImports(

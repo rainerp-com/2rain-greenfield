@@ -67,6 +67,7 @@ import {
   type EngineReadAt,
   type EngineRelation,
   type EngineRow,
+  type EngineShownAt,
 } from './engine-source-reads.js';
 import { activeReportCompany } from './grouped-report.js';
 import {
@@ -170,10 +171,18 @@ export function createSourceListReader(options: {
       ) => Promise<{ readonly untold: number; readonly elsewhere: number }>
     >
   >;
+  /** The acts of this process (`EngineShownAt.acts`). */
+  readonly acts?: EngineShownAt['acts'];
   /** The monotonic clock the read is held to. */
   readonly now?: () => number;
 }): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
-  const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
+  const {
+    pool,
+    queryGateway,
+    mayDo,
+    acts,
+    now = () => performance.now(),
+  } = options;
   /** The time of one read, the step before its snapshot (`prepare`) with it. */
   const clock = () => {
     const end = now() + REPORT_READER_POLICY.deadlineMs;
@@ -289,7 +298,7 @@ export function createSourceListReader(options: {
           values: [`${asked.entityId!} ${asked.recordId!}`],
         },
       };
-      const at = { view, company, pool, queryGateway };
+      const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
       const reader = engineSourceReader(source.provider);
       const before = await once(
         view,
@@ -463,7 +472,7 @@ export function createSourceListReader(options: {
       ),
     shownFigures: (view, { company, figures }, records) =>
       withoutReadSnapshot(async () => {
-        const at = { view, company, pool, queryGateway };
+        const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
         const found = new Map<string, EngineRow>();
         for (const { figure } of figures)
           for (const [recordId, row] of await shownFigureValues(
@@ -537,7 +546,7 @@ export function createSourceListReader(options: {
         const storage = await options.storage(view.release.releaseId);
         if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
         const context = trustedContextForRequestRuntimeView(view);
-        const at = { view, company, pool, queryGateway };
+        const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
         const reader = engineSourceReader(may.source.provider);
         // Counted beside the rows, on a connection of its own.
         const { untold, elsewhere } = may.source;

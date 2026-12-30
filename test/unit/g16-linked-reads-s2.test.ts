@@ -1075,6 +1075,9 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/buying-orders.ts',
     // CANCELLED-CHARGES-1: when a record was cancelled; see below.
     'packages/postgres-provider/src/called-off-times.ts',
+    // CHOICE-MEMORY-1: which change wrote a field last, when, and whether a person
+    // did; it asks for the field's key and takes no value out of it.
+    'packages/postgres-provider/src/choice-memory.ts',
     // COUNT-ORDER-2: how many lines one action took out of a count; see below.
     'packages/postgres-provider/src/count-lines-out.ts',
     'packages/postgres-provider/src/docgen-time.ts',
@@ -1082,6 +1085,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/document-linked-names.ts',
     // DEMAND-1: what an expected number said first; see below.
     'packages/postgres-provider/src/expected-read.ts',
+    // PAY-FILE-1: who changed a field lately, and when; see below.
+    'packages/postgres-provider/src/field-changed.ts',
     // EXCEL-IN-1: which changes one press wrote, by their type and ID only.
     'packages/postgres-provider/src/file-import-jobs.ts',
     // EXCEL-IN-1: whether anything came after an import was taken back.
@@ -1231,6 +1236,33 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     bought,
     /`SELECT a\.line, a\.bill\n\s+FROM jsonb_to_recordset/u,
     'what a bill cost returns something of a change document',
+  );
+  // PAY-FILE-1: it asks whether one field, chosen by a parameter, was changed,
+  // and answers with the change's ID, its instant and its person, no value.
+  const lately = source('field-changed');
+  assert.deepEqual(
+    [
+      lately.match(/\bd\.changes\b[^\n]*/gu),
+      lately.match(/\bc->[^\n]*/gu),
+      lately.match(/SELECT d\.[\s\S]*?FROM platform\.trust_business[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c', 'd.changes) c'],
+      [
+        "c->>'fieldId' = $3",
+        "c->'oldState' IS DISTINCT FROM c->'newState'",
+        "c->'newState'->>'representation' = 'REDACTED'))",
+        "c->>'fieldId' = 'recordLifecycle')",
+      ],
+      [
+        `SELECT d.change_document_id::text AS id, d.recorded_at AS at,
+              coalesce(d.initiating_human_id, CASE WHEN d.execution_principal_kind = 'HUMAN'
+                THEN d.execution_principal_id END)::text AS person,
+              d.execution_principal_kind = 'AGENT' AS agent, count(*) OVER ()::int AS many
+         FROM platform.trust_business_change_documents d`,
+      ],
+    ],
+    'who changed a field lately is told with something of its value',
   );
   // SHOP-PLAN-2: it compares the last value of a date with the one the person's
   // own plan read, and answers with the revision and the ID of that change.

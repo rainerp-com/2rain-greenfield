@@ -45,6 +45,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
+  'outside-rows-work.ts': 'rows worker',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
   'file-rows.ts': 'the import page, each with its own message',

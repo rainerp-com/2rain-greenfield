@@ -12,7 +12,8 @@ import {
   withLiveParts,
 } from '../../apps/web/src/live-parts.js';
 import { LIVE_PARTS_SCRIPT } from '../../apps/web/src/live-parts-client.js';
-import { pressOfDoor, servedBy } from '../../apps/web/src/side-place.js';
+import { pressOfDoor } from '../../apps/web/src/menu-count.js';
+import { servedBy } from '../../apps/web/src/side-place.js';
 import {
   AI_CHAT_FORMS,
   AI_CHATS_SOURCE,

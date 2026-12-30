@@ -1,6 +1,7 @@
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
+import { FileLayoutSchema } from './file-layout.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
@@ -87,6 +88,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { amountMatchingSchemas } from './amount-matching.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
@@ -2479,7 +2481,16 @@ export const SurfaceListSchema = z.strictObject({
          * records names (`notice-source.ts`). */
         tells: z.string().min(1).max(160).optional(),
         /** BILL-CONTROL-1: the view is a file for another program (`list-file.ts`). */
-        file: z.strictObject({ dates: z.enum(LIST_FILE_DATES) }).optional(),
+        file: z
+          .strictObject({
+            dates: z.enum(LIST_FILE_DATES),
+            /** PAY-FILE-1: how its rows are written, where not as a CSV
+             * (`file-layout.ts`). */
+            layout: FileLayoutSchema.optional(),
+            /** And each record stands in one file at a time. */
+            once: z.literal(true).optional(),
+          })
+          .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -3987,6 +3998,7 @@ const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
+  ...amountMatchingSchemas,
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);

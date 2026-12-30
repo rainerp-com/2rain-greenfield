@@ -115,6 +115,8 @@ const STEP_EXEMPT: Exempt = {
   'it posts what is written already': 'issueBill settle',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
+  'the engine’s own note that a choice is not proposed any more: it changes no record':
+    'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
@@ -139,6 +141,12 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
   'the next number is no value of a field': 'giveNumbers',
+  'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
+    'nameStatementAccount bringInStatement takeStatementBack startFromLines',
+  'a match is kept beside the line and the entry; no field of a record is written':
+    'matchLine undoMatch',
+  'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
+    'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
@@ -202,6 +210,8 @@ const SECTION_EXEMPT: Exempt = {
   'which pages and statements of an engine a company placed': 'placedThings',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'what a match with the bank may miss: days, an amount and an account':
+    'amountMatching',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1114,7 +1124,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declarePartnerCodes declareStepDeadline saveListView declareOutsidePage declareOutsideView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

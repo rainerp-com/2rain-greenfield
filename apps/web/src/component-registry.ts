@@ -11,6 +11,7 @@ import {
   whereButton,
 } from '../../../packages/canonical-model/src/button-words.js';
 import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
+import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
@@ -54,7 +55,7 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
-  suggestedFrom,
+  PROPOSAL_SEEN,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
@@ -829,6 +830,8 @@ export type SurfaceDataRenderState =
       /** IMPORT-FILE-1: this List's record type can be filled from a file, by
        * each of the pages its company made. */
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -1025,6 +1028,8 @@ export type SurfaceDataRenderState =
   | {
       readonly status: 'EMPTY';
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       /** BOOKS-REPORT-1: a report over an engine's source stands beside a list
        * that has no records. */
       readonly reportLinks?: readonly string[];
@@ -1064,8 +1069,10 @@ interface SurfaceValidationRefusal {
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
     /** LINK-START-1: what was ticked "leave empty". */
     readonly leftEmpty?: readonly string[];
-    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    /** LINK-START-1: what was chosen for the person, each with its sentence. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+    readonly remembered?: Readonly<Record<string, unknown>>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -1741,7 +1748,10 @@ function renderListTitle(context: SurfaceComponentContext): string {
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
-      collectionSwitcher(context),
+      collectionSwitcher(context) +
+      (context.data && 'keptFiles' in context.data
+        ? (context.data.keptFiles?.made ?? '')
+        : ''),
     'surface-title-slot',
   );
 }
@@ -1938,6 +1948,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             : 'exportMaximumResultCount' in binding.query
               ? (binding.query.exportMaximumResultCount ?? null)
               : null,
+          ...(context.data?.status === 'READY' && context.data.keptFiles
+            ? { makeFile: context.data.keptFiles.press }
+            : {}),
           createLink: source ? null : listCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
@@ -8152,6 +8165,23 @@ const findsByCode = (
     ? `<input type="text" data-finds-code data-scan-input autocomplete="off" enterkeyhint="search" maxlength="120" placeholder="Or type a code and press Enter" aria-label="${escapeHtml(`Find ${label.toLowerCase()} by a code`)}">`
     : '';
 
+/** The person has seen what is suggested, so that it is not asked again; and
+ * what was proposed, also when the form comes back for another reason. */
+const seenMarks = (context: SurfaceComponentContext, id: string): string => {
+  const shown =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation
+      : undefined;
+  const mark = (name: string, value: string) =>
+    `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
+  const proposed = shown?.remembered?.[id];
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+    proposed === undefined || proposed === null
+      ? ''
+      : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
+  }`;
+};
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -8192,11 +8222,8 @@ function renderRelationPicker(
   const startNote =
     suggested === undefined
       ? startsAsNote(context.view, picker.relationId)
-      : suggestedFrom(suggested);
-  const seen =
-    suggested === undefined
-      ? ''
-      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
+      : suggested;
+  const seen = seenMarks(context, picker.relationId);
   const starts = startNote
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
@@ -9156,10 +9183,16 @@ function renderFormFields(
       : [],
   );
   const look = formLook(context, record);
+  // What only the server writes is asked on no form, also once the rule that
+  // wrote it was taken off.
+  const written = new Set(
+    (context.view.formerStarts ?? []).flatMap(startingEvidence),
+  );
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
-        operation.inputFields === null || inputFieldsById.has(fieldId),
+        !written.has(fieldId) &&
+        (operation.inputFields === null || inputFieldsById.has(fieldId)),
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
@@ -9188,9 +9221,11 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
+      const proposed = record ? undefined : validation?.suggested?.[fieldId];
       const hint =
         [
-          fieldHint(declared) ??
+          proposed ??
+            fieldHint(declared) ??
             (fieldId === numberField ? unitNumberNote(label) : undefined) ??
             startsAsNote(context.view, fieldId),
           ruleNote(context.view, fieldId),
@@ -9301,7 +9336,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -10140,6 +10175,8 @@ export interface DeclaredListRenderInput {
   /** The company's buttons beside a row, named with the row they act on. */
   readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
+  /** PAY-FILE-1: in place of a download, where the view keeps its files. */
+  readonly makeFile?: string;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
@@ -10379,6 +10416,10 @@ function listExportControl(
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
   const file = list.views.find((view) => view.viewId === state.viewId)?.file;
+  if (file?.once) return coverage.totalCount > 0 ? (input.makeFile ?? '') : '';
+  // PAY-FILE-1: another program reads a layout as its one text, never as a sheet.
+  if (file?.layout && coverage.totalCount > 0)
+    return `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Download the file (${escapeHtml(String(coverage.totalCount))})</a>`;
   const link = (kind: 'csv' | 'xlsx', says: string) =>
     `<a class="secondary-action list-${kind === 'csv' ? 'export' : 'excel'}" data-list-export="${kind}" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=${kind}`)}" download>${says}</a>`;
   const count = ` (${escapeHtml(String(coverage.totalCount))})`;
