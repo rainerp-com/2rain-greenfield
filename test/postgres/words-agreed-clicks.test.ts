@@ -7,7 +7,7 @@
  * nothing is agreed to. Many ticked rows at once agree to nothing. Made-up types.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { chromium, type Page } from '@playwright/test';
@@ -16,7 +16,10 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  parseCustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { asks, ZIBBET, ZIBBET_DESIGN } from '../helpers/asked-when-design.js';
 import { installableRelease } from '../helpers/combined-business.js';
@@ -24,25 +27,43 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { tickedButton } from '../helpers/ticked-buttons.js';
 
 const TERMS = 'You bring the Zibbet back clean, dry and on the day agreed.';
 const LATER = 'You bring the Zibbet back clean, dry and before noon.';
+
+const parsed = (patch: unknown) => {
+  const read = parseCustomizationPatch(patch);
+  assert.ok(read.status === 'parsed', JSON.stringify(read));
+  return read.patch;
+};
+const DESIGN = [
+  ...ZIBBET_DESIGN,
+  { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
+].map(parsed);
+/** And a button that sends the ticked rows of the list. */
+const withButton = () => {
+  const made = applyCustomizationPatches(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+    DESIGN,
+  );
+  assert.ok(made.status === 'applied', JSON.stringify(made));
+  return parsed(
+    tickedButton(made.authored as Record<string, unknown>, {
+      list: `${NS}:surface.custom_zibbet_list`,
+      label: 'Send them',
+      action: `${NS}:operation.custom_zibbet_action_send`,
+      together: 'each',
+    }),
+  );
+};
 
 test('words agreed to, by clicking', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'words-clicks',
     async ({ connection: c }) => {
       const options = {
-        compiledApplication: installableRelease(
-          [
-            ...ZIBBET_DESIGN,
-            { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
-          ].map((patch) => {
-            const read = parseCustomizationPatch(patch);
-            assert.ok(read.status === 'parsed', JSON.stringify(read));
-            return read.patch;
-          }),
-        ),
+        compiledApplication: installableRelease([...DESIGN, withButton()]),
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         tenantSlug: 'words-clicks',
       };
@@ -146,6 +167,23 @@ test('words agreed to, by clicking', { timeout: 900_000 }, async (t) => {
             );
           },
         );
+
+        await t.test('many rows at once agree to nothing', async () => {
+          const ids = [await zibbet('Many a'), await zibbet('Many b')];
+          await page.goto(
+            `${app.baseUrl}/?surface=${NS}:surface.custom_zibbet_list&${NS}:parameter.custom_zibbet_list_legal_entity_scope=${COMPANY}`,
+          );
+          for (const name of ['Many a', 'Many b'])
+            await page
+              .getByRole('checkbox', { name: new RegExp(` ${name}$`, 'u') })
+              .check();
+          await goOn('Send them');
+          assert.match(
+            await said(),
+            /Left out Many a: .*Nobody has agreed to “Terms” for Many a yet/u,
+          );
+          for (const id of ids) assert.ok(!(await sent(id)));
+        });
 
         await t.test(
           'words that change before the last press are shown again',

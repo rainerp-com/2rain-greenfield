@@ -169,6 +169,7 @@ export const reachabilityProducers = [
     'test/unit/stored-release-reads-shipped.test.ts',
     'test/unit/own-page-drawn.test.ts',
     'test/unit/workflow-clock.test.ts',
+    'test/unit/words-agreed.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
