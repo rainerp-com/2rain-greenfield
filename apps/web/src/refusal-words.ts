@@ -1109,6 +1109,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What is to be billed changed at this moment. Bill again.',
   SOURCE_LIST_CHANGED:
     'The application was changed while this list was read. Open the page again.',
+  // Its own words stand in its place wherever it gives them.
+  SOURCE_LIST_REFUSED:
+    'Something this list is worked out from has to be put right first.',
   SOURCE_LIST_TOO_MANY:
     'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
@@ -1842,7 +1845,13 @@ export function refusalWords(error: unknown): RefusalWords | null {
     at instanceof Error && depth < DEPTH;
     at = at.cause, depth += 1
   ) {
-    const carried = (at as { readonly code?: unknown }).code;
+    const { code: carried, why } = at as {
+      readonly code?: unknown;
+      readonly why?: unknown;
+    };
+    // DEMAND-1: why an engine gives no list, whole and in its own words.
+    if (carried === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+      return { code: carried, sentence: why, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,

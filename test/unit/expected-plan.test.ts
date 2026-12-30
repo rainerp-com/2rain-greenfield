@@ -488,6 +488,7 @@ test('a part without a number of its own keeps its day: 37 rods, not 7', () => {
           ],
         },
       ],
+      unsaid: false,
       uncounted: new Map(),
       promisedMore: new Map(),
     },

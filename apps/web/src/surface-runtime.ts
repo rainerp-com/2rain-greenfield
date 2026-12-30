@@ -887,6 +887,7 @@ import {
   diagnosticEyebrow,
   messageBody,
   saidForGeneral,
+  saidHeading,
   surfaceMessage,
   type SurfaceMessageRef,
 } from './message-render.js';
@@ -5002,7 +5003,9 @@ async function renderSurfaceRuntimeWithDataInContext(
     }
   } catch (error) {
     const code = queryMessageCode(error);
-    data = { code, status: 'DIAGNOSTIC' };
+    const why =
+      code === 'LIST_REFUSED' ? refusalWords(error)?.sentence : undefined;
+    data = { code, status: 'DIAGNOSTIC', ...(why && { why }) };
     if (code === 'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED') {
       statusCode = 422;
     }
@@ -9380,7 +9383,11 @@ async function exportDeclaredList(
       }
     }
   } catch (error) {
-    return renderApplicationDiagnostic(422, { code: queryMessageCode(error) });
+    return renderApplicationDiagnostic(
+      422,
+      { code: queryMessageCode(error) },
+      error,
+    );
   }
   const coverage = result.listCoverage;
   if (!coverage || coverage.outputMode !== 'export')
@@ -19951,7 +19958,7 @@ export function renderApplicationDiagnostic(
 ): SurfaceRuntimeResponse {
   const said = saidForGeneral(ref, refusalWords(refusal)?.sentence);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? 'Not done' : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? saidHeading(ref) : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
     statusCode,
   });
 }

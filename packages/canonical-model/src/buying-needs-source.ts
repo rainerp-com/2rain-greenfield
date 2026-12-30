@@ -88,7 +88,10 @@ export const WHAT_IF = {
   moreAmount: column('what_if_more_amount'),
   currency: column('what_if_currency'),
   how: column('what_if_how'),
+  why: column('what_if_why'),
 } as const;
+/** Plans that are looked at side by side at once. */
+export const MOST_TRIED = 20;
 export const BESIDE = {
   record: column('beside_record'),
   title: column('beside_name'),
@@ -527,13 +530,14 @@ registerEngineSourceProvider({
         WHAT_IF.thenAmount,
         WHAT_IF.more,
         WHAT_IF.moreAmount,
+        WHAT_IF.why,
       ];
       sources.push({
         ...both,
         sourceId: WHAT_IF_SOURCE,
         label: 'What if: a plan beside the real one',
-        row: 'One item that has to be ordered or made now, in earnest or if one plan comes true.',
-        explains: `Each “${String(rows(revision, 'entities').find((one) => one.entityId === expected.planEntityId)?.label)}” is worked out like the real plan, with its own expected numbers in place of the real ones for the same time. Nothing is ordered from this list, and it changes nothing. Amounts are those of what is bought, at the price an order would start with; none is told where no price is known.`,
+        row: 'One item that has to be ordered or made now, in earnest or if one plan comes true, or of which that is not known.',
+        explains: `Each “${String(rows(revision, 'entities').find((one) => one.entityId === expected.planEntityId)?.label)}” is worked out like the real plan, with its own expected numbers in place of the real ones for the same time. Nothing is ordered from this list, and it changes nothing. Amounts are those of what is bought, at the price an order would start with; none is told where no price is known. What cannot be counted, and what is expected but not kept in stock, is named under “Remarks”, without a quantity. At most ${String(MOST_TRIED)} plans stand side by side: with more, nothing is shown here, and one plan still opens by itself, where this list stands on the page of the plan.`,
         columns: [
           {
             columnId: WHAT_IF.plan,
@@ -557,6 +561,7 @@ registerEngineSourceProvider({
                 { optionId: TO_MAKE_ACTS.buy, label: 'Buy' },
               ],
             },
+            empty: true,
           },
           quantity(WHAT_IF.now, 'Now', WHAT_IF.unit),
           date(WHAT_IF.nowBy, 'Now by'),
@@ -568,6 +573,7 @@ registerEngineSourceProvider({
           money(WHAT_IF.moreAmount, 'Costs more'),
           text(WHAT_IF.currency, 'Currency'),
           text(WHAT_IF.how, 'How it came about'),
+          text(WHAT_IF.why, 'Remarks'),
         ],
         // The plan, never the item: an order is made from the real list alone.
         standsFor: { columnId: WHAT_IF.plan },

@@ -27,8 +27,10 @@ import {
 } from '../helpers/expected.js';
 import { enoughSteps } from '../helpers/enough-steps.js';
 import { SUPPLIER_PRICES } from '../helpers/line-prices-fixture.js';
+import { LIST, SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
+import { onlyRole } from '../helpers/only-role.js';
 import {
   changed,
   companyDay,
@@ -44,6 +46,9 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { pageText } from '../helpers/visible-text.js';
+
+/** A role the shipped design has, from which a field may be kept. */
+const DRIVER = 'mechanic-driver';
 
 test(
   'DEMAND-1: a plan beside the real one, and a plan that comes true',
@@ -79,7 +84,7 @@ test(
             { name: 'Asked', currency: 'CAD', price: '2', from_quantity: '1' },
             { item: vase, supplier: w.supplier },
           );
-          const expects = (maybe: string, dream?: string) =>
+          const expects = (maybe: string, dream?: string, what = vase) =>
             w.world.create(
               OUTLOOK,
               {
@@ -89,7 +94,7 @@ test(
                 maybe,
                 because: dream ? 'the fair' : 'as ever',
               },
-              { what: vase, ...(dream && { dream }) },
+              { what, ...(dream && { dream }) },
             );
           await expects('10');
           const fair = await w.world.create(
@@ -102,6 +107,7 @@ test(
             surface: string,
             over: string = ORDER,
             company: string = COMPANY,
+            { actor = 'manager', search = '', status = 200 } = {},
           ) => {
             const url = new URL('/', w.origin);
             url.searchParams.set('surface', `${ns}surface.${surface}`);
@@ -109,11 +115,12 @@ test(
               `${ns}parameter.${over}_list_legal_entity_scope`,
               company,
             );
+            if (search) url.searchParams.set('q', search);
             const response = await fetch(url, {
-              headers: { cookie: 'northstar-demo-actor=manager' },
+              headers: { cookie: `northstar-demo-actor=${actor}` },
             });
             const html = await response.text();
-            assert.equal(response.status, 200, pageText(html).slice(-700));
+            assert.equal(response.status, status, pageText(html).slice(-700));
             return pageText(/<main[\s\S]*<\/main>/u.exec(html)![0]);
           };
           const missing = async () =>
@@ -128,6 +135,21 @@ test(
               )
             ).rows.map(({ likely, why }) => `${likely} ${why}`);
 
+          // Another person, who may do all that the manager may, in one role.
+          const [manager, buyer] = await Promise.all(
+            ['manager', 'buyer'].map((actor) =>
+              w.runtime.entry.run(
+                { headers: { cookie: `northstar-demo-actor=${actor}` } },
+                async ({ tenantId, environmentId, principalId }) => ({
+                  tenantId,
+                  environmentId,
+                  principalId,
+                }),
+              ),
+            ),
+          );
+          const alone = (without?: string) =>
+            onlyRole(pool, buyer!, manager!, DRIVER, without);
           await t.test('both side by side, and nothing changes', async () => {
             const text = await list('custom_what_if_list');
             assert.match(
@@ -192,6 +214,327 @@ test(
                     assert.match(page.text, /Last CAD 3\.00/u);
                   },
                 );
+            },
+          );
+
+          await t.test(
+            'a role that a price is hidden from is told no cost',
+            async () => {
+              const hides = (hiddenFields: readonly string[]) =>
+                w.publish({
+                  kind: 'declareRoleReads',
+                  roleKey: DRIVER,
+                  entity: entity(SUPPLIER_PRICES),
+                  hiddenFields,
+                });
+              const back = await alone();
+              const theirs = () =>
+                list('custom_what_if_list', ORDER, COMPANY, { actor: 'buyer' });
+              const told =
+                /20 EA .{0,40}40\.00 CAD 80 EA .{0,40}160\.00 CAD 60 EA 120\.00 CAD/u;
+              try {
+                assert.match(await theirs(), told);
+                // What the price is asked in: without it no price is known.
+                await hides([field(`${SUPPLIER_PRICES}_currency`)]);
+                // What goes live gives the example people their own role again.
+                await alone();
+                const text = await theirs();
+                assert.match(
+                  text,
+                  /VASE · Sample VASE Buy 20 EA .{0,40}80 EA .{0,40}60 EA/u,
+                  text.slice(-900),
+                );
+                assert.doesNotMatch(
+                  text,
+                  /[1-9]\d*\.\d\d|CAD/u,
+                  'a cost is told to a role it is hidden from',
+                );
+                assert.match(await list('custom_what_if_list'), told);
+              } finally {
+                await hides([]);
+                await alone();
+                try {
+                  assert.match(await theirs(), told);
+                } finally {
+                  await back();
+                }
+              }
+            },
+          );
+
+          await t.test(
+            'what cannot be counted or is not kept in stock is named',
+            async () => {
+              const loaf = await w.item('LOAF');
+              const visit = await w.item('VISIT', {
+                inventory_policy: `${ns}option.item_inventory_policy_non_stocked`,
+              });
+              const { recordId: crumbs } = await w.world.create(
+                ORDER,
+                { name: 'Crumbs', currency: 'CAD' },
+                { supplier: w.supplier, location: w.main },
+              );
+              await w.world.create(
+                `${ORDER}_lines`,
+                {
+                  line_number: '1',
+                  description: 'Entry',
+                  requested: '6',
+                  unit: 'CRUMB',
+                  unit_rate: '1',
+                  amount: '6',
+                },
+                { parent: crumbs, product: loaf },
+              );
+              await w.move(ORDER, crumbs, 'open');
+              const cafe = await w.world.create(
+                DREAMS,
+                { name: 'We open a cafe' },
+                {},
+              );
+              await expects('5', cafe.recordId, visit);
+              try {
+                const text = await list('custom_what_if_list');
+                for (const name of ['We open a cafe', 'We win the fair'])
+                  assert.match(
+                    text,
+                    new RegExp(
+                      `${name} LOAF · Sample LOAF[^·]*6 CRUMB on Crumbs cannot be counted in EA`,
+                      'u',
+                    ),
+                    text.slice(-1500),
+                  );
+                assert.match(
+                  text,
+                  /We open a cafe VISIT · Sample VISIT[^·]*VISIT is expected but not kept in stock/u,
+                );
+                // Only that plan expects it.
+                assert.doesNotMatch(text, /We win the fair VISIT/u);
+                const now = await order.open();
+                assert.match(now.text, /6 CRUMB on Crumbs cannot be counted/u);
+                assert.doesNotMatch(now.text, /VISIT/u);
+              } finally {
+                await w.move(ORDER, crumbs, 'close');
+                await pool.query(
+                  `UPDATE ${w.table(entity(DREAMS)).name} SET archived_at = now() WHERE record_id = $1`,
+                  [cafe.recordId],
+                );
+                await pool.query(
+                  `UPDATE ${numbers.name} SET archived_at = now() WHERE ${numbers.link(OUTLOOK_THING)} = $1`,
+                  [visit],
+                );
+              }
+              assert.doesNotMatch(
+                await list('custom_what_if_list'),
+                /LOAF|VISIT/u,
+              );
+            },
+          );
+
+          await t.test(
+            'what refuses one list refuses it whole, whatever is typed',
+            async () => {
+              const m = madeSteps(w);
+              const cup = await w.item('CUP');
+              const saucer = await w.item('SAUCER');
+              const usual = { usual_one: true };
+              const lists = [
+                await m.partsList('Cup', cup, [[saucer, '1']], usual),
+                await m.partsList('Saucer', saucer, [[vase, '1']], usual),
+              ];
+              // Each is made of the other: no page saves that, but it can stand
+              // there from before.
+              const parts = w.table(entity(`${LIST}_lines`));
+              const part = parts.link(relation(`${LIST}_lines_item`));
+              await pool.query(
+                `UPDATE ${parts.name} SET ${part} = $1 WHERE ${part} = $2`,
+                [cup, vase],
+              );
+              const sale = await m.sale('Cups', [[cup, '1']], week(2));
+              try {
+                for (const surface of [
+                  'custom_what_if_list',
+                  'custom_what_to_order_list',
+                  'custom_plan_for_made_parts_list',
+                ])
+                  for (const search of ['', 'VASE', 'nothing of the kind']) {
+                    const text = await list(surface, ORDER, COMPANY, {
+                      search,
+                    });
+                    assert.match(
+                      text,
+                      /This list cannot be worked out yet.*What is made needs itself: .*(CUP|SAUCER).*Correct one of these parts lists/u,
+                      `${surface} ${search}`,
+                    );
+                    assert.doesNotMatch(
+                      text,
+                      /Access denied|matching record|VASE · |\d EA/u,
+                    );
+                  }
+              } finally {
+                const { name } = w.table(entity(LIST));
+                await pool.query(
+                  `UPDATE ${name} SET archived_at = now() WHERE record_id = ANY($1::uuid[])`,
+                  [lists],
+                );
+                await w.move(SALE, sale, 'cancel');
+              }
+              assert.equal(await missing(), '20 EA');
+            },
+          );
+
+          await t.test(
+            'why there is no list is said, and names nothing that is hidden',
+            async () => {
+              const m = madeSteps(w);
+              const LISTS = [
+                'custom_what_if_list',
+                'custom_what_to_order_list',
+                'custom_plan_for_made_parts_list',
+              ];
+              const says = async (what: RegExp, actor = 'manager') => {
+                for (const surface of LISTS) {
+                  const text = await list(surface, ORDER, COMPANY, { actor });
+                  assert.match(text, what, `${surface} ${actor}`);
+                  assert.doesNotMatch(text, /Access denied|VASE · |\d EA/u);
+                }
+              };
+              const denials = async () =>
+                (
+                  await pool.query(
+                    `SELECT FROM platform.trust_action_invocations WHERE outcome = 'DENIED'`,
+                  )
+                ).rowCount;
+              const jug = await w.item('JUG');
+              const heads = w.table(entity(LIST));
+              const parts = w.table(entity(`${LIST}_lines`));
+              const sold = w.table(entity(`${SALE}_lines`));
+              const archived = (table: string, ids: string[], on: boolean) =>
+                pool.query(
+                  `UPDATE ${table} SET archived_at = ${on ? 'now()' : 'NULL'} WHERE record_id = ANY($1::uuid[])`,
+                  [ids],
+                );
+              const inner = await m.partsList('Secret glaze', null, [
+                [vase, '1'],
+              ]);
+              const outer = await m.partsList('Secret jug', jug, [], {
+                usual_one: true,
+              });
+              const line = await w.world.create(
+                `${LIST}_lines`,
+                { line_number: '1', qty: '1' },
+                { parent: outer, sub_list: inner },
+              );
+              const sale = await m.sale('Jugs', [[jug, '1']], week(2));
+              const quantity = (value: string | null) =>
+                pool.query(
+                  `UPDATE ${parts.name} SET ${parts.column(field(`${LIST}_lines_qty`))} = $2 WHERE record_id = $1`,
+                  [line.recordId, value],
+                );
+              /** Each fault, what the owner reads of it, and its cure. */
+              const faults: readonly (readonly [
+                () => Promise<unknown>,
+                RegExp,
+                () => Promise<unknown>,
+              ])[] = [
+                [
+                  () => archived(heads.name, [inner], true),
+                  /“Secret jug” names a list that is archived or cannot be read/u,
+                  () => archived(heads.name, [inner], false),
+                ],
+                [
+                  () => quantity('-1'),
+                  /A line of “Secret jug” has no quantity, or one below zero/u,
+                  () => quantity('1'),
+                ],
+              ];
+              const back = await alone();
+              try {
+                const before = await denials();
+                for (const [spoil, what, cure] of faults) {
+                  await spoil();
+                  try {
+                    await says(what);
+                    await says(what, 'buyer');
+                  } finally {
+                    await cure();
+                  }
+                }
+                // More open lines than one plan reads.
+                const { again } = enoughSteps(w, pool, m);
+                await again(
+                  sold.name,
+                  `${sold.link(relation(`${SALE}_lines_parent`))} = '${sale}'`,
+                  'generate_series(2, 20001) n',
+                  `jsonb_build_object('record_id', gen_random_uuid(), '${sold.column(field(`${SALE}_lines_line_number`))}', n)`,
+                );
+                try {
+                  const many =
+                    /more than 20000 open lines, more than one plan reads/u;
+                  await says(many);
+                  await says(many, 'buyer');
+                } finally {
+                  await pool.query(
+                    `UPDATE ${sold.name} SET archived_at = now()
+                      WHERE ${sold.link(relation(`${SALE}_lines_parent`))} = $1
+                        AND ${sold.column(field(`${SALE}_lines_line_number`))}::int > 1`,
+                    [sale],
+                  );
+                }
+                assert.equal(await denials(), before, 'a denial was written');
+
+                // Who may not see what a parts list is called. Customize refuses to
+                // hide it while an action shows it, so the gateway's answer does.
+                for (const [spoil, , cure] of faults) {
+                  await spoil();
+                  try {
+                    await oneFieldHidden(
+                      w.runtime.queryGateway,
+                      field(`${LIST}_name`),
+                      async () => {
+                        await says(
+                          /A parts list, or a draft that makes something, has to be corrected first/u,
+                          'buyer',
+                        );
+                        for (const surface of LISTS)
+                          assert.doesNotMatch(
+                            await list(surface, ORDER, COMPANY, {
+                              actor: 'buyer',
+                            }),
+                            /Secret|JUG|below zero|is archived/u,
+                            'a hidden name is told',
+                          );
+                      },
+                    );
+                  } finally {
+                    await cure();
+                  }
+                }
+                // The role that may open no parts list at all.
+                await alone(`:permission.${LIST}_read`);
+                await faults[0]![0]();
+                try {
+                  for (const surface of LISTS) {
+                    const text = await list(surface, ORDER, COMPANY, {
+                      actor: 'buyer',
+                      status: 422,
+                    });
+                    assert.doesNotMatch(
+                      text,
+                      /Secret|JUG|cannot be worked out|corrected/u,
+                      `${surface}: a list they may not open is told`,
+                    );
+                    assert.match(text, /You may not open/u, surface);
+                  }
+                } finally {
+                  await faults[0]![2]();
+                }
+              } finally {
+                await back();
+                await archived(heads.name, [outer, inner], true);
+                await w.move(SALE, sale, 'cancel');
+              }
+              assert.equal(await missing(), '20 EA');
             },
           );
 
@@ -363,6 +706,10 @@ test(
             await plans(4, 21);
             const many = await timed('What if, 5,000 items, 21 plans');
             assert.match(many.text, /Too much to work out at once/u);
+            assert.match(
+              many.text,
+              /At most 20 plans stand side by side.*one plan still opens by itself/u,
+            );
             assert.ok(
               many.took < three.took / 2,
               `${String(many.took)} s to refuse`,

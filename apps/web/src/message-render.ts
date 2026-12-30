@@ -42,9 +42,14 @@ export const saidForGeneral = (
   ref: SurfaceMessageRef,
   sentence: string | undefined,
 ): string | undefined =>
-  ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
+  ref.code === 'OPERATION_REFUSED' ||
+  ref.code === 'OPERATION_UNAVAILABLE' ||
+  ref.code === 'LIST_REFUSED'
     ? sentence
     : undefined;
+/** The heading over it: nothing was to be done where a list was only read. */
+export const saidHeading = (ref: SurfaceMessageRef): string =>
+  ref.code === 'LIST_REFUSED' ? surfaceMessage(ref.code).sentence : 'Not done';
 
 export function messageBody(
   ref: SurfaceMessageRef,
@@ -59,7 +64,12 @@ export function messageBody(
   const message =
     said === undefined
       ? general
-      : { ...general, sentence: 'Not done', detail: said, nextAction: null };
+      : {
+          ...general,
+          sentence: saidHeading(ref),
+          detail: said,
+          nextAction: null,
+        };
   // Both of these are observed per element by the gate, not merely concatenated
   // here: deleting them from this template used to keep every check green while
   // the user lost every next action and the component identifier.

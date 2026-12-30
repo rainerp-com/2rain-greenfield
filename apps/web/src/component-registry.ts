@@ -429,6 +429,7 @@ import {
   messageAttributes,
   diagnosticEyebrow,
   messageBody,
+  saidForGeneral,
   type SurfaceMessageRef,
 } from './message-render.js';
 import {
@@ -1015,6 +1016,8 @@ export type SurfaceDataRenderState =
       // catalog, so the render state cannot admit a code the catalog does not
       // register, and the gateway-error mapping targets the same set.
       readonly code: QueryDiagnosticCode;
+      /** Why, in the words of the engine that refused it. */
+      readonly why?: string;
       /** A refused List view: the List's other views still serve. */
       readonly declaredList?: DeclaredListRenderData;
       readonly status: 'DIAGNOSTIC';
@@ -2037,9 +2040,13 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           },
         )
       : '';
+    // What a list of an engine's rows can hold at most stands in its own words.
+    const explains =
+      data.code === 'LIST_TOO_MUCH' &&
+      sourceOfList(context.view, context.surface.list)?.explains;
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${withheld}${dataDiagnostic(data.code)}`,
+      `${feedbackHtml(context.feedback)}${withheld}${dataDiagnostic(data.code, data.why)}${explains ? `<p data-list-explains>${escapeHtml(explains)}</p>` : ''}`,
       'data-grid-slot',
     );
   }
@@ -8486,8 +8493,9 @@ function technicalInMenu(context: SurfaceComponentContext): boolean {
 
 function dataDiagnostic(
   code: Extract<SurfaceDataRenderState, { status: 'DIAGNOSTIC' }>['code'],
+  why?: string,
 ): string {
-  return diagnostic({ code });
+  return diagnostic({ code }, why);
 }
 
 export function fieldLabel(
@@ -9830,10 +9838,10 @@ function renderValue(value: unknown): string {
  * entry's consequence rather than pinned to `blocked` here — ADR-0048 §3, and
  * the reason a required-input message no longer reads as a failure.
  */
-function diagnostic(ref: SurfaceMessageRef): string {
+function diagnostic(ref: SurfaceMessageRef, why?: string): string {
   return `<section class="diagnostic" role="alert" ${messageAttributes(ref)}>
     <div class="diagnostic__mark" aria-hidden="true">!</div>
-    <div>${messageBody(ref, diagnosticEyebrow(), 'h2', true)}</div>
+    <div>${messageBody(ref, diagnosticEyebrow(), 'h2', true, saidForGeneral(ref, why))}</div>
   </section>`;
 }
 

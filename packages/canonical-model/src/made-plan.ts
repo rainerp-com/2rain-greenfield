@@ -255,6 +255,9 @@ export type MadePlanRead =
       readonly uncounted: ReadonlyMap<string, string>;
       /** What promised lines in another unit are more than the worklist reads. */
       readonly promisedMore: ReadonlyMap<string, string>;
+      /** Something the lists are worked out from is hidden from this person: a
+       * refusal then says that one is to be corrected, never which or what. */
+      readonly unsaid: boolean;
     }
   | 'withheld'
   | { readonly refused: string };

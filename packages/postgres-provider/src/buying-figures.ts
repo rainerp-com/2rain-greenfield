@@ -336,6 +336,8 @@ export function enoughRows(
   );
 }
 
+const UNSAID =
+  'A parts list, or a draft that makes something, has to be corrected first. Not all of it is shown to you: ask somebody who may see it.';
 /** The plan over the worklist's figures, or the sentence that stands instead. */
 export function madePage(
   items: ReadonlyMap<string, Stocked>,
@@ -387,7 +389,8 @@ export function madePage(
         }),
     };
   } catch (error) {
-    if (error instanceof MadePlanRefusal) return { refused: error.message };
+    if (error instanceof MadePlanRefusal)
+      return { refused: read.unsaid ? UNSAID : error.message };
     throw error;
   }
 }
@@ -408,7 +411,10 @@ export function latestWords({ plan, item }: MadeRow, today: string): string {
     ? `Not known: ${item.name} has no lead time. Needed by ${plan.neededBy!}${part}`
     : 'Not known: no day is given';
 }
-export const unclearWords = ({ plan, item }: MadeRow): string =>
+export const unclearWords = ({
+  plan,
+  item,
+}: Pick<MadeRow, 'plan' | 'item'>): string =>
   plan.unclear === null
     ? ''
     : plan.unclear.kind === 'lists'

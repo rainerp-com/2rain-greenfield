@@ -9,7 +9,12 @@ import type { EngineReadAt } from './engine-source-reads.js';
 /** Why a list over an engine shows nothing, for the page to say in words. */
 export class SourceListRefusal extends Error {
   override readonly name = 'SourceListRefusal';
-  constructor(readonly code: 'SOURCE_LIST_TOO_MANY' | 'SOURCE_LIST_CHANGED') {
+  constructor(
+    readonly code:
+      'SOURCE_LIST_TOO_MANY' | 'SOURCE_LIST_CHANGED' | 'SOURCE_LIST_REFUSED',
+    /** Of `SOURCE_LIST_REFUSED`: why, in the engine's own words. */
+    readonly why?: string,
+  ) {
     super(code);
   }
 }
