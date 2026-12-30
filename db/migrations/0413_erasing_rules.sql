@@ -696,13 +696,19 @@ LANGUAGE sql SET search_path = pg_catalog, pg_temp AS $$
   INSERT INTO platform.erasing_outside (tenant_id, environment_id, line_no, what, line) SELECT t, e, n.last_no, of_what, of_line FROM next n
 $$;
 
+-- A rule that does not hold has no list. It says when a day is due and holds no
+-- value of a record; the next yes makes it anew.
+CREATE FUNCTION north_star_internal.erasing_unlist(t uuid, e uuid, rule uuid) RETURNS void
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, rule)
+$$;
 -- A live or half signed rule stops, for a reason; to start again it is signed anew.
 CREATE FUNCTION north_star_internal.erasing_stop(t uuid, e uuid, rule uuid, why text, words text, by uuid, at timestamptz) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   UPDATE platform.erasing_rules r SET state = 'stopped', stopped_at = at, stopped_by = by, stop_reason = why, stop_said = words
     WHERE (r.tenant_id, r.environment_id, r.rule_id) = (t, e, rule) AND r.state IN ('live','half');
   IF NOT FOUND THEN RETURN false; END IF;
-  DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, rule);
+  PERFORM north_star_internal.erasing_unlist(t, e, rule);
   PERFORM north_star_internal.erasing_say_outside(t, e, 'stop', jsonb_build_object('rule', rule, 'why', why, 'at', at));
   PERFORM north_star_internal.erasing_tell(t, e, 'stopped', rule, NULL, why);
   RETURN true; END $$;
@@ -1121,8 +1127,7 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
     -- What is due within fourteen days, as it stands now, beside what stood here.
     FOR v IN SELECT north_star_internal.erasing_asked(r.holds_now, r.signed->'gone') LOOP
     WITH found AS MATERIALIZED (SELECT * FROM north_star_internal.erasing_due(t, e, v, n.stored->(v->>'entityId'), r.companies, at + interval '14 days')),
-    left_it AS (DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId')
-      AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id) RETURNING 1),
+    left_it AS (DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId') AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id) RETURNING 1),
     seen AS (SELECT f.*, l.item_id IS NULL AS is_new, l.began_at AS began_was,
         -- Anew when what makes it due is not what it was, when the history says that it
         -- was touched since, also there and back, or when the history does not know why
@@ -1310,7 +1315,7 @@ DECLARE t uuid := proof.tenant_id; e uuid := proof.environment_id; r platform.er
   FOR o IN SELECT * FROM platform.erasing_rules x WHERE (x.tenant_id, x.environment_id, x.design_rule) = (t, e, r.design_rule) AND x.state IN ('live','half') AND x.rule_id <> r.rule_id
       AND (x.shared AND r.shared OR x.companies && r.companies) ORDER BY x.rule_id FOR UPDATE LOOP
     UPDATE platform.erasing_rules x SET state = 'ended', stopped_at = at, stopped_by = proof.principal_id, stop_reason = 'replaced' WHERE (x.tenant_id, x.environment_id, x.rule_id) = (t, e, o.rule_id);
-    DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, o.rule_id);
+    PERFORM north_star_internal.erasing_unlist(t, e, o.rule_id);
     PERFORM north_star_internal.erasing_say_outside(t, e, 'stop', jsonb_build_object('rule', o.rule_id, 'why', 'replaced', 'at', at)); END LOOP;
   IF alone THEN
     UPDATE platform.erasing_rules x SET state = 'live', first_by = proof.principal_id, first_proof = proof.proof_id, first_at = at, live_at = at, counted_from = at, holds_now = r.signed->'rule',
@@ -1470,7 +1475,7 @@ DECLARE r uuid; many integer := 0; at timestamptz := clock_timestamp(); BEGIN
   -- Nothing is written for the copy here: its numbers are the ones in doubt.
   FOR r IN SELECT x.rule_id FROM platform.erasing_rules x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.state IN ('live','half') ORDER BY x.rule_id FOR UPDATE LOOP
     UPDATE platform.erasing_rules x SET state = 'stopped', stopped_at = at, stop_reason = 'restored', stop_said = 'the copy kept outside says more than this database' WHERE (x.tenant_id, x.environment_id, x.rule_id) = (t, e, r);
-    DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, r);
+    PERFORM north_star_internal.erasing_unlist(t, e, r);
     PERFORM north_star_internal.erasing_tell(t, e, 'stopped', r, NULL, 'restored');
     many := many + 1; END LOOP;
   RETURN many; END $$;
@@ -1499,7 +1504,7 @@ DECLARE known bigint; top bigint; l jsonb; r uuid; held integer := 0; off intege
       IF FOUND THEN off := off + 1; END IF; END IF; END LOOP;
   FOR r IN SELECT x.rule_id FROM platform.erasing_rules x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.state IN ('live','half') ORDER BY x.rule_id FOR UPDATE LOOP
     UPDATE platform.erasing_rules x SET state = 'stopped', stopped_at = at, stop_reason = 'restored', stop_said = 'a backup was put back' WHERE (x.tenant_id, x.environment_id, x.rule_id) = (t, e, r);
-    DELETE FROM platform.erasing_list i WHERE (i.tenant_id, i.environment_id, i.rule_id) = (t, e, r); stopped := stopped + 1; END LOOP;
+    PERFORM north_star_internal.erasing_unlist(t, e, r); stopped := stopped + 1; END LOOP;
   -- Both go on after whichever of them came further. A line this database said
   -- since, under a number the copy gave away already, is said once more.
   UPDATE platform.erasing_counters c SET last_no = greatest(c.last_no, top), kept_no = greatest(c.kept_no, top) WHERE (c.tenant_id, c.environment_id) = (t, e);

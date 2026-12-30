@@ -815,7 +815,7 @@ const CLASSIFIED = 2814;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1; recounted by HARDEN-1): 15 GRANT, 8 DO blocks (6 dynamic SQL,
+ * round 1; recounted by HARDEN-1): 15 GRANT, 9 DO blocks (7 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
+  'erasing-no-login-more', // DO-block REVOKE (0413: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)

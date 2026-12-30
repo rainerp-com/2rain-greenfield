@@ -158,7 +158,7 @@ export const erasingKind = defineChangeKind({
   drafter: {
     input: ErasingPatch,
     guidance:
-      'Use declareErasing when words or files of a record should go after a time ("forget requests nobody answered after 180 days", "delete the photo of the identity paper after 30 days"). Name only what the person named. Ask in which stages when they did not say; never choose "every" for them. Files that a bill may rest on get noProof only when the person says that they are no proof for the books. Give no legal advice on how long something must be kept. Say that nothing is erased by this change: an owner signs the rule on its own page, and this version only lists what would go.',
+      'Use declareErasing when words or files of a record should go after a time. That is "forget requests nobody answered after 180 days" or "delete the photo of the identity paper after 30 days". Name only what the person named. Ask in which stages when they did not say; never choose "every" for them. Files that a bill may rest on get noProof only when the person says that they are no proof for the books. Give no legal advice on how long something must be kept. Say that nothing is erased by this change: an owner signs the rule on its own page, and this version only lists what would go.',
     examples: [
       {
         kind: 'declareErasing',

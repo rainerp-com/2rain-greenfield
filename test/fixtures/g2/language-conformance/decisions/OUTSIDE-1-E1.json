@@ -1,0 +1,17 @@
+{
+  "packet": "OUTSIDE-1-E1",
+  "rationale": {
+    "unobserved": "How long the words and files of a record type are kept (erasings): what goes, how long after what, and in which stages. No first-party package declares one, so the coverage packages do not observe them. erasingProblem is their check, called by Customize apply and the compiler; test/unit/erasing-customize.test.ts takes every option through apply, normalization, compilation, the refusals and the words, and test/postgres/erasing-rule.test.ts and erasing-nights.test.ts read them on PostgreSQL, all on made-up record types. Observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.erasings.$presence",
+    "authoredLanguage:$.erasings[].after.kind",
+    "authoredLanguage:$.erasings[].atLeast.$presence",
+    "authoredLanguage:$.erasings[].parts[].kind",
+    "authoredLanguage:$.erasings[].parts[].noProof",
+    "authoredLanguage:$.erasings[].parts[].noProof.$presence",
+    "authoredLanguage:$.erasings[].schemaVersion",
+    "authoredLanguage:$.erasings[].stages.$presence",
+    "authoredLanguage:$.erasings[].stages.kind"
+  ]
+}
