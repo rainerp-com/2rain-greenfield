@@ -16,7 +16,9 @@ export const isCurrencyCode = (code: string): boolean =>
   Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code);
 
 /** The fields that hold the currency of a price list, over the whole design. */
-export function priceListCurrencies(catalog: PinnedCatalog): readonly string[] {
+export function lookedUpPriceCurrencies(
+  catalog: PinnedCatalog,
+): readonly string[] {
   const found = new Set<string>();
   for (const operation of catalog.operations) {
     const rules =

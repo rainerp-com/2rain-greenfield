@@ -1240,7 +1240,10 @@ export function linkedChanges(
 }
 
 /** The records written, and those the answer names. */
-export const namedRecords = (session: OperationsAgentSession, answer: string) =>
+export const namedRecords = (
+  session: OperationsAgentSession,
+  answer: string,
+): ReturnType<OperationsAgentSession['touchedRecords']> =>
   session
     .touchedRecords()
     .filter(

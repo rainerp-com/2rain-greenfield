@@ -118,7 +118,7 @@ import {
   accountsNamed,
   currencyUse,
   isCurrencyCode,
-  priceListCurrencies,
+  lookedUpPriceCurrencies,
   type CompanyCurrencies,
 } from './known-currencies.js';
 import { moneyUse, MoneyUseRefused, type MoneyUse } from './money-uses.js';
@@ -1602,7 +1602,7 @@ export class OperationsAgentSession {
     );
     const found = new Set(books?.currencies);
     const catalog = pinnedCatalog(view);
-    for (const fieldId of priceListCurrencies(catalog)) {
+    for (const fieldId of lookedUpPriceCurrencies(catalog)) {
       const list = catalog.queries.find(
         (query) =>
           query.queryType === 'list' &&
