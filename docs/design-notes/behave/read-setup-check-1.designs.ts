@@ -148,7 +148,28 @@ const by = (roleKey: string, more: Row = {}) => ({
 const lou = person('Lou', 'clerk');
 const kim = person('Kim', 'keeper');
 const max = person('Max', 'master');
-const many = compare(own('order_panes'), 'greaterThan', whole(100));
+const more = (than: string) =>
+  compare(
+    own('order_panes'),
+    'greaterThan',
+    fixed({
+      kind: 'decimal',
+      value: than,
+      precision: 38,
+      scale: 18,
+      currency: null,
+      unit: null,
+    }),
+  );
+const many = more('100');
+const answerOr = (choiceField: string, answer: string, reason: string) => ({
+  ...V,
+  kind: 'any',
+  terms: [
+    compare(own(choiceField), 'equal', option(choiceField, answer)),
+    { ...V, kind: 'required', operand: own(reason) },
+  ],
+});
 
 /** A rule of the company that asks for a step on the linked oven. */
 const oven = (more: readonly unknown[], required: boolean, rule: Row = {}) => {
@@ -206,7 +227,7 @@ const twoLinks = (depthRequired: boolean) =>
   designOf([
     type('Pit', [number('Depth', depthRequired)]),
     type('Crane', [number('Reach', true)]),
-    type('Lift'),
+    type('Lift', [number('Weight', true)]),
     link('lift', 'Pit', 'pit', true),
     link('lift', 'Crane', 'crane', true),
     stages('lift', ['Planned', 'Done', 'Lift']),
@@ -217,6 +238,7 @@ const twoLinks = (depthRequired: boolean) =>
         ...V,
         kind: 'all',
         terms: [
+          compare(own('lift_weight'), 'greaterThan', whole(0)),
           compare(over('lift_pit', 'pit_depth'), 'greaterThan', whole(2)),
           compare(over('lift_crane', 'crane_reach'), 'greaterThan', whole(9)),
         ],
@@ -292,12 +314,12 @@ const writes = (editing: readonly unknown[]) =>
   ]);
 const writesInto = (value: string) =>
   designOf([
-    type('Kiln', [choice('State', ['Good', 'Cracked'], true)]),
+    type('Kiln', [choice('State', ['Good', 'Cracked'], true), words('Reason')]),
     saved(
       check(
         'kiln',
         'good',
-        compare(own('kiln_state'), 'equal', option('kiln_state', 'good')),
+        answerOr('kiln_state', 'good', 'kiln_reason'),
       ),
     ),
     type('Firing'),
@@ -397,24 +419,28 @@ const lateButton = (gate: string) =>
     type('Offer'),
     link('offer', 'Survey', 'survey', true),
     saved(
-      check(
-        'offer',
-        'open',
-        compare(
-          {
-            ...V,
-            kind: 'path',
-            relationIds: [relation('offer_survey')],
-            fieldId: id('derived_state_field.machine.custom_survey'),
-          },
-          'equal',
-          text(id('state.custom_survey_open')),
-        ),
-      ),
-      'offer_name',
+      check('offer', 'open', {
+        ...V,
+        kind: 'all',
+        terms: [
+          { ...V, kind: 'required', operand: own('offer_name') },
+          compare(
+            {
+              ...V,
+              kind: 'path',
+              relationIds: [relation('offer_survey')],
+              fieldId: id('derived_state_field.machine.custom_survey'),
+            },
+            'equal',
+            text(id('state.custom_survey_open')),
+          ),
+        ],
+      }),
     ),
     {
-      ...button('survey', 'Make an offer', 'offer', 'survey', [['name', 'name']]),
+      ...button('survey', 'Make an offer', 'offer', 'survey', [
+        ['name', 'name'],
+      ]),
       gate: { states: [id(`state.custom_survey_${gate}`)] },
     },
   ]);
@@ -561,14 +587,7 @@ const buttonAndCheck = (answer: string) =>
   designOf([
     type('Claim', [choice('Kind', ['Glass', 'Frame'], true)]),
     stages('claim', ['Open', 'Closed', 'Close']),
-    saved(
-      check(
-        'claim',
-        'kind',
-        compare(own('claim_kind'), 'equal', option('claim_kind', 'glass')),
-      ),
-    ),
-    type('Repair', [choice('Kind', ['Glass', 'Frame'], true)]),
+    type('Repair', [choice('Kind', ['Glass', 'Frame'], true), words('Reason')]),
     link('repair', 'Claim', 'claim'),
     (() => {
       const made = button('claim', 'Make a repair', 'repair', 'claim', [
@@ -589,7 +608,7 @@ const buttonAndCheck = (answer: string) =>
       check(
         'repair',
         'only',
-        compare(own('repair_kind'), 'equal', option('repair_kind', answer)),
+        answerOr('repair_kind', answer, 'repair_reason'),
       ),
     ),
   ]);
@@ -615,23 +634,65 @@ const agree = (more: Row) =>
       ...more,
     }),
   ]);
-const lineBoxHidden = (hidden: boolean) => {
+const boxHidden = (hidden: boolean) => {
   const d = designOf([
     type('Buyer', [number('Credit', !hidden)]),
-    type('Order'),
+    type('Order', [number('Panes', true)]),
     link('order', 'Buyer', 'buyer', true),
     stages('order', ['Written', 'Sent', 'Send']),
-    check('order', 'credit', compare(over('order_buyer', 'buyer_credit'), 'greaterThan', whole(9)), ['action_send']),
+    check(
+      'order',
+      'credit',
+      {
+        ...V,
+        kind: 'all',
+        terms: [
+          compare(own('order_panes'), 'greaterThan', whole(0)),
+          compare(over('order_buyer', 'buyer_credit'), 'greaterThan', whole(9)),
+        ],
+      },
+      ['action_send'],
+    ),
   ]);
   return hidden ? hide(d, 'buyer', 'buyer_credit') : d;
 };
+/** One shift that was called off, and the season it stands in. */
+const calledOff = (states: string[]) =>
+  designOf([
+    type('Season'),
+    stages('season', ['Open', 'Over', 'End']),
+    type('Shift'),
+    link('shift', 'Season', 'season', true),
+    stages(
+      'shift',
+      ['Standing', 'Stood', 'Stand down'],
+      ['Standing', 'Called off', 'Call off'],
+    ),
+    waits('season', 'End', {
+      kind: 'linkedHereIn',
+      link: relation('shift_season'),
+      states,
+    }),
+  ]);
+const firstLowThenHigh = (first: string) =>
+  designOf([
+    type('Trial', [number('Score', true)]),
+    note('trial', 'Notes', [words('Note', true)]),
+    stages('trial', ['Begun', 'Done', 'Finish'], ['Done', 'Filed', 'File']),
+    check('trial', 'first', compare(own('trial_score'), first, whole(5)), [
+      'action_finish',
+    ]),
+    check('trial', 'high', compare(own('trial_score'), 'equal', whole(9)), [
+      'action_file',
+    ]),
+  ]);
 const changesNeedYes = (approver: Person[]): readonly [Row, CheckInput] => [
   designOf([
     type('Drawing'),
     note('drawing', 'Sheets', [words('Sheet', true)]),
     stages('drawing', ['Draft', 'Agreed', 'Agree']),
     role('clerk', 'Clerk', [...rights('drawing'), 'drawing_action_agree']),
-    role('keeper', 'Keeper', ['drawing_read']),
+    role('keeper', 'Keeper', ['drawing_read', 'drawing_update']),
     {
       kind: 'requireApproval',
       entity: entity('drawing'),
@@ -639,7 +700,7 @@ const changesNeedYes = (approver: Person[]): readonly [Row, CheckInput] => [
       whileIn: ['Agreed'],
       approver: { kind: 'role', roleKey: 'keeper' },
     },
-    role('keeper', 'Keeper', ['drawing_read', 'drawing_approve_changes']),
+    role('keeper', 'Keeper', ['drawing_read', 'drawing_update', 'drawing_approve_changes']),
   ]),
   { people: [lou, ...approver] },
 ];
@@ -655,8 +716,7 @@ const lineWriters = (canWrite: boolean): readonly [Row, CheckInput] => [
     role('clerk', 'Clerk', [
       ...rights('crate'),
       'crate_action_ship',
-      'crate_lines_read',
-      ...(canWrite ? rights('crate_lines') : []),
+      ...(canWrite ? rights('crate_lines') : ['crate_lines_read']),
     ]),
   ]),
   { people: [lou] },
@@ -687,8 +747,8 @@ export const PAIRS: readonly Pair[] = [
     right: () => [inOrder([by('keeper')]), { people: [lou, kim] }] },
   { key: '02 two steps, one person', meets: 'approval in steps + people', types: ['order'],
     person: 'two steps ask the keeper; one person may not give both',
-    wrong: () => [inOrder([by('keeper'), by('keeper')]), { people: [lou, kim] }],
-    right: () => [inOrder([by('keeper'), by('keeper')], { severalByOne: true }), { people: [lou, kim] }] },
+    wrong: () => [inOrder([by('keeper'), by('keeper', { when: more('0') })]), { people: [lou, kim] }],
+    right: () => [inOrder([by('keeper'), by('keeper', { when: more('0') })], { severalByOne: true }), { people: [lou, kim] }] },
   { key: '03 a second yes only for large ones', meets: 'approval in steps + condition', types: ['order'],
     person: 'above 100 panes the master is asked too; nobody is the master',
     wrong: () => [inOrder([by('keeper'), by('master', { when: many })]), { people: [lou, kim] }],
@@ -699,9 +759,9 @@ export const PAIRS: readonly Pair[] = [
   { key: '05 two links, one box may stay empty', meets: 'condition over two links', types: ['lift', 'pit', 'crane'],
     person: 'Lift wants the depth of the pit; its box may stay empty',
     wrong: () => [twoLinks(false)], right: () => [twoLinks(true)] },
-  { key: '06 the box of the linked record stands on no form', meets: 'condition over a link + form', types: ['order', 'buyer'],
+  { key: '06 the box of the linked record stands on no form (the compiler refuses the wrong one)', meets: 'condition over a link + form', types: ['order', 'buyer'],
     person: 'Send wants the credit of the buyer; no form shows it',
-    wrong: () => [lineBoxHidden(true)], right: () => [lineBoxHidden(false)] },
+    wrong: () => [boxHidden(true)], right: () => [boxHidden(false)] },
   { key: '07 a broken pane sticks', meets: 'linesIn + a stage that locks', types: ['crate', 'crate_lines'],
     person: 'a crate closed with a broken pane can never ship: its lines are locked, nothing leads back',
     wrong: () => [paneLines()], right: () => [paneLines(editable('crate', 'Closed'))] },
@@ -729,10 +789,10 @@ export const PAIRS: readonly Pair[] = [
   { key: '15 the button comes too late', meets: 'button at a stage + check over the link back', types: ['survey', 'offer'],
     person: 'the button stands at Closed; an offer is taken only while its survey is Open',
     wrong: () => [lateButton('closed')], right: () => [lateButton('open')] },
-  { key: '16 a finished season takes no shift', meets: 'button + a condition that stays', types: ['season', 'shift'],
+  { key: '16 a finished season takes no shift (the compiler refuses the wrong one)', meets: 'button + a condition that stays', types: ['season', 'shift'],
     person: 'the button stands at Over; a season that is over keeps out every shift that is not Stood',
     wrong: () => [stays(true)], right: () => [stays(false)] },
-  { key: '17 a rule asks for what needs a yes', meets: 'own code + step on another record + approval', types: ['batch', 'oven'],
+  { key: '17 a rule asks for what needs a yes (the compiler refuses the wrong one)', meets: 'own code + step on another record + approval', types: ['batch', 'oven'],
     person: 'the rule heats the oven; Heat needs a yes, and Begin has no place to ask for it',
     wrong: () => [oven([{ kind: 'requireApproval', entity: entity('oven'), action: 'Heat' }], true)],
     right: () => [oven([], true)] },
@@ -755,7 +815,7 @@ export const PAIRS: readonly Pair[] = [
   { key: '23 who gives it works elsewhere', meets: 'rights by company + stage', types: ['pass'],
     person: 'in “north” nobody may give a pass',
     wrong: () => splitRights(['south']), right: () => splitRights(['north']) },
-  { key: '24 a step onto an action that asks', meets: 'step + an action that asks for a reason', types: ['trip', 'boat'],
+  { key: '24 a step onto an action that asks (the compiler refuses the wrong one)', meets: 'step + an action that asks for a reason', types: ['trip', 'boat'],
     person: 'Close sells the boat; Sell asks for a reason, and Close has no box for it',
     wrong: () => [asks({ asks: [field('boat_reason')] })], right: () => [asks()] },
   { key: '25 a mark the other form refuses', meets: 'button that writes a choice + check at a save', types: ['claim', 'repair'],
@@ -773,4 +833,21 @@ export const PAIRS: readonly Pair[] = [
   { key: '29 waits for a stage nobody can bring', meets: 'linkedIn + right + a link that may be empty', types: ['dig', 'permit'],
     person: 'Begin wants the permit Used up; nobody holds that right (the right one: Lou cannot read permits, and still begins)',
     wrong: () => waitsBlind(['Used up']), right: () => waitsBlind(['Given']) },
+  {
+    key: '30 one shift was called off',
+    meets: 'linkedHereIn + a stage that ends otherwise + a fixed link',
+    types: ['season', 'shift'],
+    person:
+      'End wants every shift Stood; one that was called off keeps the season open for ever',
+    wrong: () => [calledOff(['Stood'])],
+    right: () => [calledOff(['Stood', 'Called off'])],
+  },
+  {
+    key: '31 what the first check lets through the second never does',
+    meets: 'two checks on two actions + a stage that locks',
+    types: ['trial'],
+    person: 'Finish wants a score under 5, File wants 9; the score is locked between',
+    wrong: () => [firstLowThenHigh('lessThan')],
+    right: () => [firstLowThenHigh('greaterThan')],
+  },
 ];
