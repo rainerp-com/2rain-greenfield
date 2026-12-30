@@ -1,7 +1,7 @@
 -- BOOKS-IN-1 (docs/execution/packets/BOOKS-IN-1.md): entries with their lines from a file, posted as they come in.
 --
--- One new function that reads, for whoever may post the journal, and one function of 0411 said anew with one condition
--- more. No table, role, right or login.
+-- One new function that reads, for whoever may post the journal, and two functions of 0411 said anew: one with a
+-- condition more, one with an argument more, for the same callers. No table, role, right or login.
 
 -- What stands against posting a journal that is ready, line by line, so that a list of a thousand names its wrong ones
 -- by row. The ledger's own Post asks all of it again and is the last word. NULL: no such journal here. It tells of the
@@ -86,3 +86,37 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
       CROSS JOIN LATERAL (SELECT north_star_internal.file_import_press(x.e,x.r,'IMPORT') AS id) p WHERE x.w IS NOT NULL AND p.id IS NOT NULL;
   GET DIAGNOSTICS more=ROW_COUNT;
   IF kept+more<>jsonb_array_length(records) THEN RAISE EXCEPTION 'import.reviewChanged'; END IF; END $$;
+
+-- As 0411, with one argument more: a later day that the person names for what could not go back on its own (its month
+-- was closed since). It stands in the job, and only then what stayed the first time is tried again.
+DROP FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text);
+CREATE FUNCTION platform.bulk_job_undo(c uuid,of_job uuid,job uuid,asked text,at_once boolean,unread text,later date DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); file boolean:=d.description ? 'file'; last integer; BEGIN
+  IF later IS NOT NULL AND NOT (file AND (d.description->'file') ? 'step') THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
+  IF d.state NOT IN ('done','stopped') THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
+  -- Nothing of it may still be under way: a piece holds its records until its transaction ends, and one by itself was
+  -- written down as sent. It does not wait for them: they need the job's row, which is held here.
+  IF d.emptied_at IS NOT NULL THEN RAISE EXCEPTION 'bulk.gone' USING ERRCODE='55000'; END IF;
+  IF EXISTS(SELECT FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id,r.state)=(d.tenant_id,d.environment_id,of_job,'begun'))
+    THEN RAISE EXCEPTION 'bulk.ending' USING ERRCODE='55000'; END IF;
+  <<still_held>> BEGIN PERFORM FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id)=(d.tenant_id,d.environment_id,of_job)
+      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE NOWAIT;
+    EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'bulk.ending' USING ERRCODE='55000'; END still_held;
+  INSERT INTO platform.bulk_jobs(tenant_id,environment_id,job_id,company_id,owner_principal_id,description,contract,together,undo_of)
+    VALUES(d.tenant_id,d.environment_id,job,c,d.owner_principal_id,
+      CASE WHEN later IS NULL THEN d.description ELSE jsonb_set(d.description,'{file,undoDay}',to_jsonb(to_char(later,'YYYY-MM-DD'))) END,asked,at_once,of_job);
+  SELECT max(r.ordinal) INTO last FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id)=(d.tenant_id,d.environment_id,of_job);
+  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,state,why)
+    SELECT d.tenant_id,d.environment_id,job,CASE WHEN file THEN last+1-r.ordinal ELSE r.ordinal END,CASE WHEN NOT at_once THEN d.total+1-r.wave END,r.record_id,coalesce(r.left_revision,r.revision),r.label,
+        CASE WHEN NOT x.known THEN '{}' WHEN file THEN r.after-ARRAY['w','c'] ELSE r.after END,CASE WHEN x.known THEN r.before ELSE '{}' END,
+        CASE WHEN x.known THEN 'open' ELSE 'skipped' END,CASE WHEN NOT x.known THEN unread END
+      FROM platform.bulk_job_records r CROSS JOIN LATERAL (SELECT r.left_revision IS NOT NULL AND r.after<>'{}'
+        AND (file OR NOT EXISTS(SELECT FROM jsonb_object_keys(r.after) k WHERE NOT r.before ? k)) AS known) x
+      WHERE (r.tenant_id,r.environment_id,r.job_id,r.state)=(d.tenant_id,d.environment_id,of_job,'done')
+        AND NOT EXISTS(SELECT FROM platform.bulk_jobs b JOIN platform.bulk_job_records u USING (tenant_id,environment_id,job_id)
+          WHERE (b.tenant_id,b.environment_id,b.undo_of,u.record_id)=(d.tenant_id,d.environment_id,of_job,r.record_id)
+            AND b.began_at IS NOT NULL AND u.state IN ('done',CASE WHEN later IS NULL THEN 'skipped' END));
+  RETURN platform.bulk_job_show(c,job); END $$;
+REVOKE ALL ON FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text,date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text,date) TO north_star_runtime;

@@ -66,7 +66,7 @@ function stepFrom(operationId: string, posting: Posting): RowStep {
     key: [],
     // Its own Post takes the opposite too, under the same right (0402).
     undo: operationId,
-    undoneBy: { kind: 'turnBack', answers: { onItsOwnDay: 'yes' } },
+    undoneBy: { kind: 'turnBack', answers: { onItsOwnDay: 'yes' }, day: 'day' },
     undoes:
       'The exact opposite of each is posted, on its own day, so that every month is as it was before. Both entries stay in the books and name each other. One whose month was closed since stays as it is and is named.',
     says: 'Each record is posted with its lines: debit and credit agree, or it stays out. Taking an import back posts the exact opposite of each on its own day; both stay in the books.',

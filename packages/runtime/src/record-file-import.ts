@@ -245,6 +245,8 @@ export interface FileJobState {
   };
   readonly refused?: readonly FileImportRefusedRow[];
   readonly givenBack?: FileImportGivenBack;
+  /** What stayed may go back on another day. */
+  readonly anotherDay?: true;
   /** What was not taken back, by name. */
   readonly stay?: FileImportReturn['stay'];
 }
@@ -274,8 +276,9 @@ export interface FileJobRead {
   /** Every type of which it makes, changes or archives a record. */
   readonly types: readonly string[];
 }
+/** `undoOn`: what stayed goes back on a later day that the person names. */
 export type FileJobPress =
-  'begin' | 'pause' | 'goOn' | 'stop' | 'rest' | 'undo';
+  'undoOn' | 'begin' | 'pause' | 'goOn' | 'stop' | 'rest' | 'undo';
 
 export type FileImportState = {
   /** The company the records go into, by its name. */
@@ -576,6 +579,7 @@ export interface RecordFileImportGateway {
       press: FileJobPress,
       key: string,
       milliseconds: number,
+      day?: string,
     ): Promise<FileImportState>;
     /** This person's files of this page that are checked, wait or run. */
     mine(

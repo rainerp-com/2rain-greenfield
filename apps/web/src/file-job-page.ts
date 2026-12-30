@@ -27,6 +27,7 @@ export const FILE_JOB_PRESSES = [
   'stop',
   'rest',
   'undo',
+  'undoOn',
 ] as const satisfies readonly FileJobPress[];
 /** So long a page does the job itself, so that a small one is over with it. */
 export const FILE_JOB_MILLISECONDS = 2_000;
@@ -324,5 +325,9 @@ function standing(
     job.undo
       ? `Taken back: ${n(job.done)}. Stay: ${n(job.skipped + job.failed)}.`
       : `Saved: ${n(job.done)}. Not saved: ${n(job.skipped + job.failed)}.`,
-  )}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${notSaved(state, parts)}`;
+  )}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${
+    state.anotherDay
+      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
+      : ''
+  }${notSaved(state, parts)}`;
 }

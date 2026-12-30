@@ -1,7 +1,7 @@
 // Types only: the schemas of a design are read before that file is.
 import type { OpenItemTypeBinding } from './open-item.js';
 import type { FileImportDesign } from './file-import.js';
-import { active, rows, target } from './record-fact.js';
+import { active, rows, target, type Json } from './record-fact.js';
 import { askedColumn, type RowStep } from './row-step.js';
 import { STEP_CATALOG } from './step-catalog.js';
 
@@ -23,7 +23,12 @@ interface Item {
   readonly balanceFieldId: string;
   readonly amountFieldId?: string;
   readonly documentDateFieldId?: string;
-  readonly states: { readonly machineId: string; readonly void: string };
+  readonly states: {
+    readonly machineId: string;
+    readonly draft?: string;
+    readonly open?: string;
+    readonly void: string;
+  };
   readonly lines?: unknown;
   readonly issue?: { readonly operationId: string };
   readonly void?: { readonly operationId: string };
@@ -133,7 +138,7 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
       item.states.machineId.replace(':', ':derived_state_field.'),
     voided: item.states.void,
     undo: item.void?.operationId ?? null,
-    issue: item.issue?.operationId,
+    issue: waitsForAnother(machine, item) ? undefined : item.issue?.operationId,
     carryIn: item.carryIn,
     ...(named && { nameFieldId: nameOf(entityId) }),
   }).map((step) =>
@@ -142,6 +147,16 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
       : step,
   );
 }
+
+/** A paper whose Issue waits for a second person's yes comes in as a draft: one
+ * yes over a whole list passes nobody by. */
+const waitsForAnother = (machine: Json | undefined, { states }: Item) =>
+  rows(machine, 'transitions').some(
+    (move) =>
+      move.approval !== undefined &&
+      target(move.fromState) === states.draft &&
+      target(move.toState) === states.open,
+  );
 
 /** The same from the operations a release was pinned with. A release holds no
  * word of ours for a step: they are read here, when somebody opens the page. */
@@ -167,7 +182,9 @@ export function pinnedOpenItemStep(
     documentDateFieldId: item.posting.documentDateFieldId,
     voided: item.states.void,
     undo: of('openItem.void/v1')?.operationId ?? null,
-    issue: (of('openItem.issue/v1') ?? of('openItem.issue/v2'))?.operationId,
+    issue: [of('openItem.issue/v1') ?? of('openItem.issue/v2')].find(
+      (one) => one?.effect?.approval === undefined,
+    )?.operationId,
     carryIn: carry && {
       operationId: carry.operationId,
       legacyGrossFieldId: carry.openItem?.legacyGrossFieldId,
@@ -178,6 +195,7 @@ export function pinnedOpenItemStep(
 export interface PinnedOperation {
   readonly operationId: string;
   readonly lifecycle: string;
+  readonly effect?: { readonly approval?: unknown } | undefined;
   readonly openItem?:
     | {
         readonly bindingVersion: string;

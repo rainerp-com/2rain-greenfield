@@ -70,6 +70,8 @@ export interface RowStep {
   readonly undoneBy?: {
     readonly kind: StepKind;
     readonly answers: Readonly<Record<string, string>>;
+    /** The answer that names another day, for what cannot go back on its own. */
+    readonly day?: string;
   };
   /** The values of a stage field in which it is undone for good. */
   readonly gone?: {

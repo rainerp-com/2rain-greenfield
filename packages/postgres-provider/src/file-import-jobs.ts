@@ -138,6 +138,7 @@ import {
   recordWriterRequestKey,
   rehearseRecordWrites,
   withConfirmedStepRequest,
+  withRecordRead,
   withRecordWrite,
   withRecordWriterChildRequest,
   type RecordWriterMode,
@@ -174,6 +175,8 @@ export interface FileOfJob {
   readonly kinds?: readonly string[];
   /** The type of the role beside each record. */
   readonly kindType?: string;
+  /** The day a person named for what could not go back on its own. */
+  readonly undoDay?: string;
   /** What runs on each record it makes, and what undoes that. */
   readonly step?: { readonly run: string; readonly undo: string | null };
   /** Its pieces come in one after another: the records are numbered, as the file
@@ -328,6 +331,7 @@ export function fileImportJobs(parts: FileJobParts): {
     press: FileJobPress,
     key: string,
     milliseconds: number,
+    day?: string,
   ) => Promise<FileImportState>;
   readonly mine: (
     view: RequestRuntimeView,
@@ -1735,35 +1739,50 @@ export function fileImportJobs(parts: FileJobParts): {
       )
     ).get(key) ?? [];
 
-  /** Records that this import or an earlier one made, and that were undone when
-   * it was taken back. They stay where they are, and count as gone. */
-  const wentBackOf = (
+  /** Of these records, those whose step was undone for good, by whatever door: a
+   * paper that is void, an entry that was turned back. They stay where they are,
+   * and count as gone wherever a row asks whether it is here. */
+  async function goneOf(
     view: RequestRuntimeView,
     t: Target,
     ids: readonly string[],
-  ) =>
-    withTrustedRequestRead(pool, context(view), (client) =>
-      wentBack(
-        client,
-        view,
-        t.input.company,
-        t.input.entityId,
-        t.part.permissionId,
-        ids,
-      ),
-    );
+  ): Promise<ReadonlySet<string>> {
+    const gone = new Set<string>();
+    const { step } = t.part;
+    if (!step || !ids.length) return gone;
+    const { entityId, company } = t.input;
+    if (step.gone) {
+      const storage = await storageFor(view);
+      const now = await withRecordRead(pool, context(view), (client) =>
+        takenIds(client, storage, entityId, ids, step.gone),
+      );
+      for (const [id, is] of now) if (is === 'undone') gone.add(id);
+    }
+    const engine = step.undoneBy && parts.engines.of(step.undoneBy.kind);
+    if (engine)
+      for (const recordId of ids) {
+        const now = await engine.read(
+          view,
+          { entityId, company, recordId, rowId: null },
+          {},
+          { filled: false, search: {} },
+        );
+        if (now.kind === 'refused' && now.reason === 'already')
+          gone.add(recordId);
+      }
+    return gone;
+  }
   const standingOnes = async <R extends { readonly id: string }>(
     view: RequestRuntimeView,
     t: Target,
     found: readonly R[],
   ): Promise<readonly R[]> => {
-    if (!t.part.step || !found.length) return found;
-    const went = await wentBackOf(
+    const gone = await goneOf(
       view,
       t,
       found.map(({ id }) => id),
     );
-    return found.filter(({ id }) => !went.has(id));
+    return found.filter(({ id }) => !gone.has(id));
   };
 
   /** What the step of a page said of a record, for its review. */
@@ -1888,8 +1907,7 @@ export function fileImportJobs(parts: FileJobParts): {
     // What was posted and then taken back with its import stands in the books
     // twice, once each way: the row means a new one.
     while (t.part.step && seen.status === 'there' && seen.record) {
-      const went = await wentBackOf(view, t, [seen.record.recordId]);
-      if (!went.size) break;
+      if (!(await goneOf(view, t, [seen.record.recordId])).size) break;
       again++;
       request = wholeRequest(view, job, t, one.ordinal, record, again);
       seen = await lookNow();
@@ -2213,31 +2231,41 @@ export function fileImportJobs(parts: FileJobParts): {
       // The page has another step now than when it was checked.
       if (Boolean(follow) !== (record.after !== undefined))
         return { ordinal, state: 'failed', why: SAYS.otherwise };
+      /** With a step, a record of this key that was undone for good is no other
+       * one: the step's engine is asked, in the same transaction. */
+      const alone: RecordWithLinesFollow | undefined =
+        follow &&
+        (async (_view, came) => {
+          const storage = await storageFor(view);
+          const key = await keyOfWhole(view, t, storage, request);
+          const others =
+            key === null
+              ? []
+              : (
+                  await withRecordRead(pool, context(view), (client) =>
+                    ofKey(client, t, storage, key, false),
+                  )
+                )
+                  .map(({ id }) => id)
+                  .filter((id) => id !== came.recordId);
+          const gone = await goneOf(view, t, others);
+          if (others.some((id) => !gone.has(id))) throw new KeyUsed();
+          return follow(view, came);
+        });
       const made = await withLines
         .make(view, request, {
           kept: record.kept!,
-          ...(follow && { follow: { run: follow, mark: record.after! } }),
+          ...(alone && { follow: { run: alone, mark: record.after! } }),
           beside: async (client, came) => {
             const own = client as PoolClient;
             const storage = await storageFor(view);
             const key = await keyOfWhole(view, t, storage, request);
             const live =
-              key === null ? [] : await ofKey(own, t, storage, key, false);
-            const others = live
-              .map(({ id }) => id)
-              .filter((id) => id !== came.recordId);
-            // One that went back with its import is no other.
-            const went = t.part.step
-              ? await wentBack(
-                  own,
-                  view,
-                  t.input.company,
-                  t.input.entityId,
-                  t.part.permissionId,
-                  others,
-                )
-              : new Set<string>();
-            if (others.some((id) => !went.has(id))) throw new KeyUsed();
+              key === null || t.part.step
+                ? []
+                : await ofKey(own, t, storage, key, false);
+            if (live.some(({ id }) => id !== came.recordId))
+              throw new KeyUsed();
             revision = came.revision;
             await originOf(own, t, job, [
               { e: t.input.entityId, r: came.recordId, n: record.n },
@@ -2295,7 +2323,7 @@ export function fileImportJobs(parts: FileJobParts): {
     job: BulkJob,
     { ordinal, recordId, revision }: BulkTaken,
   ): Promise<BulkMark | null> {
-    const { entityId, step } = fileOf(job);
+    const { entityId, step, undoDay } = fileOf(job);
     const stays = (why?: string): BulkMark => ({
       ordinal,
       state: 'skipped',
@@ -2320,13 +2348,19 @@ export function fileImportJobs(parts: FileJobParts): {
           recordId,
           rowId: null,
         };
-        const { answers } = now.undoneBy;
+        const answers =
+          undoDay && now.undoneBy.day
+            ? { [now.undoneBy.day]: undoDay }
+            : now.undoneBy.answers;
         if (!(await engine.may(child, thing, answers)))
           return 'You do not have the right to undo this here.';
         const reading = await engine.read(child, thing, answers, {
           filled: true,
           search: {},
         });
+        // Somebody took this one back by hand: it is done.
+        if (reading.kind === 'refused' && reading.reason === 'already')
+          throw new DoneAlready();
         if (reading.kind !== 'review')
           return reading.kind === 'refused'
             ? (reading.sentence ?? stays().why!)
@@ -2387,6 +2421,7 @@ export function fileImportJobs(parts: FileJobParts): {
       return { ordinal, state: 'done' };
     } catch (error) {
       if (error instanceof StaysAsItIs) return stays(error.message);
+      if (error instanceof DoneAlready) return { ordinal, state: 'done' };
       // It ended without an answer, or something else holds what it needs.
       if (uncertainFailure(error)) throw error;
       const { sentence } = error as { readonly sentence?: unknown };
@@ -2997,6 +3032,18 @@ export function fileImportJobs(parts: FileJobParts): {
     madeAt: job.madeAt,
   });
 
+  /** Whether what stayed of this one can be tried on a day a person names. */
+  const anotherDayOf = (view: RequestRuntimeView, job: BulkJob): boolean => {
+    const { step, entityId } = fileOf(job);
+    return (
+      job.undoOf !== null &&
+      (job.state === 'done' || job.state === 'stopped') &&
+      job.skipped > 0 &&
+      step !== undefined &&
+      rowStepNow(view, entityId, step.run)?.undoneBy?.day !== undefined
+    );
+  };
+
   async function shown(
     view: RequestRuntimeView,
     job: BulkJob,
@@ -3040,6 +3087,7 @@ export function fileImportJobs(parts: FileJobParts): {
       job: summaryOf(job),
       ...(review && { review }),
       ...undoing,
+      ...(anotherDayOf(view, job) && { anotherDay: true as const }),
       ...(not && {
         refused: not.refused,
         ...(not.givenBack && { givenBack: not.givenBack }),
@@ -3061,8 +3109,9 @@ export function fileImportJobs(parts: FileJobParts): {
     how: FileJobPress,
     key: string,
     milliseconds: number,
+    day?: string,
   ): Promise<FileImportState> {
-    await ownJob(view, input, jobId);
+    const pressed = await ownJob(view, input, jobId);
     const { company } = input;
     switch (how) {
       case 'begin':
@@ -3076,6 +3125,18 @@ export function fileImportJobs(parts: FileJobParts): {
         break;
       case 'undo':
         return shown(view, (await jobs.undo(view, company, jobId)).job);
+      case 'undoOn': {
+        if (
+          !pressed.undoOf ||
+          !anotherDayOf(view, pressed) ||
+          !/^\d{4}-\d{2}-\d{2}$/u.test(day ?? '')
+        )
+          throw new FileImportUnavailable();
+        return shown(
+          view,
+          (await jobs.undo(view, company, pressed.undoOf, day)).job,
+        );
+      }
       case 'rest':
         return look(
           view,
@@ -3276,6 +3337,7 @@ class Together extends Error {}
 class KeyUsed extends Error {}
 /** Its way back says no, in words; nothing of it was done. */
 class StaysAsItIs extends Error {}
+class DoneAlready extends Error {}
 /** The database gave up waiting: for a lock, for another transaction that waits
  * for this one, or for its time. Nothing was done. A lost connection is told. */
 const heldUp = (error: unknown): boolean =>

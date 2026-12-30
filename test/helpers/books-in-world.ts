@@ -128,6 +128,8 @@ function readsOf(w: MonthlyBooksWorld) {
   return {
     importPath: (list: string, company?: string) =>
       shopLike(w).importPath(list, company),
+    get: (path: string, actor?: string) =>
+      shopLike(w).get(path, actor as never),
     /** Every account in minor units, debit above nothing. */
     balances: async (company: string = COMPANY, through = '9999-12-31') =>
       Object.fromEntries(

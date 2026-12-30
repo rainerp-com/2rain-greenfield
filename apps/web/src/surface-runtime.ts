@@ -8221,7 +8221,7 @@ function lineSurfaces(
         required: false,
         line: entityId,
         ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
-        ...fileImportCurrency(field, form.fields ?? []),
+        ...fileImportCurrency(field, form.fields ?? [], true),
       })),
     ...(authority.status === 'known' ? authority.relationInputs : []).map(
       (relation) => ({
@@ -8245,12 +8245,15 @@ function lineSurfaces(
 function fileImportCurrency(
   field: NonNullable<CompiledSurfaceDefinition['fields']>[number],
   all: NonNullable<CompiledSurfaceDefinition['fields']>,
+  /** On a line: the currency its record names is that of the amount too. */
+  line = false,
 ): { currency?: string | null; currencyFieldId?: string } {
   const currency = field.logical?.currency;
   if (field.kind === 'moneyFieldType' || field.logical?.logicalType === 'money')
     return {
       currency: currency?.kind === 'fixed' ? currency.currencyCode : null,
-      ...(currency?.kind === 'stored' && !currency.via
+      ...(currency?.kind === 'stored' &&
+      (!currency.via || (line && currency.via.length === 1))
         ? { currencyFieldId: currency.fieldId }
         : {}),
     };
@@ -8547,6 +8550,7 @@ export async function renderFileImport(
                 press,
                 key,
                 FILE_JOB_MILLISECONDS,
+                form.day,
               ),
             )
           : missing();

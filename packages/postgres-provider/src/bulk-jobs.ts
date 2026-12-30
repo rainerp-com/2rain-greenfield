@@ -1252,6 +1252,8 @@ export class BulkJobs {
     view: RequestRuntimeView,
     companyId: string,
     jobId: string,
+    /** BOOKS-IN-1: a later day for what could not go back on its own. */
+    later: string | null = null,
   ): Promise<BulkPreview> {
     const over = await this.#over(view, companyId, jobId);
     const doer = this.#doerOf(over);
@@ -1264,7 +1266,7 @@ export class BulkJobs {
         );
       const back = await this.#ask<BulkJob>(
         view,
-        'bulk_job_undo($1,$2,$3,$4,$5,$6)',
+        'bulk_job_undo($1,$2,$3,$4,$5,$6,$7::date)',
         [
           companyId,
           jobId,
@@ -1272,6 +1274,7 @@ export class BulkJobs {
           contract,
           doer.backTogether?.(over) ?? true,
           BULK_SAYS.unread,
+          later,
         ],
       );
       return this.#shown(view, back, null);
