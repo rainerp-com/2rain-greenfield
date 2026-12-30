@@ -29,8 +29,20 @@ import {
   said,
 } from './journal-post-step.js';
 import { insidePress, withRecordRead } from './record-writer-transaction.js';
+import {
+  add as added,
+  equal,
+  toDecimalString,
+  ZERO,
+  type ExactDecimal,
+} from '../../runtime/src/import-profile/plan.js';
+import {
+  negated,
+  parseStoredNumber,
+} from '../../runtime/src/import-profile/exact-decimal.js';
 import type {
   StepEngine,
+  StepHeldAgainst,
   StepPart,
   StepRefused,
   StepThing,
@@ -534,6 +546,12 @@ export function openingBalancesEngine(options: Acting): StepEngine {
       const now = acts && (await movingIn(view, thing, acts.post));
       return now ? wordsOf(now, words) : [];
     },
+    async against(view, thing, list) {
+      const acts = actsOf(view, thing);
+      const now =
+        acts && (await movingIn(view, thing, acts.post, list.currency));
+      return now?.booksStart ? heldAgainst(now, list) : null;
+    },
   } satisfies StepEngine);
 }
 
@@ -598,6 +616,59 @@ function partsOf(found: Opening): StepPart[] {
       ],
     },
   ];
+}
+
+/** A list of balances before the papers that come before it are in: each account
+ * of papers and stock has to hold what the list says once they are. The ledger
+ * compares the same again when it is booked (`ledger_opening_plan`). */
+export function heldAgainst(
+  now: MovingIn,
+  { currency, rows, coming }: Parameters<NonNullable<StepEngine['against']>>[2],
+): StepHeldAgainst {
+  const sum = (all: readonly string[]) =>
+    all.reduce(
+      (to, one) => added(to, parseStoredNumber(one) ?? ZERO),
+      ZERO as ExactDecimal,
+    );
+  const active = now.accounts.filter(({ active: on }) => on);
+  const only = (kind: string) => {
+    const all = active.filter((one) => one.kind === kind);
+    return all.length === 1 ? all[0]! : null;
+  };
+  const stood = new Map(now.stood.map(({ code, amount }) => [code, amount]));
+  const problems: string[] = [];
+  const unnamed: StepHeldAgainst['unnamed'][number][] = [];
+  for (const one of active) {
+    if (one.holder !== 'papers' && one.holder !== 'stock') continue;
+    const comes = coming.filter(
+      (each) => each.accountKind === one.kind && each.currency === currency,
+    );
+    // Which of several accounts takes them only the ledger says.
+    if (comes.length && only(one.kind) !== one) continue;
+    const here = sum([
+      stood.get(one.code) ?? '0',
+      ...comes.map(({ amount }) => amount),
+    ]);
+    const own = rows.filter(({ of }) => of === one.code);
+    const listed = sum(own.map(({ amount }) => amount));
+    if (equal(here, listed)) continue;
+    const places = (value: ExactDecimal) => plain(toDecimalString(value), 2);
+    const says = differs(
+      {
+        account: one.code,
+        label: one.label,
+        holder: one.holder,
+        given: own.length > 0,
+        listed: places(listed),
+        here: places(here),
+        differs: places(added(listed, negated(here))),
+      },
+      currency,
+    );
+    if (own.length) problems.push(says);
+    else unnamed.push({ of: one.code, amount: places(here), says });
+  }
+  return { problems, unnamed, rest: only('opening_balance')?.code ?? null };
 }
 
 /** The accounts of a list that this company cannot take under their own number:

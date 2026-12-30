@@ -74,7 +74,10 @@ import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answe
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
   readySetAt,
+  LIST_FOR,
+  listForOf,
   readySetHref,
+  readySetListGiven,
   readySetOffers,
   readySetPage,
   type ReadySetGateway,
@@ -369,6 +372,7 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportFile,
   type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
@@ -8306,12 +8310,15 @@ export async function renderFileImport(
   gateway: RecordFileImportGateway,
   queryGateway: SemanticQueryGateway,
   form: Readonly<Record<string, string>> | null,
+  sets?: ReadySetGateway,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const missing = () =>
     renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const surfaceId = url.searchParams.get('importFile');
+  // BOOKS-START-1: the list is for a step of a ready-made set.
+  const listFor = listForOf(url);
   const company = url.searchParams.get('importCompany');
   const importPage = url.searchParams.get('importPage') ?? undefined;
   const importJob = url.searchParams.get('importJob') ?? undefined;
@@ -8319,7 +8326,11 @@ export async function renderFileImport(
     !surfaceId ||
     !company ||
     [...url.searchParams.keys()].length !==
-      2 + Number(importPage !== undefined) + Number(importJob !== undefined) ||
+      2 +
+        Number(importPage !== undefined) +
+        Number(importJob !== undefined) +
+        Number(listFor !== null) ||
+    (listFor && (importJob !== undefined || !sets)) ||
     (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
     return missing();
@@ -8339,13 +8350,21 @@ export async function renderFileImport(
   );
   if (!target) return missing();
   const scope = binding.query.legalEntityScope;
+  const asked =
+    listFor && (await sets!.list(view, company, listFor.setId, listFor.key));
+  if (listFor && !asked) return missing();
+  const startHref = fileImportHref(selected, company, importPage);
+  const listHref = surfaceHref(selected, undefined, false, {
+    view,
+    legalEntitySelection: scope ? [company] : [],
+  });
   const base = {
     target,
-    startHref: fileImportHref(selected, company, importPage),
-    backHref: surfaceHref(selected, undefined, false, {
-      view,
-      legalEntitySelection: scope ? [company] : [],
-    }),
+    startHref: listFor
+      ? `${startHref}&${new URLSearchParams({ [LIST_FOR]: url.searchParams.get(LIST_FOR)! }).toString()}`
+      : startHref,
+    backHref: listFor ? readySetHref(listFor.setId, company) : listHref,
+    ...(asked && { forSet: asked.label }),
   };
   const shown = async (page: Partial<FileImportPage>, statusCode = 200) => ({
     statusCode,
@@ -8362,7 +8381,7 @@ export async function renderFileImport(
         binding,
         queryGateway,
         [company],
-        new URL(base.backHref, url),
+        new URL(listHref, url),
       ),
     ),
   });
@@ -8370,7 +8389,12 @@ export async function renderFileImport(
   let { artifact = '' } = form ?? {};
   try {
     // Opening the page asks for the same live rights as reading a file.
-    const opened = await gateway.open(view, target);
+    const found = await gateway.open(view, target);
+    // A set begins what its lists rest on: that it is not there yet closes
+    // nothing here.
+    const { closed: _closed, ...open } = found.start;
+    void _closed;
+    const opened = listFor ? { ...found, start: open } : found;
     const { start } = opened;
     const said = (name: string) =>
       Object.fromEntries(
@@ -8574,6 +8598,92 @@ export async function renderFileImport(
           )
         : shown({ ...opened, state: now });
     };
+    if (listFor && asked) {
+      const told = (one: Omit<FileImportFile, 'bytes'>) => ({
+        start,
+        name: one.name,
+        ...(one.choices && { choices: one.choices }),
+        ...(one.currencies && { currencies: one.currencies }),
+        ...(one.kinds && { kinds: one.kinds }),
+        ...(one.typed && { typed: one.typed }),
+        ...(one.repeats && { repeats: one.repeats }),
+        ...(one.joined && { joined: one.joined }),
+        ...(one.means && { means: one.means }),
+        ...(one.way && { way: one.way }),
+      });
+      type Given = Parameters<ReadySetGateway['giveList']>[3];
+      const asks = (one: Given) =>
+        gateway.match(view, target, { ...one, bytes: new Uint8Array() });
+      /** Takes it as the list of the step, or shows what its page asks. */
+      const give = async (one: Given): Promise<SurfaceRuntimeResponse> => {
+        const now = await readySetListGiven(
+          sets!,
+          view,
+          { setId: listFor.setId, company, revision: asked.revision },
+          listFor.key,
+          one,
+          readySetDrawing(view, listFor.setId, company),
+        );
+        if (!now) return missing();
+        if ('page' in now)
+          return shown({ ...opened, ...told(one), state: now.page }, 422);
+        if ('location' in now)
+          return { html: '', statusCode: 303, location: now.location };
+        return {
+          statusCode: now.status,
+          html: shellDocument(
+            view,
+            surfaces,
+            navigation,
+            selected,
+            `<section class="panel step-page">${now.html}</section>`,
+            null,
+            true,
+            null,
+            now.title,
+          ),
+        };
+      };
+      if (!jobs) return missing();
+      if (!form)
+        return asked.given
+          ? shown({
+              ...opened,
+              ...told(asked.given),
+              state: await asks(asked.given),
+            })
+          : shown(opened);
+      if (importAction === 'upload' || importAction === 'paste') {
+        const held = form.tooLarge
+          ? { problem: 'The file is larger than 16 MB. Split it.' }
+          : await jobs.keep(view, company, { bytes, name });
+        if ('problem' in held)
+          return shown(
+            { ...opened, state: { stage: 'file', problem: held.problem } },
+            422,
+          );
+        const one: Given = {
+          name,
+          job: held.job,
+          ...(style && { style }),
+          typed,
+        };
+        const state = await asks(one);
+        const own = start.columns && allFound(state, saidCurrency);
+        return own
+          ? give({ ...one, ...own })
+          : shown({ ...opened, ...told(one), saidCurrency, state });
+      }
+      if (file.job === undefined) return missing();
+      const { bytes: _bytes, job, ...rest } = file;
+      void _bytes;
+      const one: Given = { ...rest, job };
+      return importAction === 'match'
+        ? shown({ ...opened, ...told(one), state: await asks(one) })
+        : importAction === 'check'
+          ? give(one)
+          : missing();
+    }
     if (importJob !== undefined && !form)
       return jobs
         ? job(jobs.look(view, target, importJob, FILE_JOB_MILLISECONDS))
@@ -8651,33 +8761,18 @@ export async function renderFileImport(
           return shown({ ...page, ...opened, state }, 422);
         // The company named the columns, and every one was found under its
         // name: there is nothing left to match, so the rows are checked.
-        if (state.stage === 'match' && start.columns && !state.missing.length) {
-          const own = state.columns.map(({ proposal }) =>
-            proposal.kind === 'field' && proposal.by !== 'place'
-              ? proposal.fieldId
-              : null,
-          );
-          // An amount whose currency nobody said yet is asked, not refused.
-          const { money } = state;
-          if (
-            own.every((id) => id !== null) &&
-            own.every((id) => !money.includes(id) || saidCurrency[id])
-          ) {
-            const more = {
-              choices: own,
-              currencies: own.map((id) => saidCurrency[id] ?? null),
-            };
-            const now = await gateway.check(view, target, {
-              ...file,
-              ...more,
-              ...(state.job !== undefined && {
-                job: state.job,
-                bytes: new Uint8Array(),
-              }),
-            });
-            if (now.stage !== 'match') return checked(now, more);
-            return shown({ ...page, state: now, ...more }, 422);
-          }
+        const more = start.columns && allFound(state, saidCurrency);
+        if (state.stage === 'match' && more) {
+          const now = await gateway.check(view, target, {
+            ...file,
+            ...more,
+            ...(state.job !== undefined && {
+              job: state.job,
+              bytes: new Uint8Array(),
+            }),
+          });
+          if (now.stage !== 'match') return checked(now, more);
+          return shown({ ...page, state: now, ...more }, 422);
         }
         return shown(page);
       }
@@ -8755,6 +8850,29 @@ export async function renderFileImport(
     if (error instanceof FileImportUnavailable) return missing();
     throw error;
   }
+}
+
+/** Where every column goes, if each was found under its own name; null where
+ * something is still to be said: an amount whose currency nobody said yet is
+ * asked, not refused. */
+function allFound(
+  state: FileImportState,
+  currency: Readonly<Record<string, string>>,
+): {
+  readonly choices: readonly string[];
+  readonly currencies: readonly (string | null)[];
+} | null {
+  if (state.stage !== 'match' || state.missing.length) return null;
+  const { money } = state;
+  const choices = state.columns.flatMap(({ proposal }) =>
+    proposal.kind === 'field' && proposal.by !== 'place'
+      ? [proposal.fieldId]
+      : [],
+  );
+  return choices.length === state.columns.length &&
+    choices.every((id) => !money.includes(id) || currency[id])
+    ? { choices, currencies: choices.map((id) => currency[id] ?? null) }
+    : null;
 }
 
 /** Rows that were pasted, or typed on the page, as the file they stand for. */
@@ -13251,6 +13369,29 @@ async function submitStepButton(
   });
 }
 
+const readySetDrawing = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  setId: string,
+  company: string,
+): Parameters<typeof readySetPage>[4] => ({
+  url: readySetHref(setId, company),
+  parts: (parts) =>
+    stepParts(parts, ({ changes, zone }) =>
+      changeWords(
+        view,
+        {
+          changes,
+          zone,
+          leftOut: false,
+          older: false,
+          workedOut: false,
+          complete: { kind: 'whole' },
+        },
+        displayFieldValue,
+      ).rows.map(({ cells: [, , what, from, to] }) => [what, from, to]),
+    ),
+});
+
 /** BOOKS-START-1: a ready-made set: its form, what it does, and how far it is. */
 async function renderReadySet(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -13268,24 +13409,7 @@ async function renderReadySet(
       view,
       at,
       submission as Readonly<Record<string, string>> | null,
-      {
-        url: readySetHref(at.setId, at.company),
-        parts: (parts) =>
-          stepParts(parts, ({ changes, zone }) =>
-            changeWords(
-              view,
-              {
-                changes,
-                zone,
-                leftOut: false,
-                older: false,
-                workedOut: false,
-                complete: { kind: 'whole' },
-              },
-              displayFieldValue,
-            ).rows.map(({ cells: [, , what, from, to] }) => [what, from, to]),
-          ),
-      },
+      readySetDrawing(view, at.setId, at.company),
     ));
   if (!page)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });

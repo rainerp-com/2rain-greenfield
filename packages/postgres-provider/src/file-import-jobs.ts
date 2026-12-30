@@ -47,6 +47,7 @@ import {
   type FileJobReview,
   type FileJobSummary,
   type FileKept,
+  type FileSheetsChosen,
   type FileTells,
   type FileWordAsk,
   type RecordFileImportGateway,
@@ -87,6 +88,7 @@ import {
   type BulkMark,
   type BulkTaken,
 } from './bulk-jobs.js';
+import { fileLists, type FileLists } from './file-import-lists.js';
 import {
   archiveMade,
   archiveOf,
@@ -110,6 +112,7 @@ import {
   FILE_ROWS_LIMITS,
   FileRowsBusy,
   FileRowsRefusal,
+  openedFile,
   openFileRows,
   planFileRows,
   plannedFile,
@@ -149,6 +152,7 @@ import {
   recordWriterRequestKey,
   rehearseConfirmedSteps,
   rehearseRecordWrites,
+  triedInRehearsal,
   withConfirmedStepRequest,
   withRecordRead,
   withRecordWrite,
@@ -342,6 +346,7 @@ export interface FileJobParts {
 
 export function fileImportJobs(parts: FileJobParts): {
   readonly doer: BulkDoer;
+  readonly lists: FileLists;
   readonly open: (
     view: RequestRuntimeView,
     t: Target,
@@ -666,12 +671,33 @@ export function fileImportJobs(parts: FileJobParts): {
     };
   }
 
+  /** A file as it is read: from the job that holds it, or as it was given. */
+  interface Held {
+    readonly job?: BulkJob;
+    readonly rows?: readonly KeptRow[];
+    readonly file: Pick<FileOfJob, 'name' | 'sha256'>;
+    readonly sheet: NonNullable<FileOfJob['sheets']>[number] & {
+      readonly sheets: number;
+    };
+    readonly last: number;
+    readonly chosen?: FileSheetsChosen;
+  }
   /** The job that holds the file, of this very page. */
   async function heldFile(
     view: RequestRuntimeView,
     t: Target,
-    { job: jobId = '', sheet: asked, headerRow }: FileImportFile,
-  ) {
+    { job: jobId, sheet: asked, headerRow, bytes, name }: FileImportFile,
+  ): Promise<Held> {
+    if (jobId === undefined) {
+      const opened = await openedFile(bytes, 'csv');
+      const [only] = opened.sheets;
+      return {
+        rows: opened.rows,
+        file: { name, sha256: opened.sha256 },
+        sheet: { ...only!, sheets: 1, from: 1 },
+        last: opened.rows.length,
+      };
+    }
     const job = await jobs.look(view, t.input.company, jobId);
     const file = fileOf(job);
     if (
@@ -709,23 +735,26 @@ export function fileImportJobs(parts: FileJobParts): {
       }),
     };
   }
-  type Held = Awaited<ReturnType<typeof heldFile>>;
   const rowsOfSheet = async (
     view: RequestRuntimeView,
-    { job, last }: Held,
+    { job, rows: own, last }: Held,
     after: number,
     most: number,
   ): Promise<KeptRow[]> =>
-    (
-      await jobs.records(
-        view,
-        job.companyId,
-        job.jobId,
-        ['open'],
-        after,
-        Math.min(most, Math.max(0, last - after)),
-      )
-    ).map(({ after: kept }) => kept as unknown as KeptRow & { sheet: number });
+    job
+      ? (
+          await jobs.records(
+            view,
+            job.companyId,
+            job.jobId,
+            ['open'],
+            after,
+            Math.min(most, Math.max(0, last - after)),
+          )
+        ).map(
+          ({ after: kept }) => kept as unknown as KeptRow & { sheet: number },
+        )
+      : (own ?? []).slice(after, after + most);
 
   const requestOf = (
     t: Target,
@@ -792,7 +821,7 @@ export function fileImportJobs(parts: FileJobParts): {
         ...rows.companyOf(t),
         stage: 'file',
         problem: more.problem ?? fileWords(error),
-        job: held.job.jobId,
+        ...(held.job && { job: held.job.jobId }),
         ...(held.chosen && { chosen: held.chosen }),
       };
     }
@@ -806,7 +835,7 @@ export function fileImportJobs(parts: FileJobParts): {
         fits ? file : withoutChoices(file),
         more.problem,
       ),
-      job: held.job.jobId,
+      ...(held.job && { job: held.job.jobId }),
       ...(held.chosen && { chosen: held.chosen }),
       ...(file.reads && fits && { reads: file.reads }),
       ...(more.asks?.length && { asks: more.asks }),
@@ -964,27 +993,133 @@ export function fileImportJobs(parts: FileJobParts): {
     };
   }
 
+  /** What stops a list before anything is made of it, for its page to ask. */
+  type Stopped = NonNullable<Parameters<typeof columns>[3]>;
+  /** The file read through, with all that was said of it: `begin` with what is
+   * known of the whole, then its records, some at a time. What a step reads as a
+   * whole is there before the first record is handed on. */
+  async function readThrough(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+    held: Held,
+    storage: StorageTargetPayloadV1,
+    begin: (
+      head: PlanHead,
+      agreed: ReturnType<typeof typedTotals>['typed'],
+    ) => Promise<void>,
+    keep: (records: readonly PlannedRecord[]) => Promise<void>,
+    /** False: what its step would make of the whole list, or asks of its words,
+     * is left for its turn. */
+    now = { turn: true, words: true },
+  ): Promise<Stopped | undefined> {
+    const choices = file.choices!;
+    let after = held.sheet.from - 1;
+    let stopped: Stopped | undefined;
+    let agreed: ReturnType<typeof typedTotals>['typed'] = [];
+    /** Whether something is to be said first. */
+    const asks = async (head: PlanHead): Promise<boolean> => {
+      const totals = typedTotals(t, choices, file, head);
+      // An answer is for the records that were asked about, and for no
+      // others: another column of the key makes others.
+      const joined =
+        file.joined !== undefined &&
+        (file.joined.of === undefined || file.joined.of === head.apart.of);
+      const stops = [...head.stops, ...totals.stops];
+      const words =
+        head.asks.length || stops.length
+          ? []
+          : (await wordsAsked(view, t, head)).filter(
+              ({ fieldId }) => now.words || fieldId !== t.part.step?.once,
+            );
+      if (
+        head.asks.length ||
+        words.length ||
+        stops.length ||
+        (head.repeated.groups > 0 && !file.repeats) ||
+        (head.apart.count > 0 && !joined)
+      ) {
+        stopped = {
+          asks: head.asks,
+          words,
+          ...(head.repeated.groups > 0 &&
+            !file.repeats && { repeated: head.repeated }),
+          ...(head.apart.count > 0 && !joined && { apart: head.apart }),
+          ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
+        };
+        return true;
+      }
+      agreed = totals.typed;
+      return false;
+    };
+    const list =
+      now.turn && t.part.step?.turned ? { all: [] as PlannedRecord[] } : null;
+    let read: PlanHead | undefined;
+    await planFileRows(
+      requestOf(t, held, file, storage),
+      async () => {
+        const some = await rowsOfSheet(view, held, after, PAGE);
+        after += some.length;
+        return some;
+      },
+      async (head) => {
+        if (list) read = head;
+        else if (!(await asks(head))) await begin(head, agreed);
+      },
+      async (records) => {
+        if (list) list.all.push(...records);
+        else if (!stopped) await keep(records);
+      },
+    );
+    if (list && read && !(await asks(read))) {
+      const turned = await turnedList(view, t, file, choices, read, list.all);
+      await begin(turned.head, agreed);
+      for (let from = 0; from < turned.records.length; from += PIECE)
+        await keep(turned.records.slice(from, from + PIECE));
+    }
+    return stopped;
+  }
+  /** Whether everything was said that can be known without reading the rows; the
+   * page of the columns where it was not. */
+  async function saidOfColumns(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+  ): Promise<{ readonly held: Held } | { readonly state: FileImportState }> {
+    const held = await heldFile(view, t, file);
+    const looked = await columns(view, t, file);
+    if (looked.stage !== 'match') return { state: looked };
+    const headers = looked.columns.map(({ header }) => header);
+    const chosen = rows.chosen(t, file.choices, headers.length);
+    const problem = chosen
+      ? rows.problem(t, headers, chosen, file)
+      : 'Choose a different field for each column, or leave the column out. Match at least one.';
+    if (!chosen || problem)
+      return { state: { ...looked, ...(problem && { problem }) } };
+    const { ways } = t.part.step ?? {};
+    return ways && !ways.choices.some(({ id }) => id === file.way)
+      ? {
+          state: {
+            ...looked,
+            problem: `Say first: ${ways.label.toLowerCase()}.`,
+          },
+        }
+      : { held };
+  }
+
   /** The second job, of all rows of the sheet; or what stops it, in words. */
   async function plan(
     view: RequestRuntimeView,
     t: Target,
     file: FileImportFile,
+    /** BOOKS-START-1: its ID, where whoever asks has to find it again. */
+    jobId: string = randomUUID(),
   ): Promise<FileImportState> {
-    const held = await heldFile(view, t, file);
+    const said = await saidOfColumns(view, t, file);
+    if ('state' in said) return said.state;
+    const { held } = said;
     const { choices } = file;
-    const looked = await columns(view, t, file);
-    if (looked.stage !== 'match') return looked;
-    const headers = looked.columns.map(({ header }) => header);
-    const chosen = rows.chosen(t, choices, headers.length);
-    const problem = chosen
-      ? rows.problem(t, headers, chosen, file)
-      : 'Choose a different field for each column, or leave the column out. Match at least one.';
-    if (!chosen || problem) return { ...looked, ...(problem && { problem }) };
-    const { ways } = t.part.step ?? {};
-    if (ways && !ways.choices.some(({ id }) => id === file.way))
-      return { ...looked, problem: `Say first: ${ways.label.toLowerCase()}.` };
     const { company, page = t.input.entityId } = t.input;
-    const jobId = randomUUID();
     const mark = await contract(view, {
       companyId: company,
       undoOf: null,
@@ -999,142 +1134,81 @@ export function fileImportJobs(parts: FileJobParts): {
     if (mark === null) throw new FileImportUnavailable();
     const storage = await storageFor(view);
     const keyed = t.part.same !== undefined;
-    let after = held.sheet.from - 1;
     let next = 1;
-    let stopped: Parameters<typeof columns>[3];
+    let stopped: Stopped | undefined;
     try {
-      let agreed: ReturnType<typeof typedTotals>['typed'] = [];
-      /** Whether something is to be said first. */
-      const asks = async (head: PlanHead): Promise<boolean> => {
-        const totals = typedTotals(t, choices!, file, head);
-        // An answer is for the records that were asked about, and for no
-        // others: another column of the key makes others.
-        const joined =
-          file.joined !== undefined &&
-          (file.joined.of === undefined || file.joined.of === head.apart.of);
-        const stops = [...head.stops, ...totals.stops];
-        const words =
-          head.asks.length || stops.length
-            ? []
-            : await wordsAsked(view, t, head);
-        if (
-          head.asks.length ||
-          words.length ||
-          stops.length ||
-          (head.repeated.groups > 0 && !file.repeats) ||
-          (head.apart.count > 0 && !joined)
-        ) {
-          stopped = {
-            asks: head.asks,
-            words,
-            ...(head.repeated.groups > 0 &&
-              !file.repeats && { repeated: head.repeated }),
-            ...(head.apart.count > 0 && !joined && { apart: head.apart }),
-            ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
-          };
-          return true;
-        }
-        agreed = totals.typed;
-        return false;
-      };
-      const make = async (head: PlanHead) => {
-        await jobs.make(
-          view,
-          company,
-          jobId,
-          descriptionOf(t, {
-            entityId: t.input.entityId,
-            page,
-            name: held.file.name,
-            sha256: held.file.sha256,
-            target: t.input,
-            count: head.count,
-            headers: head.headers,
-            choices: head.choices ?? choices!,
-            ...((head.currencies ?? file.currencies) && {
-              currencies: head.currencies ?? file.currencies,
-            }),
-            ...(file.kinds?.length &&
-              t.part.companion && {
-                kinds: file.kinds,
-                kindType: t.part.companion.entityId,
+      stopped = await readThrough(
+        view,
+        t,
+        file,
+        held,
+        storage,
+        async (head, agreed) => {
+          await jobs.make(
+            view,
+            company,
+            jobId,
+            descriptionOf(t, {
+              entityId: t.input.entityId,
+              page,
+              name: held.file.name,
+              sha256: held.file.sha256,
+              target: t.input,
+              count: head.count,
+              headers: head.headers,
+              choices: head.choices ?? choices!,
+              ...((head.currencies ?? file.currencies) && {
+                currencies: head.currencies ?? file.currencies,
               }),
-            ...((t.owned ||
-              operationOf(view, 'createRecordEffect', t.input.entityId)
-                ?.inputContract?.assignedFields?.length) && {
-              ordered: true as const,
+              ...(file.kinds?.length &&
+                t.part.companion && {
+                  kinds: file.kinds,
+                  kindType: t.part.companion.entityId,
+                }),
+              ...((t.owned ||
+                operationOf(view, 'createRecordEffect', t.input.entityId)
+                  ?.inputContract?.assignedFields?.length) && {
+                ordered: true as const,
+              }),
+              ...(t.part.step && {
+                step: {
+                  run: t.part.step.operationId,
+                  undo: t.part.step.undo,
+                  ...(t.part.step.byKind && { kind: t.part.step.kind }),
+                  ...(t.part.step.act && { act: true as const }),
+                },
+              }),
+              ...(file.told?.length && { told: file.told }),
+              notes: head.notes,
+              leftOut: head.leftOut,
+              leftOutCount: head.leftOutCount,
+              ...(agreed.length && { typed: agreed }),
             }),
-            ...(t.part.step && {
-              step: {
-                run: t.part.step.operationId,
-                undo: t.part.step.undo,
-                ...(t.part.step.byKind && { kind: t.part.step.kind }),
-                ...(t.part.step.act && { act: true as const }),
-              },
-            }),
-            ...(file.told?.length && { told: file.told }),
-            notes: head.notes,
-            leftOut: head.leftOut,
-            leftOutCount: head.leftOutCount,
-            ...(agreed.length && { typed: agreed }),
-          }),
-          mark,
-          // A record with lines has a transaction of its own, and so has an act.
-          !t.lines && !t.part.step,
-        );
-      };
-      const keep = async (records: readonly PlannedRecord[]) => {
-        if (stopped) return;
-        await jobs.gather(
-          view,
-          company,
-          jobId,
-          next,
-          records.map((one, at) =>
-            gathered(
-              one,
-              t.lines || keyed
-                ? numbered(jobId, next + at)
-                : rows.rowId(view, t, one.content, one.same),
-              Boolean(t.lines),
-              Boolean(t.part.step),
-            ),
-          ),
-        );
-        next += records.length;
-      };
-      const list = t.part.step?.turned ? { all: [] as PlannedRecord[] } : null;
-      let read: PlanHead | undefined;
-      await planFileRows(
-        requestOf(t, held, file, storage),
-        async () => {
-          const some = await rowsOfSheet(view, held, after, PAGE);
-          after += some.length;
-          return some;
-        },
-        // What a step reads as a whole is there before the first record is kept.
-        async (head) => {
-          if (list) read = head;
-          else if (!(await asks(head))) await make(head);
+            mark,
+            // A record with lines has a transaction of its own, and so has an act.
+            !t.lines && !t.part.step,
+          );
         },
         async (records) => {
-          if (list) list.all.push(...records);
-          else await keep(records);
+          await jobs.gather(
+            view,
+            company,
+            jobId,
+            next,
+            records.map((one, at) =>
+              gathered(
+                one,
+                t.lines || keyed
+                  ? numbered(jobId, next + at)
+                  : rows.rowId(view, t, one.content, one.same),
+                Boolean(t.lines),
+                Boolean(t.part.step),
+              ),
+            ),
+          );
+          next += records.length;
         },
       );
-      if (list && read && !(await asks(read))) {
-        const turned = await turnedList(
-          view,
-          t,
-          file,
-          choices!,
-          read,
-          list.all,
-        );
-        await make(turned.head);
-        for (let from = 0; from < turned.records.length; from += PIECE)
-          await keep(turned.records.slice(from, from + PIECE));
-      }
     } catch (error) {
       return columns(view, t, file, { problem: fileWords(error) });
     }
@@ -3948,6 +4022,121 @@ export function fileImportJobs(parts: FileJobParts): {
     return jobs.look(view, job.companyId, jobId);
   }
 
+  // ---- Under a yes that covers more than one list ---------------------------------
+
+  const lists = fileLists({
+    pool,
+    jobs,
+    target: (view, input) => parts.target(view, input),
+    engine: (kind) => parts.engines.of(kind as StepEngineKind) ?? undefined,
+    async readWhole(view, t, file, words) {
+      const said = await saidOfColumns(view, t, file);
+      if ('state' in said) return { page: said.state };
+      const all: PlannedRecord[] = [];
+      let read: PlanHead | undefined;
+      let stopped: Stopped | undefined;
+      try {
+        stopped = await readThrough(
+          view,
+          t,
+          file,
+          said.held,
+          await storageFor(view),
+          (head) => {
+            read = head;
+            return Promise.resolve();
+          },
+          (some) => {
+            all.push(...some);
+            return Promise.resolve();
+          },
+          { turn: false, words },
+        );
+      } catch (error) {
+        return {
+          page: await columns(view, t, file, { problem: fileWords(error) }),
+        };
+      }
+      return stopped || !read
+        ? { page: await columns(view, t, file, stopped) }
+        : { head: read, records: all, sha256: said.held.file.sha256 };
+    },
+    async tryActs(view, t, choices, records) {
+      const { step } = t.part;
+      const problems: string[] = [];
+      for (const { rows: own } of records)
+        for (const { cells, row } of own) {
+          const answers = Object.fromEntries(
+            step!.asks.map(({ name, column }) => [
+              name,
+              (cells[choices.indexOf(column)] ?? '').trim(),
+            ]),
+          );
+          const came = await triedInRehearsal(pool, context(view), () =>
+            doAct(view, t.input, step!.kind, answers, () => randomUUID()),
+          );
+          if ('refused' in came && came.refused.reason !== 'already')
+            problems.push(
+              `Row ${String(row)}: ${came.refused.sentence ?? (came.refused.reason === 'notAllowed' ? SAYS.mayNot : 'It cannot be done here.')}`,
+            );
+        }
+      return problems;
+    },
+    async unknownNames(view, t, choices, records) {
+      const storage = await storageFor(view);
+      const made = new Set(t.part.links?.map(({ column }) => column));
+      const problems: string[] = [];
+      for (const [at, id] of choices.entries()) {
+        const field = t.fields.find((one) => one.fieldId === id);
+        if (!field?.linkTo || made.has(field.fieldId)) continue;
+        const names = new Map<string, readonly [string, number]>();
+        for (const { rows: own } of records)
+          for (const { cells, row } of own) {
+            const name = (cells[at] ?? '').trim();
+            const key = foldedKey(name);
+            if (name && !names.has(key)) names.set(key, [name, row]);
+          }
+        for (const [name, row] of names.values()) {
+          const to = await nameNow(view, t, storage, field, name);
+          if (!('id' in to))
+            problems.push(`Row ${String(row)}, ${field.label}: ${to.reason}`);
+        }
+      }
+      return problems;
+    },
+    plan,
+    shown,
+    async standsNow(view, job, held) {
+      const { step, entityId } = fileOf(job);
+      const now = step && rowStepNow(view, entityId, step.run, step.kind);
+      const books = movesTogether();
+      const first = new Map<string | null, RecordOfJob>();
+      let count = 0;
+      for await (const some of allOf(view, job, ['done']))
+        for (const one of some) {
+          const record = recordOf(one);
+          count++;
+          books.add(record);
+          first.set(record.a?.[1] ?? null, record);
+        }
+      const may = await contract(view, { ...job, undoOf: job.jobId });
+      return {
+        count,
+        moves: books.said().moves ?? [],
+        how: now?.undoes ?? SAYS.ownWayBack,
+        stays:
+          may === null || !step
+            ? doer.mayNotGoBack!(job)
+            : held
+              ? await heldBy(view, job, [...first.values()])
+              : null,
+      };
+    },
+    mayStayInPart: (job) => fileOf(job).step?.act === true,
+    numbered,
+    digest,
+  });
+
   const doer: BulkDoer = {
     limits: LIMITS,
     busy: SAYS.busy,
@@ -3975,6 +4164,7 @@ export function fileImportJobs(parts: FileJobParts): {
     rest,
   };
   return {
+    lists,
     doer,
     open,
     columns: (view, t, file) => columns(view, t, file),

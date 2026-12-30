@@ -341,6 +341,27 @@ export interface StepWord {
   readonly says: string;
   readonly choices: readonly { readonly id: string; readonly label: string }[];
 }
+/** BOOKS-START-1: what a list that is not in yet would put on an account of one
+ * kind: an amount with its sign, credit below nothing. */
+export interface StepComing {
+  readonly accountKind: string;
+  readonly currency: string;
+  readonly amount: string;
+}
+/** A whole list of two sides, held against what is there and what is still to
+ * come before it. */
+export interface StepHeldAgainst {
+  /** What does not agree, a sentence each. */
+  readonly problems: readonly string[];
+  /** What stands there and this list does not name, credit below nothing. */
+  readonly unnamed: readonly {
+    readonly of: string;
+    readonly amount: string;
+    readonly says: string;
+  }[];
+  /** What takes the rest of a list that was typed; null where nobody can say. */
+  readonly rest: string | null;
+}
 export interface StepEngine {
   readonly kind: string;
   /** The whole right, beyond that of the operations it rests on: in the other
@@ -406,6 +427,27 @@ export interface StepEngine {
     thing: StepThing,
     currency: string | null,
   ): Promise<string | null>;
+  /** BOOKS-START-1: what records worth these amounts would put where, before any
+   * of them is made. */
+  comes?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    sums: readonly { readonly currency: string; readonly amount: string }[],
+  ): readonly StepComing[];
+  /** BOOKS-START-1: such a list before it is brought in, where other lists come
+   * before it. The act itself compares again when it is done. */
+  against?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    list: {
+      readonly currency: string;
+      readonly rows: readonly {
+        readonly of: string;
+        readonly amount: string;
+      }[];
+      readonly coming: readonly StepComing[];
+    },
+  ): Promise<StepHeldAgainst | null>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,

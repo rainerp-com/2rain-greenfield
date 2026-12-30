@@ -152,7 +152,8 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
-import { createReadySetGateway } from './ready-set-run.js';
+import type { FileLists } from './file-import-lists.js';
+import { createReadySetGateway, type FilePages } from './ready-set-run.js';
 import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
@@ -294,6 +295,9 @@ export function composeServingGateways(
     readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
     readonly approvalPool?: pg.Pool;
     readonly localDemoIdentity?: true;
+    /** The pages of "Records from a file" of a release, as their lists offer
+     * them (`fileImportPages`). */
+    readonly filePages?: FilePages;
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
@@ -1080,13 +1084,15 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  /** BOOKS-START-1: its lists, once jobs are open here. */
+  let fileLists: FileLists | null = null;
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
     /** EXCEL-IN-1: where jobs are open. */
     jobs?: BulkJobs | null,
-  ): RecordFileImportGateway =>
-    recordFileImport(
+  ): RecordFileImportGateway => {
+    const made = recordFileImport(
       runtimePool,
       operationGateway,
       queryGateway,
@@ -1102,6 +1108,9 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    fileLists ??= made.lists;
+    return made;
+  };
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
   const withLines = recordWithLines(
     runtimePool,
@@ -1350,6 +1359,8 @@ export function composeServingGateways(
     engines,
     queryGateway,
     rowsOfSource: sourceLists.rowsOfRecord,
+    lists: () => fileLists,
+    ...(options.filePages && { filePages: options.filePages }),
     definition: async (releaseId) =>
       (await servingFor(releaseId)).openItems()
         .definition as VersionedNormalizedApplicationPackage,

@@ -270,6 +270,31 @@ export function carryInEngine(
   return {
     kind: 'carryIn',
     may: mayDo(options),
+    comes(view, thing, sums) {
+      const item = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      )
+        .map((op) =>
+          'openItem' in op
+            ? (op.openItem as OpenItemOperationBinding | undefined)
+            : undefined,
+        )
+        .flatMap((one) =>
+          isOpenItemCarryIn(one) && one.item.entityId === thing.entityId
+            ? [one.item]
+            : [],
+        )[0];
+      if (!item) return [];
+      // A paper of what is owed to us is a debit there, one of what we owe a
+      // credit, and what is not used yet the other way round.
+      const credit =
+        (item.direction === 'payable') !== (item.side === 'credit');
+      return sums.map(({ currency, amount }) => ({
+        accountKind: item.direction,
+        currency,
+        amount: credit ? `-${amount}` : amount,
+      }));
+    },
     async holds(view, thing, currency) {
       const on = ((await standing(view, thing))?.balances ?? []).filter(
         (one) => currency === null || one.currency === currency,

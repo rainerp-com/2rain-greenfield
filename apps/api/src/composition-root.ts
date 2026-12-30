@@ -639,6 +639,7 @@ export async function openComposedApplicationRuntime(
         : {},
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
+    filePages: fileImportPages,
     ...(options.workflowScheduler
       ? { localDemoWorkflowApprovals: true as const }
       : {}),

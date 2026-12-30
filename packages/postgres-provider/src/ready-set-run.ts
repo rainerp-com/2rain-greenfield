@@ -28,20 +28,39 @@ import {
   backOf,
   keptBy,
   LEFT_OUT,
+  LIST_GIVEN,
   plannedSteps,
   READY_SET_STEPS,
   readySetProblem,
   readySetsOf,
+  setActLabel,
+  setIn,
   staysWith,
   type ReadySet,
+  type SetActKind,
   type SetAnswers,
+  type SetHere,
+  type SetList,
+  type SetListGiven,
 } from '../../canonical-model/src/ready-set.js';
+import { rowStepOf, rowStepsOf } from '../../canonical-model/src/row-step.js';
+import {
+  fileImportDeclarations,
+  importIdOf,
+} from '../../canonical-model/src/file-import.js';
 import {
   buttonEntry,
+  STEP_CATALOG,
   stepEffects,
   type StepAsk,
   type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
+import {
+  FileImportUnavailable,
+  type FileImportFile,
+  type FileImportPageOffered,
+  type FileImportState,
+} from '../../runtime/src/record-file-import.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -54,6 +73,13 @@ import {
 import { readySetSentence } from '../../runtime/src/ready-set-words.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type {
+  FileListDone,
+  FileListGiven,
+  FileListHere,
+  FileLists,
+  FileListSeen,
+} from './file-import-lists.js';
 import { anyRecord } from './record-choices.js';
 import {
   commitConfirmedSteps,
@@ -66,6 +92,7 @@ import { withTrustedRequestTransaction } from './request-context.js';
 import {
   plainSentence,
   wrongAnswer,
+  type StepComing,
   type StepEngines,
   type StepPart,
   type StepThing,
@@ -76,18 +103,32 @@ const ONE_PRESS_MS = 8_000;
 /** So many rows of a list are looked through for what it proposes. */
 const MOST_PROPOSED = 1_000;
 
+/** The pages of "Records from a file" a release has in a company. */
+export type FilePages = (
+  view: RequestRuntimeView,
+  company: string,
+) => readonly FileImportPageOffered[];
+/** The list of a step, and what it came to when it was agreed to. */
+type KeptList = SetListGiven & {
+  /** Its rows are acts on the company, of which some may stay. */
+  readonly act?: true;
+  readonly seen?: Pick<FileListSeen, 'mark' | 'records' | 'moves'>;
+};
 /** One step as the yes keeps it. */
 interface KeptStep {
   readonly key: string;
   readonly label: string;
-  readonly act: StepEngineKind;
+  readonly act: SetActKind;
   readonly answers: SetAnswers;
+  readonly list?: KeptList;
   readonly operation: string;
   /** The right of the act: whoever reads this step later is asked for it too,
    * also when the act is no longer in the set. */
   readonly p: string;
   readonly r: string;
-  /** Of everything the act said before the yes. */
+  /** Of everything the act said before the yes. Empty: it is one that takes back
+   * and cannot be tried while the lists that go before it stand, so it is held
+   * to nothing but its own answers. */
   readonly digest: string;
   /** What the act said, for whoever reads it again. */
   readonly parts: readonly StepPart[];
@@ -95,7 +136,7 @@ interface KeptStep {
 }
 /** An act as the release has it: its operation, and the right that asks. */
 type Pressed = Pick<KeptStep, 'operation' | 'p' | 'r'>;
-type Wanted = Pick<KeptStep, 'key' | 'label' | 'act' | 'answers'> & {
+type Wanted = Pick<KeptStep, 'key' | 'label' | 'act' | 'answers' | 'list'> & {
   /** The step it takes back. */
   readonly undoes?: KeptStep;
 };
@@ -137,8 +178,16 @@ export interface ReadySetStepShown {
   /** How it is taken back later, or that it is not. */
   readonly back?: string;
 }
+/** A page that a list can be given by. */
+export interface ReadySetListShown {
+  readonly key: string;
+  readonly stepId: string;
+  readonly title: string;
+  readonly href: string;
+}
 export interface ReadySetShown {
   readonly set: ReadySet;
+  readonly lists: readonly ReadySetListShown[];
   /** The version that was read; 0 while nobody has begun. */
   readonly revision: number;
   readonly answers: SetAnswers;
@@ -165,6 +214,8 @@ export interface ReadySetReview {
   readonly steps: readonly ReadySetStepShown[];
   /** What stands in the way, by question or step; then there is no yes. */
   readonly problems: readonly string[];
+  /** The lists whose pages ask something first, by the key of their step. */
+  readonly asks: Readonly<Record<string, FileImportState>>;
   readonly digest: string;
 }
 export type ReadySetAnswer<T> =
@@ -248,6 +299,35 @@ export interface ReadySetGateway {
     view: RequestRuntimeView,
     at: ReadySetAt,
   ): Promise<ReadySetAnswer<ReadySetShown> | null>;
+  /** What was said of a list on its page, for the page to go on with; null where
+   * this person has no such list here. */
+  list(
+    view: RequestRuntimeView,
+    company: string,
+    setId: string,
+    listKey: string,
+  ): Promise<{
+    readonly label: string;
+    readonly revision: number;
+    readonly given: FileListGiven | null;
+  } | null>;
+  /** A file with what its page was told of it, taken as the list of a step. Its
+   * page is shown again where it asks something, also what only the steps before
+   * it make known; else it is kept with the answers. A set that was agreed to
+   * keeps nothing: then the answers come back for a new review. */
+  giveList(
+    view: RequestRuntimeView,
+    at: ReadySetAt,
+    listKey: string,
+    file: FileListGiven,
+  ): Promise<ReadySetAnswer<
+    | { readonly page: FileImportState }
+    | {
+        readonly answers: SetAnswers;
+        readonly revision: number;
+        readonly saved: boolean;
+      }
+  > | null>;
   /** Puts away what was begun, while nothing of it is done; then the set is as
    * it was before that. */
   putAway(
@@ -262,6 +342,20 @@ export interface ReadySetAt {
   readonly revision: number;
 }
 
+/** What a list's page kept of it; null where it is no such thing. */
+const givenOf = (text: string | undefined): FileListGiven | null => {
+  if (!text) return null;
+  try {
+    const { job, name, ...more } = JSON.parse(text) as Partial<
+      Omit<FileImportFile, 'bytes'>
+    >;
+    return typeof job === 'string' && typeof name === 'string'
+      ? { ...more, job, name }
+      : null;
+  } catch {
+    return null;
+  }
+};
 const saysChanged = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.trim() === 'readySet.changed' || saysChanged(error.cause));
@@ -355,6 +449,9 @@ export function createReadySetGateway(options: {
   readonly engines: StepEngines;
   readonly queryGateway: SemanticQueryGateway;
   readonly rowsOfSource: SourceRowsOfRecord;
+  /** Null where no file is brought in as a job. */
+  readonly lists?: () => FileLists | null;
+  readonly filePages?: FilePages;
   readonly definition: (
     releaseId: string,
   ) => Promise<VersionedNormalizedApplicationPackage>;
@@ -378,6 +475,8 @@ export function createReadySetGateway(options: {
     view: RequestRuntimeView,
     design: VersionedNormalizedApplicationPackage,
     acts: Iterable<string>,
+    /** What brings lists in, and what takes them back. */
+    lists: Iterable<Pick<SetList, 'entityId' | 'page'> & { act?: string }> = [],
   ) => {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -388,29 +487,70 @@ export function createReadySetGateway(options: {
       const back = buttonEntry(act)?.inSet?.takenBack;
       if (back && 'act' in back) kinds.add(back.act);
     }
-    const found = new Map<StepEngineKind, Pressed>();
-    for (const kind of kinds) {
-      const asksFor = buttonEntry(kind)?.button.asksFor;
-      const operation = operations.find(
-        ({ lifecycle, effect }) =>
-          lifecycle === 'active' &&
-          effect.kind === 'registeredCapabilityEffect' &&
-          effect.capability.targetId === asksFor,
-      );
+    const found = new Map<string, Pressed>();
+    const names = new Map<string, string>();
+    const press = (
+      key: string,
+      operation: (typeof operations)[number] | undefined,
+    ) => {
       const right =
         operation &&
         design.permissions.find(
           ({ permissionId }) => permissionId === operation.permissionId,
         );
       if (operation && right)
-        found.set(kind, {
+        found.set(key, {
           operation: operation.operationId,
           p: right.permissionId,
           r: right.resource.targetId,
         });
+    };
+    for (const kind of kinds) {
+      const asksFor = buttonEntry(kind)?.button.asksFor;
+      names.set(kind, nameOf(kind));
+      press(
+        kind,
+        operations.find(
+          ({ lifecycle, effect }) =>
+            lifecycle === 'active' &&
+            effect.kind === 'registeredCapabilityEffect' &&
+            effect.capability.targetId === asksFor,
+        ),
+      );
     }
-    return { kinds, found };
+    const pages = fileImportDeclarations(design);
+    for (const { entityId, page, act } of lists) {
+      const own = pages.find(
+        (one) => one.entityId === entityId && importIdOf(one) === page,
+      );
+      const step = own?.step
+        ? rowStepOf(design, entityId, own.step.operationId, own.step.kind)
+        : // Its page is gone: what was brought in by it can still go back.
+          rowStepsOf(design, entityId).find(({ kind }) => kind === act);
+      if (!step) continue;
+      for (const [key, id] of [
+        [listKey({ entityId, page }), step.operationId],
+        [listKey({ entityId, page }, true), step.undo],
+      ] as const) {
+        names.set(key, own?.title ?? step.label);
+        press(
+          key,
+          operations.find(
+            ({ lifecycle, operationId }) =>
+              lifecycle === 'active' && operationId === id,
+          ),
+        );
+      }
+    }
+    return { kinds, found, names };
   };
+  /** Its operation among those of the set, and that of what takes it back. */
+  const listKey = (
+    { entityId, page }: Pick<SetListGiven, 'entityId' | 'page'>,
+    back = false,
+  ) => `${entityId} ${page}${back ? ' back' : ''}`;
+  const pressedBy = (step: Pick<Wanted, 'act' | 'list' | 'undoes'>): string =>
+    step.list ? listKey(step.list, step.undoes !== undefined) : step.act;
   /** What the acts stand on: nothing of a page, only the company. */
   const thing = (company: string): StepThing => ({
     entityId: null,
@@ -426,16 +566,20 @@ export function createReadySetGateway(options: {
     const ask = buttonEntry(act)?.button.company?.ask;
     return ask ? { ...answers, [ask]: company } : answers;
   };
-  const nameOf = (act: StepEngineKind) => buttonEntry(act)?.button.label ?? act;
+  const nameOf = (act: string) => setActLabel(act);
 
   interface Opened {
-    readonly set: ReadySet;
+    readonly set: SetHere;
     readonly stored: Stored;
     readonly needs: string;
-    readonly operations: ReadonlyMap<StepEngineKind, Pressed>;
+    readonly operations: ReadonlyMap<string, Pressed>;
     /** Why the set as it is today can do nothing. What was done by it can still
      * be read and taken back. */
     readonly cannot: string | null;
+    readonly at: {
+      readonly view: RequestRuntimeView;
+      readonly company: string;
+    };
   }
   type Found =
     | Opened
@@ -444,10 +588,11 @@ export function createReadySetGateway(options: {
   /** The set as it is today, and the rights its acts ask. */
   const askedNow = async (view: RequestRuntimeView, setId: string) => {
     const { design, sets } = await setsIn(view);
-    const set = sets.find((one) => one.setId === setId);
-    if (!set) return null;
-    const asked = set.steps.map(({ act }) => act);
-    const today = actsOf(view, design, asked);
+    const saved = sets.find((one) => one.setId === setId);
+    if (!saved) return null;
+    const set = setIn(saved, design);
+    const asked = set.steps.flatMap(({ act, lists }) => (lists ? [] : [act]));
+    const today = actsOf(view, design, asked, set.lists);
     const needs = JSON.stringify(
       [...today.found.values()].map(({ p, r }) => ({ p, r })),
     );
@@ -482,17 +627,22 @@ export function createReadySetGateway(options: {
     if (!stored || (set.status === 'retired' && !stored.begun && !over))
       return null;
     // The set may have been changed since: the acts of its last yes count too.
-    const { kinds, found } = actsOf(view, design, [
-      ...asked,
-      ...(stored.run?.plan ?? []).flatMap((one) => [
-        ...('act' in one ? [one.act] : []),
-        ...('undoes' in one ? [one.undoes.act] : []),
-      ]),
+    const did = (stored.run?.plan ?? []).flatMap((one) => [
+      ...('act' in one ? [one] : []),
+      ...('undoes' in one ? [one.undoes] : []),
     ]);
-    const lacking = [...kinds].filter((kind) => {
-      const at = found.get(kind);
-      return at && stored.missing.includes(at.p);
-    });
+    const { kinds, found, names } = actsOf(
+      view,
+      design,
+      [...asked, ...did.flatMap(({ act, list }) => (list ? [] : [act]))],
+      [
+        ...(set.lists ?? []),
+        ...did.flatMap(({ act, list }) => (list ? [{ ...list, act }] : [])),
+      ],
+    );
+    const lacking = [...found.keys()].filter((key) =>
+      stored.missing.includes(found.get(key)!.p),
+    );
     // A right of what was done before, which the set of today does not ask.
     const before = actsOf(view, design, actsForSets()).found;
     const others = stored.missing.flatMap((p) =>
@@ -504,8 +654,9 @@ export function createReadySetGateway(options: {
           ],
     );
     // The act's own whole right too: a role of one company, a hidden record.
-    for (const kind of found.keys())
+    for (const kind of kinds)
       if (
+        found.has(kind) &&
         !lacking.includes(kind) &&
         !(await engines
           .of(kind)
@@ -518,7 +669,7 @@ export function createReadySetGateway(options: {
         label: set.label,
         acts: [
           ...new Set(
-            [...lacking, ...others].map((one) => nameOf(one as StepEngineKind)),
+            [...lacking, ...others].map((one) => names.get(one) ?? nameOf(one)),
           ),
         ],
         begun: stored.begun,
@@ -534,29 +685,36 @@ export function createReadySetGateway(options: {
         : null;
     if (cannot && !stored.run?.standing.length && !(over && !stored.run))
       return refused(cannot);
-    return { set, stored, needs, operations: found, cannot };
+    return {
+      set,
+      stored,
+      needs,
+      operations: found,
+      cannot,
+      at: { view, company },
+    };
   };
   const opened = (found: Found): found is Opened =>
     found !== null && !('kind' in found);
 
   /** Whether what the act made only goes while nothing uses it. */
-  const asksUse = (act: StepEngineKind | undefined): boolean => {
+  const asksUse = (act: SetActKind | undefined): boolean => {
     const back = act && buttonEntry(act)?.inSet?.takenBack;
     return back !== undefined && 'act' in back && back.unlessUsed === true;
   };
-  const actShown = (act: StepEngineKind) => {
-    const entry = buttonEntry(act);
-    return {
-      does: entry?.button.does ?? '',
-      effects: entry ? stepEffects(entry) : [],
-    };
-  };
+  const actShown = (act: SetActKind) => ({
+    // What an act on a list does stands with its list.
+    does: buttonEntry(act)?.button.does ?? '',
+    effects: stepEffects(STEP_CATALOG[act]),
+  });
   /** Until when this one goes, by its act or by the one that keeps it. */
   const untilWhen = (steps: readonly Wanted[], key: string): string => {
     const act = steps.find((one) => one.key === key)?.act;
     const back = act && buttonEntry(act)?.inSet?.takenBack;
     if (back && 'act' in back && back.until) return `, ${back.until}`;
-    const by = act && steps.find((one) => keptBy(one.act).includes(act));
+    const by =
+      act &&
+      steps.find((one) => keptBy(one.act).includes(act as StepEngineKind));
     return by ? `, and only when “${by.label}” goes` : '';
   };
   /** How each of these goes back if all of them are done: one that stays may
@@ -567,18 +725,49 @@ export function createReadySetGateway(options: {
         key,
         'stays' in back
           ? back.stays
-          : `Taken back by “${nameOf(back.act)}”${asksUse(steps.find((one) => one.key === key)?.act) ? ', unless it is in use by then' : ''}${untilWhen(steps, key)}.`,
+          : steps.find((one) => one.key === key)?.list
+            ? 'Taken back before all that was done before it. If anything of it has to stay, all that comes before it stays too.'
+            : `Taken back by “${nameOf(back.act)}”${asksUse(steps.find((one) => one.key === key)?.act) ? ', unless it is in use by then' : ''}${untilWhen(steps, key)}.`,
       ]),
     );
   const onceIn = (set: ReadySet): string | null => {
     const act = set.steps.find((one) => buttonEntry(one.act)?.inSet?.once)?.act;
-    return act === undefined ? null : nameOf(act as StepEngineKind);
+    return act === undefined ? null : nameOf(act);
   };
-  const shownOf = ({ set, stored }: Opened): ReadySetShown => {
+  const listsShown = ({ set }: Opened, view: RequestRuntimeView, at: string) =>
+    (set.lists ?? []).flatMap((one): ReadySetListShown[] => {
+      const page = pageOf(view, at, one);
+      return page
+        ? [
+            {
+              key: one.key,
+              stepId: one.stepId,
+              title: one.title,
+              href: page.href,
+            },
+          ]
+        : [];
+    });
+  const pageOf = (
+    view: RequestRuntimeView,
+    company: string,
+    { entityId, page }: Pick<SetListGiven, 'entityId' | 'page'>,
+  ) =>
+    options
+      .filePages?.(view, company)
+      .find(
+        ({ target }) =>
+          target.entityId === entityId &&
+          importIdOf({ entityId, id: target.page }) === page,
+      );
+  const shownOf = (found: Opened): ReadySetShown => {
+    const { set, stored, at } = found;
     const { run } = stored;
+    const lists = listsShown(found, at.view, at.company);
     if (!run)
       return {
         set,
+        lists,
         revision: 0,
         answers: {},
         state: 'asking',
@@ -612,6 +801,7 @@ export function createReadySetGateway(options: {
     const left = steps.some(({ state }) => state === 'todo');
     return {
       set,
+      lists,
       revision: run.revision,
       answers: run.answers,
       begun: { by: run.begunBy, at: run.begunAt },
@@ -673,12 +863,12 @@ export function createReadySetGateway(options: {
     // The act holds the lock of what it changed, so nothing begins to use it
     // between this answer and the end of the transaction.
     if (undoes && asksUse(undoes.act)) {
-      const engine = engines.of(undoes.act);
+      const engine = engines.of(undoes.act as StepEngineKind);
       const used = engine?.usedBy
         ? await engine.usedBy(
             view,
             thing(company),
-            withCompany(undoes.act, company, undoes.answers),
+            withCompany(undoes.act as StepEngineKind, company, undoes.answers),
           )
         : 'Nobody can say whether it is in use.';
       if (used !== null) throw new Stopped(step.key, used);
@@ -693,13 +883,13 @@ export function createReadySetGateway(options: {
     agreed?: Pick<KeptStep, 'digest' | 'parts'>,
   ) =>
     withConfirmedStepRequest(view, randomUUID(), async (child) => {
-      const engine = engines.of(step.act);
+      const engine = engines.of(step.act as StepEngineKind);
       if (!engine)
         throw new Stopped(step.key, 'This act is not here any more.');
       const seen = await engine.read(
         child,
         thing(company),
-        withCompany(step.act, company, step.answers),
+        withCompany(step.act as StepEngineKind, company, step.answers),
         { filled: true, search: {} },
       );
       if (seen.kind !== 'review')
@@ -716,7 +906,7 @@ export function createReadySetGateway(options: {
                 : 'It asks something more, which this set does not answer.',
         );
       const digest = hash(seen.parts);
-      if (agreed && digest !== agreed.digest)
+      if (agreed?.digest && digest !== agreed.digest)
         throw new Stopped(
           step.key,
           `It is not what was agreed to any more. Agreed: ${inWords(agreed.parts)}. Now: ${inWords(seen.parts)}`,
@@ -742,6 +932,36 @@ export function createReadySetGateway(options: {
    * way to do it, that it is passed over, or that all ends here. It is told
    * with what the act said first. A step that posts cannot be undone alone
    * (`triedInRehearsal`): then the whole begins again, and knows by now. */
+  /** Asks the lists of this app about the list of a step. */
+  const listRead = async <T>(
+    view: RequestRuntimeView,
+    company: string,
+    step: Pick<Wanted, 'key' | 'list'>,
+    ask: (lists: FileLists, here: FileListHere) => Promise<T>,
+  ): Promise<T> => {
+    const { list } = step;
+    const lists = options.lists?.();
+    const page = list && pageOf(view, company, list);
+    if (!lists || !page)
+      throw new Stopped(step.key, 'No page of this app takes this list now.');
+    try {
+      return await ask(lists, {
+        target: page.target,
+        ...(list.given && { given: givenOf(list.given)! }),
+        ...(list.typed && { typed: list.typed }),
+      });
+    } catch (error) {
+      if (
+        error instanceof FileImportUnavailable ||
+        (error as Error).name === 'BulkNotNow'
+      )
+        throw new Stopped(
+          step.key,
+          'This list cannot be read. A file is kept for seven days and for the person who gave it, and it takes the right to bring it in. Give it again.',
+        );
+      throw error;
+    }
+  };
   const rehearsed = async (
     view: RequestRuntimeView,
     company: string,
@@ -754,7 +974,13 @@ export function createReadySetGateway(options: {
     const other = new Map<string, Wanted | 'pass'>();
     const refusals = new Map<string, string>();
     for (;;) {
-      const said = new Map<string, Pick<KeptStep, 'digest' | 'parts'>>();
+      const said = new Map<
+        string,
+        Pick<KeptStep, 'digest' | 'parts' | 'list'>
+      >();
+      const asks = new Map<string, FileImportState>();
+      /** What the lists so far put where; null once one could not be tried. */
+      let coming: readonly StepComing[] | null = [];
       let stopped: string | null = null;
       let again = false;
       const done = async () => {
@@ -767,8 +993,38 @@ export function createReadySetGateway(options: {
             }
             const way = other.get(step.key) ?? step;
             if (way === 'pass') break;
-            const read = () => act(view, company, way, randomUUID());
-            const posts = buttonEntry(way.act)?.onlyByYes === 'posts';
+            const { list } = way;
+            const read = list
+              ? async () => {
+                  const seen = await listRead(view, company, way, (one, here) =>
+                    one.foresee(view, here, coming, true),
+                  );
+                  if ('asks' in seen) {
+                    asks.set(way.key, seen.page);
+                    throw new Stopped(way.key, seen.asks);
+                  }
+                  if (seen.problems.length)
+                    throw new Stopped(way.key, seen.problems.join(' '));
+                  const { mark, records, moves, parts } = seen;
+                  coming =
+                    seen.untried || !coming
+                      ? null
+                      : [...coming, ...seen.coming];
+                  return {
+                    digest: mark,
+                    parts,
+                    list: {
+                      ...list,
+                      ...(seen.act && { act: true as const }),
+                      seen: { mark, records, moves },
+                    },
+                  };
+                }
+              : () => act(view, company, way, randomUUID());
+            // Its rows may be acts, each with a savepoint of its own; the list
+            // itself makes nothing, so none is needed around it.
+            const posts =
+              list !== undefined || buttonEntry(way.act)?.onlyByYes === 'posts';
             try {
               said.set(
                 step.key,
@@ -796,7 +1052,7 @@ export function createReadySetGateway(options: {
           if (!(error instanceof Stopped)) throw error;
           if (again) continue;
         }
-      return { said, stopped, other, refusals };
+      return { said, stopped, other, refusals, asks };
     }
   };
 
@@ -832,6 +1088,124 @@ export function createReadySetGateway(options: {
     readonly review: ReadySetReview;
     readonly plan: readonly (KeptStep | BackStep)[];
   }
+  /** What taking back comes to where lists were brought in. Each rests on all
+   * that was done before it, so the last goes first, and the first that has to
+   * stay keeps all that is left. What is behind them cannot be tried while they
+   * stand: it is told by its own answers and read again when its turn comes. */
+  const backOverLists = async (
+    view: RequestRuntimeView,
+    found: Opened,
+    company: string,
+    kept: (step: Wanted, told: Pick<KeptStep, 'digest' | 'parts'>) => KeptStep,
+  ): Promise<readonly BackStep[]> => {
+    const standing = found.stored.run?.standing ?? [];
+    const lists = options.lists?.();
+    const plan: BackStep[] = [];
+    let first = true;
+    let by: string | null = null;
+    for (const { key, back } of backOf(standing)) {
+      const undoes = standing.find((one) => one.key === key)!;
+      const { label, list } = undoes;
+      const stay = (stays: string) => plan.push({ key, label, undoes, stays });
+      if (by !== null) {
+        stay(staysWith(by));
+        continue;
+      }
+      if ('stays' in back) {
+        stay(back.stays);
+        continue;
+      }
+      const wanted: Wanted = {
+        key,
+        label,
+        act: back.act,
+        answers: back.answers,
+        undoes,
+        ...(list && {
+          list: {
+            entityId: list.entityId,
+            page: list.page,
+            ...(list.act && { act: true as const }),
+          },
+        }),
+      };
+      if (!found.operations.has(pressedBy(wanted))) {
+        stay(
+          `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
+        );
+        if (list) by = label;
+        continue;
+      }
+      if (list) {
+        const now = await lists?.stands(view, company, undoes.request, first);
+        first = false;
+        if (!now || now.stays) {
+          stay(now?.stays ?? 'It cannot be taken back here now.');
+          by = label;
+          continue;
+        }
+        const parts: StepPart[] = [
+          {
+            kind: 'facts',
+            rows: [{ label: 'Records', value: String(now.count) }],
+          },
+          ...(now.moves.length
+            ? [
+                {
+                  kind: 'totals' as const,
+                  rows: now.moves.map(({ currency, total }) => ({
+                    label: 'Together',
+                    amount: total,
+                    currency,
+                  })),
+                },
+              ]
+            : []),
+          { kind: 'follows', sentences: [now.how] },
+        ];
+        plan.push({ ...kept(wanted, { digest: hash(parts), parts }), undoes });
+        continue;
+      }
+      const act = undoes.act as StepEngineKind;
+      const used = asksUse(act)
+        ? await engines
+            .of(act)
+            ?.usedBy?.(
+              view,
+              thing(company),
+              withCompany(act, company, undoes.answers),
+            )
+        : null;
+      if (used) stay(used);
+      else
+        plan.push({
+          ...kept(wanted, {
+            digest: '',
+            parts: [
+              answersTold(wanted),
+              {
+                kind: 'follows',
+                sentences: [
+                  'The lists go first, and this is read again when its turn comes.',
+                ],
+              },
+            ],
+          }),
+          undoes,
+        });
+    }
+    return plan;
+  };
+  /** What a step is told, where it was not read. */
+  const answersTold = (step: Pick<Wanted, 'act' | 'answers'>): StepPart => ({
+    kind: 'facts',
+    rows: Object.entries(step.answers).flatMap(([id, value]) => {
+      const ask = buttonEntry(step.act)?.button.asks.find(
+        (one) => one.id === id,
+      );
+      return ask && value ? [{ label: ask.label, value }] : [];
+    }),
+  });
   const digestOf = (
     view: RequestRuntimeView,
     at: ReadySetAt,
@@ -865,14 +1239,20 @@ export function createReadySetGateway(options: {
     const { set, stored, operations } = found;
     const shown = shownOf(found);
     const standing = stored.run?.standing ?? [];
-    const kept = (step: Wanted, told: Pick<KeptStep, 'digest' | 'parts'>) => ({
+    const kept = (
+      step: Wanted,
+      told: Pick<KeptStep, 'digest' | 'parts' | 'list'>,
+    ): KeptStep => ({
       ...step,
-      ...operations.get(step.act)!,
+      ...operations.get(pressedBy(step))!,
       ...told,
       request: randomUUID(),
     });
     if (way === 'back') {
-      const all = backOf(standing).map(({ key, back }) => ({
+      const over = standing.some(({ list }) => list)
+        ? await backOverLists(view, found, at.company, kept)
+        : null;
+      const all = (over ? [] : backOf(standing)).map(({ key, back }) => ({
         undoes: standing.find((one) => one.key === key)!,
         back:
           'act' in back && !operations.has(back.act)
@@ -894,7 +1274,9 @@ export function createReadySetGateway(options: {
         ({ undoes }, passed) => {
           const by = standing.find(
             ({ key, act }) =>
-              passed.has(key) && !!undoes && keptBy(act).includes(undoes.act),
+              passed.has(key) &&
+              !!undoes &&
+              keptBy(act).includes(undoes.act as StepEngineKind),
           );
           return by ? staysWith(by.label) : null;
         },
@@ -905,17 +1287,19 @@ export function createReadySetGateway(options: {
           ? { stays: refusals.get(undoes.key)! }
           : back,
       }));
-      const plan = wanted.map(({ undoes, back }): BackStep => {
+      const each = wanted.map(({ undoes, back }): BackStep => {
         const { key, label } = undoes;
         return 'stays' in back
           ? { key, label, undoes, stays: back.stays }
           : { ...kept({ key, label, ...back }, said.get(key)!), undoes };
       });
+      const plan = over ?? each;
       return {
         plan,
         review: {
           shown,
           answers: shown.answers,
+          asks: {},
           steps: plan.map((one) =>
             'stays' in one
               ? {
@@ -956,6 +1340,7 @@ export function createReadySetGateway(options: {
     const problems = [
       ...(held ? [held] : []),
       ...missingAnswers(set, answers),
+      ...typedForNothing(set, answers),
       ...(all.length > READY_SET_STEPS
         ? [
             `This comes to ${String(all.length)} steps; ${String(READY_SET_STEPS)} is the most for one yes.`,
@@ -1005,6 +1390,7 @@ export function createReadySetGateway(options: {
         shown,
         answers,
         problems,
+        asks: Object.fromEntries(read?.asks ?? []),
         digest: digestOf(view, at, way, answers, plan),
         steps: [...before, ...all].map((step): ReadySetStepShown => {
           const done = stands.get(step.key);
@@ -1014,22 +1400,15 @@ export function createReadySetGateway(options: {
             label: step.label,
             ...actShown(step.act),
             ...(goes.has(step.key) && { back: goes.get(step.key)! }),
-            parts: told?.parts ?? [
-              {
-                kind: 'facts',
-                rows: Object.entries(step.answers).flatMap(([id, value]) => {
-                  const ask = buttonEntry(step.act)?.button.asks.find(
-                    (one) => one.id === id,
-                  );
-                  return ask && value ? [{ label: ask.label, value }] : [];
-                }),
-              },
-            ],
+            parts: told?.parts ?? [answersTold(step)],
             ...(stopped?.key === step.key && { why: stopped.sentence }),
             // Its answers were changed after it was done.
             ...(done &&
               ![step, againOf(step)].some(
-                (one) => one && hash(one.answers) === hash(done.answers),
+                (one) =>
+                  one &&
+                  hash([one.answers, saidOf(one.list)]) ===
+                    hash([done.answers, saidOf(done.list)]),
               ) && { why: CHANGES_NOTHING }),
             state: stands.has(step.key)
               ? 'done'
@@ -1045,6 +1424,30 @@ export function createReadySetGateway(options: {
       },
     };
   };
+
+  /** What was said of a list, without what it came to. */
+  const saidOf = (list: SetListGiven | undefined) =>
+    list
+      ? [list.given ?? null, list.given ? null : (list.typed ?? null)]
+      : null;
+  /** Amounts that were typed for a list that no page of this app takes. */
+  const typedForNothing = (set: SetHere, answers: SetAnswers) =>
+    set.steps.flatMap(({ stepId, label, typed }) =>
+      typed &&
+      !set.lists?.some((one) => one.stepId === stepId) &&
+      typed.sides.some((side) =>
+        Object.entries(answers).some(
+          ([key, value]) =>
+            value &&
+            key.startsWith(`${typed.each}.`) &&
+            key.endsWith(`.${side}`),
+        ),
+      )
+        ? [
+            `“${label}”: amounts were typed, and no page of this app brings them in. Leave them out, or ask whoever may customize to add a page of files for it.`,
+          ]
+        : [],
+    );
 
   /** Why nothing can be read or agreed to just now. */
   const notNowFor = (found: Opened, at: ReadySetAt, way: 'do' | 'back') =>
@@ -1067,6 +1470,33 @@ export function createReadySetGateway(options: {
     ...shownOf(found),
     state: 'takenBack',
   });
+
+  /** A step with a list under the yes: its job is made and begun under the key of
+   * the step, or undone under it, and goes on for as long as this press has. */
+  const listDone = (
+    view: RequestRuntimeView,
+    company: string,
+    step: KeptStep & { readonly undoes?: KeptStep },
+    enter: () => Promise<unknown>,
+    milliseconds: number,
+  ): Promise<FileListDone> => {
+    const { undoes, list } = step;
+    if (undoes) {
+      const lists = options.lists?.();
+      if (!lists) throw new Stopped(step.key, 'It cannot be taken back here.');
+      return lists.takeBack(
+        view,
+        company,
+        undoes.request,
+        step.request,
+        enter,
+        milliseconds,
+      );
+    }
+    return listRead(view, company, step, (lists, here) =>
+      lists.bring(view, here, list!.seen!, step.request, enter, milliseconds),
+    );
+  };
 
   /** Only a person who is here says yes. */
   const personHere = (view: RequestRuntimeView) => {
@@ -1247,22 +1677,38 @@ export function createReadySetGateway(options: {
           // Its receipt is known by its operation: done by another one, it would
           // be done and never count as done.
           if (
-            found.operations.get(step.act)?.operation !== step.operation &&
+            found.operations.get(pressedBy(step as Wanted))?.operation !==
+              step.operation &&
             run.mine
           )
             throw new Stopped(
               step.key,
               'This app does it in another way since that yes. Read what is left again.',
             );
-          await commitConfirmedSteps(
-            pool,
-            trustedContextForRequestRuntimeView(view),
-            randomUUID(),
-            async () => {
-              await go(view, at, found.needs, 'step', { key: step.key });
-              await act(view, at.company, step, step.request, step);
-            },
-          );
+          const enter = () =>
+            go(view, at, found.needs, 'step', { key: step.key });
+          let left: readonly string[] = [];
+          if (step.list) {
+            const came = await listDone(
+              view,
+              at.company,
+              step,
+              enter,
+              Math.max(500, until - now()),
+            );
+            if (came.kind === 'going') return shownOf(found);
+            if (came.kind === 'stopped') throw new Stopped(step.key, came.why);
+            ({ left } = came);
+          } else
+            await commitConfirmedSteps(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              randomUUID(),
+              async () => {
+                await enter();
+                await act(view, at.company, step, step.request, step);
+              },
+            );
           // What was the last to go ends the run, and then nothing of it is
           // read any more: this is what it came to.
           const after = withPlan(found, {
@@ -1270,7 +1716,19 @@ export function createReadySetGateway(options: {
               one.key === step.key ? { ...one, done: true } : one,
             ),
           });
-          if (shownOf(after).state === 'takenBack') return shownOf(after);
+          const shown = shownOf(after);
+          if (left.length) {
+            // Whoever gave the yes reads what stayed before anything follows.
+            const stop = `“${step.label}” is done, but not whole: ${left.slice(0, 6).join(' ')}${left.length > 6 ? ` And ${String(left.length - 6)} more.` : ''}`;
+            const next = shown.steps.find(({ state }) => state === 'todo');
+            if (next)
+              await go(view, at, found.needs, 'stop', {
+                key: next.key,
+                said: stop,
+              });
+            return { ...shown, stop };
+          }
+          if (shown.state === 'takenBack') return shown;
         } catch (error) {
           if (!(error instanceof Stopped)) {
             // The same yes was pressed twice at once and the other press was
@@ -1308,6 +1766,61 @@ export function createReadySetGateway(options: {
           return opened(after) ? shownOf(after) : after;
         }
       }
+    },
+    async list(view, company, setId, listKey) {
+      const found = await find(view, company, setId);
+      if (
+        !opened(found) ||
+        !found.set.lists?.some(({ key }) => key === listKey)
+      )
+        return null;
+      const { run } = found.stored;
+      return {
+        label: found.set.label,
+        revision: run?.revision ?? 0,
+        given: givenOf(run?.answers[LIST_GIVEN + listKey]),
+      };
+    },
+    async giveList(view, at, listKey, file) {
+      const found = await find(view, at.company, at.setId);
+      if (!opened(found)) return found;
+      const list = found.set.lists?.find(({ key }) => key === listKey);
+      if (!list) return null;
+      const not = notNowFor(found, at, 'do');
+      if (not) return not;
+      const given = JSON.stringify(file);
+      const { run } = found.stored;
+      const answers = answersKept(found.set, {
+        ...run?.answers,
+        [LIST_GIVEN + listKey]: given,
+      });
+      if (answers[LIST_GIVEN + listKey] !== given)
+        return refused(
+          'Too much was said of this list to be kept. Correct its words in the file itself, and give it again.',
+        );
+      try {
+        // What its page asks by itself, and then what is known only once the
+        // steps before it were tried.
+        const alone = await listRead(
+          view,
+          at.company,
+          { key: listKey, list: { ...list, given } },
+          (lists, here) => lists.foresee(view, here, null),
+        );
+        if ('asks' in alone) return { page: alone.page };
+        const { review } = await proposal(view, found, at, 'do', answers);
+        const page = review.asks[listKey];
+        if (page) return { page };
+      } catch (error) {
+        if (error instanceof Stopped) return refused(error.sentence);
+        return notNow(error);
+      }
+      if (run && run.state !== 'open')
+        return { answers, revision: at.revision, saved: false };
+      const kept = await gateway.keep(view, at, answers);
+      return !kept || 'kind' in kept
+        ? kept
+        : { answers: kept.answers, revision: kept.revision, saved: true };
     },
     async putAway(view, at) {
       if (!personHere(view))
