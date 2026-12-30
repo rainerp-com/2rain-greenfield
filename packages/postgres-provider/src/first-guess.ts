@@ -328,9 +328,10 @@ export function firstGuess({
                 : (options?.[String(value as string)] ??
                   String(value as string));
             // Two that are called the same are both told.
-            let called = name;
+            const plain = (linkTo && fieldLabel(view, fieldId)) || name;
+            let called = plain;
             for (let n = 2; Object.hasOwn(words, called); n += 1)
-              called = `${name} (${String(n)})`;
+              called = `${plain} (${String(n)})`;
             if (text) words[called] = line(text, MOST_LETTERS);
           }
           return words;
