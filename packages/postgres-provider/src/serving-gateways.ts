@@ -1748,6 +1748,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).lineAccountOffers(...args);
   }
 
+  override async fieldChoices(
+    ...args: Parameters<SemanticOperationGateway['fieldChoices']>
+  ): ReturnType<SemanticOperationGateway['fieldChoices']> {
+    return (await this.#gateway(args[0])).fieldChoices(...args);
+  }
+
   override async lineAccountsToChoose(
     ...args: Parameters<SemanticOperationGateway['lineAccountsToChoose']>
   ): ReturnType<SemanticOperationGateway['lineAccountsToChoose']> {

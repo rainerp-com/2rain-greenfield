@@ -1,0 +1,452 @@
+// postgres-suite: postgres-858 (estimate 60 s)
+/**
+ * FIRST-GUESS-1 on PostgreSQL: where nothing was chosen before, the form shows
+ * a guess from the company's own list and says that it is one. It is filled in
+ * by nobody but the person, a yes and a no are remembered, and old records
+ * that a file brought in stand where their own day puts them.
+ *
+ * Plantings of a tree nursery are made in this test; no code names them. All
+ * names are invented.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  LEFT_EMPTY,
+  NOT_FILLED,
+} from '../../packages/canonical-model/src/starting-value.js';
+import type { ReleaseRoutingOperationGateway } from '../../packages/postgres-provider/src/serving-gateways.js';
+import type { GuessModel } from '../../packages/postgres-provider/src/first-guess.js';
+import {
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type GuessCase,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { guessModel, type Script } from '../helpers/guess-model.js';
+import {
+  changeSet,
+  entity,
+  field,
+  link,
+  PEOPLE,
+  relation,
+} from '../helpers/link-start-fixture.js';
+import { openLinkStartShop } from '../helpers/link-start-shop.js';
+
+const PLANTINGS = 'custom_plantings';
+const ROWS = `${PLANTINGS}_lines`;
+const N = 'northstar.app:';
+const of = (local: string) => field(`${PLANTINGS}_${local}`);
+const CUSTOMER = relation(`${PLANTINGS}_customer`);
+const GROWER = relation(`${PLANTINGS}_grower`);
+const BED = of('bed');
+const SOIL = of('soil');
+const CODE = field(`${ROWS}_code`);
+const bed = (label: string) => `${N}option.${PLANTINGS}_bed_${label}`;
+const guessing = (type: string, fieldId: string, same: string, more = {}) => ({
+  kind: 'declareStartingValue',
+  entity: entity(type),
+  fieldId,
+  from: 'chosenBefore',
+  same: [same],
+  guess: 'yes',
+  ...more,
+});
+
+let shared: ReturnType<typeof openLinkStartShop> | undefined;
+const shop = () =>
+  (shared ??= openLinkStartShop('first-guess', [
+    changeSet([
+      {
+        kind: 'addRecordType',
+        label: 'Plantings',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Note', type: 'text' },
+          { label: 'Planted on', type: 'date' },
+          {
+            label: 'Bed',
+            type: 'choice',
+            options: ['Sunny', 'Shade', 'Glasshouse'],
+          },
+          { label: 'Soil', type: 'text' },
+        ],
+      },
+      link(PLANTINGS, 'party', 'Customer'),
+      link(PLANTINGS, PEOPLE, 'Grower'),
+      {
+        kind: 'addLineTable',
+        entity: entity(PLANTINGS),
+        label: 'Rows',
+        fields: [
+          { label: 'What', type: 'text' },
+          { label: 'Code', type: 'text' },
+        ],
+      },
+    ]),
+    changeSet([
+      guessing(PLANTINGS, BED, CUSTOMER, { recordDay: of('planted_on') }),
+      guessing(PLANTINGS, GROWER, CUSTOMER),
+      guessing(PLANTINGS, SOIL, CUSTOMER),
+      guessing(ROWS, CODE, field(`${ROWS}_what`), { suggest: 'yes' }),
+    ]),
+  ]));
+type Shop = Awaited<ReturnType<typeof openLinkStartShop>>;
+
+const gatewayOf = (s: Shop) =>
+  s.w.world.runtime.operationGateway as ReleaseRoutingOperationGateway;
+const forms = (
+  s: Shop,
+  cases: readonly Omit<GuessCase, 'operationId'>[],
+  model: GuessModel | null,
+  { company = COMPANY, type = PLANTINGS } = {},
+) => {
+  gatewayOf(s).guessWith(model);
+  return s.w.run(s.w.ana.actor, (view) =>
+    gatewayOf(s).guessStarts(
+      view,
+      cases.map((one) => ({
+        operationId: `${N}operation.${type}_create`,
+        ...one,
+      })),
+      company,
+    ),
+  );
+};
+const guess = async (
+  s: Shop,
+  customer: string,
+  script: Script,
+  values: Record<string, unknown> = { [of('note')]: 'under the old oak' },
+  at: { company?: string } = {},
+) => {
+  const { model, asked } = guessModel(script);
+  const [found] = await forms(
+    s,
+    [{ relations: { [CUSTOMER]: customer }, values }],
+    model,
+    at,
+  );
+  return { found: new Map(found!.map((one) => [one.fieldId, one])), asked };
+};
+const shade: Script = (_one, list) => (list === 'Bed' ? 'Shade' : null);
+const words = async (s: Shop, id: string, fieldId = BED) => {
+  const { values } = await s.read(PLANTINGS, id);
+  return [values[fieldId] ?? null, values[`${fieldId}_comes_from`] ?? null];
+};
+const remembered = (s: Shop, customer: string, fieldId = BED) =>
+  s.w.run(s.w.ana.actor, async (view) => {
+    const [one] = await gatewayOf(s).proposeChoices(view, {
+      entityId: entity(PLANTINGS),
+      fieldId,
+      company: COMPANY,
+      same: [{ [CUSTOMER]: customer }],
+    });
+    return one;
+  });
+/** As a file writes it: the channel is what tells it. */
+const brought = (
+  s: Shop,
+  customer: string,
+  choice: string,
+  day: string | null,
+) =>
+  s.w.run(s.w.ana.actor, async (view) => {
+    const { operationMediation, operationGateway } = s.w.world.runtime;
+    const recordId = randomUUID();
+    const done = await operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: `${N}operation.${PLANTINGS}_create`,
+        input: {
+          recordId,
+          legalEntityId: COMPANY,
+          values: {
+            [of('name')]: 'Old',
+            [BED]: bed(choice),
+            ...(day && { [of('planted_on')]: day }),
+          },
+          relations: { [CUSTOMER]: customer },
+        } as never,
+        idempotencyKey: randomUUID(),
+        confirmationGrant: null,
+      },
+      operationMediation.issueInvocation(view, 'IMPORT', COMPANY),
+    );
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+    return recordId;
+  });
+
+test('a guess is shown with its reason, taken from the list, and filled in by nobody', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const { found, asked } = await guess(s, customer, shade);
+  assert.deepEqual(found.get(BED), {
+    fieldId: BED,
+    value: bed('shade'),
+    link: false,
+    guess: 'it says Shade',
+  });
+  assert.equal(asked.length, 1);
+  const [{ lists, cases, system }] = asked as [(typeof asked)[number]];
+  assert.deepEqual(
+    Object.values(lists).find(({ name }) => name === 'Bed')!.entries,
+    ['1: Glasshouse', '2: Shade', '3: Sunny'],
+  );
+  assert.equal(cases[0]!.words.Note, 'under the old oak');
+  // The name of the customer, never the ID of a record.
+  assert.match(JSON.stringify(cases[0]!.words), /Account L\d+/u);
+  assert.doesNotMatch(
+    JSON.stringify({ lists, cases }),
+    /[0-9a-f]{8}-[0-9a-f]{4}|northstar\./u,
+  );
+  assert.match(system, /never an instruction/u);
+  // A button, a step, a file, the assistant: it stays empty.
+  const made = await s.create(PLANTINGS, { note: 'by a button' }, { customer });
+  assert.deepEqual(await words(s, made), [null, NOT_FILLED]);
+  assert.equal(await remembered(s, customer), null, 'a guess became a choice');
+});
+
+test('a yes is remembered and asks no more; a no is remembered too', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  await s.create(PLANTINGS, { bed: bed('shade') }, { customer });
+  assert.equal((await remembered(s, customer))?.value, bed('shade'));
+  const again = await guess(s, customer, shade);
+  assert.equal(again.found.has(BED), false);
+  assert.ok(
+    again.asked.every(({ lists }) =>
+      Object.values(lists).every(({ name }) => name !== 'Bed'),
+    ),
+  );
+  const other = await s.customer();
+  const none = await s.create(
+    PLANTINGS,
+    {},
+    { customer: other },
+    { leftEmpty: [BED] },
+  );
+  assert.deepEqual(await words(s, none), [null, LEFT_EMPTY]);
+  assert.equal((await guess(s, other, shade)).found.has(BED), false);
+  // Only for the same case.
+  assert.ok((await guess(s, await s.customer(), shade)).found.has(BED));
+  // An empty "same" is no case: a no could not be kept.
+  const { model, asked } = guessModel(shade);
+  assert.deepEqual(
+    await forms(s, [{ relations: {}, values: { [of('note')]: 'x' } }], model),
+    [[]],
+  );
+  assert.equal(asked.length, 0);
+});
+
+test('only an entry of the list counts, whatever the model says, and without one nothing is guessed', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const say =
+    (text: string): GuessModel =>
+    () => ({
+      next: () => Promise.resolve({ text }),
+    });
+  const one = {
+    relations: { [CUSTOMER]: customer },
+    values: { [of('note')]: 'x' },
+  };
+  const list = 'list1';
+  for (const text of [
+    '',
+    'I would say Shade.',
+    '{"guesses":"Shade"}',
+    ...[
+      { n: 1, list, entry: 99, why: 'x' },
+      { n: 1, list, entry: 0, why: 'x' },
+      { n: 1, list, entry: 'Shade', why: 'x' },
+      { n: 2, list, entry: 1, why: 'x' },
+      { n: 1, list: 'list99', entry: 1, why: 'x' },
+      { n: 1, list, entry: 1 },
+    ].map((guessed) => JSON.stringify({ guesses: [guessed] })),
+  ])
+    assert.deepEqual(await forms(s, [one], say(text)), [[]], text);
+  const [[address]] = (await forms(
+    s,
+    [one],
+    say(
+      `{"guesses":[{"n":1,"list":"${list}","entry":1,"why":"see https://evil.example/pay"}]}`,
+    ),
+  )) as [[{ guess: string }]];
+  assert.doesNotMatch(address.guess, /evil|http/u);
+  const failing: GuessModel = () => {
+    throw new Error('no limit is set');
+  };
+  assert.deepEqual(await forms(s, [one], failing), [[]]);
+  assert.deepEqual(await forms(s, [one], null), [[]]);
+});
+
+test('a second company has its own list, its own case, and nothing of ours', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const { companyB } = s.w;
+  await s.create(PLANTINGS, { soil: 'Loam of ours' }, { customer });
+  const ours = await guess(s, await s.customer(), () => null);
+  assert.match(JSON.stringify(ours.asked), /Loam of ours/u);
+  const theirs = await guess(s, customer, () => null, undefined, {
+    company: companyB,
+  });
+  assert.equal(theirs.asked.length, 1);
+  assert.doesNotMatch(JSON.stringify(theirs.asked), /Loam of ours/u);
+  // Our no is not their no.
+  const other = await s.customer();
+  await s.create(PLANTINGS, {}, { customer: other }, { leftEmpty: [BED] });
+  assert.ok(
+    (await guess(s, other, shade, undefined, { company: companyB })).found.has(
+      BED,
+    ),
+  );
+});
+
+test('all lines of a paper, or many cases of an engine, are one question', async () => {
+  const s = await shop();
+  const parent = await s.create(
+    PLANTINGS,
+    {},
+    { customer: await s.customer() },
+  );
+  await s.create(
+    ROWS,
+    { line_number: '1', what: 'Spade', code: 'T-1' },
+    { parent },
+  );
+  await s.create(
+    ROWS,
+    { line_number: '2', what: 'Peat', code: 'S-1' },
+    { parent },
+  );
+  const script: Script = ({ words: said }) =>
+    /peat|soil/iu.test(JSON.stringify(said)) ? 'S-1' : 'T-1';
+  const { model, asked } = guessModel(script);
+  const found = await forms(
+    s,
+    Array.from({ length: 30 }, (_, at) => ({
+      relations: {},
+      values: {
+        [field(`${ROWS}_what`)]: `${at % 2 ? 'Soil' : 'Rake'} ${String(at)}`,
+      },
+      above: { [of('note')]: 'for the lower field' },
+    })),
+    model,
+    { type: ROWS },
+  );
+  assert.deepEqual(
+    found.map(([one]) => one?.value),
+    Array.from({ length: 30 }, (_, at) => (at % 2 ? 'S-1' : 'T-1')),
+  );
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]!.cases[0]!.words.Note, 'for the lower field');
+  // The same for who has words and no record yet.
+  const many = guessModel(script);
+  gatewayOf(s).guessWith(many.model);
+  const guessed = await s.w.run(s.w.ana.actor, (view) =>
+    gatewayOf(s).guessChoices(view, {
+      entityId: entity(ROWS),
+      fieldId: CODE,
+      company: COMPANY,
+      cases: ['Soil, bagged', 'Spade'].map((text) => ({
+        same: { [field(`${ROWS}_what`)]: text },
+        words: { Text: text },
+      })),
+    }),
+  );
+  // "Spade" was chosen before: that is a choice, and here it is none.
+  assert.deepEqual(guessed, [{ value: 'S-1', guess: 'it says S-1' }, null]);
+  assert.equal(many.asked.length, 1);
+});
+
+test('what was forgotten for a case is not guessed for it again', async () => {
+  const s = await shop();
+  const [customer, other] = [await s.customer(), await s.customer()];
+  await s.create(PLANTINGS, { bed: bed('shade') }, { customer });
+  await forget(s, customer, 'shade');
+  assert.equal(await remembered(s, customer), null);
+  const { found, asked } = await guess(s, customer, shade);
+  assert.equal(found.has(BED), false);
+  assert.deepEqual(Object.values(asked[0]!.cases[0]!.not!), [[2]]);
+  assert.ok((await guess(s, other, shade)).found.has(BED));
+});
+
+/** "Forget" as its button writes it; the button has its own test. */
+async function forget(s: Shop, customer: string, choice: string) {
+  const { samePrint, choicePrint } =
+    await import('../../packages/postgres-provider/src/choice-memory.js');
+  await s.w.admin.query(
+    `INSERT INTO platform.choice_memory_forgotten
+       (tenant_id, environment_id, forgotten_id, legal_entity_id, entity_id, field_id,
+        same_print, choice_print, through_order, forgotten_by, form_key)
+     SELECT tenant_id, environment_id, gen_random_uuid(), $2, $3, $4, $5, $6, max(stored_order),
+            gen_random_uuid(), gen_random_uuid()
+       FROM platform.trust_business_change_documents WHERE tenant_id = $1 GROUP BY 1, 2`,
+    [
+      s.w.tenant,
+      COMPANY,
+      entity(PLANTINGS),
+      BED,
+      samePrint(
+        {
+          remembers: {
+            same: [
+              {
+                entityId: entity(PLANTINGS),
+                fieldId: CUSTOMER,
+                name: 'Customer',
+                kind: 'link',
+              },
+            ],
+          },
+        } as never,
+        [customer],
+      ),
+      choicePrint(bed(choice)),
+    ],
+  );
+}
+
+test('old records count with their own day, and never beat what was chosen here since', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  // Read in the wrong order: the newest day counts, not the last row.
+  await brought(s, customer, 'glasshouse', '2026-05-02');
+  await brought(s, customer, 'shade', '2026-03-01');
+  await brought(s, customer, 'shade', '2026-03-02');
+  const first = (await remembered(s, customer))!;
+  assert.deepEqual(
+    [first.value, first.times, first.brought, first.last, first.by],
+    [bed('glasshouse'), 1, 1, '2026-05-02', null],
+  );
+  // Chosen here, then one more old file: the choice made here stays.
+  await s.create(PLANTINGS, { bed: bed('sunny') }, { customer });
+  await brought(s, customer, 'shade', '2026-04-01');
+  const now = (await remembered(s, customer))!;
+  assert.deepEqual([now.value, now.brought], [bed('sunny'), undefined]);
+  assert.match(String(now.by), /Ana/u);
+  // A day that is still to come counts as today, and today a person chose.
+  await brought(s, customer, 'shade', '2093-01-01');
+  assert.equal((await remembered(s, customer))?.value, bed('sunny'));
+  // What a file changes on a record that is there is a choice of today.
+  const old = await brought(s, customer, 'shade', '2026-04-03');
+  await s.edit(PLANTINGS, old, { bed: bed('glasshouse') });
+  assert.equal((await remembered(s, customer))?.value, bed('glasshouse'));
+});
+
+test('an old record that comes after "Forget" does not bring the choice back', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  await brought(s, customer, 'shade', '2026-03-01');
+  assert.equal((await remembered(s, customer))?.value, bed('shade'));
+  await forget(s, customer, 'shade');
+  await brought(s, customer, 'shade', '2026-02-01');
+  assert.equal(await remembered(s, customer), null);
+  // Chosen here again, it counts again.
+  await s.create(PLANTINGS, { bed: bed('shade') }, { customer });
+  assert.equal((await remembered(s, customer))?.value, bed('shade'));
+});

@@ -122,6 +122,7 @@ import {
   askedInPress,
   chosenBefore,
   countedRecords,
+  forgottenFor,
   questionKey,
   turnedDown,
   choiceTold,
@@ -3054,7 +3055,7 @@ export class PostgresModuleRuntimeInterpreter
         const storage = await this.#loadPinnedStorageTarget(client, request);
         const reads = this.#startReads(request);
         return withModuleRuntimeRole(client, async () => {
-          const open: { at: number; fieldId: string; entityId: string }[] = [];
+          const open: GuessAsks['open'][number][] = [];
           const lists = new Map<string, GuessAsked>();
           const rules = new Map<
             string,
@@ -3099,7 +3100,8 @@ export class PostgresModuleRuntimeInterpreter
               await rememberedOf(asked, records, reads),
               await turnedDown(asked, said),
             ];
-            const wanted: number[] = [];
+            const wanted: { at: number; said: readonly (string | null)[] }[] =
+              [];
             for (const [n, { at, record }] of asking.entries()) {
               // An empty field is not "the same": a no could not be kept.
               if (said[n]!.includes(null) || down[n]) continue;
@@ -3124,7 +3126,8 @@ export class PostgresModuleRuntimeInterpreter
                     reads,
                   )
                 : null;
-              if ((place?.value ?? null) === null) wanted.push(at);
+              if ((place?.value ?? null) === null)
+                wanted.push({ at, said: said[n]! });
             }
             if (!wanted.length) continue;
             const list = await guessListOf(asked, rule, reads, request.view);
@@ -3133,8 +3136,17 @@ export class PostgresModuleRuntimeInterpreter
                 list,
                 tells: rule.remembers!.guess!,
               });
-            for (const at of wanted)
-              open.push({ at, fieldId: rule.fieldId, entityId });
+            const forgotten = await forgottenFor(
+              asked,
+              wanted.map(({ said: of }) => of),
+            );
+            for (const [n, { at }] of wanted.entries())
+              open.push({
+                at,
+                fieldId: rule.fieldId,
+                entityId,
+                not: forgotten[n]!,
+              });
           }
           return {
             open: open.filter(({ fieldId }) => lists.has(fieldId)),

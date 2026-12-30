@@ -2554,6 +2554,13 @@ async function editorResponse(
         ([id, label]) => (label?.recordId ? [[id, label.recordId]] : []),
       ),
     );
+    /** What a line goes by of its record, as it is typed: nothing of it that
+     * this person is not shown. */
+    const above = Object.fromEntries(
+      Object.entries({ ...aboveLinks, ...buffer.header.values }).filter(
+        ([id]) => !unseenIn(buffer.header, id),
+      ),
+    );
     const put = async (
       draft: DraftRow,
       fields: typeof headerFields,
@@ -2609,9 +2616,7 @@ async function editorResponse(
         ),
         values: { ...draft.values },
         // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
-        ...(draft === buffer.header
-          ? {}
-          : { above: { ...aboveLinks, ...buffer.header.values } }),
+        ...(draft === buffer.header ? {} : { above }),
       });
       const { operationId } = operationFor(
         view,

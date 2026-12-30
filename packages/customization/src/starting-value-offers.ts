@@ -972,7 +972,7 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
         );
       if (guess)
         lines.push(
-          `  Where nothing was chosen before, the form of a new record proposes a guess, says that it is one and why, and saves nothing by itself. A button, a step, an import and the assistant never fill in a guess. What a person saves is remembered as their choice; a field they empty stays empty and is not guessed again for the same case.`,
+          `  Where nothing was chosen before, the form of a new record proposes a guess, says that it is one and why, and saves nothing by itself. A button, a step, an import and the assistant never fill in a guess. What a person saves is remembered as their choice; a field they empty, or tick “leave empty”, stays empty and is not guessed again for the same case. With more than 300 values to choose from there is no guess.`,
           `  For a guess the words of that record, the names of the records it links to and the list of possible values, as far as that person may read them, are sent to the AI provider of this company. It is counted against the company’s monthly limit for the assistant. Without a provider, an agreement or a limit there are no guesses, and nothing else changes.`,
         );
       continue;

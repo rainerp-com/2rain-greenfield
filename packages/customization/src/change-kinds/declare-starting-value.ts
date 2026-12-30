@@ -209,7 +209,7 @@ export const startingValueKind = defineChangeKind({
                 {
                   value: 'yes',
                   label:
-                    'The form proposes a guess from the words of the record, marked as a guess',
+                    'The form proposes a guess from the words of the record, marked as a guess (from 300 values at most)',
                 },
               ]
             : [],

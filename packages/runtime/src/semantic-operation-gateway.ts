@@ -943,6 +943,9 @@ export interface GuessAsks {
     readonly at: number;
     readonly fieldId: string;
     readonly entityId: string;
+    /** What was forgotten for this case, as a print (`choicePrint`): it is
+     * not guessed again. */
+    readonly not: readonly string[];
   }[];
   readonly lists: ReadonlyMap<string, GuessAsked>;
 }
@@ -3760,6 +3763,31 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * FIRST-GUESS-1: the values a text of this type takes from somewhere else
+   * than its own records, by field, as its form offers them.
+   */
+  async fieldChoices(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    company: string,
+  ): Promise<ReadonlyMap<string, GuessList>> {
+    const said = await this.lineAccountOffers(view, entityId, company);
+    return new Map(
+      said
+        ? [
+            [
+              said.fieldId,
+              said.offers.map(({ code, label }) => ({
+                value: code,
+                label: `${code} ${label}`,
+              })),
+            ],
+          ]
+        : [],
+    );
+  }
+
+  /**
    * BILL-ACCOUNT-1: the lines of this type say their account: in which field,
    * and the accounts of this company they may say. Null, with nothing read, for
    * lines that do not; no accounts for a person who may not issue them here.
@@ -4280,6 +4308,11 @@ export class SemanticOperationGateway {
    * FIRST-GUESS-1: the same for an engine that has words and no record yet.
    * `proposeChoices` never answers with a guess: whoever asks here knows that
    * it is none of a person's choices and no proof of anything.
+   *
+   * THE RULE OF THE CALLER: an answer is only shown to a person. No program
+   * writes it into a record, a draft, a rule or a proof; only a person's save
+   * does. `test/architecture/first-guess.test.ts` holds who calls this, and
+   * where each of them shows it.
    */
   guessChoices(
     _view: IssuedRequestRuntimeView,

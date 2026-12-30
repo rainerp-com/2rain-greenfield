@@ -181,7 +181,7 @@ export function forgetChoiceEngine(options: Options): StepEngine {
             sentences: [
               `${told.times === 1 && !told.more ? 'The record that has it stays as it is.' : 'The records that have it stay as they are.'} It is proposed again once somebody chooses it again.`,
               one.afterwards === null
-                ? 'Then nothing is proposed for these values.'
+                ? 'Then no earlier choice is proposed.'
                 : `Then “${one.afterwards}” is proposed.`,
               memoryOfAll
                 ? 'It counts for everybody, in every company.'
@@ -236,7 +236,7 @@ export function forgetChoiceEngine(options: Options): StepEngine {
                 says: [
                   `“${one.choice}” is forgotten when ${listed(one.same)}. No record was changed.`,
                   one.afterwards === null
-                    ? 'Nothing is proposed for these values now.'
+                    ? 'No earlier choice is proposed now.'
                     : `“${one.afterwards}” is proposed now.`,
                 ],
               };
