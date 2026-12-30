@@ -346,7 +346,21 @@ export function refusalsOf(act, sql = readSql()) {
     let text = null;
     const look = (n) => {
       if (code) return;
-      if (ts.isStringLiteralLike(n)) {
+      if (ts.isConditionalExpression(n)) {
+        const truth = tsTruth(n.condition, fixed);
+        if (truth !== undefined) return look(truth ? n.whenTrue : n.whenFalse);
+      }
+      // A code kept under a name: the constant itself, or picked just before.
+      if (ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && depth < 3) {
+        let symbol = checker.getSymbolAtLocation(n);
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+        const d = symbol?.valueDeclaration;
+        if (d && ts.isVariableDeclaration(d) && d.initializer && (ts.isStringLiteralLike(d.initializer) || ts.isConditionalExpression(d.initializer))) {
+          look(d.initializer);
+          return;
+        }
+      }
+      if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
         if (/^[A-Z][A-Z0-9]+_[A-Z0-9_]+$|^[a-z][\w]*\.[a-z]\w+$/u.test(n.text)) code = n.text;
         else text ??= n.text;
       } else if (ts.isTemplateExpression(n)) text ??= textOf(n);
@@ -544,12 +558,68 @@ export function refusalsOf(act, sql = readSql()) {
   }
   return { act: act.act, list, reached, cameBy, ports, dynamic: [...new Set(dynamic)] };
 }
+/** The list as it is kept, one refusal to a line. */
+export const listOf = ({ list }) =>
+  [
+    'kind\tvalue\tsorted by\tat\tin\tcode',
+    ...list.map((o) => [o.kind ?? '?', o.value ?? '', o.by ?? '', o.at, o.in.split('.').at(-1), o.code || o.says].join('\t').replace(/\n/gu, ' ')),
+  ].join('\n') + '\n';
 export const count = (list, key) =>
   list.reduce((n, one) => ({ ...n, [one[key] ?? 'left']: (n[one[key] ?? 'left'] ?? 0) + 1 }), {});
+
+/** Everything an engine offers the rest: its exported functions, the open methods
+ * of its classes and the `platform` functions its migrations made. */
+function engineAct(engine, all, sql) {
+  load();
+  const mine = new Set(engine.files);
+  const entry = [];
+  for (const file of engine.files.filter((f) => f.endsWith('.ts'))) {
+    const source = program.getSourceFile(resolve(root, file));
+    if (!source) { console.log('not found:', file); continue; }
+    const names = new Set();
+    for (const s of source.statements) {
+      const open = s.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+      if (ts.isFunctionDeclaration(s) && s.body && open) names.add(s.name.text);
+      if (ts.isVariableStatement(s) && open)
+        for (const d of s.declarationList.declarations)
+          if (d.initializer && isFunction(d.initializer)) names.add(d.name.getText());
+      if (ts.isClassDeclaration(s))
+        for (const m of s.members)
+          if (ts.isMethodDeclaration(m) && m.body && ts.isIdentifier(m.name) && !m.modifiers?.some((x) => x.kind === ts.SyntaxKind.PrivateKeyword)) names.add(m.name.text);
+    }
+    for (const n of names) entry.push(`${file}#${n}`);
+  }
+  const made = new Set();
+  for (const file of engine.files.filter((f) => f.endsWith('.sql')))
+    for (const m of readFileSync(resolve(root, file), 'utf8').matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(platform\.\w+)/giu))
+      if (sql.functions.has(m[1].toLowerCase())) made.add(`sql:${m[1].toLowerCase()}`);
+  const others = all.filter((e) => e !== engine).flatMap((e) => e.files).filter((f) => f.endsWith('.ts') && !mine.has(f));
+  return {
+    act: engine.id,
+    entry: [...entry, ...made],
+    stop: Object.fromEntries(others.map((f) => [`^${f.replaceAll('.', '\\.')}#`, 'another engine'])),
+  };
+}
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const say = (flag) => process.argv.includes(flag);
   const sql = readSql();
+  if (say('--engines')) {
+    const { engines } = JSON.parse(readFileSync(resolve(root, 'test/architecture/engines.manifest.json'), 'utf8'));
+    console.log('| engine | doors | functions reached (TypeScript, SQL) | refusals | guard | must | moment | left for a hand |');
+    console.log('|---|---|---|---|---|---|---|---|');
+    const sum = {};
+    for (const engine of engines) {
+      const act = engineAct(engine, engines, sql);
+      const { list, reached } = refusalsOf(act, sql);
+      const c = count(list, 'sorted');
+      const row = [act.entry.length, `${reached.ts.size}, ${reached.sql.size}`, list.length, c.guard ?? 0, c.must ?? 0, c.moment ?? 0, c.left ?? 0];
+      console.log(`| ${engine.id} | ${row.join(' | ')} |`);
+      for (const o of list) sum[`${o.at}|${o.code}|${o.says}`] = o.sorted ?? 'left';
+    }
+    const all = Object.values(sum);
+    console.log(`counted once, reached from several engines or one: ${all.length}, of them left for a hand: ${all.filter((k) => k === 'left').length}`);
+  }
   for (const name of process.argv.slice(2).filter((a) => !a.startsWith('--'))) {
     const answer = refusalsOf(JSON.parse(readFileSync(existsSync(name) ? name : resolve(here, name), 'utf8')), sql);
     if (say('--functions')) {
@@ -557,8 +627,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       for (const [f, n] of by.sort((a, b) => b[1] - a[1])) console.log(n, f, '<-', answer.cameBy.get(f));
     } else if (say('--json')) console.log(JSON.stringify(answer.list, null, 1));
     else if (say('--tsv')) {
-      const of = (o) => [o.kind ?? '?', o.value ?? '', o.by ?? '', o.at, o.in.split('.').at(-1), o.code || o.says].join('\t').replace(/\n/gu, ' ');
-      writeFileSync(resolve(here, name).replace(/\.json$/u, '.tsv'), ['kind\tvalue\tsorted by\tat\tin\tcode', ...answer.list.map(of)].join('\n') + '\n');
+      writeFileSync(resolve(here, name).replace(/\.json$/u, '.tsv'), listOf(answer));
     } else if (!say('--short'))
       for (const o of answer.list)
         console.log([o.kind ?? '?', o.at, o.in, o.code, o.says, o.guard.slice(0, 160)].join(' | '));

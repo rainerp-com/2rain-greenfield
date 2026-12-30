@@ -556,10 +556,21 @@ export function heldBehaviors(
   };
 }
 
-/**
- * The ONLY way an act may refuse because a value is missing. It takes a
- * declared must: a value nobody declared cannot be demanded at all.
- */
+/** The one place that refuses because something is missing. It takes a declared
+ * must, so a value nobody declared cannot be demanded at all. */
+function refuseMissing(
+  contract: ActContract,
+  need: BehaviorNeed,
+  by: string,
+): never {
+  throw new BehaviorRefusal(
+    need.refusal,
+    need.value,
+    `${contract.values[need.value] ?? need.value} is not filled in: “${by}”.`,
+  );
+}
+
+/** The ONLY way an act may ask for a value: by a must that holds. */
 export function demand(
   contract: ActContract,
   held: ReturnType<typeof heldBehaviors>,
@@ -572,11 +583,7 @@ export function demand(
       `${contract.act}: ${value} is demanded and nothing declares it`,
     );
   if (missing(given))
-    throw new BehaviorRefusal(
-      need.said.refusal!,
-      value,
-      `${contract.values[value] ?? value} is not filled in: ${need.by}.`,
-    );
+    refuseMissing(contract, need.said as BehaviorNeed, need.by);
 }
 
 /** What has to be there before the choices can be answered. */
@@ -584,17 +591,12 @@ export function demandFirst(
   contract: ActContract,
   given: BehaviorValues,
 ): void {
-  for (const { after } of contract.choices)
-    for (const b of after === undefined || !missing(given[after])
-      ? []
-      : contract.always)
+  for (const { after } of contract.choices) {
+    if (after === undefined || !missing(given[after])) continue;
+    for (const b of contract.always)
       for (const need of b.needs ?? [])
-        if (need.value === after)
-          throw new BehaviorRefusal(
-            need.refusal,
-            after,
-            `${contract.values[after] ?? after} is not filled in: “${b.label}”.`,
-          );
+        if (need.value === after) refuseMissing(contract, need, b.label);
+  }
 }
 
 /**

@@ -130,7 +130,7 @@ moment		hand, against the script	packages/postgres-provider/src/booking-capabili
 moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:467	refuseSecondPossession	SEMANTIC_OPERATION_INPUT_INVALID
 moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:496	refuseAsking	booking.kindEnded
 must	quantity	hand	packages/postgres-provider/src/booking-capability-executor.ts:511	refuseAsking	booking.kindNeedsLines
-moment		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:589	refuseCancelledOwner	SEMANTIC_OPERATION_INPUT_INVALID
+moment		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:589	refuseCancelledOwner	booking.ownerCancelled
 guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
 guard		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:817	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
 guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:832	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID

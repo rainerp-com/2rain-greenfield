@@ -101,9 +101,8 @@
     },
     {
       "in": "differenceApproval",
-      "says": "refusal\\(OPENING\\)",
-      "kind": "must",
-      "value": "direction"
+      "kind": "moment",
+      "code": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
     },
     {
       "in": "differenceApproval|transitionDocumentStock|companyKeepsStockInBooks|#refusedDifference|postingRoute|inventoryDraftBinding|execute",
@@ -132,17 +131,17 @@
       "in": "assertDocumentLines",
       "says": "opening stock only adds",
       "kind": "must",
-      "value": "direction"
+      "value": "quantity"
     },
     {
       "in": "assertDocumentLines",
       "kind": "must",
-      "value": "place"
+      "value": "fromPlace/toPlace"
     },
     {
       "says": "adjustmentLines\\(draft\\)|line\\.locationId",
       "kind": "must",
-      "value": "place"
+      "value": "fromPlace/toPlace"
     },
     {
       "in": "hydrateInventoryDraft|physicalField|canonicalFieldId|nullable\\w+|quoted|safeIdentifier|validateAndCopyIdentity|acquireStockIdentityLocks|holdBusinessWriteFence|validateRegistration|plannedMovement|enforceForwardDate",
@@ -158,7 +157,7 @@
       "in": "validateAdjustmentCommand",
       "says": "at least one line",
       "kind": "must",
-      "value": "line"
+      "value": "item"
     },
     {
       "in": "validateAdjustmentCommand",
@@ -211,14 +210,14 @@
     },
     {
       "in": "enforceReasonAndApproval",
-      "says": "requires",
       "kind": "must",
-      "value": "reasonCode"
+      "value": "reasonCode",
+      "code": ".*REASON_REQUIRED"
     },
     {
       "in": "enforceReasonAndApproval",
-      "says": "threshold",
-      "kind": "moment"
+      "kind": "moment",
+      "code": ".*APPROVAL_REQUIRED"
     }
   ]
 }

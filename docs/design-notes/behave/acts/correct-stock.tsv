@@ -110,17 +110,17 @@ guard		hand, against the script	packages/postgres-provider/src/inventory-posting
 guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:616	execute	INVENTORY_POSTING_INPUT_INVALID
 guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:660	execute	!request.definition.stockBinding && (await companyKeepsStockInBooks( this.context, request
 guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:686	execute	INVENTORY_POSTING_INPUT_INVALID
-must	place	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:766	#adjusted	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:766	#adjusted	INVENTORY_POSTING_INPUT_INVALID
 guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:786	#refusedDifference	(await companyKeepsStockInBooks( this.context, request, document.company, ).catch(() => fa
 guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1391	postingRoute	INVENTORY_POSTING_INPUT_INVALID
 must	reasonNarrative	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1421	commandEnvelope	INVENTORY_POSTING_INPUT_INVALID
-must	place	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1440	adjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1440	adjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
 must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1508	reasonCode	INVENTORY_POSTING_INPUT_INVALID
 must	day	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1514	momentOf	INVENTORY_POSTING_INPUT_INVALID
 must	day	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1515	momentOf	INVENTORY_POSTING_INPUT_INVALID
-must	direction	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1578	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
-must	place	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1581	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
-must	place	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1586	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+must	quantity	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1578	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1581	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1586	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
 moment		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1627	assertOpeningIntoEmptyStock	INVENTORY_POSTING_INPUT_INVALID
 moment		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1630	assertOpeningIntoEmptyStock	INVENTORY_POSTING_INPUT_INVALID
 guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1667	hydrateInventoryDraft	INVENTORY_DOCUMENT_UNAVAILABLE
@@ -154,7 +154,7 @@ guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2126	#
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:2161	#post	assertTrustedRequestContext(context)
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:2162	#post	assertTrustedActorEnvelope(actorEnvelope)
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2163	#post	INVENTORY_POSTING_INPUT_INVALID
-guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:2290	#post	postingError( WRITE_FENCE_REFUSAL_CODE, WRITE_FENCE_REFUSAL_MESSAGE, )
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:2290	#post	The live release changed before this change was saved; nothing was saved, retry it
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2301	#post	INVENTORY_DOCUMENT_UNAVAILABLE
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2304	#post	INVENTORY_DOCUMENT_UNAVAILABLE
 guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:2480	#post	INVENTORY_DOCUMENT_REVIEW_CHANGED
@@ -170,7 +170,7 @@ guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-se
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:3536	#post	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:3683	#post	INVENTORY_POSTING_INPUT_INVALID
 guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:3818	#post	inventory posting and rollback both failed
-guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:3868	#post	INVENTORY_STOCK_ACCOUNTING_
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:3868	#post	sendsBack && !legacyApproval && refusal instanceof InventoryPostingError && refusal.code.s
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4161	lockReviewedStockPolicy	INVENTORY_DOCUMENT_UNAVAILABLE
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4263	validateRegistration	INVENTORY_POSTING_CAPABILITY_MISMATCH
 guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:4268	validateRegistration	INVENTORY_POSTING_INPUT_INVALID
@@ -296,9 +296,9 @@ guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-se
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5311	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5312	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:5395	movementPostingRole	INVENTORY_POSTING_CAPABILITY_MISMATCH
-must	line	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5464	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	item	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5464	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
 must	number	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5478	validateAdjustmentCommand	INVENTORY_TRACKING_NUMBER_INVALID
-must	place	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5479	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5479	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
 must	quantity	hand	packages/postgres-provider/src/inventory-posting-service.ts:5481	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
 must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5482	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
 must	press	hand	packages/postgres-provider/src/inventory-posting-service.ts:5837	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
@@ -346,8 +346,8 @@ guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-se
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6720	enforceTrackedUnits	INVENTORY_POSTING_STORAGE_INVALID
 guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6740	enforceTrackedUnits	INVENTORY_POSTING_STORAGE_REJECTED
 moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6758	enforceTrackedUnits	INVENTORY_TRACKING_UNIT_DUPLICATE
-must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6799	enforceReasonAndApproval	`${postingRole} requires ${reason}`
-moment		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6831	enforceReasonAndApproval	`${postingRole} exceeds approval threshold ${threshold}`
+must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6799	enforceReasonAndApproval	INVENTORY_ADJUSTMENT_REASON_REQUIRED
+moment		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6831	enforceReasonAndApproval	INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6855	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6855	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
 guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6868	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
@@ -500,7 +500,7 @@ guard		hand, against the script	packages/postgres-provider/src/record-writer-tra
 guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:168	writerConnection	Record writer children must run in order
 guard		hand, against the script	packages/postgres-provider/src/stock-difference.ts:240	differenceApproval	INVENTORY_POSTING_INPUT_INVALID
 guard		hand	packages/postgres-provider/src/stock-difference.ts:246	differenceApproval	INVENTORY_POSTING_INPUT_INVALID
-must	direction	hand	packages/postgres-provider/src/stock-difference.ts:252	differenceApproval	INVENTORY_STOCK_ACCOUNTING_REFUSED
+moment		hand	packages/postgres-provider/src/stock-difference.ts:252	differenceApproval	INVENTORY_STOCK_ACCOUNTING_REFUSED
 guard		script, a hand agrees	packages/postgres-provider/src/stock-difference.ts:262	differenceApproval	INVENTORY_DOCUMENT_APPROVAL_REQUIRED
 guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:102	acquireStockIdentityLocks	at least one stock identity is required
 guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:141	validateAndCopyIdentity	canonicalUuid(identity.environmentId, 'environmentId')

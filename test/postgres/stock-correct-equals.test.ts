@@ -65,14 +65,33 @@ test(
                   quantity:
                     mode === 'unit'
                       ? '1'
-                      : dice(['1', '2', '2.5', '3', '7', '0', undefined]),
+                      : dice([
+                          '1',
+                          '1',
+                          '2',
+                          '2',
+                          '2.5',
+                          '2.5',
+                          '3',
+                          '3',
+                          '4',
+                          '4',
+                          '5',
+                          '7',
+                          '0',
+                          undefined,
+                        ]),
                   number:
                     mode === 'none'
-                      ? dice([undefined, undefined, undefined, 'L-1'])
+                      ? dice([...Array<undefined>(9).fill(undefined), 'L-1'])
                       : dice([
                           'L-1',
                           'L-1',
+                          'L-1',
+                          'L-1',
                           ' l-1 ',
+                          ' l-1 ',
+                          'L-2',
                           'L-2',
                           'x'.repeat(81),
                           undefined,
@@ -81,23 +100,40 @@ test(
                     main,
                     main,
                     main,
+                    main,
+                    main,
+                    main,
+                    main,
+                    main,
+                    OTHER_PLACE,
                     OTHER_PLACE,
                     '71000000-0000-4000-8000-0000000000ff',
                     undefined,
                   ]),
                   reasonCode: dice([
-                    'FOUND',
-                    'FOUND',
-                    'FOUND',
+                    ...Array<string>(6).fill('FOUND'),
+                    'SCRAP',
                     'SCRAP',
                     undefined,
                   ]),
                   reasonNarrative: dice([
-                    'on the floor',
-                    'on the floor',
+                    ...Array<string>(6).fill('on the floor'),
                     undefined,
                   ]),
-                  day: dice([undefined, undefined, 0, 0, 40, -3, 'last week']),
+                  day: dice([
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    40,
+                    -3,
+                    'last week',
+                  ]),
                 };
               });
               await together(cases, 4, async (c) => {
@@ -210,6 +246,7 @@ test(
               [],
             );
             assert.ok(own.length >= 5, own.join());
+            assert.ok(posted >= 40, `${String(posted)} were posted`);
           },
         );
 

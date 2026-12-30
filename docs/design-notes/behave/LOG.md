@@ -6,4 +6,5 @@
 | 5.1 list of refusals (`refusals.mjs`), both acts | 2026-12-30 16:10:05 | 2026-12-30 16:16:14 |
 | 3+4 the contract and the check | 2026-12-30 16:16:14 | 2026-12-30 16:28:18 |
 | 5.3-5.6 booking: blocks against PostgreSQL (both acts were written as blocks during 3+4) | 2026-12-30 16:28:18 | 2026-12-30 16:35:46 |
-| 5.3-5.6 stock: blocks against PostgreSQL | 2026-12-30 16:35:46 | |
+| 5.3-5.6 stock: blocks against PostgreSQL | 2026-12-30 16:35:46 | 2026-12-30 16:45:59 |
+| 5.6 the back door, 6 measurements over all engines | 2026-12-30 16:45:59 | |
