@@ -22,11 +22,12 @@ CREATE TABLE platform.bank_account_holders (
   company_id uuid NOT NULL,
   holder_id uuid NOT NULL DEFAULT gen_random_uuid(),
   account_id uuid NOT NULL,
-  -- The record that holds it, and the link of its type that names the person.
-  entity_id text NOT NULL,
-  record_id uuid NOT NULL,
-  relation_id text NOT NULL,
-  person_id uuid NOT NULL,
+  -- The record that holds it, and the link of its type that names the person. All four empty:
+  -- from this day nobody holds it, and nobody sees its lines by holding it.
+  entity_id text,
+  record_id uuid,
+  relation_id text,
+  person_id uuid,
   -- It holds the lines from this day, until the next one does.
   from_day date NOT NULL CHECK (isfinite(from_day)),
   principal_id uuid NOT NULL,
@@ -37,6 +38,7 @@ CREATE TABLE platform.bank_account_holders (
   back_at timestamptz,
   PRIMARY KEY (tenant_id, environment_id, holder_id),
   CHECK ((back_at IS NULL) = (back_principal_id IS NULL) AND (back_at IS NULL) = (back_invocation_id IS NULL)),
+  CONSTRAINT bank_account_holders_whole CHECK (num_nulls(entity_id, record_id, relation_id, person_id) IN (0, 4)),
   FOREIGN KEY (tenant_id, environment_id, company_id, account_id) REFERENCES platform.ledger_accounts
 );
 CREATE UNIQUE INDEX bank_account_holders_once ON platform.bank_account_holders
@@ -159,6 +161,7 @@ DECLARE storage jsonb := north_star_internal.ledger_release_projection(released,
 
 -- Who holds which account of a company on which days: the person it was said of, while the
 -- record still names them. `other`: it names somebody else now, or nobody, or it is gone.
+-- Where it was said that nobody holds it from a day on, there is neither.
 CREATE FUNCTION north_star_internal.bank_holders(released uuid, company uuid)
 RETURNS TABLE (account_id uuid, from_day date, until_day date, entity_id text, record_id uuid, person uuid, other boolean)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -168,7 +171,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WITH held AS MATERIALIZED (SELECT h.*, lead(h.from_day) OVER (PARTITION BY h.account_id ORDER BY h.from_day) AS until_day
         FROM platform.bank_account_holders h WHERE (h.tenant_id, h.environment_id, h.company_id) = (t, e, company) AND h.back_at IS NULL),
       named AS MATERIALIZED (SELECT g.entity_id, g.relation_id, r.record_id, r.names
-        FROM (SELECT x.entity_id, x.relation_id, array_agg(x.record_id) AS ids FROM held x GROUP BY 1, 2) g
+        FROM (SELECT x.entity_id, x.relation_id, array_agg(x.record_id) AS ids FROM held x WHERE x.record_id IS NOT NULL GROUP BY 1, 2) g
         CROSS JOIN LATERAL north_star_internal.bank_records(released, company, g.entity_id, g.relation_id, g.ids) r)
     SELECT h.account_id, h.from_day, h.until_day, h.entity_id, h.record_id, CASE WHEN n.names = h.person_id THEN h.person_id END, n.names IS DISTINCT FROM h.person_id FROM held h
       LEFT JOIN named n ON (n.entity_id, n.relation_id, n.record_id) = (h.entity_id, h.relation_id, h.record_id); END $$;
@@ -185,38 +188,64 @@ DECLARE me uuid; BEGIN
   IF north_star_internal.ledger_company_live(company, false) IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(), released, pinned_fence)) THEN RETURN; END IF;
+  -- Whoever no longer works in this company sees nothing, whatever a record still names.
+  IF NOT EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+      WHERE (m.tenant_id, m.environment_id, m.principal_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+          nullif(current_setting('north_star.principal_id', true), '')::uuid)
+        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)) THEN RETURN; END IF;
   SELECT l.record_id INTO me FROM north_star_internal.staff_linked_record_read() l;
   IF me IS NULL THEN RETURN; END IF;
   RETURN QUERY SELECT false, h.account_id, h.from_day, h.until_day FROM north_star_internal.bank_holders(released, company) h WHERE h.person = me; END $$;
 
 -- The records on the lines of a company: `line_id` is the line that stands, also where a later
--- file changed the one the paper was put on. A removed record is no paper.
-CREATE FUNCTION north_star_internal.bank_papers(released uuid, company uuid)
+-- file changed the one the paper was put on. A removed record is no paper. With `one`, those of
+-- this line alone, found by their keys and not by reading all papers of the company; with
+-- `only_record`, that record alone.
+CREATE FUNCTION north_star_internal.bank_papers(released uuid, company uuid, one uuid, only_record uuid)
 RETURNS TABLE (line_id uuid, paper_id uuid, entity_id text, record_id uuid, way text, file boolean)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY
-    WITH RECURSIVE put AS MATERIALIZED (SELECT p.* FROM platform.bank_line_papers p
-        WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND p.removed_at IS NULL),
+    -- Where a paper of this line can have been put: on it, on one it stands for, or on one like it that was taken back.
+    WITH RECURSIVE before AS (SELECT l.line_id, l.replaces FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.line_id) = (t, e, one)
+        UNION SELECT l.line_id, l.replaces FROM before b JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, b.replaces)),
+      put AS MATERIALIZED (SELECT p.* FROM platform.bank_line_papers p
+          WHERE one IS NULL AND (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND p.removed_at IS NULL
+            AND (only_record IS NULL OR p.record_id = only_record)
+        UNION ALL SELECT p.* FROM (SELECT b.line_id FROM before b UNION SELECT o.line_id FROM platform.bank_lines l JOIN platform.bank_lines o
+              ON (o.tenant_id, o.environment_id, o.company_id, o.account_id, o.currency_code, o.day, o.amount)
+                = (l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code, l.day, l.amount) AND o.gone_reason IN ('takenBack', 'discarded')
+            WHERE (l.tenant_id, l.environment_id, l.line_id) = (t, e, one)) b
+          JOIN platform.bank_line_papers p ON (p.tenant_id, p.environment_id, p.line_id) = (t, e, b.line_id)
+          WHERE one IS NOT NULL AND p.company_id = company AND p.removed_at IS NULL),
       stands AS (SELECT p.paper_id, l.line_id, l.live FROM put p JOIN platform.bank_lines l
           ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, p.line_id)
         UNION ALL SELECT s.paper_id, l.line_id, l.live FROM stands s JOIN platform.bank_lines l
           ON (l.tenant_id, l.environment_id, l.replaces) = (t, e, s.line_id) WHERE NOT s.live),
-      -- Its file was taken back and the right one brought in: the one line of the same number, or of
-      -- the same day, amount and words. Where several fit, none is taken for it.
+      -- Its file was taken back and the right one brought in: of the lines of the same day and amount that
+      -- came after it was gone, the one of its number. Only where one of the two has no number do the words
+      -- say it. Where several fit, none is taken for it; one that stood beside it is another purchase.
       again AS (SELECT p.paper_id, f.line_id FROM put p JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, p.line_id)
-        CROSS JOIN LATERAL (SELECT (array_agg(n.line_id))[1] AS line_id FROM platform.bank_lines n
-          WHERE (n.tenant_id, n.environment_id, n.company_id, n.account_id, n.currency_code) = (t, e, company, l.account_id, l.currency_code) AND n.live
-            AND n.amount = l.amount AND n.day = l.day AND (n.bank_number = l.bank_number OR lower(btrim(n.words)) = lower(btrim(l.words))) HAVING count(*) = 1) f
-        WHERE l.gone_reason IN ('takenBack', 'discarded') AND NOT EXISTS (SELECT FROM stands s WHERE s.paper_id = p.paper_id AND s.live)),
+        CROSS JOIN LATERAL (SELECT CASE count(*) FILTER (WHERE n.numbered) WHEN 1 THEN (array_agg(n.line_id) FILTER (WHERE n.numbered))[1]
+              WHEN 0 THEN CASE count(*) WHEN 1 THEN (array_agg(n.line_id))[1] END END AS line_id
+          FROM (SELECT x.line_id, coalesce(x.bank_number = l.bank_number, false) AS numbered FROM platform.bank_lines x
+              JOIN platform.bank_imports i ON (i.tenant_id, i.environment_id, i.import_id) = (x.tenant_id, x.environment_id, x.import_id)
+            WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id, x.currency_code) = (t, e, company, l.account_id, l.currency_code) AND x.live
+              AND x.amount = l.amount AND x.day = l.day AND coalesce(x.bank_number = l.bank_number, lower(btrim(x.words)) = lower(btrim(l.words)))
+              AND (i.recorded_at >= l.gone_at OR x.line_id = l.replaces)) n) f
+        WHERE f.line_id IS NOT NULL AND l.gone_reason IN ('takenBack', 'discarded') AND NOT EXISTS (SELECT FROM stands s WHERE s.paper_id = p.paper_id AND s.live)),
       there AS MATERIALIZED (SELECT g.entity_id, r.record_id FROM (SELECT x.entity_id, array_agg(DISTINCT x.record_id) AS ids FROM put x GROUP BY 1) g
         CROSS JOIN LATERAL north_star_internal.bank_records(released, company, g.entity_id, NULL, g.ids) r)
     SELECT s.line_id, p.paper_id, p.entity_id, p.record_id, p.way, EXISTS (SELECT FROM platform.document_versions v
           WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) = (t, e, p.entity_id, p.record_id)
             AND NOT platform.document_link_off(t, e, v.link_id))
       FROM (SELECT x.paper_id, x.line_id FROM stands x WHERE x.live UNION ALL SELECT x.paper_id, x.line_id FROM again x) s
-      JOIN put p USING (paper_id) JOIN there h ON (h.entity_id, h.record_id) = (p.entity_id, p.record_id); END $$;
+      JOIN put p USING (paper_id) JOIN there h ON (h.entity_id, h.record_id) = (p.entity_id, p.record_id)
+      WHERE one IS NULL OR s.line_id = one; END $$;
+CREATE INDEX bank_lines_that_replace ON platform.bank_lines (tenant_id, environment_id, replaces) WHERE replaces IS NOT NULL;
+CREATE INDEX bank_lines_taken_back ON platform.bank_lines (tenant_id, environment_id, company_id, account_id, currency_code, day, amount)
+  WHERE gone_reason IN ('takenBack', 'discarded');
 -- ONE COST, ONCE. The three questions both sides of a line ask: a person who ties a paper,
 -- whoever matches or books its line, and a rule.
 -- Whether an entry brings something in, and not only moves money or settles what was owed.
@@ -229,53 +258,119 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND NOT north_star_internal.bank_has_lines($1, a.account_id))
 $$;
 -- Whether records of a type write an entry of their own, by the design of this release.
+-- A rule that was ended posts no more (0210), so nothing of its type is awaited.
 CREATE FUNCTION north_star_internal.bank_type_posts(released uuid, entity text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection($1,
-        'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}', '[]')) r WHERE r->>'sourceTypeId' = $2)
+        'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}', '[]')) r WHERE r->>'sourceTypeId' = $2
+        AND (r->>'retired')::boolean IS NOT TRUE)
     OR EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
         'northstar.compiler:projection-family.operation-catalog')->'operations') op
       WHERE op->>'lifecycle' = 'active' AND (op#>>'{documentPosting,header,entity}' = $2
         OR (op#>>'{openItem,issue,item,entityId}' = $2 AND op#>'{openItem,issue,item}' ? 'posting')
         OR (op#>>'{openItem,item,entityId}' = $2 AND op#>'{openItem,item}' ? 'posting')))
 $$;
--- What the books have, or will have, of a paper itself: the number of its entry, `will` where its
--- type posts and it did not yet, NULL where nothing of it counts: no such type, or it was undone.
-CREATE FUNCTION north_star_internal.bank_paper_booked(released uuid, company uuid, entity text, record uuid) RETURNS text
+-- The papers that settle a paper: its payments, by the applications of this release that stand.
+CREATE FUNCTION north_star_internal.bank_paper_settled_by(released uuid, company uuid, entity text, record uuid) RETURNS TABLE (entity_id text, record_id uuid)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE storage jsonb := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  one jsonb; names jsonb; BEGIN
+  FOR one IN SELECT DISTINCT jsonb_build_object('application', b->'application', 'source', b#>'{source,entityId}')
+      FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations') op
+      CROSS JOIN LATERAL jsonb_path_query(op->'openItem',
+        '$.** ? (exists(@.application.entityId) && exists(@.source.entityId) && exists(@.target.entityId))') b
+      WHERE op ? 'openItem' AND b#>>'{target,entityId}' = entity LOOP
+    names := north_star_internal.open_item_credit_names(storage, one#>>'{application,entityId}');
+    RETURN QUERY EXECUTE format('SELECT %L::text, %I FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND legal_entity_id = $3'
+        ' AND %I = $4 AND archived_at IS NULL', one->>'source', names#>>ARRAY['at', one#>>'{application,sourceRelationId}'], names->>'table',
+        names#>>ARRAY['at', one#>>'{application,targetRelationId}'])
+      USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, record; END LOOP; END $$;
+-- What a paper itself brings into the books, asked once however many lines are looked at. NULL where
+-- nothing of it counts: no such type, or it was made void. Otherwise
+--   booked   the number of its entry, or `will` where its type posts and nothing of it stands: it was not
+--            posted yet, or it was turned back, which is how a posted record is put right and posted again
+--   entries  its entries that stand, and those of its payments
+--   left     what these leave on accounts of what is had or owed, with its sign: debit is above zero
+CREATE FUNCTION north_star_internal.bank_paper_part(released uuid, company uuid, entity text, record uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  own uuid[]; paid uuid[]; gone uuid[]; last text; number text; BEGIN
+  SELECT array_agg(x.entry_id), (array_agg(x.reason_code ORDER BY x.entry_number DESC))[1] INTO own, last FROM platform.ledger_entries x
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id) = (t, e, company, entity, record);
+  IF own IS NOT NULL THEN
+    paid := ARRAY(SELECT x.entry_id FROM north_star_internal.bank_paper_settled_by(released, company, entity, record) p JOIN platform.ledger_entries x
+      ON (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id) = (t, e, company, p.entity_id, p.record_id));
+    -- What takes an entry back is of its record or names the entry. The journal is read only where there is such a one.
+    gone := ARRAY(SELECT n.id FROM north_star_internal.bank_undone_pairs(company) p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.undo_id)) n(id)
+      WHERE n.id = ANY (own || paid) AND (EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.entry_id = ANY (own || paid)
+          GROUP BY x.source_type_id, x.record_id HAVING count(*) > 1)
+        OR EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.reverses_entry_id = ANY (own || paid))));
+    own := ARRAY(SELECT x FROM unnest(own) x WHERE x <> ALL (gone));
+    paid := ARRAY(SELECT x FROM unnest(paid) x WHERE x <> ALL (gone));
+    SELECT min(x.entry_number)::text INTO number FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.entry_id = ANY (own)
+      AND north_star_internal.bank_entry_counts(company, x.entry_id); END IF;
+  IF number IS NULL AND ((own IS NOT NULL AND (cardinality(own) > 0 OR last IS DISTINCT FROM 'postingRule.reverse')) OR NOT north_star_internal.bank_type_posts(released, entity)) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('booked', coalesce(number, 'will'), 'entries', to_jsonb(coalesce(own || paid, '{}')),
+    'left', (SELECT coalesce(jsonb_agg(jsonb_build_object('account', z.account_id, 'net', z.net)), '[]') FROM (
+      SELECT j.account_id, sum(CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END) AS net FROM platform.ledger_lines j
+        JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (j.tenant_id, j.environment_id, j.company_id, j.account_id)
+        JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
+        WHERE (j.tenant_id, j.environment_id) = (t, e) AND j.entry_id = ANY (own || paid) AND k.role_class IN ('asset', 'liability') AND k.control_subledger_id IS NULL
+        GROUP BY 1 HAVING sum(CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END) <> 0) z)); END $$;
+-- The entry a line is booked by, beside what its paper brings itself (`part`, from the function
+-- above): `212 214`, `212 will`; NULL where nothing counts twice. That is so where an entry of the
+-- paper, or a payment of it, is itself among the entries of this line: what stands beside it there
+-- is another cost, as a second paper or a tip. An entry that pays off an account on which the paper
+-- was left owed settles, and is no cost; paying exactly what was left, it is a payment of the paper.
+CREATE FUNCTION north_star_internal.bank_counts_twice(company uuid, line uuid, part jsonb) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  WITH own AS MATERIALIZED (SELECT x.entry_id, x.entry_number FROM platform.ledger_entries x
-      WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id) = (north_star_internal.trusted_tenant_id(),
-        north_star_internal.trusted_environment_id(), $2, $3, $4)),
-    gone AS MATERIALIZED (SELECT n.id FROM north_star_internal.bank_undone_pairs($2) p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.undo_id)) n(id)
-      WHERE EXISTS (SELECT FROM own))
-  SELECT CASE WHEN EXISTS (SELECT FROM own) THEN (SELECT min(o.entry_number)::text FROM own o WHERE o.entry_id NOT IN (SELECT g.id FROM gone g)
-        AND north_star_internal.bank_entry_counts($2, o.entry_id))
-      WHEN north_star_internal.bank_type_posts($1, $3) THEN 'will' END
+  WITH of_line AS MATERIALIZED (SELECT DISTINCT x.entry_id, x.entry_number, x.reason_code, sign(l.amount) AS way
+      FROM platform.bank_reconciliation_matches m JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (m.tenant_id, m.environment_id, m.entry_id)
+      JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (m.tenant_id, m.environment_id, m.line_id)
+      WHERE $3 IS NOT NULL AND (m.tenant_id, m.environment_id, m.company_id, m.line_id)
+          = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2) AND m.live),
+    pays AS MATERIALIZED (SELECT o.entry_id, bool_or(n.net = -w.net) AS whole FROM of_line o
+      CROSS JOIN LATERAL (SELECT j.account_id, sum(CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END) AS net FROM platform.ledger_lines j
+        WHERE (j.tenant_id, j.environment_id, j.entry_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), o.entry_id) GROUP BY 1) n
+      JOIN jsonb_to_recordset($3->'left') AS w(account uuid, net numeric) ON w.account = n.account_id AND sign(w.net) = o.way AND sign(n.net) = -o.way
+      GROUP BY 1)
+  SELECT min(o.entry_number) || ' ' || ($3->>'booked') FROM of_line o
+    WHERE o.reason_code IS DISTINCT FROM 'bank.difference' AND NOT EXISTS (SELECT FROM pays p WHERE p.entry_id = o.entry_id)
+      AND north_star_internal.bank_entry_counts($1, o.entry_id)
+      AND NOT EXISTS (SELECT FROM of_line y WHERE $3->'entries' ? y.entry_id::text) AND NOT EXISTS (SELECT FROM pays p WHERE p.whole)
 $$;
--- The entry a line is booked by, beside what its paper brings itself: `212 214`, `212 will`; NULL
--- where the one is not beside the other.
-CREATE FUNCTION north_star_internal.bank_counts_twice(released uuid, company uuid, line uuid, entity text, record uuid) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT min(x.entry_number) || ' ' || north_star_internal.bank_paper_booked($1, $2, $4, $5)
-    FROM platform.bank_reconciliation_matches m JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (m.tenant_id, m.environment_id, m.entry_id)
-    WHERE (m.tenant_id, m.environment_id, m.company_id, m.line_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $2, $3)
-      AND m.live AND (x.source_type_id, x.record_id) IS DISTINCT FROM ($4, $5) AND x.reason_code IS DISTINCT FROM 'bank.difference'
-      AND north_star_internal.bank_entry_counts($2, x.entry_id)
-$$;
--- A line that has a paper is not booked by something else as well.
+-- A line that has a paper is not booked by something else as well. Whether it has one is asked first.
 CREATE FUNCTION north_star_internal.bank_match_beside_paper() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE released uuid; twice text; BEGIN
-  IF NOT NEW.live OR NOT EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.company_id)
-      = (NEW.tenant_id, NEW.environment_id, NEW.company_id) AND p.removed_at IS NULL) THEN RETURN NULL; END IF;
-  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (NEW.tenant_id, NEW.environment_id);
-  SELECT north_star_internal.bank_counts_twice(released, NEW.company_id, NEW.line_id, p.entity_id, p.record_id) INTO twice
-    FROM north_star_internal.bank_papers(released, NEW.company_id) p WHERE p.line_id = NEW.line_id ORDER BY 1 NULLS LAST LIMIT 1;
+  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id)
+    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());
+  SELECT north_star_internal.bank_counts_twice(c.company_id, c.line_id, north_star_internal.bank_paper_part(released, c.company_id, p.entity_id, p.record_id)) INTO twice
+    FROM (SELECT DISTINCT m.company_id, m.line_id FROM came m WHERE m.live) c
+    CROSS JOIN LATERAL north_star_internal.bank_papers(released, c.company_id, c.line_id, NULL) p ORDER BY 1 NULLS LAST LIMIT 1;
   IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;
   RETURN NULL; END $$;
 CREATE TRIGGER bank_match_beside_paper AFTER INSERT ON platform.bank_reconciliation_matches
-  FOR EACH ROW EXECUTE FUNCTION north_star_internal.bank_match_beside_paper();
-CREATE INDEX bank_lines_that_replace ON platform.bank_lines (tenant_id, environment_id, replaces) WHERE replaces IS NOT NULL;
+  REFERENCING NEW TABLE AS came FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.bank_match_beside_paper();
+-- And a paper on a line that something else booked is not posted beside it, whoever posts it and
+-- whatever its type did when it was put there. No number is told: who posts may read no books.
+CREATE FUNCTION north_star_internal.bank_post_beside_line() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE released uuid; x record; part jsonb; BEGIN
+  FOR x IN SELECT DISTINCT y.tenant_id, y.environment_id, y.company_id, y.entry_id, y.source_type_id, y.record_id
+      FROM came j JOIN platform.ledger_entries y ON (y.tenant_id, y.environment_id, y.entry_id) = (j.tenant_id, j.environment_id, j.entry_id)
+      WHERE y.record_id IS NOT NULL AND EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id)
+        = (y.tenant_id, y.environment_id, y.source_type_id, y.record_id) AND p.removed_at IS NULL) LOOP
+    SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (x.tenant_id, x.environment_id);
+    part := north_star_internal.bank_paper_part(released, x.company_id, x.source_type_id, x.record_id);
+    -- One that turns back or makes void brings nothing in.
+    IF part->'entries' ? x.entry_id::text AND EXISTS (SELECT FROM north_star_internal.bank_papers(released, x.company_id, NULL, x.record_id) p
+        WHERE (p.entity_id, p.record_id) = (x.source_type_id, x.record_id)
+          AND north_star_internal.bank_counts_twice(x.company_id, p.line_id, part) IS NOT NULL) THEN
+      RAISE EXCEPTION 'bank.paperLineBooked'; END IF; END LOOP;
+  RETURN NULL; END $$;
+CREATE TRIGGER bank_post_beside_line AFTER INSERT ON platform.ledger_lines
+  REFERENCING NEW TABLE AS came FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.bank_post_beside_line();
 
 -- Whose an account is, from a day; and that taken back.
 CREATE FUNCTION north_star_internal.bank_say_holder(company uuid, released uuid, args jsonb, invocation uuid) RETURNS jsonb
@@ -298,15 +393,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RETURN jsonb_build_object('fact', 'accountHolder', 'old', jsonb_build_object('holderId', h.holder_id, 'recordId', h.record_id), 'new', NULL); END IF;
   IF args - ARRAY['act','bankAccountId','entityId','recordId','relationId','personId','fromDay'] <> '{}' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   account := north_star_internal.bank_uuid(args->'bankAccountId');
-  record := north_star_internal.bank_uuid(args->'recordId');
   day := north_star_internal.bank_civil_date(args->>'fromDay');
   IF day IS NULL THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   PERFORM north_star_internal.bank_account(company, account);
+  -- Without a record: from this day nobody holds it.
+  IF args ?| ARRAY['entityId','recordId','relationId','personId'] THEN
+  record := north_star_internal.bank_uuid(args->'recordId');
   SELECT r.names INTO person FROM north_star_internal.bank_records(released, company, args->>'entityId', args->>'relationId', ARRAY[record]) r;
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.holderUnavailable'; END IF;
   IF person IS NULL THEN RAISE EXCEPTION 'bank.holderNamesNobody'; END IF;
   -- The one whose name was read before the yes.
-  IF person::text IS DISTINCT FROM args->>'personId' THEN RAISE EXCEPTION 'bank.holderUnavailable'; END IF;
+  IF person::text IS DISTINCT FROM args->>'personId' THEN RAISE EXCEPTION 'bank.holderUnavailable'; END IF; END IF;
   PERFORM north_star_internal.bank_account_lock(company, account, false);
   IF EXISTS (SELECT FROM platform.bank_account_holders x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id, x.from_day)
       = (t, e, company, account, day) AND x.back_at IS NULL) THEN RAISE EXCEPTION 'bank.accountHeld'; END IF;
@@ -466,7 +563,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WITH seen AS MATERIALIZED (SELECT * FROM jsonb_to_recordset(sees) AS s(every boolean, account_id uuid, from_day date, until_day date)),
       held AS MATERIALIZED (SELECT * FROM north_star_internal.bank_holders(released, company)),
       put AS MATERIALIZED (SELECT p.line_id, count(*) AS many, bool_or(p.file) AS file,
-          (array_agg(p.entity_id || ' ' || p.record_id ORDER BY p.file DESC, p.paper_id))[1] AS record FROM north_star_internal.bank_papers(released, company) p GROUP BY 1),
+          (array_agg(p.entity_id || ' ' || p.record_id ORDER BY p.file DESC, p.paper_id))[1] AS record FROM north_star_internal.bank_papers(released, company, NULL, NULL) p GROUP BY 1),
       -- What needs none: money between two accounts with statements, and a fee booked from its line.
       own AS MATERIALIZED (SELECT a.account_id FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
         AND north_star_internal.bank_has_lines(company, a.account_id)),
@@ -500,13 +597,14 @@ $$;
 -- What a person reads before the yes. NULL for who may not.
 --   holder  whose accounts are, for who may say it
 --   paper   the lines a record is on, and those nearest to what it says
+--   may     only whether this person is told of any line
 --   lineId  one line, whom it is held by, and what is on it
 --   did     what a form of theirs did already
 --   importId  how many papers the lines of a statement have
 CREATE FUNCTION platform.bank_paper_lookup(company uuid, released uuid, pinned_fence bigint, arguments jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  sees jsonb; kind text; record uuid; one jsonb; BEGIN
+  sees jsonb; kind text; record uuid; one jsonb; part jsonb; every boolean; BEGIN
   IF jsonb_typeof(arguments) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   IF arguments ? 'holder' THEN
     IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;
@@ -527,7 +625,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- How many papers are on the lines of a statement that is to be taken back.
   IF arguments ? 'importId' THEN
     IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN RETURN NULL; END IF;
-    RETURN (SELECT jsonb_build_object('papers', count(*)) FROM north_star_internal.bank_papers(released, company) p JOIN platform.bank_lines l
+    RETURN (SELECT jsonb_build_object('papers', count(*)) FROM north_star_internal.bank_papers(released, company, NULL, NULL) p JOIN platform.bank_lines l
         ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, p.line_id) WHERE l.import_id = north_star_internal.bank_uuid(arguments->'importId')); END IF;
   -- What this person's own form did, also where they may no longer see the line.
   IF arguments ? 'did' THEN
@@ -537,19 +635,23 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND arguments->>'did' IN (p.added_key::text, p.removed_key::text) LIMIT 1); END IF;
   SELECT jsonb_agg(to_jsonb(s)) INTO sees FROM north_star_internal.bank_lines_seen(company, released, pinned_fence) s;
   IF sees IS NULL THEN RETURN NULL; END IF;
+  IF arguments ? 'may' THEN RETURN '{}'; END IF;
   IF arguments ? 'lineId' THEN
     SELECT jsonb_build_object('lineId', l.line_id, 'day', to_char(l.day, 'YYYY-MM-DD'), 'words', l.words, 'amount', l.amount::text, 'currency', l.currency_code,
         'minorUnit', u.minor_unit, 'account', a.account_code || ' ' || a.label, 'person', (SELECT h.person FROM north_star_internal.bank_holders(released, company) h
           WHERE h.account_id = l.account_id AND l.day >= h.from_day AND (h.until_day IS NULL OR l.day < h.until_day)),
-        'papers', (SELECT count(*) FROM north_star_internal.bank_papers(released, company) p WHERE p.line_id = l.line_id)) INTO one
+        'papers', (SELECT count(*) FROM north_star_internal.bank_papers(released, company, l.line_id, NULL) p)) INTO one
       FROM north_star_internal.bank_line_seen(company, released, pinned_fence, north_star_internal.bank_uuid(arguments->'lineId')) l
       JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
       JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code;
     RETURN coalesce(one, '{"refused":"bank.lineNotThere"}'); END IF;
   IF NOT arguments ? 'paper' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   kind := arguments#>>'{paper,entityId}'; record := north_star_internal.bank_uuid(arguments#>'{paper,recordId}');
+  part := north_star_internal.bank_paper_part(released, company, kind, record);
+  -- Who holds an account is told nothing of the books: that a line cannot take the paper, and no number.
+  every := (sees#>>'{0,every}')::boolean;
   RETURN (WITH seen AS MATERIALIZED (SELECT * FROM jsonb_to_recordset(sees) AS s(every boolean, account_id uuid, from_day date, until_day date)),
-      put AS MATERIALIZED (SELECT * FROM north_star_internal.bank_papers(released, company)),
+      put AS MATERIALIZED (SELECT * FROM north_star_internal.bank_papers(released, company, NULL, NULL)),
       amounts AS MATERIALIZED (SELECT abs(x.v::numeric) AS v FROM jsonb_array_elements_text(coalesce(arguments->'amounts', '[]')) x(v)),
       days AS MATERIALIZED (SELECT x.v::date AS v FROM jsonb_array_elements_text(coalesce(arguments->'days', '[]')) x(v)),
       mine AS MATERIALIZED (SELECT l.line_id, l.day, l.words, l.amount, l.currency_code, u.minor_unit, a.account_code || ' ' || a.label AS account,
@@ -564,11 +666,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       told AS (SELECT m.*, row_number() OVER (ORDER BY m.alike DESC, m.apart, m.day DESC, m.line_id) AS nth FROM mine m WHERE NOT m.on_it),
       said AS (SELECT m.on_it, m.nth, jsonb_build_object('lineId', m.line_id, 'day', to_char(m.day, 'YYYY-MM-DD'), 'words', m.words, 'amount', m.amount::text,
             'currency', m.currency_code, 'minorUnit', m.minor_unit, 'account', m.account, 'papers', m.papers, 'alike', m.alike, 'apart', m.apart,
-            'twice', CASE WHEN m.nth > 0 THEN north_star_internal.bank_counts_twice(released, company, m.line_id, kind, record) END) AS line
+            'twice', CASE WHEN m.nth > 0 THEN CASE WHEN every THEN north_star_internal.bank_counts_twice(company, m.line_id, part)
+              WHEN north_star_internal.bank_counts_twice(company, m.line_id, part) IS NOT NULL THEN 'no' END END) AS line
         FROM (SELECT line_id, day, words, amount, currency_code, minor_unit, account, papers, on_it, alike, apart, 0::bigint AS nth FROM mine WHERE on_it
           UNION ALL SELECT line_id, day, words, amount, currency_code, minor_unit, account, papers, on_it, alike, apart, nth FROM told WHERE nth <= 50) m)
     SELECT jsonb_build_object('on', coalesce(jsonb_agg(s.line) FILTER (WHERE s.on_it), '[]'), 'lines', coalesce(jsonb_agg(s.line ORDER BY s.nth) FILTER (WHERE NOT s.on_it), '[]'),
-      'open', (SELECT count(*) FROM told), 'booked', north_star_internal.bank_paper_booked(released, company, kind, record)) FROM said s); END $$;
+      'open', (SELECT count(*) FROM told), 'booked', CASE WHEN every THEN part->>'booked' END) FROM said s); END $$;
 
 -- Puts a record on a line, or takes it off. `operation` is the one that changes records of
 -- this type: its right is asked here, in this company, and the line as the person sees it.
@@ -596,15 +699,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF FOUND THEN RETURN found_id; END IF;
   IF NOT EXISTS (SELECT FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.line_id) = (t, e, l.line_id) AND x.live) THEN
     RAISE EXCEPTION 'bank.lineNotThere'; END IF;
-  SELECT p.paper_id INTO found_id FROM north_star_internal.bank_papers(released, company) p
-    WHERE p.line_id = l.line_id AND (args->>'act' = 'asked' OR (p.entity_id, p.record_id) = (kind, record)) LIMIT 1;
+  SELECT p.paper_id INTO found_id FROM north_star_internal.bank_papers(released, company, l.line_id, NULL) p
+    WHERE (args->>'act' = 'asked' OR (p.entity_id, p.record_id) = (kind, record)) LIMIT 1;
   IF args->>'act' = 'off' THEN
     IF found_id IS NULL THEN RAISE EXCEPTION 'bank.paperNotThere'; END IF;
     UPDATE platform.bank_line_papers p SET removed_at = clock_timestamp(), removed_by = who, removed_key = form
       WHERE (p.tenant_id, p.environment_id, p.paper_id) = (t, e, found_id);
     RETURN found_id; END IF;
   IF found_id IS NOT NULL THEN RAISE EXCEPTION '%', CASE args->>'act' WHEN 'asked' THEN 'bank.paperAsked' ELSE 'bank.paperThere' END; END IF;
-  twice := north_star_internal.bank_counts_twice(released, company, l.line_id, kind, record);
+  twice := north_star_internal.bank_counts_twice(company, l.line_id, north_star_internal.bank_paper_part(released, company, kind, record));
+  -- The numbers of the books are for who may match, not for who holds the account.
+  IF twice IS NOT NULL AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN RAISE EXCEPTION 'bank.paperNotNow'; END IF;
   IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;
   INSERT INTO platform.bank_line_papers (tenant_id, environment_id, company_id, line_id, entity_id, record_id, way, added_by, added_key)
     VALUES (t, e, company, l.line_id, kind, record, args->>'act', who, form) RETURNING paper_id INTO found_id;
@@ -612,10 +717,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 REVOKE ALL ON FUNCTION north_star_internal.bank_holder_rows_guard(), north_star_internal.bank_owes(uuid,uuid),
   north_star_internal.bank_records(uuid,uuid,text,text,uuid[]), north_star_internal.bank_holders(uuid,uuid),
-  north_star_internal.bank_lines_seen(uuid,uuid,bigint), north_star_internal.bank_papers(uuid,uuid),
+  north_star_internal.bank_lines_seen(uuid,uuid,bigint), north_star_internal.bank_papers(uuid,uuid,uuid,uuid),
   north_star_internal.bank_entry_counts(uuid,uuid), north_star_internal.bank_type_posts(uuid,text),
-  north_star_internal.bank_paper_booked(uuid,uuid,text,uuid), north_star_internal.bank_counts_twice(uuid,uuid,uuid,text,uuid),
-  north_star_internal.bank_match_beside_paper(),
+  north_star_internal.bank_paper_settled_by(uuid,uuid,text,uuid), north_star_internal.bank_paper_part(uuid,uuid,text,uuid),
+  north_star_internal.bank_counts_twice(uuid,uuid,jsonb), north_star_internal.bank_match_beside_paper(), north_star_internal.bank_post_beside_line(),
   north_star_internal.bank_say_holder(uuid,uuid,jsonb,uuid), north_star_internal.bank_source_papers(uuid,uuid,bigint,boolean),
   north_star_internal.bank_line_seen(uuid,uuid,bigint,uuid), platform.bank_paper_lookup(uuid,uuid,bigint,jsonb),
   platform.bank_paper_apply(uuid,uuid,bigint,text,uuid,jsonb,uuid) FROM PUBLIC;

@@ -770,6 +770,22 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The deposit is dated before some of its money came in. Date it that day or later.',
   'bank.countsTwice':
     'The paper on this line is in the books too, so one purchase would count twice. Match the line with the entry of its paper, or take the paper off the line.',
+  'bank.paperLineBooked':
+    'This record is on a line of the bank that something else booked already, so it would count twice. Ask who matches the bank: they undo that match, or take the record off the line.',
+  'bank.paperNotNow':
+    'This line cannot take this paper now. Ask who matches the bank.',
+  'bank.lineNotThere':
+    'This line is not there any more, or it is not yours to see. Look again.',
+  'bank.paperThere': 'This record is on that line already.',
+  'bank.paperNotThere': 'This record is not on that line any more. Look again.',
+  'bank.paperAsked':
+    'A paper was asked for already for this line. Open that record instead.',
+  'bank.holderUnavailable':
+    'What this record says about the account changed. Look again, then say it again.',
+  'bank.holderNamesNobody':
+    'This record names nobody who can sign in. Name the person on it first.',
+  'bank.accountHeld':
+    'It is said already who holds this account from that very day. Take that back first, or choose another day.',
   'bank.depositExists': 'This deposit was recorded already.',
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',

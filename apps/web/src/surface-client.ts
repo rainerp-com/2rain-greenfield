@@ -1955,7 +1955,8 @@ export const SURFACE_CLIENT_SCRIPT =
   // CARD-1: the file a form was filled from goes on the record once that is
   // saved, through the record's own door for files, so that nobody takes the
   // photo twice. Until then it waits in this browser alone, for this person,
-  // half an hour at most; the server keeps nothing for an unsaved form.
+  // until it is saved or they sign out; one older than half an hour is thrown away
+  // by the next page that opens. The server keeps nothing for an unsaved form.
   const SAVED = 'northstar-fill-saved';
   const who = document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '';
   const waiting = async (mode, work) => {
@@ -1975,6 +1976,19 @@ export const SURFACE_CLIENT_SCRIPT =
     } finally { db.close(); }
   };
   const forget = (recordId) => waiting('readwrite', (store) => store.delete(recordId)).catch(() => {});
+  // On a shared phone: whoever signs out leaves no file behind. The way out
+  // waits for that a second at most, and never fails on it.
+  document.addEventListener('submit', (event) => {
+    const out = event.target;
+    if (!window.indexedDB || out.getAttribute('action') !== '/auth/signout' || out.dataset.emptied) return;
+    event.preventDefault();
+    const by = event.submitter;
+    void Promise.race([waiting('readwrite', (store) => store.clear()).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))]).then(() => {
+      try { sessionStorage.removeItem(SAVED); } catch { /* Nothing was kept. */ }
+      out.dataset.emptied = 'true';
+      out.requestSubmit(by);
+    });
+  });
   const FORM_REFUSED = '[data-form-error-summary], [data-form-validation-refusal], [data-move-refusal]';
   // The record that was sent last. A refused save may draw its form again as
   // another record: what waits goes along, and nothing was saved.

@@ -136,6 +136,9 @@ const refused = (
 });
 
 /** What the ledger refuses by name, in a sentence; `detail` in minor units. */
+/** CARD-1: an account that was handed back, and nobody has it yet. */
+const NOBODY = { id: 'nobody', label: 'Nobody, from that day on' } as const;
+
 function sentenceOf(
   code: string,
   detail: string | undefined,
@@ -1440,7 +1443,8 @@ export function statementEngines(options: {
         readonly waits: boolean;
         readonly held: readonly {
           readonly holderId: string;
-          readonly recordId: string;
+          /** Null where it was said that nobody holds it from that day. */
+          readonly recordId: string | null;
           readonly from: string;
         }[];
       }[];
@@ -1482,10 +1486,14 @@ export function statementEngines(options: {
       if (act === 'unsayHolder') {
         const mine = told.accounts.flatMap((account) =>
           account.held
-            .filter((one) => one.recordId === recordId)
+            .filter(
+              (one, at) =>
+                (one.recordId ?? account.held[at - 1]?.recordId) === recordId,
+            )
             .map((one) => ({
               id: one.holderId,
-              label: `${name(account)}, from ${one.from}`,
+              label: `${name(account)}, ${one.recordId ? 'from' : 'held by nobody from'} ${one.from}`,
+              nobody: !one.recordId,
             })),
         );
         if (!mine.length)
@@ -1496,7 +1504,9 @@ export function statementEngines(options: {
             kind: 'ask',
             parts: [own],
             starts: { ...(mine.length === 1 && { held: mine[0]!.id }) },
-            choices: { held: mine },
+            choices: {
+              held: mine.map(({ id, label }) => ({ id, label })),
+            },
             problem: null,
           };
         return reviewed(
@@ -1508,12 +1518,23 @@ export function statementEngines(options: {
           [
             {
               kind: 'changes',
-              rows: [{ label: chosen.label, now: called, becomes: '' }],
+              rows: [
+                {
+                  label: chosen.label,
+                  now: chosen.nobody ? 'Nobody' : called,
+                  becomes: '',
+                },
+              ],
             },
             {
               kind: 'follows',
               sentences: [
                 'Its lines go back to who held the account before that day, if anybody did.',
+                ...(chosen.nobody
+                  ? []
+                  : [
+                      'If the card or the account was only handed back, say instead under “Whose account this is” that nobody holds it from that day: the older days then stay as they are.',
+                    ]),
                 'The lines and their papers stay.',
               ],
             },
@@ -1537,10 +1558,10 @@ export function statementEngines(options: {
             id: one.accountId,
             label: name(one),
             ...(one.held.length && {
-              detail: `held by a record from ${one.held.at(-1)!.from}`,
+              detail: `held by ${one.held.at(-1)!.recordId ? 'a record' : 'nobody'} from ${one.held.at(-1)!.from}`,
             }),
           })),
-          link: links,
+          link: [...links, NOBODY],
         },
         hints: told.accounts.length
           ? []
@@ -1553,9 +1574,55 @@ export function statementEngines(options: {
         ({ accountId }) => accountId === answers.account,
       );
       const link = links.find(({ id }) => id === answers.link);
-      if (!filled || !account || !link) return ask;
+      const nobody = answers.link === NOBODY.id;
+      if (!filled || !account || !(link || nobody)) return ask;
       if (account.held.some(({ from }) => from === answers.from))
         return sentenceOf('bank.accountHeld', undefined, 0);
+      const next = account.held.find(({ from }) => from > answers.from!);
+      const days = next
+        ? `From ${answers.from!} until the day before ${next.from}`
+        : `From ${answers.from!}`;
+      if (!link) {
+        const free = await holding(view, company, {
+          account: account.accountId,
+          from: answers.from!,
+        });
+        if (!free) return refused('notAllowed');
+        return reviewed(
+          view,
+          operation,
+          company,
+          2,
+          { act, bankAccountId: account.accountId, fromDay: answers.from },
+          [
+            {
+              kind: 'facts',
+              rows: [
+                { label: 'Account', value: name(account) },
+                { label: 'Held by', value: 'Nobody' },
+                {
+                  label: 'Lines of those days so far',
+                  value: String(free.lines),
+                },
+                { label: 'Days', value: days },
+              ],
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                'Whoever held it before that day keeps seeing the lines of their own days, and none from that day on.',
+              ],
+            },
+          ],
+          {
+            account: account.accountId,
+            link: NOBODY.id,
+            from: answers.from,
+            held: account.held,
+          },
+          ['It is said.'],
+        );
+      }
       const seen = await holding(view, company, {
         account: account.accountId,
         from: answers.from!,
@@ -1578,7 +1645,6 @@ export function statementEngines(options: {
         recordId: seen.names,
         label: names.get(seen.names)!,
       };
-      const next = account.held.find(({ from }) => from > answers.from!);
       return reviewed(
         view,
         operation,
@@ -1606,9 +1672,7 @@ export function statementEngines(options: {
               },
               {
                 label: 'Days',
-                value: next
-                  ? `From ${answers.from!} until the day before ${next.from}`
-                  : `From ${answers.from!}`,
+                value: days,
               },
             ],
           },

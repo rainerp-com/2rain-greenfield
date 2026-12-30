@@ -52,11 +52,13 @@ interface Line {
   readonly papers: number;
   readonly alike: boolean;
   readonly apart: number;
-  /** The entry this line is booked by, beside what the record brings itself. */
+  /** The entry this line is booked by, beside what the record brings itself; `no`
+   * for who holds the account: they are told that much of the books, and no number. */
   readonly twice: string | null;
 }
 interface Seen {
-  /** What the books have of the record: its entry, `will`, or nothing. */
+  /** What the books have of the record: its entry, `will`, or nothing. Never
+   * told to who holds the account. */
   readonly booked: string | null;
   readonly on: readonly Line[];
   readonly lines: readonly Line[];
@@ -76,8 +78,11 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'bank.paperNotThere': 'notOn',
   'ledger.unavailable': 'notAllowed',
 };
+const NOT_NOW =
+  'This line cannot take this paper now. Ask who matches the bank. Nothing was tied.';
 /** One purchase is a cost once: `212 214`, or `212 will`. */
 const twiceOf = (detail: string): StepRefused => {
+  if (detail === 'no') return refused('twice', NOT_NOW);
   const [line = '', paper = ''] = detail.split(' ');
   return refused(
     'twice',
@@ -94,6 +99,7 @@ const refusalOf = (error: unknown): StepRefused | null => {
   ) {
     const [code = '', detail] = at.message.trim().split(': ');
     if (code === 'bank.countsTwice' && detail) return twiceOf(detail);
+    if (code === 'bank.paperNotNow') return twiceOf('no');
     const reason = REFUSALS[code];
     if (reason) return refused(reason);
   }
@@ -488,12 +494,7 @@ export function paperEngines(options: {
           editOf(view, thing.entityId)?.operationId,
           thing.company,
         )) &&
-        (await told(view, thing.company!, {
-          paper: {
-            entityId: thing.entityId,
-            recordId: thing.recordId ?? view.requestId,
-          },
-        })) !== null,
+        (await told(view, thing.company!, { may: true })) !== null,
       did: did('paper'),
       read: onRecord(act),
     } satisfies StepEngine);

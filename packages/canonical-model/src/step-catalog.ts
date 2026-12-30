@@ -1534,7 +1534,7 @@ const HOLDER_ENTRIES = {
   sayHolder: statementEntry('sayHolder', {
     on: 'record',
     label: 'Whose account this is',
-    does: 'It says that this record holds an account from a day on. The person whom the record names now sees the lines of that account from that day: day, words and amount, and no balance. If the record names somebody else later, nobody sees them until it is said again. Nothing is posted.',
+    does: 'It says that this record holds an account from a day on. The person whom the record names now sees the lines of that account from that day: day, words and amount, and no balance. If the record names somebody else later, nobody sees them until it is said again. It can also say that nobody holds the account from a day on, as when a card is handed back. Nothing is posted.',
     asks: [
       ask('account', 'Account', 'choice', { ...NEEDED, starts: 'now' }),
       ask('link', 'The person is the one under', 'choice', {
