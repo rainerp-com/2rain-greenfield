@@ -82,8 +82,10 @@ export function tellDesign() {
     `${N}surface.${BARRELS}_detail`,
     'Send a message',
   );
+  /** A second button to answer, which the company worded itself. */
+  const worded = sendButton(authored, asks.page, 'See to it', 'answerAsk');
   return {
-    chain: [...plain, onList, onRecord],
+    chain: [...plain, onList, onRecord, worded],
     asks,
     addLimit: String((limits[0] as unknown as Json).actionId),
     onList: onList.actionId,

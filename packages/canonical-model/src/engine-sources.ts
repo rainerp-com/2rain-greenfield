@@ -94,6 +94,9 @@ export interface EngineOption {
   /** It is said of the person looking alone ("Waits for you"): a view that asks
    * for it says whom it is about, as a link that names them does. */
   readonly ofViewer?: true;
+  /** AI-SEND-1: a row with this value is only opened: what a button beside it
+   * says, where its company left it the word that the step has by itself. */
+  readonly opens?: string;
 }
 /** Another column of the same row. For a figure, its companion value. */
 export interface EngineColumnRef {

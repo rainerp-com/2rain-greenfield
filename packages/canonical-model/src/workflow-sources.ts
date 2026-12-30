@@ -181,10 +181,8 @@ export const workflowColumns = (
           typeIds.length ? 'What it would do' : 'What to do',
           false,
         ),
-        text(
-          WORKFLOW_COLUMN.says,
-          typeIds.length ? 'What the workflow says' : 'What is asked',
-        ),
+        // Of an act, a question and a message alike.
+        text(WORKFLOW_COLUMN.says, 'What it says'),
         {
           columnId: WORKFLOW_COLUMN.sort,
           label: 'Kind',
@@ -195,7 +193,11 @@ export const workflowColumns = (
                 ? [{ optionId: WORKFLOW_SORTS.act, label: 'Yes or no' }]
                 : []),
               { optionId: WORKFLOW_SORTS.question, label: 'Question' },
-              { optionId: WORKFLOW_SORTS.message, label: 'Message' },
+              {
+                optionId: WORKFLOW_SORTS.message,
+                label: 'Message',
+                opens: 'Open',
+              },
             ],
           },
         },

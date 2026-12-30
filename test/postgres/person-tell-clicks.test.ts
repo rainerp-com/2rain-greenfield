@@ -197,10 +197,16 @@ test(
               await unread.click();
               await main.getByText('The pump of mooring 3').first().waitFor();
               assert.match(await main.innerText(), /The AI, for Ana Birch/u);
-              await main
-                .getByRole('button', { name: 'Answer' })
-                .first()
-                .click();
+              // Nothing is asked of him, so the button does not say "Answer".
+              assert.equal(
+                await main.getByRole('button', { name: /^Answer/u }).count(),
+                0,
+              );
+              // What the company worded itself stays as it is.
+              await main.getByText('See to it').first().waitFor({
+                state: 'attached',
+              });
+              await main.getByRole('button', { name: 'Open' }).first().click();
               // Nothing is asked: it opens on the message, with one word to say.
               const review = ben.locator('[data-step-review]');
               await review.waitFor();

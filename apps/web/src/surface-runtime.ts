@@ -1,3 +1,4 @@
+import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -13182,14 +13183,38 @@ async function rowStepButtons(
       // The list itself still shows.
       .catch(() => [])
   ).filter((one) => one.place === 'row' && one.source === source.sourceId);
+  /** Those that still say what their step says by itself. */
+  const plain = new Set(
+    surface.popupActions.flatMap(({ revision: { actionId, label, target } }) =>
+      target.kind === 'engineAction' &&
+      buttonEntry(target.action)?.button.label === label.text
+        ? [actionId]
+        : [],
+    ),
+  );
+  /** What the row says of itself, where it is only opened. */
+  const opens = (values: SemanticRecordDto['values']) =>
+    source.columns
+      .flatMap(({ columnId, value }) =>
+        value.kind === 'choice'
+          ? value.options.filter((one) => one.optionId === values[columnId])
+          : [],
+      )
+      .find((one) => one.opens)?.opens;
   return buttons.length
     ? new Map(
-        open.map(({ recordId }) => [
+        open.map(({ recordId, values }) => [
           recordId,
           (described: string) =>
             buttons
               .map((button) =>
-                stepButton(url, button, { rowId: recordId, described }),
+                stepButton(
+                  url,
+                  plain.has(button.actionId)
+                    ? { ...button, label: opens(values) ?? button.label }
+                    : button,
+                  { rowId: recordId, described },
+                ),
               )
               .join(' '),
         ]),

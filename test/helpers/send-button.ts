@@ -12,11 +12,17 @@ import {
 } from '../../packages/customization/src/popup-revision.js';
 import type { Json } from './monthly-books-designs.js';
 
-export function sendButton(authored: Json, surface: string, label: string) {
+export function sendButton(
+  authored: Json,
+  surface: string,
+  label: string,
+  /** Another act of the catalogue, where a test wants one worded so. */
+  kind = 'send',
+) {
   const option = allPopupOptions(authored as unknown as LayoutDefinition).find(
-    (one) => one.surface === surface && one.engine?.kind === 'send',
+    (one) => one.surface === surface && one.engine?.kind === kind,
   );
-  assert.ok(option, `Customize offers no message on ${surface}`);
+  assert.ok(option, `Customize offers no ${kind} on ${surface}`);
   return popupCommand([option], {
     option: popupOptionId(option),
     inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),

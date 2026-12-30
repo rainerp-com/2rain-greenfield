@@ -551,7 +551,7 @@ test(
           await listOver('Proposed by a workflow', 'To be answered', [
             'Name',
             'What it would do',
-            'What the workflow says',
+            'What it says',
           ]);
         },
       );
