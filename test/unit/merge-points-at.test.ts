@@ -127,6 +127,8 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'a ready-made set is filled in for a company, and names no record of any type':
+    words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':

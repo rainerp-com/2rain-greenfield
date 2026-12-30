@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/ready-set-people.test.ts",
           "name": "who lacks a right learns which, and no answer",
-          "expected": "began this on"
+          "expected": "\\+ +answers|\\+ +run:"
         }
       ]
     },
@@ -33,6 +33,11 @@
           "file": "test/postgres/ready-set-people.test.ts",
           "name": "a second person gives an own yes to what is left",
           "expected": "Somebody else gave the yes"
+        },
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "2 !== 3"
         }
       ]
     },

@@ -279,13 +279,13 @@ test(
           // What an act says is not what was agreed to: it stops and shows both.
           const company = w.table('northstar.app:entity.legal_entity');
           await w.pool.query(
-            `UPDATE ${company.name} SET ${company.column('northstar.app:field.legal_entity_name')}='Still Yard' WHERE record_id=$1`,
+            `UPDATE ${company.name} SET ${company.column('northstar.app:field.legal_entity_code')}='STILL' WHERE record_id=$1`,
             [NEW_YARD],
           );
           const other = await more.press((await more.open()).form('goOn'));
           assert.match(
             other.text,
-            /not what was agreed to any more\. Agreed: Company: Quiet Yard.*Now: Company: Still Yard/su,
+            /not what was agreed to any more\. Agreed: Company: QUIET;.*Now: Company: STILL;/su,
           );
           assert.match((await s.accounts()).join(), /1060 Chest,/u);
           const half = await more.open();

@@ -36,6 +36,49 @@ test(
         const review = await mine.save(await mine.open(), TYPED, 'review');
         assert.equal(review.status, 200, review.text.slice(0, 700));
 
+        async function right(permission: string) {
+          const { rows } = await w.pool.query<{ r: string }>(
+            'SELECT DISTINCT resource_id AS r FROM platform.current_policy_permission_grants WHERE permission_id=$1',
+            [permission],
+          );
+          assert.equal(rows.length, 1);
+          return rows[0]!.r;
+        }
+        const principal = await w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=buyer' } },
+          (view) =>
+            Promise.resolve(
+              trustedContextForRequestRuntimeView(view).principalId,
+            ),
+        );
+        const needs = JSON.stringify([
+          { p: PUT, r: (await right(PUT))! },
+          { p: START, r: (await right(START))! },
+        ]);
+        const as = async (person: string, sql: string, values: unknown[]) => {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                        set_config('north_star.principal_id',$3,true)`,
+              [w.tenantId, w.environmentId, person],
+            );
+            await client.query('SET LOCAL ROLE north_star_runtime');
+            return (await client.query<{ out: unknown }>(sql, values)).rows[0]
+              ?.out;
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        const readBy = (person: string) =>
+          as(person, 'SELECT platform.ready_set_read($1,$2,$3::jsonb) AS out', [
+            NEW_YARD,
+            YARD_ID,
+            needs,
+          ]);
+
         await t.test(
           'who lacks a right learns which, and no answer',
           async () => {
@@ -55,12 +98,26 @@ test(
               (await s.today(NEW_YARD, 'buyer')).text,
               /also need the right to “Put account”/u,
             );
+            // The database says no more than that by itself, whoever calls it.
+            assert.deepEqual(await readBy(principal), {
+              missing: [PUT],
+              begun: true,
+            });
+            await assert.rejects(
+              as(
+                principal,
+                'SELECT platform.ready_set_keep($1,$2,$3::jsonb,1,$4::jsonb) AS out',
+                [NEW_YARD, YARD_ID, needs, '{}'],
+              ),
+              /readySet\.notAllowed/u,
+            );
           },
         );
 
         await t.test('who holds none learns nothing', async () => {
           await s.holds('buyer', null, [PUT, START]);
           assert.equal((await theirs.open()).status, 404);
+          assert.equal(await readBy(principal), null);
           assert.doesNotMatch(
             (await s.today(NEW_YARD, 'buyer')).text,
             /berth yard|Ready-made sets/u,
@@ -113,34 +170,6 @@ test(
         );
 
         await t.test('the database lets nothing else through', async () => {
-          const principal = await w.app.runtime.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=buyer' } },
-            (view) =>
-              Promise.resolve(
-                trustedContextForRequestRuntimeView(view).principalId,
-              ),
-          );
-          const needs = JSON.stringify([
-            { p: PUT, r: (await right(PUT))! },
-            { p: START, r: (await right(START))! },
-          ]);
-          const as = async (person: string, sql: string, values: unknown[]) => {
-            const client = await w.pool.connect();
-            try {
-              await client.query('BEGIN');
-              await client.query(
-                `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
-                        set_config('north_star.principal_id',$3,true)`,
-                [w.tenantId, w.environmentId, person],
-              );
-              await client.query('SET LOCAL ROLE north_star_runtime');
-              return (await client.query<{ out: unknown }>(sql, values)).rows[0]
-                ?.out;
-            } finally {
-              await client.query('ROLLBACK');
-              client.release();
-            }
-          };
           const go = (
             person: string,
             seen: number,
@@ -152,11 +181,9 @@ test(
               'SELECT platform.ready_set_go($1,$2,$3::jsonb,$4,$5,$6::jsonb) AS out',
               [NEW_YARD, YARD_ID, needs, seen, verb, JSON.stringify(body)],
             );
-          const read = (await as(
-            principal,
-            'SELECT platform.ready_set_read($1,$2,$3::jsonb) AS out',
-            [NEW_YARD, YARD_ID, needs],
-          )) as { run: { revision: number; plan: Record<string, unknown>[] } };
+          const read = (await readBy(principal)) as {
+            run: { revision: number; plan: Record<string, unknown>[] };
+          };
           const { revision, plan } = read.run;
           const bare = plan.map(({ done: _done, ...one }) => {
             void _done;
@@ -213,14 +240,6 @@ test(
               w.pool.query(`DELETE FROM platform.ready_set_${table}`),
               /readySet\.kept/u,
             );
-          }
-          async function right(permission: string) {
-            const { rows } = await w.pool.query<{ r: string }>(
-              'SELECT DISTINCT resource_id AS r FROM platform.current_policy_permission_grants WHERE permission_id=$1',
-              [permission],
-            );
-            assert.equal(rows.length, 1);
-            return rows[0]!.r;
           }
         });
 
