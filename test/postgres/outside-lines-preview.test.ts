@@ -207,6 +207,7 @@ const drawnBySite = async (record: string, view = VIEW) => {
         record: () => '/r/1.a',
         picture: () => '/p/1.a',
         next: () => '1.a',
+        keep: () => '',
       }),
     ),
   );

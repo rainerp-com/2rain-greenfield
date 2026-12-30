@@ -84,6 +84,8 @@ export interface OutsideItem {
   readonly down?: true;
   readonly narrowBy?: readonly string[];
   readonly search?: true;
+  /** People may keep its records in a basket: it shows nothing more either. */
+  readonly basket?: true;
   /** Of a linked record on a page for customers: it is a customer `itself`, or
    * the links by which it names one; none where no list can say whom. None at
    * all for a type that names no customer. Of lines there the same, and each is
@@ -589,6 +591,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       }),
       ...(view.narrowBy && { narrowBy: view.narrowBy }),
       ...(view.search && { search: view.search }),
+      ...(view.basket && { basket: view.basket }),
       needs: once([
         ...needs,
         ...(type.fields.some(({ id }) => amounts.has(id)) ? agreedReads : []),

@@ -8,6 +8,8 @@ export const SITE_SETTINGS = Object.freeze([
   'SITE_ORIGIN',
   'SITE_RESTORE_NUMBER',
   'SITE_VISITOR_DATABASE_URL',
+  // The login of guests, beside it; without it the site keeps no basket.
+  'SITE_GUEST_DATABASE_URL',
   'SITE_TLS_KEY_FILE',
   'SITE_TLS_CERT_FILE',
   'SITE_KEY_FILE',

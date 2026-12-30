@@ -76,6 +76,9 @@ export const siteShop = shopWith(
     stages: [jobStage(now, 'Done')],
     fields: [JOB_NAME, DUE.job, `${OF_JOB}>${DUE.machine}`],
     lines: [WHAT, DUE.task],
+    // Only with the installer's word for baskets, which only the tests of guests
+    // store.
+    basket: 'yes',
   }),
   (now: Json) => ({
     kind: 'declareOutsidePage',
@@ -93,6 +96,7 @@ export const siteShop = shopWith(
     orderBy: NAME,
     narrowBy: [SIZE],
     search: 'yes',
+    basket: 'yes',
   },
   (now: Json) => ({
     kind: 'declareOutsidePage',
@@ -121,6 +125,7 @@ export const addressOf = (of: Json, title: string) =>
   );
 
 export const DUE_VIEW = viewIdOf(siteShop.design, DUES);
+export const FIND_VIEW = viewIdOf(siteShop.design, FIND);
 
 const free = () =>
   new Promise<number>((resolve, reject) => {
@@ -258,16 +263,30 @@ export async function startedSite(...given: Parameters<typeof siteFiles>) {
           }),
         )
         .digest('base64'),
-      get: (path: string, headers: Record<string, string> = {}) =>
+      /** `form`: pressed on a page of this site, unless `headers` say another. */
+      get: (
+        path: string,
+        headers: Record<string, string> = {},
+        form?: Record<string, string>,
+      ) =>
         new Promise<Got>((resolve, reject) => {
           request(
             {
+              ...(form && { method: 'POST' }),
               host: '127.0.0.1',
               port,
               path,
               ca: cert,
               servername: hostname,
-              headers: { host, ...headers },
+              headers: {
+                host,
+                ...(form && {
+                  origin,
+                  'sec-fetch-site': 'same-origin',
+                  'content-type': 'application/x-www-form-urlencoded',
+                }),
+                ...headers,
+              },
             },
             (res) => {
               const chunks: Buffer[] = [];
@@ -285,7 +304,7 @@ export async function startedSite(...given: Parameters<typeof siteFiles>) {
             },
           )
             .on('error', reject)
-            .end();
+            .end(form && new URLSearchParams(form).toString());
         }),
       stop: async () => {
         await started.stop();

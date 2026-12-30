@@ -20139,7 +20139,11 @@ export async function renderOutsidePreview(
       const [values] = rows;
       if (!values || !first) return none();
       title = outsideName(values)?.text ?? OUTSIDE_WORDS.en.nameless;
-      shown.push({ kind: 'record', values });
+      shown.push({
+        kind: 'record',
+        values,
+        ...(alone.basket && { keep: null }),
+      });
       const { lines } = alone;
       if (lines) {
         const linesOf = async () => {
@@ -20243,6 +20247,11 @@ export async function renderOutsidePreview(
       title: one.title,
       records: answer.rows,
       more: answer.more,
+      // Where the button stands; nobody presses it here.
+      ...(one.basket &&
+        typeof answer.rows !== 'string' && {
+          keep: answer.rows.map(() => null),
+        }),
       seek: outsideSeek(
         listed.indexOf(one.viewId) + 1,
         looking,

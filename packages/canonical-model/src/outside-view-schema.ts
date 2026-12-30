@@ -114,6 +114,8 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
           .optional(),
         /** People outside may search the texts it shows. */
         search: z.literal(true).optional(),
+        /** People outside may keep its records in a basket. */
+        basket: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -174,6 +176,7 @@ export interface OutsideView {
     | undefined;
   readonly narrowBy?: readonly string[] | undefined;
   readonly search?: true | undefined;
+  readonly basket?: true | undefined;
 }
 
 type Parts = { readonly parts: readonly OutsideViewPart[] };

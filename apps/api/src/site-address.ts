@@ -19,7 +19,8 @@ import {
  * another purpose, view or host, is nothing.
  */
 /** `next page`: the last record of a page of a view, where the next goes on. */
-export type SitePurpose = 'record' | 'picture' | 'next page';
+/** `basket`: a record of a view as a press names it that keeps it. */
+export type SitePurpose = 'record' | 'picture' | 'next page' | 'basket';
 export interface SiteKey {
   /** Stands before the address, so that an old one finds its key. */
   readonly number: number;

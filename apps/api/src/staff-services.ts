@@ -37,8 +37,9 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
-  // OUTSIDE-1: the public site, on the visitor's login (site-main.ts).
-  site: ['SITE_VISITOR_DATABASE_URL'],
+  // OUTSIDE-1: the public site, on two logins of its own: the visitor's reads,
+  // the guest's keeps a basket (site-main.ts).
+  site: ['SITE_VISITOR_DATABASE_URL', 'SITE_GUEST_DATABASE_URL'],
 } as const);
 
 export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;

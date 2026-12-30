@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { canonicalAddress, clientAddressOf } from './client-address.js';
+import { pressedHere } from './same-origin.js';
 export interface StaffRealm {
   readonly tenantId: string;
   readonly environmentId: string;
@@ -145,13 +146,7 @@ export function attemptBucket(
 }
 
 export function sameOriginPost(req: IncomingMessage, origin: string) {
-  check(req.method === 'POST' && req.headers.host === new URL(origin).host);
-  const source = req.headers.origin,
-    site = req.headers['sec-fetch-site'];
-  check(
-    (source === origin || (!source && site === 'same-origin')) &&
-      (!site || site === 'same-origin'),
-  );
+  check(pressedHere(req, origin));
 }
 /**
  * The staff sign-in and account pages' one stylesheet, on the ERP host and the

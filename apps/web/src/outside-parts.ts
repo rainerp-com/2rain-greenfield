@@ -47,6 +47,9 @@ export type OutsideShown =
        * for one customer and none is chosen. */
       readonly records:
         readonly (readonly OutsideValue[])[] | 'unread' | 'whose';
+      /** Of each record what a press names that keeps it; null: nobody can press
+       * it here, for it is the preview. */
+      readonly keep?: readonly (string | null)[];
       readonly more: boolean;
       /** How people look further in them. */
       readonly seek?: OutsideSeek;
@@ -54,7 +57,31 @@ export type OutsideShown =
       readonly again?: true;
     }
   /** One record alone; what it is called is the heading of the page. */
-  | { readonly kind: 'record'; readonly values: readonly OutsideValue[] }
+  | {
+      readonly kind: 'record';
+      readonly values: readonly OutsideValue[];
+      readonly keep?: string | null;
+    }
+  /** What this browser kept. */
+  | {
+      readonly kind: 'basket';
+      readonly lines: readonly {
+        /** Null: it is not shown any more. */
+        readonly values: readonly OutsideValue[] | null;
+        readonly press: string;
+        readonly many: number;
+      }[];
+      /** Whether there is something to forget, and that it had to end. */
+      readonly guest: boolean;
+      readonly again: boolean;
+      readonly days: number;
+    }
+  /** Something pressed, sent once more as it was. */
+  | {
+      readonly kind: 'press';
+      readonly to: string;
+      readonly held: readonly (readonly [string, string])[];
+    }
   | {
       readonly kind: 'lines';
       readonly title: string;
@@ -142,6 +169,16 @@ export function outsideText(
   }
 }
 
+/** Where the basket stands and where its presses go: no page of a company has an
+ * address with a stroke in it. */
+export const BASKET = Object.freeze({
+  page: '/b/',
+  keep: '/b/keep',
+  forget: '/b/forget',
+});
+/** The most of one line. */
+export const MOST_KEPT = 999;
+
 const STYLES = `
 *{box-sizing:border-box}
 .outside{margin:0;font:16px/1.6 var(--f-ui);color:var(--ink);background:var(--paper)}
@@ -187,6 +224,16 @@ const STYLES = `
 .outside-ask input,.outside-ask select{font:inherit;font-size:16px;min-height:44px;max-width:100%;padding:0 12px;color:var(--ink);background:var(--sheet);border:1px solid var(--ink-2);border-radius:var(--r-lg)}
 .outside-ask button{font:inherit;font-weight:600;min-height:44px;padding:0 22px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);cursor:pointer}
 :root[data-corners="square"] .outside-ask button{border-radius:var(--r-lg)}
+.outside-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.outside-head a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+.outside-press{font:inherit;font-weight:600;min-height:44px;padding:0 22px;border:1px solid var(--ink-2);border-radius:999px;background:var(--sheet);color:var(--ink);cursor:pointer}
+.outside-press:disabled{cursor:default}
+:root[data-corners="square"] .outside-press{border-radius:var(--r-lg)}
+.outside-kept{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.outside-kept label{display:grid;gap:4px;font-size:14px;color:var(--ink-2)}
+.outside-kept input{font:inherit;font-size:16px;min-height:44px;width:88px;padding:0 12px;color:var(--ink);background:var(--sheet);border:1px solid var(--ink-2);border-radius:var(--r-lg)}
+.outside-record form{margin:20px 0 0}
+.outside-basket form+.outside-quiet{margin-top:20px}
 .outside-further{display:flex;flex-wrap:wrap;gap:8px 24px;margin:20px 0 0}
 .outside-further a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 @media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
@@ -258,6 +305,27 @@ const linked = (one: OutsideValue | undefined, empty: string) => {
 const picture = (src: string, name: string) =>
   `<img class="outside-picture" loading="lazy" alt="${h(name)}" src="${h(src)}">`;
 
+const hidden = (held: readonly (readonly [string, string])[]) =>
+  held
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
+    )
+    .join('');
+/** One button that sends what it holds; its own name for whoever hears it. */
+const press = (
+  to: string,
+  held: readonly (readonly [string, string])[],
+  text: string,
+  of?: string,
+) =>
+  `<form method="post" action="${h(to)}">${hidden(held)}<button class="outside-press"${of === undefined ? '' : ` aria-label="${h(`${text}: ${of}`)}"`}>${h(text)}</button></form>`;
+/** The button that keeps this record, or one that only shows where it stands. */
+const keeps = (what: string | null, name: string, say: OutsideWords) =>
+  what === null
+    ? `<button type="button" class="outside-press" disabled aria-label="${h(`${say.keep}: ${name}`)}">${h(say.keep)}</button>`
+    : press(BASKET.keep, [['what', what]], say.keep, name);
+
 /** The gap where a card has no picture. */
 const NO_PICTURE = '<span class="outside-picture"></span>';
 
@@ -308,6 +376,7 @@ const table = (
   title: string,
   rows: readonly (readonly OutsideValue[])[],
   say: OutsideWords,
+  keep?: readonly (string | null)[],
 ): string => {
   const { labels, order, placed } = columnsOf(rows);
   // Where the column with the link to the record is not there, for in no row it
@@ -319,7 +388,7 @@ const table = (
   );
   const links = rows.map((row) => row.find(({ href }) => href)?.href);
   if (!order.length || (first === undefined && links.some(Boolean)))
-    return cards(rows, say);
+    return cards(rows, say, keep);
   const linkedCell = (at: number, key: string): OutsideValue | undefined => {
     const cells = placed[at]!;
     const href = links[at];
@@ -338,19 +407,20 @@ const table = (
       : one.picture
         ? picture(one.picture, nameOf(row, say))
         : linked(one, one.leftOut ? say.nameless : say.empty);
-  return `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${labels.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
+  return `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${labels.map((label) => `<th scope="col">${h(label)}</th>`).join('')}${keep ? `<th scope="col">${h(say.basket)}</th>` : ''}</tr></thead><tbody>${rows
     .map(
       (row, at) =>
-        `<tr>${order.map((key) => `<td>${cell(row, linkedCell(at, key))}</td>`).join('')}</tr>`,
+        `<tr>${order.map((key) => `<td>${cell(row, linkedCell(at, key))}</td>`).join('')}${keep ? `<td>${keeps(keep[at]!, nameOf(row, say), say)}</td>` : ''}</tr>`,
     )
     .join('')}</tbody></table></div>`;
 };
 const cards = (
   rows: readonly (readonly OutsideValue[])[],
   say: OutsideWords,
+  keep?: readonly (string | null)[],
 ): string =>
   `<ul class="outside-cards">${rows
-    .map((row) => {
+    .map((row, at) => {
       // The first value is what the card is called; an empty one is left out,
       // for a card has room only for what there is. A picture stands above the
       // name, wherever it was chosen.
@@ -358,13 +428,13 @@ const cards = (
       return `<li>${pictures(row, say).join('')}<h3>${linked(name, say.nameless)}</h3>${facts(
         others.filter(({ text }) => text !== null),
         say,
-      )}</li>`;
+      )}${keep ? keeps(keep[at]!, nameOf(row, say), say) : ''}</li>`;
     })
     .join('')}</ul>`;
 
 /** One record alone, below its name. */
 function record(
-  { values }: Extract<OutsideShown, { kind: 'record' }>,
+  { values, keep }: Extract<OutsideShown, { kind: 'record' }>,
   say: OutsideWords,
 ): string {
   const name = outsideName(values);
@@ -376,8 +446,10 @@ function record(
     values.filter((one) => one.picture === undefined && one !== name),
     say,
   );
-  return seen.length || said
-    ? `<section class="outside-record" data-outside-part="record">${seen.join('')}${said}</section>`
+  const button =
+    keep === undefined ? '' : keeps(keep, nameOf(values, say), say);
+  return seen.length || said || button
+    ? `<section class="outside-record" data-outside-part="record">${seen.join('')}${said}${button}</section>`
     : '';
 }
 
@@ -397,6 +469,33 @@ function lines(
   return `<section class="outside-lines" data-outside-part="lines"><h2>${h(title)}</h2>${body}${part.more ? quiet(say.more) : ''}</section>`;
 }
 
+/** What this browser kept, each with its number and what takes it out. */
+function basket(
+  { lines, guest, again, days }: Extract<OutsideShown, { kind: 'basket' }>,
+  say: OutsideWords,
+): string {
+  const shown = lines.map(({ values, press: what, many }) => {
+    const name = values ? nameOf(values, say) : say.gone;
+    const [first, ...others] = values ?? [];
+    const number = values
+      ? `<form class="outside-kept" method="post" action="${BASKET.keep}">${hidden([['what', what]])}<label>${h(say.howMany)}<input type="number" name="many" min="1" max="${String(MOST_KEPT)}" required value="${String(many)}"></label><button class="outside-press" aria-label="${h(`${say.change}: ${name}`)}">${h(say.change)}</button></form>`
+      : '';
+    return `<li><h3>${values ? linked(first, say.nameless) : h(name)}</h3>${facts(
+      others.filter(({ text }) => text !== null),
+      say,
+    )}${number}${press(
+      BASKET.keep,
+      [
+        ['what', what],
+        ['many', '0'],
+      ],
+      say.takeOut,
+      name,
+    )}</li>`;
+  });
+  return `<section class="outside-basket" data-outside-part="basket">${again ? quiet(say.again) : lines.length ? '' : quiet(say.basketEmpty)}${lines.length ? `<ul class="outside-cards">${shown.join('')}</ul>` : ''}${quiet(say.keptFor.replace('{days}', String(days)))}${guest ? press(BASKET.forget, [], say.forget) : ''}</section>`;
+}
+
 /** What somebody asks for: words, and one of each choice. It is sent as the
  * address of a page, without script. */
 function ask(seek: OutsideSeek, title: string, say: OutsideWords): string {
@@ -411,7 +510,7 @@ function ask(seek: OutsideSeek, title: string, say: OutsideWords): string {
       : YES_NO.map((one) => [one, say[one]] as const);
     return `<label>${h(label)}<select name="${h(`by:${name}`)}">${option('', say.all, now === undefined)}${all.map(([value, text]) => option(value, text, value === now)).join('')}</select></label>`;
   });
-  return `<form class="outside-ask" method="get" action="${h(action)}" role="search" aria-label="${h(title)}">${kept.map(([name, value]) => `<input type="hidden" name="${h(name)}" value="${h(value)}">`).join('')}${search ? `<label>${h(say.find)}<input type="search" name="find" maxlength="${String(MOST_SEARCHED)}" value="${h(asked.search ?? '')}"></label>` : ''}${choices.join('')}<button>${h(say.show)}</button></form>`;
+  return `<form class="outside-ask" method="get" action="${h(action)}" role="search" aria-label="${h(title)}">${hidden(kept)}${search ? `<label>${h(say.find)}<input type="search" name="find" maxlength="${String(MOST_SEARCHED)}" value="${h(asked.search ?? '')}"></label>` : ''}${choices.join('')}<button>${h(say.show)}</button></form>`;
 }
 /** Where it goes on, and back to the beginning. */
 const further = ({ next, start }: OutsideSeek, say: OutsideWords): string =>
@@ -423,7 +522,7 @@ function records(
   part: Extract<OutsideShown, { kind: 'records' }>,
   say: OutsideWords,
 ): string {
-  const { records: rows, title, seek, again } = part;
+  const { records: rows, title, seek, again, keep } = part;
   const asked = Boolean(seek?.asked.search ?? seek?.asked.by);
   const body =
     typeof rows === 'string'
@@ -431,8 +530,8 @@ function records(
       : rows.length === 0
         ? quiet(asked ? say.nothingFound : say.nothing)
         : part.as === 'table'
-          ? table(title, rows, say)
-          : cards(rows, say);
+          ? table(title, rows, say, keep)
+          : cards(rows, say, keep);
   const listed = seek && typeof rows !== 'string' ? seek : undefined;
   return `<section class="outside-records" data-outside-part="records"${listed && !again ? ` id="list-${String(listed.list)}"` : ''}><h2>${h(title)}</h2>${listed && !again ? ask(listed, title, say) : ''}${listed?.changed ? quiet(say.changed) : ''}${body}${listed ? further(listed, say) : typeof rows !== 'string' && part.more ? quiet(say.more) : ''}</section>`;
 }
@@ -446,6 +545,8 @@ export interface OutsideDrawing {
   /** The one the company declared (“Look”), or null for the standard one. */
   readonly look?: CompanyLook | null;
   readonly language?: OutsideLanguage;
+  /** People may keep something on this site: where their basket is. */
+  readonly basket?: string;
 }
 
 /** One page, in the pieces a document is put together from. `sections` holds
@@ -456,6 +557,7 @@ export function drawOutsidePage({
   parts,
   look = null,
   language = 'en',
+  basket: basketAt,
 }: OutsideDrawing) {
   const say = OUTSIDE_WORDS[language];
   // One main heading: the first the company wrote, else the page's name.
@@ -477,6 +579,10 @@ export function drawOutsidePage({
         return record(part, say);
       case 'lines':
         return lines(part, say);
+      case 'basket':
+        return basket(part, say);
+      case 'press':
+        return press(part.to, part.held, say.tryAgain);
     }
   });
   return {
@@ -485,7 +591,7 @@ export function drawOutsidePage({
     header:
       company === null
         ? ''
-        : `<header class="outside-head">${h(company)}</header>`,
+        : `<header class="outside-head">${basketAt ? `<span>${h(company)}</span><a href="${h(basketAt)}">${h(say.basket)}</a>` : h(company)}</header>`,
     heading: main
       ? ''
       : `<section class="outside-words">${heading(h(title))}</section>`,

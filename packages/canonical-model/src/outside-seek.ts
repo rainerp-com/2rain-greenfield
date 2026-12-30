@@ -115,7 +115,7 @@ export function outsideSeekProblem(
   view: OutsideView,
   nameOf: (fieldId: string) => string,
 ): OutsideViewProblem | null {
-  const { order, narrowBy = [], search, audience } = view;
+  const { order, narrowBy = [], search, audience, basket } = view;
   const shown = shownOf(view);
   const said = `“${view.title}” under “Show outside”`;
   const asks = [
@@ -159,6 +159,11 @@ export function outsideSeekProblem(
     return {
       subject: view.entityId,
       rule: `${said} is for the customer it belongs to. Search and choices to narrow it are for what everyone sees; choose only the order there.`,
+    };
+  if (audience.kind !== 'everyone' && basket)
+    return {
+      subject: view.entityId,
+      rule: `${said} is for the customer it belongs to. A basket is for what everyone sees.`,
     };
   return null;
 }

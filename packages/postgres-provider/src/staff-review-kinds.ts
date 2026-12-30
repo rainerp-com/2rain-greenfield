@@ -456,6 +456,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
  * `outside_door`): without it no page of a company opens to anybody outside:
  *   outsideDoor    an owner may open pages for people outside with a passkey
+ * and beside it, asked at each question of a guest (migration `outside_guest`):
+ *   outsideBasket  people outside may keep records of those pages in a basket
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
@@ -484,6 +486,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'billArrivalAlone',
   'takeOffFiles',
   'outsideDoor',
+  'outsideBasket',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

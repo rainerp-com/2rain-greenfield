@@ -1,5 +1,6 @@
 import type { CompanyLook } from '../../../packages/canonical-model/src/company-look.js';
 import {
+  BASKET,
   drawOutsidePage,
   outsideName,
   outsideText,
@@ -17,6 +18,7 @@ import {
   OUTSIDE_LANGUAGES,
   OUTSIDE_WORDS,
   type OutsideLanguage,
+  type OutsideWordKey,
 } from '../../web/src/outside-words.js';
 
 /**
@@ -36,7 +38,26 @@ export type SiteAnswer =
       readonly name: string | null;
       readonly look: CompanyLook | null;
       readonly first: string;
+      /** The views whose records people may keep. */
+      readonly baskets?: readonly string[];
     };
+type OpenSite = Extract<SiteAnswer, { state: 'open' }>;
+/** What `platform.guest_kept` answers. */
+export type BasketAnswer =
+  | Exclude<SiteAnswer, OpenSite>
+  | (OpenSite & {
+      readonly guest: boolean;
+      readonly again: boolean;
+      readonly days: number;
+      readonly lines: readonly {
+        readonly view: string;
+        readonly record: string;
+        readonly many: number;
+        /** None: it is not shown any more. */
+        readonly fields?: readonly Said[];
+        readonly alone?: boolean;
+      }[];
+    });
 /** What `platform.outside_page` answers. */
 export interface PageAnswer {
   readonly door: string;
@@ -101,6 +122,8 @@ export interface SiteLinks {
   picture(view: string, record: string, field: string): string;
   /** Where the page after this record goes on. */
   next(view: string, record: string): string;
+  /** What a press names that keeps it. */
+  keep(view: string, record: string): string;
 }
 
 export const siteLanguage = (language: string): OutsideLanguage =>
@@ -163,13 +186,52 @@ function picturePlaces(
 
 export type SiteDrawing = Pick<
   OutsideDrawing,
-  'language' | 'look' | 'parts' | 'title'
+  'basket' | 'language' | 'look' | 'parts' | 'title'
 >;
+
+const basketOf = ({ baskets }: Pick<OpenSite, 'baskets'>) =>
+  baskets?.length ? { basket: BASKET.page } : {};
+
+/** What this browser kept, with what is shown of it now. */
+export function drawingOfBasket(
+  site: Extract<BasketAnswer, { state: 'open' }>,
+  links: SiteLinks,
+): SiteDrawing {
+  const language = siteLanguage(site.language);
+  return {
+    title: OUTSIDE_WORDS[language].basket,
+    look: site.look,
+    language,
+    basket: BASKET.page,
+    parts: [
+      {
+        kind: 'basket',
+        guest: site.guest,
+        again: site.again,
+        days: site.days,
+        lines: site.lines.map(({ view, record, many, fields, alone }) => ({
+          values: fields
+            ? valuesOf(
+                view,
+                { id: record, fields },
+                links,
+                language,
+                [],
+                alone ?? false,
+              )
+            : null,
+          press: links.keep(view, record),
+          many,
+        })),
+      },
+    ],
+  };
+}
 
 /** A page of the company at its address; `read`: what each of its views shows now, null where
  * it shows nothing any more. */
 export function drawingOfPage(
-  site: Extract<SiteAnswer, { state: 'open' }>,
+  site: OpenSite,
   page: PageAnswer,
   read: ReadonlyMap<string, RecordsAnswer | null>,
   links: SiteLinks,
@@ -197,6 +259,9 @@ export function drawingOfPage(
           valuesOf(view, one, links, language, pictures, alone),
         ) ?? 'unread',
       more: answer?.more ?? false,
+      ...(site.baskets?.includes(view) && {
+        keep: answer?.records.map(({ id }) => links.keep(view, id)) ?? [],
+      }),
       seek: outsideSeek(
         list + 1,
         part,
@@ -211,12 +276,18 @@ export function drawingOfPage(
       ...(views[list] !== part && { again: true as const }),
     };
   });
-  return { title: page.title, look: site.look, language, parts };
+  return {
+    title: page.title,
+    look: site.look,
+    language,
+    parts,
+    ...basketOf(site),
+  };
 }
 
 /** One record of a view, with its lines. */
 export function drawingOfRecord(
-  site: Pick<Extract<SiteAnswer, { state: 'open' }>, 'language' | 'look'>,
+  site: Pick<OpenSite, 'baskets' | 'language' | 'look'>,
   view: string,
   record: RecordAnswer,
   links: SiteLinks,
@@ -235,8 +306,15 @@ export function drawingOfRecord(
     title: outsideName(values)?.text ?? OUTSIDE_WORDS[language].nameless,
     look: site.look,
     language,
+    ...basketOf(site),
     parts: [
-      { kind: 'record', values },
+      {
+        kind: 'record',
+        values,
+        ...(site.baskets?.includes(view) && {
+          keep: links.keep(view, record.id),
+        }),
+      },
       ...(lines
         ? [
             {
@@ -264,9 +342,50 @@ export function sitePage(company: string | null, drawing: SiteDrawing): string {
 /** The pages that stand in memory and name no company, drawn as every other
  * one. One answers a wrong address, a record that is not shown, a closed site
  * and a host nobody has; another says that it comes back. */
-const fixed = (word: 'notHere' | 'shortly' | 'tooMany') =>
-  sitePage(null, { title: OUTSIDE_WORDS.en[word], language: 'en', parts: [] });
+const fixed = (
+  word: OutsideWordKey,
+  parts: SiteDrawing['parts'] = [],
+  second?: OutsideWordKey,
+) =>
+  sitePage(null, {
+    title: OUTSIDE_WORDS.en[word],
+    language: 'en',
+    parts: [
+      ...(second
+        ? [{ kind: 'words' as const, text: OUTSIDE_WORDS.en[second] }]
+        : []),
+      ...parts,
+    ],
+  });
 export const NOT_HERE = fixed('notHere');
 export const SHORTLY = fixed('shortly');
 /** To whoever asks too often. */
 export const TOO_MANY = fixed('tooMany');
+
+/** What a press meets that did nothing, or nobody knows what: the same press
+ * stands there again, with what was typed. */
+export interface PressedAgain {
+  readonly to: string;
+  readonly held: readonly (readonly [string, string])[];
+}
+const toBasket = {
+  kind: 'page' as const,
+  title: OUTSIDE_WORDS.en.basket,
+  href: BASKET.page,
+};
+export const notDonePage = (
+  again: PressedAgain,
+  why: 'notDone' | 'tooMany' = 'notDone',
+): string =>
+  fixed(
+    why,
+    [{ kind: 'press', ...again }],
+    why === 'notDone' ? undefined : 'notDone',
+  );
+export const UNSURE = fixed('unsure', [toBasket]);
+export const EMPTIED = fixed('emptied');
+/** It cannot be kept: it is not shown any more, or the basket is full. */
+export const NOT_KEPT = Object.freeze({
+  gone: fixed('gone', [toBasket]),
+  full: fixed('full', [toBasket]),
+});

@@ -10,9 +10,40 @@
 export const SITE_LIMITS = Object.freeze({
   /** `address`, `network`: in a minute. `open`: of one address at the same time,
    * waiting or being answered, so that nobody fills the queue for all. `atOnce`
-   * and `waiting`: of everybody. */
-  page: { address: 120, network: 600, open: 10, atOnce: 4, waiting: 50 },
-  picture: { address: 600, network: 3_000, open: 30, atOnce: 2, waiting: 50 },
+   * and `waiting`: of everybody. `guest`: of one guest, whom the database knows;
+   * they are not counted by the address, but all guests of one address may ask
+   * no more than `guests` together. What is asked of a basket counts for the
+   * guest and for the address. */
+  page: {
+    guest: 60,
+    guests: 600,
+    address: 120,
+    network: 600,
+    open: 10,
+    atOnce: 4,
+    waiting: 50,
+  },
+  picture: {
+    guest: 300,
+    guests: 3_000,
+    address: 600,
+    network: 3_000,
+    open: 30,
+    atOnce: 2,
+    waiting: 50,
+  },
+  basket: {
+    guest: 30,
+    address: 120,
+    network: 600,
+    open: 10,
+    atOnce: 2,
+    waiting: 50,
+  },
+  /** New guests in an hour, and of the whole site in a day. Once half of the day
+   * is used up, an address and a network have a tenth of their own number, so
+   * that a few cannot use up what is left for all. */
+  begun: { address: 20, network: 60, hourMs: 3_600_000, day: 2_000 },
   /** The time of the database for everybody together: so much for a rush, and
    * in one that lasts so much of every second comes back. While it is used up
    * there is one question of each kind at a time, so that staff keep the
@@ -27,7 +58,7 @@ export const SITE_LIMITS = Object.freeze({
    * held by `atOnce` alone, so that no flood fills the memory. */
   counted: 50_000,
 });
-export type SiteAsked = 'page' | 'picture';
+export type SiteAsked = 'page' | 'picture' | 'basket';
 type Numbers<T> = {
   readonly [K in keyof T]: T[K] extends number ? number : Numbers<T[K]>;
 };
@@ -58,14 +89,25 @@ export function sourcesOf(address: string): {
 }
 
 export interface SiteGate {
-  /** A place for one question, given back by what it answers; null: too many. */
-  enter(asked: SiteAsked, address: string): Promise<(() => void) | null>;
+  /** A place for one question, given back by what it answers; null: too many.
+   * `guest`: only of a key that the database knows, else whoever makes up keys
+   * would be somebody new each time. */
+  enter(
+    asked: SiteAsked,
+    address: string,
+    guest?: string | null,
+  ): Promise<(() => void) | null>;
+  /** One guest more of this address, or null: too many. What it answers takes
+   * that back, where none was made. */
+  begin(address: string): (() => void) | null;
 }
 /** One question that runs or waits. For whose address and network its time is
  * counted: the network of an IPv4 address is the address itself. */
 interface Question {
   readonly own: string;
   readonly network: string;
+  /** Whose it is among those of one address: the guest, or the address. */
+  readonly guest: string;
   /** Whether it got a place. */
   readonly answer: (came: boolean) => void;
 }
@@ -83,14 +125,20 @@ export function siteGate(
     running: new Set<Question>(),
     queue: [] as Question[],
   });
-  const halls = { page: hall(), picture: hall() };
+  const halls = { page: hall(), picture: hall(), basket: hall() };
+  /** Of an address or a network in this hour, and of all in this day. */
+  const begun = new Map<string, number>();
+  let today = 0;
   let left = limits.rushMs;
   let seen = now();
   /** How many of a kind may run now. Each that runs uses the time up, and what
    * lasts of it comes back. Asked before each change of what runs. */
   const roomFor = (asked: SiteAsked): number => {
     const at = now();
-    const running = halls.page.running.size + halls.picture.running.size;
+    const running = Object.values(halls).reduce(
+      (sum, one) => sum + one.running.size,
+      0,
+    );
     left += (at - seen) * (limits.lasting - running);
     left = Math.min(limits.rushMs, Math.max(0, left));
     seen = at;
@@ -118,18 +166,27 @@ export function siteGate(
    * another question running or waiting before this one comes after all that
    * have none; then whose network, and whose address, the database worked for
    * least in this minute; and then who came first. So nobody who asks all they
-   * may keeps the others from their page. */
+   * may keeps the others from their page. Guests of one address stand in turn
+   * among themselves alone, by the same: whoever makes many of them gets no more
+   * turns than one. */
   const inTurn = (asked: SiteAsked): Question[] => {
     const { running, queue } = halls[asked];
-    const met = new Set([...running].map(({ own }) => own));
+    const met = new Set(
+      [...running].flatMap(({ own, guest }) => [own, `${own} ${guest}`]),
+    );
     return queue
       .map((question, came) => {
-        const others = met.has(question.own);
-        met.add(question.own);
-        const [network, own] = [question.network, question.own].map(
-          (key) => counts.get(key)?.ms ?? 0,
+        const mine = `${question.own} ${question.guest}`;
+        const [others, others2] = [question.own, mine].map((key) =>
+          Number(met.has(key)),
         ) as [number, number];
-        return { question, by: [Number(others), network, own, came] };
+        met.add(question.own).add(mine);
+        const [network, own, guest] = [
+          question.network,
+          question.own,
+          question.guest,
+        ].map((key) => counts.get(key)?.ms ?? 0) as [number, number, number];
+        return { question, by: [others, network, own, others2, guest, came] };
       })
       .sort((a, b) => {
         const at = a.by.findIndex((one, n) => one !== b.by[n]);
@@ -166,16 +223,20 @@ export function siteGate(
   };
 
   return {
-    enter: async (asked, address) => {
+    enter: async (asked, address, known = null) => {
       const most = limits[asked];
       const sources = sourcesOf(address);
       const own = `${asked} ${sources.own}`;
       const network = sources.network ? `${asked} ${sources.network}` : own;
+      const guest = known === null ? own : `${asked} guest ${known}`;
       const held = open.get(own) ?? 0;
       if (
         held >= most.open ||
         !counted([
-          [own, most.address],
+          ...(guest === own ? [] : [[guest, most.guest] as const]),
+          guest !== own && 'guests' in most
+            ? [`${own} guests`, most.guests]
+            : [own, most.address],
           ...(network === own ? [] : [[network, most.network] as const]),
         ])
       )
@@ -190,7 +251,7 @@ export function siteGate(
       let question!: Question;
       let late: NodeJS.Timeout | undefined;
       const came = new Promise<boolean>((resolve) => {
-        question = { own, network, answer: resolve };
+        question = { own, network, guest, answer: resolve };
       });
       queue.push(question);
       fill(asked, roomFor(asked));
@@ -216,9 +277,36 @@ export function siteGate(
         leave();
         const room = roomFor(asked);
         running.delete(question);
-        for (const key of new Set([own, network])) count(key, 0, now() - from);
+        for (const key of new Set([own, network, guest]))
+          count(key, 0, now() - from);
         fill(asked, room);
       };
+    },
+    begin: (address) => {
+      const { hourMs, day, ...most } = limits.begun;
+      const { own, network } = sourcesOf(address);
+      const share = today * 2 >= day ? 0.1 : 1;
+      const all = [
+        [own, most.address * share] as const,
+        ...(network ? [[network, most.network * share] as const] : []),
+      ];
+      if (
+        today >= day ||
+        all.some(([key, number]) => (begun.get(key) ?? 0) >= number)
+      )
+        return null;
+      if (begun.size === 0) setTimeout(() => begun.clear(), hourMs).unref();
+      if (today === 0)
+        setTimeout(() => {
+          today = 0;
+        }, 24 * hourMs).unref();
+      const add = (by: number) => {
+        today = Math.max(0, today + by);
+        for (const [key] of all)
+          begun.set(key, Math.max(0, (begun.get(key) ?? 0) + by));
+      };
+      add(1);
+      return () => add(-1);
     },
   };
 }

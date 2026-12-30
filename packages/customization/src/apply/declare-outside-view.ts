@@ -59,7 +59,8 @@ export function applyOutsideView(
       patch.orderBy ||
       patch.orderDown ||
       patch.narrowBy?.length ||
-      patch.search
+      patch.search ||
+      patch.basket
     )
       return refuse(
         `Choose what “${before.title}” shows, or leave everything empty to take it off.`,
@@ -171,6 +172,7 @@ export function applyOutsideView(
     }),
     ...(patch.narrowBy?.length && { narrowBy: [...patch.narrowBy].sort() }),
     ...(patch.search && { search: true }),
+    ...(patch.basket && { basket: true }),
   };
   const said = (one: OutsideView) =>
     JSON.stringify([
@@ -186,6 +188,7 @@ export function applyOutsideView(
       one.order?.direction ?? null,
       [...(one.narrowBy ?? [])].sort(),
       one.search ?? false,
+      one.basket ?? false,
     ]);
   if (before && said(before) === said(next))
     return refuse(`“${title}” is exactly this already.`);
