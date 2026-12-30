@@ -76,6 +76,5 @@ Paint: 10 on the shelf in two lots of 5, 12 promised. Nothing held: 2 are missin
 ## Handover (paused on the owner's order, 30 December)
 - **Done and tested:** the seven pieces, DEMAND-1's last step, batch 290 at 9da94bb35d, main b4d5630f7b. Everything under "Checked in the lane".
 - **Tested on a rehearsal, not run again on this very head:** most database and unit files ran on a tree that lacked only batch 290's last commits (0410, which closes the wider formulas, and tests).
-- **Written and not tested:** nothing.
-- **Red:** nothing known, but for the files that want Docker, a user who is not root, or a quiet machine.
+- **Written and not tested:** nothing. **Red:** nothing known, but for the files that want Docker, a user who is not root, or a quiet machine.
 - **Next:** 1. push JOINED BATCH-291 (nothing is missing for it); one read of the join follows. 2. Merge the newer head of batch 290 (ae2ba1fa43, it has batch 289 in it) or main once they landed; 11 files conflict, `staff-review-kinds.ts`, `part-pairs.json` and the times of the unit files by hand, the rest is derived. 3. `node scripts/regen-shared.mjs --after-merge <that head>`: LOT must stay before STEPS. 4. Make again: shards, pairs, the database picture, golden pages, the pins of `company-rule`. 5. The points of the read, then BUILT BATCH-291.
