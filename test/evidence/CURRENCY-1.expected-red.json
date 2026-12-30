@@ -401,6 +401,244 @@
           "expected": "it was booked"
         }
       ]
+    },
+    {
+      "name": "currency-use-has-its-row",
+      "claim": "No payment is put on a paper in another currency without the row that says what both let go of.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "AND d.entry_id IS NOT NULL AND c.home_currency <> d.currency_code)",
+      "replacement": "AND d.entry_id IS NOT NULL AND false)",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "a use stands that says nothing"
+        }
+      ]
+    },
+    {
+      "name": "currency-difference-once",
+      "claim": "The gain or loss of a use is booked once, whoever names that use again.",
+      "file": "db/migrations/0417_currency_month_end.sql",
+      "original": "ELSE (s.grant_id, s.settled_xact) = (granted, pg_current_xact_id()) AND s.consequence_entry IS NULL END)",
+      "replacement": "ELSE s.grant_id = granted END)",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "a difference was booked twice"
+        }
+      ]
+    },
+    {
+      "name": "currency-credit-rate-not-borrowed",
+      "claim": "A credit has the rate of a paper only where its link or its use in the same press names that paper.",
+      "file": "db/migrations/0417_currency_month_end.sql",
+      "original": "  IF x.rate_from = 'credited' AND (NOT EXISTS",
+      "replacement": "  IF false AND (NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "a credit has a rate no use of it gave"
+        }
+      ]
+    },
+    {
+      "name": "currency-preview-asks-the-right",
+      "claim": "Who may not use a payment is not told what it would gain or lose.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "AND north_star_internal.ledger_may(company, op->>'permissionId', r.id)) THEN",
+      "replacement": "AND true) THEN",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "somebody without the right reads a gain"
+        }
+      ]
+    },
+    {
+      "name": "currency-open-papers-asks-the-right",
+      "claim": "The list of open amounts in other currencies is read by who may read the books.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;",
+      "replacement": "    IF only_asks THEN RETURN; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "without the right reads currency_source_papers"
+        }
+      ]
+    },
+    {
+      "name": "currency-taken-back-turned-round",
+      "claim": "A use taken back books the opposite of what it booked.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "CASE WHEN (m.net > 0) <> $3 THEN",
+      "replacement": "CASE WHEN (m.net > 0) THEN",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "paid whole at another rate: the difference is a loss, once",
+          "expected": "settlement.exchangeBack"
+        }
+      ]
+    },
+    {
+      "name": "currency-credit-takes-what-the-paper-carries",
+      "claim": "What is written off takes the home cents its paper still carries, not a rate of its own.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "      IF p.entry IS NOT NULL AND p.currency = currency_paper_worth.currency THEN",
+      "replacement": "      IF false THEN",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "a customer who pays more than was carried is a gain, and is told before the yes",
+          "expected": "44998"
+        }
+      ]
+    },
+    {
+      "name": "currency-bank-amount-is-asked",
+      "claim": "A payment through an account in the money of the books says what the bank shows, or is not posted.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "  IF typed IS NULL THEN RAISE EXCEPTION",
+      "replacement": "  IF false THEN RAISE EXCEPTION",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "a bill in dollars paid from the bank in the money of the books",
+          "expected": "cashMovedNeeded"
+        }
+      ]
+    },
+    {
+      "name": "currency-pair-of-a-payment",
+      "claim": "The two entries of a payment are taken back with that payment, never by themselves.",
+      "file": "db/migrations/0415_currency_accounts.sql",
+      "original": "  IF x.paper_id IS NOT NULL THEN RAISE EXCEPTION 'ledger.exchangeOfPaper",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.exchangeOfPaper",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "a bill in dollars paid from the bank in the money of the books",
+          "expected": "belongs to a payment"
+        }
+      ]
+    },
+    {
+      "name": "currency-use-after-close",
+      "claim": "The difference of a use is never written into a closed month.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "greatest(day, books.books_start, books.closed_through + 1)",
+      "replacement": "greatest(day, books.books_start)",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "used after its month was closed, the difference is of the first open day",
+          "expected": "settlement|closed"
+        }
+      ]
+    },
+    {
+      "name": "currency-card-home-money",
+      "claim": "The card takes no money where the books are not in its currency.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": "AND c.home_currency <> 'CAD') THEN",
+      "replacement": "AND false) THEN",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the card is refused where the books are in another currency than its own",
+          "expected": "a card pays into books|not-null"
+        }
+      ]
+    },
+    {
+      "name": "currency-bank-difference-names-its-entry",
+      "claim": "A difference the bank took back carries the home cents it was booked with.",
+      "file": "db/migrations/0414_home_currency.sql",
+      "original": "        || north_star_internal.currency_takes_back(s.company_id, s.currency_code, s.difference_entry), NULL); END IF;",
+      "replacement": ", NULL); END IF;",
+      "test": {
+        "files": ["test/postgres/currency-bank.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-bank.test.ts",
+          "name": "a difference in dollars goes back at the cents it was booked with",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-matched-half-stays",
+      "claim": "Changed money of which the bank has a half is not taken back.",
+      "file": "db/migrations/0415_currency_accounts.sql",
+      "original": "WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal', 'currency.exchangeVoid')",
+      "replacement": "WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal')",
+      "test": {
+        "files": ["test/postgres/currency-bank.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-bank.test.ts",
+          "name": "changed money is taken back only when no half of it is matched, and nets on both accounts",
+          "expected": "a matched half was taken back"
+        }
+      ]
+    },
+    {
+      "name": "currency-taken-back-nets",
+      "claim": "Changed money taken back is open on neither of its two accounts.",
+      "file": "db/migrations/0415_currency_accounts.sql",
+      "original": "AND half.undo_id IS NOT NULL",
+      "replacement": "AND half.undo_id IS NOT NULL AND false",
+      "test": {
+        "files": ["test/postgres/currency-bank.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-bank.test.ts",
+          "name": "changed money is taken back only when no half of it is matched, and nets on both accounts",
+          "expected": "a half of what was taken back stays open"
+        }
+      ]
     }
   ]
 }

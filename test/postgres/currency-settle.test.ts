@@ -835,6 +835,19 @@ test(
             /ledger\.unavailable/u,
             'somebody without the right reads a gain',
           );
+          for (const list of [
+            'currency_source_papers($1,$2,1,$3,false)',
+            "currency_source_month_ends($1,$2,1,$3,'2026-12-31')",
+          ])
+            await assert.rejects(
+              w.asOwner(`SELECT * FROM north_star_internal.${list}`, [
+                COMPANY,
+                w.releaseId,
+                randomUUID(),
+              ]),
+              /ledger\.unavailable/u,
+              `somebody without the right reads ${list}`,
+            );
         },
       );
 
@@ -988,6 +1001,26 @@ test(
         );
         assert.equal(rows[0]!.n, '0');
       });
+
+      await t.test(
+        'the card is refused where the books are in another currency than its own',
+        async () => {
+          const other = await f.company('PIER', 'Pier in dollars');
+          await w.asOwner(
+            "UPDATE platform.ledger_companies SET home_currency='USD' WHERE company_id=$1",
+            [other],
+          );
+          await assert.rejects(
+            w.asOwner(
+              `INSERT INTO platform.card_collections (tenant_id,environment_id,company_id)
+                 SELECT tenant_id,environment_id,company_id FROM platform.ledger_companies WHERE company_id=$1`,
+              [other],
+            ),
+            /card\.currencyUnsupported/u,
+            'a card pays into books that are not in its money',
+          );
+        },
+      );
     });
   },
 );
