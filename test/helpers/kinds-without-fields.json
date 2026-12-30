@@ -83,5 +83,6 @@
   "setTimeClockRules",
   "unNarrowPermission",
   "declareCostLines",
-  "declareEnginePart"
+  "declareEnginePart",
+  "declareReadySet"
 ]

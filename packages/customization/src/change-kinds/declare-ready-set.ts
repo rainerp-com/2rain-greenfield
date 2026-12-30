@@ -190,7 +190,7 @@ export const readySetKind = defineChangeKind({
       return [{ kind: said.kind, show: true, set }];
     },
     guidance:
-      'Use declareReadySet for a set of acts done together under one yes, which somebody fills in step by step ("a form that sets up a new shop", "ask all this at once"). It asks questions, keeps them half filled in, and does only listed acts, each with the right of whoever presses. offeredWhileNone is a record type: the set is offered on Today while the company has none of them. For one single act use a button (addPopupActionRevision). It gives nobody a right and does nothing by itself.',
+      'Use declareReadySet for one form that does several acts under one yes. Somebody fills it in step by step ("a form that sets up a new shop", "ask all this at once"). It asks questions, keeps them half filled in, and does only listed acts, each with the right of whoever presses. offeredWhileNone is a record type: the set is offered on Today while the company has none of them. For one single act use a button (addPopupActionRevision). It gives nobody a right and does nothing by itself.',
     examples: [
       {
         kind: 'declareReadySet',
