@@ -9,9 +9,7 @@
       "original": "                  if (mark !== job.follow.mark) throw new CameOutOtherwise();\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/books-in-papers.test.ts"
-        ]
+        "files": ["test/postgres/books-in-papers.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "        if (now.kind === 'refused' && now.reason === 'already' && !now.planned)\n          gone.add(recordId);\n",
       "replacement": "        void now;\n",
       "test": {
-        "files": [
-          "test/postgres/books-in-entries.test.ts"
-        ]
+        "files": ["test/postgres/books-in-entries.test.ts"]
       },
       "kills": [
         {
@@ -67,9 +63,7 @@
       "original": "CASE WHEN later IS NOT NULL AND tried.stays='closed' THEN",
       "replacement": "CASE WHEN later IS NOT NULL THEN",
       "test": {
-        "files": [
-          "test/postgres/books-in-back.test.ts"
-        ]
+        "files": ["test/postgres/books-in-back.test.ts"]
       },
       "kills": [
         {
@@ -96,9 +90,7 @@
       "original": "      if (together && !same) continue;\n",
       "replacement": "      if (group.rows.length > 0) continue;\n",
       "test": {
-        "files": [
-          "test/postgres/books-in-twice.test.ts"
-        ]
+        "files": ["test/postgres/books-in-twice.test.ts"]
       },
       "kills": [
         {
@@ -130,9 +122,7 @@
       "original": "          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];\n",
       "replacement": "          [];\n    void runs;\n",
       "test": {
-        "files": [
-          "test/postgres/books-in-chat.test.ts"
-        ]
+        "files": ["test/postgres/books-in-chat.test.ts"]
       },
       "kills": [
         {
@@ -164,9 +154,7 @@
       "original": "      if (!record?.archived) throw new ThereAlready('source', made, record);\n",
       "replacement": "      void record;\n",
       "test": {
-        "files": [
-          "test/postgres/books-in-told.test.ts"
-        ]
+        "files": ["test/postgres/books-in-told.test.ts"]
       },
       "kills": [
         {
@@ -198,9 +186,7 @@
       "original": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ))\n",
       "replacement": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ).then(() => true))\n",
       "test": {
-        "files": [
-          "test/postgres/books-in-told.test.ts"
-        ]
+        "files": ["test/postgres/books-in-told.test.ts"]
       },
       "kills": [
         {
@@ -217,9 +203,7 @@
       "original": "WHEN jsonb_path_exists(compared, '$[*] ? (@.listed != @.here)') THEN 'differs'\n    ",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/moving-over.test.ts"
-        ]
+        "files": ["test/postgres/moving-over.test.ts"]
       },
       "kills": [
         {
@@ -236,9 +220,7 @@
       "original": "    WHERE north_star_internal.ledger_opening_holder(company, a.account_id) IS NULL;\n  -- What papers",
       "replacement": "    WHERE true;\n  -- What papers",
       "test": {
-        "files": [
-          "test/postgres/moving-over.test.ts"
-        ]
+        "files": ["test/postgres/moving-over.test.ts"]
       },
       "kills": [
         {
@@ -255,9 +237,7 @@
       "original": "    AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_read', 'northstar.ledger:capability.journal')\n    AND EXISTS",
       "replacement": "    AND EXISTS",
       "test": {
-        "files": [
-          "test/postgres/moving-over-edges.test.ts"
-        ]
+        "files": ["test/postgres/moving-over-edges.test.ts"]
       },
       "kills": [
         {
@@ -274,9 +254,7 @@
       "original": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)\n",
       "replacement": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.account_code) = (t, e, g.code)\n",
       "test": {
-        "files": [
-          "test/postgres/moving-over-edges.test.ts"
-        ]
+        "files": ["test/postgres/moving-over-edges.test.ts"]
       },
       "kills": [
         {
@@ -293,9 +271,7 @@
       "original": "     OR coalesce(x.reason_code, '') LIKE 'opening.%'\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/moving-over-edges.test.ts"
-        ]
+        "files": ["test/postgres/moving-over-edges.test.ts"]
       },
       "kills": [
         {
@@ -309,12 +285,10 @@
       "name": "moving-over-matched-stays",
       "claim": "Balances that a bank statement was matched with stay until that match is undone.",
       "file": "db/migrations/0413_moving_over.sql",
-      "original": "        WHEN matched <> '[]' THEN 'matched' END)",
-      "replacement": "        END)",
+      "original": "        WHEN matched <> '[]' THEN 'matched' WHEN months",
+      "replacement": "        WHEN months",
       "test": {
-        "files": [
-          "test/postgres/moving-over-edges.test.ts"
-        ]
+        "files": ["test/postgres/moving-over-edges.test.ts"]
       },
       "kills": [
         {
@@ -331,15 +305,64 @@
       "original": "    if (held) return stays(held);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/moving-over.test.ts"
-        ]
+        "files": ["test/postgres/moving-over.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/moving-over.test.ts",
           "name": "papers under the balances do not go back",
           "expected": "Taken back: 0"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-has-its-opposite",
+      "claim": "A month of old books cannot stand without its exact opposite on the day before the books start: every day after would have it.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "  IF opposites <> 1 THEN RAISE EXCEPTION 'ledger.historyUnpaired'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "an entry of a month never stands alone",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-as-listed",
+      "claim": "A month stands only where all accounts then stand as the list says: one that failed keeps those after it out.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "      RAISE EXCEPTION 'ledger.openingRefused: stood'; END IF; END IF;\n",
+      "replacement": "      NULL; END IF; END IF;\n",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "a month that is refused keeps those after it out",
+          "expected": "Saved: 10"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-balances-under-months",
+      "claim": "Balances are not taken back from under the months that were held against them.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": " WHEN months <> '[]' THEN 'months' END)",
+      "replacement": " END)",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "once: the same list again, and the balances under it",
+          "expected": "Taken back: 1"
         }
       ]
     }

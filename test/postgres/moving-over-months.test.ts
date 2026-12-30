@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { BILL, INVOICE } from '../helpers/move-in-world.js';
 import {
   chooses,
@@ -87,9 +88,11 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
     await w.party('C-01', 'Aspen');
     await w.party('S-01', 'Cedar Supply');
     await w.books(COMPANY, START);
-    await w.asOwner(
-      'UPDATE platform.ledger_companies SET fiscal_year_start_month=$2 WHERE company_id=$1',
-      [COMPANY, Number(MONTHS[0]!.slice(5, 7))],
+    // The year of the calendar, as an owner sets it, is the twelve months.
+    await setClosedThroughAsOwner(
+      w.pool,
+      'UPDATE platform.business_calendar_versions SET fiscal_year_start_month=$1',
+      [Number(MONTHS[0]!.slice(5, 7))],
     );
     for (const [code, kind, label] of [
       ['1010', 'cash', 'Bank'],
@@ -124,6 +127,7 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
         [COMPANY],
       );
 
+    let balances = '';
     await t.test('first the balances', async () => {
       assert.match(
         (await w.start(OLD_BOOKS)).text,
@@ -151,6 +155,7 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
         asked,
         chooses(asked.html, { '2300': '2100' }),
       );
+      balances = page.jobId;
       assert.match((await w.begun(JOURNAL, page)).text, /Saved: 1\./u);
     });
     const since = await at(START);
@@ -221,6 +226,14 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
           /In already, not added again 11 records/u,
           again.text,
         );
+        // Nothing is taken from under them.
+        const held = await w.back(JOURNAL, balances);
+        assert.match(
+          held.text,
+          /Old books stand on these balances: .* Take the old books by month back first/u,
+          held.text,
+        );
+        assert.deepEqual(await at(C), since);
       },
     );
     await t.test('taken back, and what moved says the same', async () => {
@@ -244,11 +257,38 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
       );
       await agrees();
     });
+    await t.test(
+      'a month that is refused keeps those after it out',
+      async () => {
+        await w.back(OLD_BOOKS, list);
+        const page = await bring(STOOD_LIST, 'stood');
+        assert.match(page.text, /New 11 records/u, page.text);
+        const close = (day: string | null) =>
+          setClosedThroughAsOwner(
+            w.pool,
+            'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+            [COMPANY, day],
+          );
+        // The first month is closed between the look and the yes.
+        await close(endOf(MONTHS[0]!));
+        const done = await w.begun(OLD_BOOKS, page);
+        assert.match(done.text, /Saved: 0\. Not saved: 11\./u, done.text);
+        assert.match(done.text, /a month before it did not come in/u);
+        assert.deepEqual(await at(endOf(MONTHS[10]!)), {});
+        await close(null);
+        const again = await bring(STOOD_LIST, 'stood');
+        assert.match(
+          (await w.begun(OLD_BOOKS, again)).text,
+          /Saved: 11\. Not saved: 0\./u,
+        );
+        await agrees();
+      },
+    );
     await t.test('an entry of a month never stands alone', async () => {
-      const [{ month, day }] = (await w.asOwner<{ month: string; day: string }>(
-        "SELECT entry_id AS month,accounting_date::text AS day FROM platform.ledger_entries WHERE company_id=$1 AND reason_code='opening.history' ORDER BY entry_number LIMIT 1",
+      const [{ month }] = (await w.asOwner<{ month: string }>(
+        "SELECT entry_id AS month FROM platform.ledger_entries WHERE company_id=$1 AND reason_code='opening.history' ORDER BY entry_number LIMIT 1",
         [COMPANY],
-      )) as [{ month: string; day: string }];
+      )) as [{ month: string }];
 
       await assert.rejects(
         w.asOwner(

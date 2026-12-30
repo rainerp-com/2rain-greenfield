@@ -406,6 +406,12 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         north_star_internal.trusted_environment_id(), c, 'northstar.ledger:role.opening_balance')
       GROUP BY l.currency_code, y.minor_unit) h WHERE h.minor <> 0 $$;
 
+-- The first day of the year a day lies in, by the company's calendar, as every report has it.
+CREATE FUNCTION north_star_internal.ledger_year_of(c uuid, day date) RETURNS date
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.ledger_fiscal_start(day, k.fiscal_month) FROM north_star_internal.calendar_for_civil_day(
+    north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), c, day) k $$;
+
 -- What moving in rests on, before anybody asks: NULL without the right.
 -- With a currency, also where every account stood that day in it, which the last month of old books is held against.
 CREATE FUNCTION platform.ledger_moving_in(released uuid, operation text, company uuid, held_in text DEFAULT NULL) RETURNS jsonb
@@ -417,7 +423,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF books.books_start IS NULL THEN RETURN jsonb_build_object('booksStart', NULL); END IF;
   today := north_star_internal.ledger_business_day(company, statement_timestamp());
   RETURN jsonb_build_object('booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'day', to_char(books.books_start - 1, 'YYYY-MM-DD'),
-    'yearFrom', to_char(north_star_internal.ledger_fiscal_start(books.books_start - 1, books.fiscal_year_start_month), 'YYYY-MM-DD'),
+    'yearFrom', to_char(north_star_internal.ledger_year_of(company, books.books_start - 1), 'YYYY-MM-DD'),
     'months', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', x.currency_code, 'month', to_char(x.accounting_date, 'YYYY-MM'),
         'entryNumber', x.entry_number) ORDER BY x.currency_code, x.accounting_date), '[]') FROM platform.ledger_currencies y
       CROSS JOIN LATERAL north_star_internal.ledger_history_stands(company, y.currency_code) x),
@@ -482,7 +488,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   stands := north_star_internal.ledger_opening_stands(company, doc.currency);
   refusal := CASE WHEN books.cutover_sealed_at IS NOT NULL OR books.closed_through >= CASE WHEN old THEN dated ELSE day END THEN 'closed'
     WHEN day > north_star_internal.ledger_business_day(company, statement_timestamp()) THEN 'notOver'
-    WHEN old THEN CASE WHEN stands.entry_id IS NULL THEN 'noBalances' WHEN dated < north_star_internal.ledger_fiscal_start(day, books.fiscal_year_start_month) THEN 'otherYear'
+    WHEN old THEN CASE WHEN stands.entry_id IS NULL THEN 'noBalances' WHEN dated < north_star_internal.ledger_year_of(company, day) THEN 'otherYear'
       WHEN dated <> (date_trunc('month', dated) + interval '1 month - 1 day')::date THEN 'date'
       WHEN EXISTS (SELECT FROM north_star_internal.ledger_history_stands(company, doc.currency) h WHERE h.accounting_date = dated) THEN 'monthStands'
       WHEN sums.lines > 1500 THEN 'lineCount' WHEN doubts <> '[]' THEN 'lines' WHEN sums.debit <> sums.credit THEN 'unbalanced' END
@@ -705,6 +711,10 @@ DO $$ DECLARE one record; said text; BEGIN
       ('north_star_internal', 'ledger_cash_parts', 'WHEN n.money AND n.what = ''unmatched'' THEN ''owed''',
         'WHEN n.money AND n.reason LIKE ''opening.%'' THEN ''mixed''
       WHEN n.money AND n.what = ''unmatched'' THEN ''owed'''),
+      -- A bank statement of these books has nothing of old books: neither a month nor its opposite waits to be matched.
+      ('north_star_internal', 'bank_open_lines', 'AND x.accounting_date <= r.period_end
+', 'AND x.accounting_date <= r.period_end AND coalesce(x.reason_code, '''') NOT LIKE ''opening.history%''
+'),
       -- What customers owed in those months is there as a sum, without papers, so no papers are held against it.
       ('north_star_internal', 'ledger_cash_steps', 'd(at, day) ON x.accounting_date <= d.day', 'd(at, day) ON x.accounting_date <= d.day
         AND coalesce(x.reason_code, '''') NOT LIKE ''opening.history%''')) AS t(place, routine, was, becomes) LOOP
@@ -716,7 +726,7 @@ DO $$ DECLARE one record; said text; BEGIN
 REVOKE ALL ON FUNCTION north_star_internal.ledger_may_move_in(uuid,text,uuid), north_star_internal.ledger_opening_holder(uuid,uuid),
   north_star_internal.ledger_holds(uuid,uuid,text,date), north_star_internal.ledger_opening_stands(uuid,text),
   north_star_internal.ledger_history_stands(uuid,text), north_star_internal.ledger_stood(uuid,text,date), north_star_internal.ledger_stood_mark(uuid,text,date), north_star_internal.ledger_amount_text(bigint,smallint),
-  north_star_internal.ledger_opening_left(uuid),
+  north_star_internal.ledger_opening_left(uuid), north_star_internal.ledger_year_of(uuid,date),
   north_star_internal.ledger_opening_plan(uuid,text,uuid,uuid), north_star_internal.ledger_opening_back_plan(text,uuid,uuid),
   platform.ledger_moving_in(uuid,text,uuid,text), platform.ledger_opening_review(uuid,text,uuid,uuid,boolean),
   platform.ledger_apply_opening(uuid,uuid,bigint,text,uuid,text,text,jsonb), platform.ledger_account_rests(uuid,text[]) FROM PUBLIC;

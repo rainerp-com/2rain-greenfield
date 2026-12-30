@@ -430,6 +430,10 @@ async function readControl(
   if (!page.success) throw new TooMany();
   if (page.data.meta.company !== request.company)
     throw new Error('Ledger company mismatch');
+  // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
+  const { booksStart } = page.data.meta;
+  if (booksStart && day < dayBefore(booksStart))
+    return { kind: 'beforeBooks' } as const;
   return {
     kind: 'read',
     totals: page.data.rows
@@ -442,6 +446,10 @@ async function readControl(
   } as const;
 }
 
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 const late = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === '57014';
 /** An authority check that throws is a refusal, except when time ran out. */
