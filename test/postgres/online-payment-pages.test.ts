@@ -1,0 +1,383 @@
+// postgres-suite: postgres-869 (estimate 90 s)
+/**
+ * PAY-ONLINE-1 on real pages, for an invoice type a company made: it adds the list and two
+ * buttons in Customize, asks for a part of an invoice online, sees the link on the paper and
+ * what came, and ends a link. Whoever has not the right, and a company that added nothing,
+ * sees not a word of it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  payCameFigure,
+  payLinkFigure,
+} from '../../packages/canonical-model/src/online-payment-source.js';
+import {
+  PAY,
+  PAY_SOURCE,
+} from '../../packages/canonical-model/src/online-payment-types.js';
+import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { engineForm, engineHttp } from '../helpers/engine-press.js';
+import {
+  booksAuthored,
+  type Json,
+  NS,
+} from '../helpers/monthly-books-world.js';
+import {
+  harbour,
+  PAPER,
+  withOnlinePayments,
+} from '../helpers/online-payment-world.js';
+import {
+  NORTH_PAY,
+  SOUTH_MONEY,
+  StandInService,
+} from '../helpers/payment-stand-ins.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { MOORING } from '../helpers/write-off-designs.js';
+
+const LIST = `${NS}:surface.custom_payments_online_list`;
+const press = (
+  design: readonly Json[],
+  surface: string,
+  kind: string,
+  label: string,
+) => {
+  const option = allPopupOptions(booksAuthored(design) as never).find(
+    (one) => one.surface === surface && one.engine?.kind === kind,
+  );
+  assert.ok(option, `${kind} is not offered on ${surface}`);
+  return popupCommand([option], {
+    option: popupOptionId(option),
+    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    label,
+    yes: 'Yes, ask for it',
+  });
+};
+
+test('nothing of it is there for a design no paper of which can be paid so', () => {
+  const found = engineCatalogue(booksAuthored([]));
+  assert.deepEqual(found.problems, []);
+  assert.equal(found.sources.has(PAY_SOURCE), false);
+  const own = engineCatalogue(booksAuthored(harbour()));
+  assert.deepEqual(own.problems, []);
+  assert.equal(own.sources.has(PAY_SOURCE), true);
+  assert.deepEqual(
+    own.figuresOf
+      .get(PAPER)!
+      .map(({ figureId }) => figureId)
+      .filter((id) => id.startsWith('northstar.payonline')),
+    [payCameFigure(PAPER), payLinkFigure(PAPER)].sort(),
+  );
+});
+
+test(
+  'a company asks for payments online by its own buttons',
+  { timeout: 500_000 },
+  async (t) => {
+    const lists = [readyList(PAY_SOURCE)(booksAuthored(harbour()) as never)];
+    /** The two figures as columns of the list of its own invoices. */
+    const view = {
+      kind: 'saveListView',
+      surface: `${NS}:surface.${MOORING}_list`,
+      label: 'Paid online',
+      columns: [
+        `${NS}:list_column.${MOORING}_list_name`,
+        payLinkFigure(PAPER),
+        payCameFigure(PAPER),
+      ],
+      sort: [],
+      filters: [],
+    };
+    const placed = [...harbour(), ...lists] as Json[];
+    const ask = press(
+      placed,
+      `${NS}:surface.${MOORING}_detail`,
+      'payOnline',
+      'Pay online',
+    );
+    const end = press(placed, LIST, 'endPayLink', 'End the link');
+    await withOnlinePayments(
+      'online-payment-pages',
+      async (w) => {
+        const customer = await w.supplier('Ada Moss');
+        const cookie = { cookie: 'northstar-demo-actor=manager' };
+        const http = engineHttp(w.app.baseUrl, cookie);
+        const pathOf = (record: string) =>
+          w.recordUrl(MOORING, record).slice(w.app.baseUrl.length);
+        const listPath = async () => {
+          const scope = await w.app.runtime.entry.run(
+            { headers: cookie },
+            (view) =>
+              Promise.resolve(
+                readCompiledSurfaceDataBinding(
+                  view as never,
+                  readCompiledSurfaceManifest(view as never).surfaces.find(
+                    ({ surfaceId }) => surfaceId === LIST,
+                  )!,
+                ).query.legalEntityScope!.operand.parameterId,
+              ),
+          );
+          return `/?${new URLSearchParams({ surface: LIST, [scope]: COMPANY }).toString()}`;
+        };
+        const rows = () =>
+          w.app.runtime.entry.run({ headers: cookie }, (view) =>
+            readSourceView(
+              w.app.runtime.queryGateway,
+              view as never,
+              LIST,
+              'All',
+              COMPANY,
+            ),
+          );
+        const text = (html: string) =>
+          html.replaceAll(/<[^>]+>/gu, ' ').replaceAll(/\s+/gu, ' ');
+
+        const paper = await w.invoice(customer, '500');
+        await t.test(
+          'without the right there is no button, no form and no list',
+          async () => {
+            const page = await w.visit(w.recordUrl(MOORING, paper));
+            assert.equal(page.status, 200);
+            assert.doesNotMatch(page.text, /Pay online/u);
+            const form = await http.open(pathOf(paper), ask.actionId);
+            assert.doesNotMatch(form.html, /name="ask:amount"/u);
+            await assert.rejects(rows());
+          },
+        );
+
+        await w.mayConnect();
+        await w.mayAsk();
+        await w.named('manager', 'Robin Hale');
+        await t.test('no service takes the money yet: it says so', async () => {
+          const form = await http.open(pathOf(paper), ask.actionId);
+          assert.match(
+            text(form.html),
+            /No connection of this company takes payments in CAD/u,
+          );
+        });
+        const at = await w.connect(new StandInService(NORTH_PAY));
+
+        await t.test(
+          'a part is asked for, and the yes says all of it',
+          async () => {
+            const form = await http.open(pathOf(paper), ask.actionId);
+            assert.match(form.html, /value="500\.00"/u);
+            const wrong = await http.review(pathOf(paper), ask.actionId, {
+              amount: '500.01',
+              until: new Date(Date.now() + 5 * 86_400_000)
+                .toISOString()
+                .slice(0, 10),
+            });
+            assert.match(
+              text(wrong.html),
+              /At most 500\.00 CAD can be asked for now/u,
+            );
+            const until = new Date(Date.now() + 5 * 86_400_000)
+              .toISOString()
+              .slice(0, 10);
+            const review = await http.review(pathOf(paper), ask.actionId, {
+              amount: '200',
+              until,
+            });
+            assert.match(
+              text(review.html),
+              new RegExp(
+                `200\\.00 CAD of MI-\\d+ can be paid online until ${until}.*500\\.00 CAD is open\\. Whoever has the link can pay it`,
+                'u',
+              ),
+            );
+            const yes = engineForm(review.html, 'review');
+            const [first, second] = await Promise.all([
+              http.post(pathOf(paper), yes),
+              http.post(pathOf(paper), yes),
+            ]);
+            for (const one of [first, second])
+              assert.ok(
+                [200, 303, 409].includes(one.status),
+                String(one.status),
+              );
+            // The same yes twice, at once and later, asks once.
+            await http.post(pathOf(paper), yes);
+            assert.deepEqual(
+              await w.asOwner(
+                'SELECT amount::text, state, open_until::date::text AS day FROM platform.pay_links',
+              ),
+              [
+                {
+                  amount: '20000',
+                  state: 'waiting',
+                  day: new Date(Date.parse(until) + 86_400_000)
+                    .toISOString()
+                    .slice(0, 10),
+                },
+              ],
+            );
+          },
+        );
+
+        await t.test(
+          'the list shows the link, then what came on it',
+          async () => {
+            await w.work(at.there);
+            const [open] = (await rows()).rows;
+            assert.equal(open!.text[PAY.stands], 'Can be paid');
+            assert.equal(open!.recordId, paper);
+            assert.match(
+              String(open!.values[PAY.page]),
+              /^https:\/\/pay\.north-pay\.test\//u,
+            );
+            const page = [...at.there.pages.values()][0]!;
+            at.there.pay(page, { fee: 610n });
+            await w.tell(
+              at,
+              at.there.tell({
+                id: 'x',
+                page: page.id,
+                amount: page.amount,
+                currency: 'CAD',
+              }),
+            );
+            await w.work(at.there);
+            const [came, ...others] = (await rows()).rows;
+            assert.deepEqual(others, []);
+            assert.deepEqual(
+              [PAY.stands, PAY.why, PAY.amount, PAY.fee, PAY.page].map(
+                (one) => came!.text[one] ?? null,
+              ),
+              [
+                'Paid, waits to be booked',
+                null,
+                '200.00 CAD',
+                '6.10 CAD',
+                null,
+              ],
+            );
+            assert.equal(
+              came!.values[PAY.paid],
+              new Date().toISOString().slice(0, 10),
+            );
+            assert.equal(came!.values[PAY.waitsFor], 'Robin Hale');
+          },
+        );
+
+        await t.test(
+          'what only a message says is not said to be there',
+          async () => {
+            const south = await w.connect(new StandInService(SOUTH_MONEY));
+            const loose = south.there.payWithoutPage(4500n, 'CAD');
+            const seen = async () =>
+              (await rows()).rows
+                .filter(({ text: said }) => said[PAY.amount] === '45.00 CAD')
+                .map(({ text: said, recordId }) => [
+                  said[PAY.stands],
+                  said[PAY.why] ?? null,
+                  recordId ?? null,
+                ]);
+            await w.tell(south, south.there.tell(loose));
+            const heard = [
+              'The service has not confirmed this yet',
+              null,
+              null,
+            ];
+            assert.deepEqual(await seen(), [heard]);
+            // The service knows nothing of it: it stays unconfirmed.
+            south.there.payments.clear();
+            await w.work(south.there);
+            assert.deepEqual(await seen(), [heard]);
+            south.there.payments.set(loose.id, loose);
+            await w.wait(1);
+            await w.work(south.there);
+            assert.deepEqual(await seen(), [
+              [
+                'Paid, waits to be booked',
+                'Nobody here asked for it: say whose it is',
+                null,
+              ],
+            ]);
+          },
+        );
+
+        await t.test(
+          'beside the paper stands what came, for whoever reads it',
+          async () => {
+            const page = await w.visit(
+              w.listUrl(MOORING, {
+                view: `${NS}:list_view.custom_${MOORING}_list_paid_online`,
+              }),
+            );
+            assert.match(
+              page.text,
+              /200\.00 CAD came online on \d{4}-\d{2}-\d{2} and waits to be booked/u,
+            );
+            const again = await http.open(pathOf(paper), ask.actionId);
+            assert.match(
+              text(again.html),
+              /Came online, not booked yet 200\.00 CAD/u,
+            );
+            assert.match(again.html, /value="300\.00"/u);
+          },
+        );
+
+        await t.test('a link is ended on its row, once', async () => {
+          const other = await w.invoice(customer, '80');
+          const id = await w.open(at, other, 8000);
+          await w.work(at.there);
+          const path = await listPath();
+          const review = await http.open(path, end.actionId, id);
+          assert.match(text(review.html), /80\.00 CAD/u);
+          await http.post(path, engineForm(review.html, 'review'));
+          assert.equal((await w.link(id)).end_why, 'person');
+          const twice = await http.open(path, end.actionId, id);
+          assert.match(text(twice.html), /ended already/u);
+          await w.work(at.there);
+          assert.equal((await w.link(id)).state, 'closed');
+          const row = (await rows()).rows.find(({ rowId }) => rowId === id)!;
+          assert.deepEqual(
+            [row.text[PAY.stands], row.text[PAY.why]],
+            ['Closed, not paid', 'A person ended it'],
+          );
+          // A payment is no link.
+          const paid = (await rows()).rows.find(
+            ({ recordId }) => recordId === paper,
+          )!;
+          const none = await http.open(path, end.actionId, paid.rowId);
+          assert.doesNotMatch(none.html, /data-step-review/u);
+        });
+
+        await t.test(
+          'somebody kept from the paper is told of the money alone, or of nothing',
+          async () => {
+            const buyer = { cookie: 'northstar-demo-actor=buyer' };
+            const page = await fetch(w.recordUrl(MOORING, paper), {
+              headers: buyer,
+            });
+            assert.doesNotMatch(await page.text(), /Pay online/u);
+            await assert.rejects(
+              w.app.runtime.entry.run({ headers: buyer }, (view) =>
+                readSourceView(
+                  w.app.runtime.queryGateway,
+                  view as never,
+                  LIST,
+                  'All',
+                  COMPANY,
+                ),
+              ),
+            );
+          },
+        );
+      },
+      () => [...lists, ask, end, view] as unknown as Json[],
+    );
+  },
+);

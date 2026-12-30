@@ -6,6 +6,7 @@
  * its own.
  */
 import './due-again-read.js';
+import './online-payment-read.js';
 import './open-documents-read.js';
 import './paper-read.js';
 import './reminders-read.js';

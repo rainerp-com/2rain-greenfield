@@ -79,6 +79,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import type { PaymentServices } from '../../../packages/postgres-provider/src/payment-worker.js';
 import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
@@ -130,6 +131,8 @@ export interface ComposedApplicationServerOptions {
    * file reads a PDF or a picture with the same two.
    */
   readonly formFill?: FormFillServices;
+  /** PAY-ONLINE-1: made-up payment services of a test; none ships. */
+  readonly paymentServices?: PaymentServices;
 }
 
 export interface RunningComposedApplication {
@@ -595,6 +598,7 @@ export async function openComposedApplicationRuntime(
     | 'stagedScanner'
     | 'workflowScheduler'
     | 'formFill'
+    | 'paymentServices'
   >,
 ): Promise<ComposedApplicationRuntime> {
   let compiledApplication: unknown;
@@ -633,6 +637,9 @@ export async function openComposedApplicationRuntime(
     },
     databaseUrl: options.databaseUrl,
     ...(options.formFill && { paperServices: options.formFill }),
+    ...(options.paymentServices && {
+      paymentServices: options.paymentServices,
+    }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner

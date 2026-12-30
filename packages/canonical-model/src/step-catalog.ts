@@ -57,6 +57,7 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
+import { PAY_SOURCE, paidOnlineTypes } from './online-payment-types.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -114,6 +115,8 @@ export type StepEngineKind =
   | 'startFromLines'
   | 'matchLine'
   | 'undoMatch'
+  | 'payOnline'
+  | 'endPayLink'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -1506,6 +1509,72 @@ const MATCH_ENTRIES = {
     reads: ['the lines and entries of the match'],
     again: 'A match is undone once.',
     undo: 'Match the line again.',
+  }),
+} as const;
+
+const PAY_WHO_MAY =
+  'Who has the right to ask for a payment online in the company, and may open the paper.';
+const PAY_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'You do not have the right to ask for payments online here.',
+  changed: 'The paper changed since you looked. Look again. Nothing was asked.',
+  refused: 'This cannot be paid online now. Nothing was asked.',
+} as const;
+/** PAY-ONLINE-1: a customer pays a paper online, at whatever service is connected. */
+const PAY_ENTRIES = {
+  payOnline: engine('payOnline', ['record', 'figures'], {
+    onlyByYes: 'sends',
+    notAStep: 'a person reads how much is asked for, and until when',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Pay online',
+      does: 'It has the connected payment service open a page where the customer can pay this paper, whole or in part. The link stands on the paper then; whoever has it can pay. It moves no money and books nothing: what comes is booked by a person.',
+      asks: [
+        ask('amount', 'How much', 'amount', { ...NEEDED, starts: 'now' }),
+        ask('until', 'Open until', 'day', { ...NEEDED, starts: 'now' }),
+        ask('connection', 'Which account there', 'choice', { starts: 'now' }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: [
+        'the paper and what is left to pay of it',
+        'what was asked for online already, and what came',
+      ],
+      refusals: PAY_REFUSALS,
+      again: 'One form asks once.',
+      undo: { entry: 'endPayLink' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  endPayLink: engine('endPayLink', ['record', 'figures'], {
+    notAStep: 'a person ends what a person asked for',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'End the link',
+      does: 'It has the service close the page where the customer could pay. Until the service says that it is closed, the amount counts as asked for. If somebody paid meanwhile, that is a payment that came.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: ['the link and how it stands'],
+      refusals: PAY_REFUSALS,
+      again: 'A link is ended once.',
+      undo: 'Ask for the payment again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
   }),
 } as const;
 
@@ -3474,6 +3543,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
+  ...PAY_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {

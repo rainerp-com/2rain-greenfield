@@ -249,6 +249,10 @@ DECLARE r record; places smallint; BEGIN
     'currency', r.currency, 'places', places,
     'left', CASE WHEN places IS NOT NULL AND trunc(r.remains, places) = r.remains THEN (r.remains * 10::numeric ^ places)::bigint END); END $$;
 
+-- The same for a list, which reads and locks nothing.
+CREATE FUNCTION north_star_internal.pay_paper_now(shape jsonb, company uuid, record uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT north_star_internal.pay_paper(shape, company, record, false) $$;
+
 -- What is asked for already, or came and is not booked, of one paper. In minor units.
 CREATE FUNCTION north_star_internal.pay_taken_up(company uuid, entity text, record uuid) RETURNS TABLE (asked bigint, came bigint, came_at timestamptz)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -383,6 +387,104 @@ DECLARE k platform.pay_links; BEGIN
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, link);
   IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
   RETURN north_star_internal.pay_link_stop(link, 'person', north_star_internal.address_principal()); END $$;
+
+-- Whether a person still may ask here; whoever looks need not be that person.
+CREATE FUNCTION north_star_internal.pay_person_may(company uuid, person uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+      WHERE (m.tenant_id, m.environment_id, m.principal_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), person)
+        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)
+        AND (g.permission_id, g.resource_id) = ('northstar.runtime:permission.payment_ask', 'northstar.runtime:connector.payments'))
+$$;
+
+-- What a form with this key did already, for the person who sent it.
+CREATE FUNCTION platform.pay_link_did(company uuid, request_key uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id, k.client_key, k.asked_by)
+    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, request_key, north_star_internal.address_principal()))
+$$;
+-- One link, for whoever may ask on that paper; null for anybody else.
+CREATE FUNCTION platform.pay_link_told(company uuid, link uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE k platform.pay_links; BEGIN
+  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.company_id, x.link_id)
+    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, link);
+  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('paper', k.paper, 'amount', k.amount::text, 'currency', k.currency, 'state', k.state, 'ending', k.end_why IS NOT NULL,
+    'places', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = k.currency)); END $$;
+
+-- The company's own day of an instant, where there is one.
+CREATE FUNCTION north_star_internal.pay_day(company uuid, instant timestamptz) RETURNS date
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF instant IS NULL THEN RETURN NULL; END IF;
+  RETURN north_star_internal.ledger_business_day(company, instant); END $$;
+
+-- The list: every link nobody paid on yet, and every payment that was heard of. `why` says what
+-- a person has to look at; empty where it fits its paper. A person reads their papers alone:
+-- the reader joins each paper as its own list does.
+CREATE FUNCTION north_star_internal.pay_source_payments(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
+RETURNS TABLE (row_id text, link text, entity text, record uuid, paper text, amount numeric, fee numeric, currency text, stands text, why text,
+  asked_on date, open_until date, paid_on date, page text, waits_for text, service text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))
+     OR NOT north_star_internal.pay_may_ask(company, NULL) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN
+    row_id := 'may'; RETURN NEXT; RETURN; END IF;
+  RETURN QUERY
+    WITH shapes AS MATERIALIZED (SELECT x.entity_id, north_star_internal.pay_shape(released, x.entity_id) AS shape
+        FROM (SELECT DISTINCT k.entity_id FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)) x),
+      came AS (SELECT p.*, k.entity_id, k.record_id, k.paper AS called, k.party_id, k.amount AS wanted, k.currency AS wanted_in, k.asked_at, k.asked_by,
+          row_number() OVER (PARTITION BY p.link_id ORDER BY p.paid_at, p.payment_id) AS nth
+        FROM platform.pay_payments p LEFT JOIN platform.pay_links k ON k.link_id = p.link_id
+        WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND p.state <> 'none')
+    SELECT z.payment_id::text, z.link_id::text, z.entity_id, z.record_id, z.called, round(coalesce(z.amount, z.said_amount, z.wanted) / 10::numeric ^ u.minor_unit, u.minor_unit),
+        round(z.fee / 10::numeric ^ u.minor_unit, u.minor_unit), coalesce(z.currency, z.said_currency, z.wanted_in),
+        CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' ELSE 'waits' END,
+        CASE WHEN z.trial OR z.state = 'heard' THEN NULL WHEN z.differs IS NOT NULL THEN z.differs WHEN z.link_id IS NULL THEN 'unknown'
+          WHEN z.nth > 1 THEN 'twice' WHEN (z.amount, z.currency) IS DISTINCT FROM (z.wanted, z.wanted_in) THEN 'amount'
+          WHEN o.paper IS NULL OR NOT (o.paper->>'open')::boolean OR (o.paper->>'party')::uuid IS DISTINCT FROM z.party_id THEN 'notOpen'
+          WHEN coalesce((o.paper->>'left')::bigint, 0) < z.amount THEN 'less' END,
+        north_star_internal.pay_day(company, z.asked_at), NULL::date, north_star_internal.pay_day(company, z.paid_at), NULL::text,
+        (SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id, a.environment_id, a.principal_id)
+          = (t, e, CASE WHEN north_star_internal.pay_person_may(company, z.asked_by) THEN z.asked_by ELSE c.created_by END)), c.account_ref
+      FROM came z JOIN platform.connections c ON c.connection_id = z.connection_id LEFT JOIN shapes h ON h.entity_id = z.entity_id
+      LEFT JOIN platform.ledger_currencies u ON u.currency_code = coalesce(z.currency, z.said_currency, z.wanted_in)
+      LEFT JOIN LATERAL (SELECT north_star_internal.pay_paper_now(h.shape, company, z.record_id) AS paper WHERE z.link_id IS NOT NULL) o ON true
+    UNION ALL
+    SELECT k.link_id::text, k.link_id::text, k.entity_id, k.record_id, k.paper, round(k.amount / 10::numeric ^ u.minor_unit, u.minor_unit), NULL::numeric, k.currency,
+        CASE WHEN k.state = 'closed' THEN 'closed' WHEN c.status = 'revoked' THEN 'left' WHEN k.end_why IS NOT NULL THEN 'closing'
+          WHEN k.state = 'waiting' THEN 'preparing' ELSE 'open' END,
+        CASE WHEN k.trouble IS NOT NULL AND k.state <> 'closed' THEN k.trouble WHEN k.trouble = 'refused' THEN 'refused' ELSE k.end_why END,
+        north_star_internal.pay_day(company, k.asked_at), north_star_internal.pay_day(company, k.open_until), NULL::date,
+        CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref
+      FROM platform.pay_links k JOIN platform.connections c ON c.connection_id = k.connection_id
+      JOIN platform.ledger_currencies u ON u.currency_code = k.currency
+      WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)
+        AND NOT EXISTS (SELECT FROM platform.pay_payments p WHERE p.link_id = k.link_id AND p.state <> 'none'); END $$;
+
+-- Beside each paper of a type, for whoever reads that paper: where it can be paid now, and what
+-- came and waits to be booked.
+CREATE FUNCTION north_star_internal.pay_source_papers(company uuid, entity text)
+RETURNS TABLE (record uuid, page text, open_until date, came numeric, currency text, came_on date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT k.record_id, (array_agg(k.page ORDER BY k.asked_at DESC, k.link_id) FILTER (WHERE k.live))[1],
+      north_star_internal.pay_day($1, (array_agg(k.open_until ORDER BY k.asked_at DESC, k.link_id) FILTER (WHERE k.live))[1]),
+      round(sum(p.came) / 10::numeric ^ min(u.minor_unit), min(u.minor_unit)), min(k.currency), north_star_internal.pay_day($1, min(p.came_at))
+    FROM (SELECT x.*, x.state = 'open' AND x.end_why IS NULL AND c.status <> 'revoked' AS live FROM platform.pay_links x
+        JOIN platform.connections c ON c.connection_id = x.connection_id
+        WHERE (x.tenant_id, x.environment_id, x.company_id, x.entity_id)
+          = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2)) k
+    JOIN platform.ledger_currencies u ON u.currency_code = k.currency
+    LEFT JOIN LATERAL (SELECT sum(coalesce(y.amount, y.said_amount, k.amount)) AS came, min(coalesce(y.paid_at, y.heard_at)) AS came_at
+      FROM platform.pay_payments y WHERE y.link_id = k.link_id AND y.state <> 'none' AND y.trial IS NOT TRUE) p ON true
+    GROUP BY k.record_id
+$$;
 
 -- The last link is closed: the connection ends and its keys go, as whoever asked for it.
 CREATE FUNCTION north_star_internal.pay_connection_finish(c platform.connections) RETURNS boolean
@@ -664,7 +766,9 @@ DO $$ DECLARE f regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.pay_connection_add(uuid,text,integer,text,text[]), platform.pay_connection_end(uuid,uuid,bigint,boolean),
   platform.pay_link_review(uuid,text,uuid), platform.pay_link_open(uuid,text,uuid,bigint,uuid,bigint,timestamptz,uuid,uuid,uuid,bigint),
-  platform.pay_link_end(uuid,uuid) TO north_star_runtime;
+  platform.pay_link_end(uuid,uuid), platform.pay_link_did(uuid,uuid), platform.pay_link_told(uuid,uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.pay_source_payments(uuid,uuid,bigint,boolean),
+  north_star_internal.pay_source_papers(uuid,text) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.pay_listen_key(uuid), platform.pay_message_refused(uuid), platform.pay_message_put(uuid,text,text,text,jsonb)
   TO north_star_pay_listener;
 GRANT EXECUTE ON FUNCTION platform.pay_work_next(), platform.pay_work_told(uuid,jsonb) TO north_star_connector_worker;

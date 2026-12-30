@@ -1,6 +1,7 @@
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
+import type { PaymentServices } from './payment-worker.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -286,6 +287,8 @@ export type ComposedApplicationRuntimeOptions = (
   };
   /** BANK-LINES-1: see `composeServingGateways`. */
   readonly paperServices?: PaperServices;
+  /** PAY-ONLINE-1: see `composeServingGateways`. */
+  readonly paymentServices?: PaymentServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;

@@ -132,6 +132,27 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       ],
     );
   };
+  /** The people of this world sign in without an account; this one has a name. */
+  const named = async (actor: string, name: string) => {
+    const client = await w.pool.connect();
+    try {
+      await client.query("SET session_replication_role = 'replica'");
+      await client.query(
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,recovery_contact,display_name,user_handle,status) VALUES ($1,$2,$3,$4,$5,$6,'active')",
+        [
+          scope.tenantId,
+          scope.environmentId,
+          await principalOf(actor),
+          `${actor}@example.test`,
+          name,
+          randomBytes(32),
+        ],
+      );
+    } finally {
+      await client.query("SET session_replication_role = 'origin'");
+      client.release();
+    }
+  };
   const mayAsk = (actor = 'manager', company: string | null = null) =>
     may(
       'northstar.runtime:permission.payment_ask',
@@ -379,6 +400,7 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     g,
     asPerson,
     mayAsk,
+    named,
     mayConnect,
     connect,
     keyFor,
@@ -399,14 +421,22 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
   };
 }
 
+/** Its own invoices, and payments that wait to be brought to the bank, as money at a
+ * service does. */
+export const harbour = (): Json[] => {
+  const chain: Json[] = [mooringInvoice()];
+  chain.push(mooringPayment(chain, null));
+  return chain;
+};
+
 export async function withOnlinePayments(
   slug: string,
   run: (world: OnlinePaymentWorld) => Promise<void>,
+  /** What a company adds on top, of the design as it is then. */
+  more: (chain: readonly Json[]) => readonly Json[] = () => [],
 ): Promise<void> {
-  const chain: Json[] = [mooringInvoice()];
-  // Money that waits to be brought to the bank, as money at a service does.
-  chain.push(mooringPayment(chain, null));
-  await withMonthlyBooks(slug, chain, async (w) => {
+  const chain = harbour();
+  const work = async (w: MonthlyBooksWorld) => {
     const url = new URL(w.databaseUrl);
     const world = await worldOf(w, {
       host: url.hostname,
@@ -419,5 +449,8 @@ export async function withOnlinePayments(
     } finally {
       await world.close();
     }
+  };
+  await withMonthlyBooks(slug, [...chain, ...more(chain)], work, {
+    paymentServices: DECLARED,
   });
 }

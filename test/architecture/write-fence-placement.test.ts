@@ -173,7 +173,11 @@ test('asking for a payment online fences a receipt miss using the admitting requ
     /--[^\n]*/gu,
     '',
   );
-  const writer = body(sql, 'CREATE FUNCTION platform.pay_link_open(', 'END $$;');
+  const writer = body(
+    sql,
+    'CREATE FUNCTION platform.pay_link_open(',
+    'END $$;',
+  );
   inOrder(
     writer,
     [

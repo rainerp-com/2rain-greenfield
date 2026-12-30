@@ -8,9 +8,11 @@ Branch `packet/PAY-ONLINE-1` from packet/BANK-MATCH-1 at 1f70cd21c3. Critical: m
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The button block, lists over a source, the fields of a printed or emailed paper, the connection of 0150. Yes, on types it made itself. No page, no new kind of change, no name of a service, a card or a paper in program or page.
 
 ## Where this stands (30 December)
-**Built and green (1a, first half):** the contract with two made-up services; migration 0414: links, payments, the wall of M1, the listener's three functions, the worker's two, ending a connection; 0117 taken out whole, its page in the shell too.
-**Ran:** `online-payments` 17 cases, `connection-core`, `staff-decision-registry`, unit `payment-service` 13; both type checks; the touched architecture tests on Node 22.22.2. Red here and not from here: `repository-hygiene`, the one on a lock (this sandbox has no docker), as BANK-MATCH-1 says.
-**Next:** the act "Pay online" and "End the link", the connection's own acts, the list of payments, "Link to pay" as a value of the paper; then controls. **1b, 2 and 3 wait for BANK-MATCH-1's slice 2.**
+**Built and green (1a):** the contract with two made-up services; migration 0414: links, payments, the wall of M1, the listener's three functions, the worker's two, ending a connection; 0117 taken out whole, its page in the shell too. A company's own buttons "Pay online" and "End the link", the list "Payments online", and two values beside any paper that customers owe on: "Link to pay" and "Paid online, waits to be booked".
+**Ran:** `online-payments` 17 cases, `online-payment-pages` 9 (real pages, an invoice type the test made, placed in Customize), `connection-core`, `staff-decision-registry`, unit `payment-service` 13; both type checks; the unit and architecture tests that read the catalogues. Red here and not from here: `repository-hygiene`, the one on a lock (this sandbox has no docker), as BANK-MATCH-1 says.
+**Not built twice:** the form that connects an account asks for two keys. BANK-LINK-1 builds the ask `secret` now (its slice 2); mine takes it when it is accepted. Until then `pay_connection_add` and `pay_connection_end` stand with their tests and no button.
+**Not there yet:** "Link to pay" is a column of any list; a printed paper and an email cannot show a value of an engine today, whichever it is. That is a block to widen (`document-template-schema.ts`), for all engines' values, not for this one.
+**Next:** that block; the controls. **1b, 2 and 3 wait for BANK-MATCH-1's slice 2** (not accepted at e1febfe027).
 
 ## For the owner's list: nothing below is taken as given
 1. **One address open to the internet, new:** where a payment service tells us that something was paid. Signed messages only, always the same answer, shows nothing; a program of its own. *Closed: no program is started, there is no address.*
@@ -99,7 +101,8 @@ The deposit form leaves online payments out: "comes with a payout". Payments wit
 | Login | Functions | In plain words |
 |---|---|---|
 | `north_star_runtime` | `pay_connection_add`, `pay_connection_end` (right to configure connections, as 0150) | fill in a connection, a draft until the owner's signed yes; end it |
-| | `pay_link_review`, `pay_link_open`, `pay_link_end` (right `payment_ask`, the paper's own read, the company) | what can be asked, asking, ending |
+| | `pay_link_review`, `pay_link_open`, `pay_link_end`, `pay_link_told`, `pay_link_did` (right `payment_ask`, the paper's own read, the company) | what can be asked, asking, ending, how one stands, what a form did already |
+| `north_star_module_runtime` | `pay_source_payments` (right `payment_ask`), `pay_source_papers` | the list; and beside each paper its link and what came. The second asks no right itself: it gives the reading login every paper's link of that company, and the list keeps what this person may open |
 | `north_star_pay_listener` | `pay_listen_key`, `pay_message_put`, `pay_message_refused` | the key of one address; keep a message; count a false one |
 | `north_star_connector_worker` | `pay_work_next`, `pay_work_told` | one question to the service, one answer, under a ticket used once |
 

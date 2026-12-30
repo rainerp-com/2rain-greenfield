@@ -153,6 +153,8 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { matchEngines } from './match-steps.js';
+import { onlinePaymentEngines } from './online-payment-steps.js';
+import { PAYMENT_SERVICES, type PaymentServices } from './payment-worker.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -314,6 +316,8 @@ export function composeServingGateways(
     readonly sharedPressList?: SharedPressList;
     /** BANK-LINES-1: what reads and scans a paper given to a button. */
     readonly paperServices?: PaperServices;
+    /** PAY-ONLINE-1: the services payments are taken at; none ships. */
+    readonly paymentServices?: PaymentServices;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1338,6 +1342,12 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matchEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...onlinePaymentEngines({
+      pool: runtimePool,
+      queryGateway,
+      services: options.paymentServices ?? PAYMENT_SERVICES,
+      companyCivilDays,
+    }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,
