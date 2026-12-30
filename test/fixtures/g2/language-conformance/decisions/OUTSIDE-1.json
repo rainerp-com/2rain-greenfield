@@ -13,6 +13,8 @@
     "authoredLanguage:$.outsidePages[].schemaVersion",
     "authoredLanguage:$.outsideViews.$presence",
     "authoredLanguage:$.outsideViews[].audience.kind",
+    "authoredLanguage:$.outsideViews[].basket",
+    "authoredLanguage:$.outsideViews[].basket.$presence",
     "authoredLanguage:$.outsideViews[].narrowBy.$presence",
     "authoredLanguage:$.outsideViews[].only.$presence",
     "authoredLanguage:$.outsideViews[].only.kind",

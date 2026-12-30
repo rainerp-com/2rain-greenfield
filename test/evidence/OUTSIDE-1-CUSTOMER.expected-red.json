@@ -383,9 +383,9 @@
     {
       "name": "outside-customer-sessions-of-customers-end",
       "claim": "The job ends sessions of customers that stand open too long.",
-      "file": "db/migrations/0412_outside_customer.sql",
-      "original": "IN ('north_star_visitor', 'north_star_customer')",
-      "replacement": "IN ('north_star_visitor')",
+      "file": "db/migrations/0415_outside_guest.sql",
+      "original": "IN ('north_star_visitor', 'north_star_customer', 'north_star_guest')",
+      "replacement": "IN ('north_star_visitor', 'north_star_guest')",
       "test": {
         "files": ["test/postgres/outside-customer.test.ts"],
         "namePattern": "^(?:six connections, and the job ends those of customers that stand open too long)$"

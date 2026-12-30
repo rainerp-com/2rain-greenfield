@@ -292,6 +292,38 @@ test('only the look of the worker and its snapshot may delete a small copy of a 
   }
 });
 
+test('only what empties a basket, and its snapshot, may delete what a guest of a site kept', () => {
+  const body = [
+    'DELETE FROM platform.outside_begun b WHERE (b.tenant_id, b.environment_id, b.guest_id) = (g.tenant_id, g.environment_id, g.guest_id);',
+    'DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);',
+    "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT 5);",
+    'DELETE FROM platform.outside_begun;',
+    'DELETE FROM platform.outside_guests;',
+    'DELETE FROM platform.outside_guests o WHERE o.guest_id = ANY(due);',
+    'DELETE FROM platform.outside_doors;',
+  ].join('\n');
+  const approved = [
+    'db/migrations/0415_outside_guest.sql',
+    'db/schema.snapshot.json',
+  ];
+  const elsewhere = 'db/migrations/0206_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries([...approved, elsewhere].map((path) => [path, body])),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    const lines = (path: string) =>
+      deletes.filter((v) => v.file === path).map((v) => v.line);
+    for (const path of approved) assert.deepEqual(lines(path), [4, 5, 6, 7]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6, 7]);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
 test('inventory append ownership follows the consolidated domain module path', () => {
   const root = createArchitectureFixture({
     'package.json': packageManifest('fixture'),

@@ -239,7 +239,7 @@
     {
       "name": "outside-visitor-sessions-end",
       "claim": "A visitor’s session that stands in a transaction is ended.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0415_outside_guest.sql",
       "original": "       OR a.state LIKE 'idle in transaction%' AND a.state_change < clock_timestamp() - interval '10 seconds'\n",
       "replacement": "",
       "test": {

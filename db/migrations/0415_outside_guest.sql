@@ -239,8 +239,7 @@ DECLARE due uuid[]; gone integer; BEGIN
     ORDER BY o.last_visit LIMIT $1 FOR UPDATE SKIP LOCKED) x;
   DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);
   UPDATE platform.outside_guests o SET key_digest = NULL, emptied_at = clock_timestamp() WHERE o.guest_id = ANY(due);
-  DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id
-    FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);
+  DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN cardinality(due) + gone; END $$;
 
