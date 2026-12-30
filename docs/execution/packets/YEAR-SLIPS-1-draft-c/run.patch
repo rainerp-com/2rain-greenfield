@@ -1,0 +1,289 @@
+diff --git a/packages/canonical-model/src/source-report-read.ts b/packages/canonical-model/src/source-report-read.ts
+index c80a9c853f..08dee1b317 100644
+--- a/packages/canonical-model/src/source-report-read.ts
++++ b/packages/canonical-model/src/source-report-read.ts
+@@ -357,6 +357,18 @@ function composeGroups({
+       );
+     });
+   const every = readings.flatMap(({ sorted }) => sorted.groups);
++  // Each row looks up its own groups: a list of some thousand rows is read
++  // through once, not once for each of them.
++  const byKeys = readings.map(({ sorted }) => {
++    const own = new Map<string, SortedGroup[]>();
++    for (const one of sorted.groups) {
++      const id = keyOf(one.keys);
++      const known = own.get(id);
++      if (known) known.push(one);
++      else own.set(id, [one]);
++    }
++    return own;
++  });
+   for (const { keys } of every) if (asked(keys)) groups.set(keyOf(keys), keys);
+   const asks = rows.ask?.map((columnId): SourceAsk => {
+     const at = rows.columns.findIndex((c) => c.columnId === columnId);
+@@ -371,13 +383,19 @@ function composeGroups({
+       answers: [...answers].map(([value, label]) => ({ value, label })),
+     };
+   });
+-  const cells = (mine: (keys: readonly (string | null)[]) => boolean) =>
+-    readings.map(({ sorted }) =>
++  const cells = (
++    mine: (keys: readonly (string | null)[]) => boolean,
++    /** The keys of one row alone. */
++    id?: string,
++  ) =>
++    readings.map(({ sorted }, at) =>
+       figures.map(({ columnId: id, show }): SourceCell => {
+         if (hidden?.has(id)) return HIDDEN;
+         const sums = new Map<string | null, Exact>();
+         let unknown = 0;
+-        for (const one of sorted.groups) {
++        for (const one of id === undefined
++          ? sorted.groups
++          : (byKeys[at]!.get(id) ?? [])) {
+           if (one.figureId !== id || !asked(one.keys) || !mine(one.keys))
+             continue;
+           unknown += one.unknown;
+@@ -420,7 +438,7 @@ function composeGroups({
+         kind: 'group',
+         keys: names(keys),
+         ...(opens.some(Boolean) && { opens }),
+-        cells: cells((other) => keyOf(other) === id),
++        cells: cells(() => true, id),
+       },
+       ...depths.flatMap((upTo): SourceReportRow[] =>
+         // One row alone needs no sum.
+diff --git a/packages/postgres-provider/src/module-runtime-interpreter.ts b/packages/postgres-provider/src/module-runtime-interpreter.ts
+index 78e3f66ebd..ee80cc33db 100644
+--- a/packages/postgres-provider/src/module-runtime-interpreter.ts
++++ b/packages/postgres-provider/src/module-runtime-interpreter.ts
+@@ -1559,6 +1559,7 @@ export class PostgresModuleRuntimeInterpreter
+       input.parameters,
+     );
+     if (answer.kind !== 'source') return answer;
++    const { whole: _, ...told } = answer;
+     // The minute it was made is no part of what it says: a file asked for a
+     // little later holds the same.
+     const resultDigest = reportHash([
+@@ -1572,14 +1573,14 @@ export class PostgresModuleRuntimeInterpreter
+       report.revision.revisionId,
+       input.parameters,
+       {
+-        ...answer,
++        ...told,
+         made: null,
+-        ...(answer.workedOut && {
+-          workedOut: { ...answer.workedOut, asAt: null },
++        ...(told.workedOut && {
++          workedOut: { ...told.workedOut, asAt: null },
+         }),
+       },
+     ]);
+-    const page = { ...answer, resultDigest };
++    const page = { ...told, resultDigest };
+     if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
+       return { kind: 'narrow' };
+     if (!input.export) {
+@@ -1603,6 +1604,45 @@ export class PostgresModuleRuntimeInterpreter
+     });
+   }
+ 
++  /** YEAR-SLIPS-1: all rows of such a report at once, for its papers. A page
++   * shows some thousand; here the engine's own limit is the only one. */
++  async executeReportRows(request: GroupedExecution): Promise<ReportRows> {
++    const { view, input, remaining, queries, reads } = request;
++    if (!reads) return { kind: 'gone' };
++    // What a reader ticked for the screen is no part of the papers.
++    const parameters = Object.fromEntries(
++      Object.entries(input.parameters).filter(
++        ([name]) => !/^only\d$/u.test(name),
++      ),
++    );
++    const total = reads.choices.total ?? 'Total';
++    return runSourceReport(
++      this.#sourceRun(view, input.company, queries, remaining, {
++        ...this.#reportLimits,
++        groups: 100_000_000,
++      }),
++      { ...reads, choices: { ...reads.choices, total } },
++      parameters,
++    );
++  }
++  reportRowsWhole(
++    request: Pick<GroupedExecution, 'view' | 'queries' | 'remaining'> & {
++      readonly reads: SourceReport;
++      readonly company: string;
++    },
++  ): Promise<boolean> {
++    return sourceWhole(
++      this.#sourceRun(
++        request.view,
++        request.company,
++        request.queries,
++        request.remaining,
++        this.#reportLimits,
++      ),
++      request.reads,
++    );
++  }
++
+   /** Whether the engine shows this person anything here (menus, links). */
+   sourceReportReadable(
+     request: Pick<GroupedExecution, 'view' | 'queries'> & {
+diff --git a/packages/postgres-provider/src/serving-gateways.ts b/packages/postgres-provider/src/serving-gateways.ts
+index 0ac9abe790..01bbdd717b 100644
+--- a/packages/postgres-provider/src/serving-gateways.ts
++++ b/packages/postgres-provider/src/serving-gateways.ts
+@@ -1578,6 +1578,18 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
+     const gateway = await this.#gateway(args[0]);
+     return withoutReadSnapshot(() => gateway.invokeGrouped(...args));
+   }
++  override async invokeReportRows(
++    ...args: Parameters<SemanticQueryGateway['invokeReportRows']>
++  ): ReturnType<SemanticQueryGateway['invokeReportRows']> {
++    const gateway = await this.#gateway(args[0]);
++    return withoutReadSnapshot(() => gateway.invokeReportRows(...args));
++  }
++  override async mayReadReportRows(
++    ...args: Parameters<SemanticQueryGateway['mayReadReportRows']>
++  ): ReturnType<SemanticQueryGateway['mayReadReportRows']> {
++    const gateway = await this.#gateway(args[0]);
++    return withoutReadSnapshot(() => gateway.mayReadReportRows(...args));
++  }
+   override async invokeReportRecords(
+     ...args: Parameters<SemanticQueryGateway['invokeReportRecords']>
+   ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
+diff --git a/packages/postgres-provider/src/source-report-run.ts b/packages/postgres-provider/src/source-report-run.ts
+index ece0718765..f99d9ef87d 100644
+--- a/packages/postgres-provider/src/source-report-run.ts
++++ b/packages/postgres-provider/src/source-report-run.ts
+@@ -122,6 +122,17 @@ export async function sourceReadable(
+   return true;
+ }
+ 
++/** YEAR-SLIPS-1: whether a person may be told every figure and name of such a
++ * report. Asked again of whoever opens a paper that was made from it. */
++export async function sourceWhole(
++  run: SourceRun,
++  { source, choices }: SourceReport,
++): Promise<boolean> {
++  const { partly, kept } = await seen(run, source);
++  const used = usedSourceColumns(source, choices);
++  return !partly && ![...kept].some((id) => used.has(id));
++}
++
+ const figureIds = (choices: SourceReportChoices) =>
+   new Set(choices.figures.map((f) => f.columnId));
+ /** Columns a kept answer would tell by which rows stand, or where. */
+@@ -185,7 +196,12 @@ export async function runSourceReport(
+   report: SourceReport,
+   parameters: Readonly<Record<string, unknown>>,
+ ): Promise<
+-  Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' }
++  | (Omit<SourceReportPage, 'resultDigest'> & {
++      /** YEAR-SLIPS-1: this person was told all of it, with every name in it. */
++      readonly whole: boolean;
++    })
++  | None
++  | { readonly kind: 'days' }
+ > {
+   const { source, stood } = report;
+   const asked = sourceReportAsk(report, parameters);
+@@ -458,6 +474,7 @@ export async function runSourceReport(
+     made: answer.made,
+     chosen: asked.only.size > 0,
+     said: answer.said,
++    whole: !partly && !kept.size,
+     ...(answer.workedOut && { workedOut: answer.workedOut }),
+   };
+ }
+diff --git a/packages/runtime/src/semantic-query-gateway.ts b/packages/runtime/src/semantic-query-gateway.ts
+index 9a055bdb84..c9bc76ce19 100644
+--- a/packages/runtime/src/semantic-query-gateway.ts
++++ b/packages/runtime/src/semantic-query-gateway.ts
+@@ -709,6 +709,14 @@ export interface SemanticQueryExecutor {
+       readonly company: string;
+     },
+   ): Promise<boolean>;
++  /** YEAR-SLIPS-1: every row at once, and whether a person may be told all. */
++  executeReportRows?(request: GroupedExecution): Promise<ReportRows>;
++  reportRowsWhole?(
++    request: Pick<GroupedExecution, 'view' | 'queries' | 'remaining'> & {
++      readonly reads: SourceReport;
++      readonly company: string;
++    },
++  ): Promise<boolean>;
+   executeReportRecords?(
+     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
+   ): Promise<ReportRecordsResult>;
+@@ -1944,6 +1952,52 @@ export class SemanticQueryGateway {
+     );
+   }
+ 
++  /**
++   * YEAR-SLIPS-1: every row of a report over a source, in one reading, for its
++   * papers. Its own authorization stands before it, as before the page.
++   */
++  async invokeReportRows(
++    view: IssuedRequestRuntimeView,
++    req: Pick<ReportRequest, 'queryId' | 'company' | 'parameters'>,
++    remaining: () => number,
++  ): Promise<ReportRows> {
++    assertRequestRuntimeView(view);
++    return requestDeadline.run(remaining, async () => {
++      const run = await this.#reportRun(
++        view,
++        { ...req, pageSize: 1 },
++        remaining,
++      );
++      if ('kind' in run) return { kind: run.kind };
++      return (
++        (await this.executor?.executeReportRows?.(run)) ?? {
++          kind: 'unavailable',
++        }
++      );
++    });
++  }
++  /** Whether a person may be told every figure and name of what these choices
++   * read, today; null: what they read is not there any more. */
++  async mayReadReportRows(
++    view: IssuedRequestRuntimeView,
++    company: string,
++    choices: SourceReportChoices,
++    remaining: () => number,
++  ): Promise<boolean | null> {
++    assertRequestRuntimeView(view);
++    const sources = this.reportSources();
++    const reads = sources ? openedSourceReport(sources, choices) : null;
++    return reads === null
++      ? null
++      : ((await this.executor?.reportRowsWhole?.({
++          view,
++          reads,
++          company,
++          queries: this,
++          remaining,
++        })) ?? false);
++  }
++
+   async invokeGrouped(
+     view: IssuedRequestRuntimeView,
+     req: ReportRequest,
+diff --git a/packages/runtime/src/source-report.ts b/packages/runtime/src/source-report.ts
+index 96f29c749d..8349bd7f20 100644
+--- a/packages/runtime/src/source-report.ts
++++ b/packages/runtime/src/source-report.ts
+@@ -43,6 +43,13 @@ export interface SourceReportPage {
+   readonly workedOut?: WorkedOutMark;
+   readonly resultDigest: string;
+ }
++/** YEAR-SLIPS-1: every row of a report at once, or why there is none. */
++export type ReportRows =
++  | (Omit<SourceReportPage, 'resultDigest'> & { readonly whole: boolean })
++  | {
++      readonly kind: 'narrow' | 'hidden' | 'days' | 'gone' | 'unavailable';
++    }
++  | { readonly kind: 'refused'; readonly why: string };
+ /** The choices of a report over a source, or null for every other report. */
+ export const sourceChoicesOf = (
+   report: RegisteredReport,
