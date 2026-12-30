@@ -10,14 +10,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { ROW_MAKES } from '../../packages/canonical-model/src/row-make-source.js';
-import { BANK_LINES } from '../../packages/canonical-model/src/standing-open-sources.js';
-import {
-  readCompiledSurfaceDataBinding,
-  readCompiledSurfaceManifest,
-} from '../../apps/web/src/surface-contract.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
-import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   firstOf,
@@ -25,6 +19,7 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { rowMakePages, second } from '../helpers/row-make-pages.js';
 import {
   BY_HAND,
   CHECK,
@@ -38,10 +33,7 @@ import {
   RENT,
   rowRuleChain,
 } from '../helpers/row-rule-designs.js';
-import { readSourceView } from '../helpers/source-lists.js';
 
-/** The second of a month, so many months from this one. */
-const second = (months: number) => firstOf(months).replace(/01$/u, '02');
 const LOG_PAGE = `${NS}:surface.${LOG}_detail`;
 
 test(
@@ -59,133 +51,23 @@ test(
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
         const other = await f.company('ROWS2', 'Second company');
-        const line = async (
-          day: string,
-          amount: number,
-          words: string,
-          company: string = COMPANY,
-        ) => {
-          const [coming] = await w.asOwner<{ id: string }>(
-            `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
-               first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-             SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file',$3,repeat(replace(gen_random_uuid()::text,'-',''),2),$4,$4,false,
-                 1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$5 RETURNING import_id AS id`,
-            [
-              company,
-              w.accounts.get(`${company} 1010`),
-              `${randomUUID()}.csv`,
-              day,
-              w.releaseId,
-            ],
-          );
-          const [made] = await w.asOwner<{ id: string }>(
-            `INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-             SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$2,$3,$4
-               FROM platform.bank_imports i WHERE i.import_id=$1 RETURNING line_id AS id`,
-            [coming!.id, day, amount, words],
-          );
-          return made!.id;
-        };
-        const pathOf = async (surface: string, more = {}, company = COMPANY) =>
-          `/?${new URLSearchParams({
-            surface,
-            [await w.app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) =>
-                Promise.resolve(
-                  readCompiledSurfaceDataBinding(
-                    view as never,
-                    readCompiledSurfaceManifest(view as never).surfaces.find(
-                      ({ surfaceId }) => surfaceId === surface,
-                    )!,
-                  ).query.legalEntityScope!.operand.parameterId,
-                ),
-            )]: company,
-            ...more,
-          }).toString()}`;
-        const lines = await pathOf(LINES);
-        const made = await pathOf(MADE);
-        const http = (actor = 'manager') =>
-          engineHttp(w.app.baseUrl, {
-            cookie: `northstar-demo-actor=${actor}`,
-          });
-        const text = (html: string) =>
-          (/<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html)
-            .replaceAll(/<[^>]*>/gu, ' ')
-            .replaceAll('&quot;', '"')
-            .replaceAll(/\s+/gu, ' ');
-        const ruleId = (name: string) => `${NS}:rowrule.custom_${name}`;
-        const review = async (
-          row: string,
-          typed: Readonly<Record<string, string>>,
-          at = lines,
-          actor = 'manager',
-        ) => {
-          const answer = await http(actor).review(
-            at,
-            book.actionId,
-            typed,
-            row,
-          );
-          return { ...answer, text: text(answer.html) };
-        };
-        const yes = async (at: string, html: string, stepKey?: string) =>
-          text(
-            (
-              await http().post(at, {
-                ...engineForm(html, 'review'),
-                ...(stepKey && { stepKey }),
-              })
-            ).html,
-          );
-        const bookAs = async (
-          row: string,
-          rule: string,
-          day: string,
-          more = {},
-        ) => {
-          const seen = await review(row, { rule: ruleId(rule), day, ...more });
-          assert.equal(seen.status, 200, seen.text.slice(-1500));
-          assert.match(seen.html, /data-step-review/u, seen.text.slice(-1500));
-          return { seen, said: await yes(lines, seen.html) };
-        };
-        const read = (surface: string, company: string = COMPANY) =>
-          w.app.runtime.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=manager' } },
-            (view) =>
-              readSourceView(
-                w.app.runtime.queryGateway,
-                view as never,
-                surface,
-                'All',
-                company,
-              ),
-          );
-        const matched = async (row: string) =>
-          (await read(LINES)).rows.find(({ rowId }) => rowId === row)!.text[
-            BANK_LINES.matched
-          ];
-        /** Every entry since the last look, with its accounts and cents. */
-        let seenEntries = 0;
-        const entries = async () => {
-          const all = await w.asOwner<{ said: string }>(
-            `SELECT x.accounting_date || ' ' || x.entry_kind || ' ' || string_agg(a.account_code || l.side || l.amount, ' ' ORDER BY l.line_number) AS said
-               FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
-               JOIN platform.ledger_accounts a USING (tenant_id, environment_id, account_id)
-              GROUP BY x.entry_id, x.accounting_date, x.entry_kind, x.recorded_at ORDER BY x.recorded_at, x.entry_id`,
-          );
-          const fresh = all.slice(seenEntries).map(({ said }) => said);
-          seenEntries = all.length;
-          return fresh;
-        };
-        const undoOf = async (row: { readonly rowId: string }) => {
-          const asked = await http().review(made, undo.actionId, {}, row.rowId);
-          return { ...asked, text: text(asked.html) };
-        };
-        const newest = async () =>
-          (await read(MADE)).rows.filter(
-            ({ text: one }) => one[ROW_MAKES.stands] === 'Stands',
-          );
+        const {
+          line,
+          pathOf,
+          lines,
+          made,
+          http,
+          text,
+          ruleId,
+          review,
+          yes,
+          bookAs,
+          read,
+          matched,
+          entries,
+          undoOf,
+          newest,
+        } = await rowMakePages(w, { book, undo });
         const [march, april, may] = [second(-3), second(-2), second(-1)];
 
         let rent = '';

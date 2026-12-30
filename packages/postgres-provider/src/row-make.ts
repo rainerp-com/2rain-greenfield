@@ -67,6 +67,7 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { readsBalance, waitsOf, type RowWait } from './row-rule-waits.js';
 import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
 import type {
   FormReceipts,
@@ -104,6 +105,13 @@ export interface RowPlan {
     readonly fields: Readonly<Record<string, string>>;
   }[];
   readonly acts: readonly RowAct[];
+  /** What a part was worked out from, as it stood at the end of that day. */
+  readonly figures: readonly {
+    readonly part: number;
+    readonly of: string;
+    readonly day: string | null;
+    readonly cents: bigint;
+  }[];
 }
 
 const refused = (reason: string, sentence?: string): StepRefused => ({
@@ -310,15 +318,12 @@ export function rowMakeEngines(options: {
     view: RequestRuntimeView,
     company: string,
     { of }: Extract<RowTake, { kind: 'rate' }>,
-    day: string | null,
+    /** The end of this day. */
+    before: string | null,
     currency: string,
+    /** What is owed goes down with money out, and what is owed to us with money in. */
+    out: boolean,
   ): Promise<bigint> => {
-    const before =
-      day === null
-        ? undefined
-        : new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
-            .toISOString()
-            .slice(0, 10);
     const source = sourceOf(view, of.sourceId);
     const column = source?.columns.find((one) => one.columnId === of.columnId);
     const found =
@@ -327,7 +332,7 @@ export function rowMakeEngines(options: {
         sourceId: of.sourceId,
         company,
         most: source.limits.rows,
-        ...(before && { day: before }),
+        ...(before !== null && { day: before }),
       }));
     if (!found || column?.value.kind !== 'money')
       throw new RowRefusal(
@@ -349,7 +354,10 @@ export function rowMakeEngines(options: {
       rows[0]?.values[of.columnId] ?? '0',
       placesOf(currency)!,
     );
-    return cents === null ? 0n : sizeOf(cents);
+    // Debit less credit: what is owed stands below nothing. On the other side
+    // there is nothing to work a part out from.
+    const owed = out ? -(cents ?? 0n) : (cents ?? 0n);
+    return owed > 0n ? owed : 0n;
   };
 
   /** Every value of what this rule makes of this row, or why it cannot. */
@@ -421,6 +429,7 @@ export function rowMakeEngines(options: {
         `A step of “${rule.label}” is not there any more, or cannot be taken back. Change the rule in Customize. Nothing was done.`,
       );
     const lines: { cents: bigint; fields: Record<string, string> }[] = [];
+    const figures: RowPlan['figures'][number][] = [];
     const wanted = make.lines;
     if (wanted) {
       if (row.cents === null || row.cents === 0n || places === null)
@@ -430,19 +439,28 @@ export function rowMakeEngines(options: {
         );
       const chosen = parts ?? wanted.parts;
       const takes: HowMuch[] = [];
-      for (const { take } of chosen)
-        takes.push(
-          take.kind === 'amount'
-            ? { kind: 'amount', cents: centsOf(take.amount, places) ?? 0n }
-            : take.kind === 'rate'
-              ? {
-                  kind: 'rate',
-                  percent: take.percent,
-                  over: take.over,
-                  of: await figureOf(view, company, take, day, row.currency!),
-                }
+      for (const [at, { take }] of chosen.entries()) {
+        if (take.kind !== 'rate') {
+          takes.push(
+            take.kind === 'amount'
+              ? { kind: 'amount', cents: centsOf(take.amount, places) ?? 0n }
               : take,
+          );
+          continue;
+        }
+        const { percent, over, of } = take;
+        const before = day === null ? null : dayBefore(day);
+        const cents = await figureOf(
+          view,
+          company,
+          take,
+          before,
+          row.currency!,
+          row.cents < 0n,
         );
+        figures.push({ part: at, of: of.where.value, day: before, cents });
+        takes.push({ kind: 'rate', percent, over, of: cents });
+      }
       const split = splitParts(row.cents, takes);
       if ('problem' in split)
         throw new RowRefusal(
@@ -471,8 +489,34 @@ export function rowMakeEngines(options: {
       fields: valuesFrom(make.fields),
       lines,
       acts: acts as readonly RowAct[],
+      figures,
     };
   };
+  /** What a person has to know of the other rows this rule fits. */
+  const besideOf = (
+    view: RequestRuntimeView,
+    company: string,
+    row: RowRead,
+    rule: RowRule,
+  ) =>
+    waitsOf(rowsOf, view, company, row.source, rule, row, (rowId, values) => {
+      const one = readRow(row.source, rowId, values);
+      return missesOf(rule, one).length
+        ? null
+        : {
+            key: one.key,
+            day: one.day,
+            done: one.done,
+            shown: [
+              one.day,
+              one.cents === null
+                ? null
+                : `${shownCents(one.cents, placesOf(one.currency)!)} ${one.currency!}`,
+            ]
+              .filter(Boolean)
+              .join(', '),
+          };
+    });
 
   /** One operation under a request of its own; what it refuses ends all. */
   const stepOf =
@@ -543,8 +587,11 @@ export function rowMakeEngines(options: {
     plan: RowPlan,
     key: string,
     proof: Readonly<Record<string, unknown>>,
-    how: 'try' | 'yes',
+    /** With a yes: whether all of it is still what was read, asked again when
+     * nobody else can book these rows any more. Without: it is only tried. */
+    stillSo: (() => Promise<boolean>) | null,
   ): Promise<{ readonly books: boolean }> => {
+    const how = stillSo ? 'yes' : 'try';
     const context = trustedContextForRequestRuntimeView(view);
     const catalog = catalogOf(view);
     const host = hostOf(row.thing);
@@ -580,14 +627,17 @@ export function rowMakeEngines(options: {
       how === 'try' ? randomUUID() : key,
       async () => {
         await locked(view, [
-          ...(rule.once
+          // Two rows of one rule wait for each other, also on two accounts.
+          ...(rule.once || readsBalance(rule)
             ? [
                 `row.rule:${view.tenantId}:${view.environmentId}:${company}:${rule.ruleId}`,
               ]
             : []),
           keyOfRow(view, company, row.thing, row.key),
         ]);
-        await host?.hold(view, company, row.key);
+        const posts = plan.acts.some((one) => one.posts);
+        await host?.hold(view, company, row.key, posts);
+        if (stillSo && !(await stillSo())) throw new RowRefusal('changed');
         const create = createOf(asJson(view), entityId)!;
         let revision = await step('row record', create, () =>
           inputFor(create, made.recordId, plan.fields),
@@ -651,7 +701,8 @@ export function rowMakeEngines(options: {
               };
             },
           );
-        if (host)
+        // What posts nothing leaves the row to who books it.
+        if (host && posts)
           books = await withConfirmedStepRequest(
             view,
             openedRecordKey(key, 'row tie request'),
@@ -845,6 +896,12 @@ export function rowMakeEngines(options: {
     ],
   });
 
+  /** Whether what a rule makes is written into the books. */
+  const postsBy = (view: RequestRuntimeView, { make }: RowRule) =>
+    rowActs(asJson(view), make.entityId).some(
+      ({ operationId, posts }) => posts && make.then.includes(operationId),
+    );
+
   // ---- Book -----------------------------------------------------------------------
   const book: StepEngine = {
     kind: 'makeFromRow',
@@ -894,14 +951,14 @@ export function rowMakeEngines(options: {
       const pressed = pressedOn(view, on);
       const { company } = on;
       if (!pressed || !company) return refused('unavailable');
-      const rules: RowRule[] = [];
+      const may: RowRule[] = [];
       for (const rule of rulesFor(view, pressed.thing))
-        if (await mayRule(view, company, rule)) rules.push(rule);
-      if (!rules.length || !(await mayThing(view, pressed.thing, company)))
+        if (await mayRule(view, company, rule)) may.push(rule);
+      if (!may.length || !(await mayThing(view, pressed.thing, company)))
         return refused('notAllowed');
       // The row as each source of a rule shows it; most often one.
       const rows = new Map<string, RowRead>();
-      for (const id of new Set(rules.map(({ sourceId }) => sourceId))) {
+      for (const id of new Set(may.map(({ sourceId }) => sourceId))) {
         const read = await rowIn(
           view,
           company,
@@ -912,7 +969,9 @@ export function rowMakeEngines(options: {
       }
       const row = [...rows.values()][0];
       if (!row) return refused('notFound');
-      if (row.done)
+      // What is done is not booked again; a paper may still be asked for.
+      const rules = row.done ? may.filter((rule) => !postsBy(view, rule)) : may;
+      if (!rules.length)
         return refused('refused', 'This is matched already. Nothing was done.');
       const judged = rules.flatMap((rule) => {
         const at = rows.get(rule.sourceId);
@@ -1017,10 +1076,40 @@ export function rowMakeEngines(options: {
           day,
           parts?.parts ?? null,
         );
+        const waits = await besideOf(view, company, of, rule);
         const proof = {
           row: of.values,
           fits: fit.fits,
           rules: judged.map(({ ruleId, misses }) => ({ ruleId, misses })),
+          figures: plainPlan(plan).figures,
+          waits,
+        };
+        const agreed = {
+          company,
+          plan: plainPlan(plan),
+          row: of.values,
+          waits,
+        };
+        const stillSo = async () => {
+          const again = await rowIn(view, company, of.source, of.key);
+          return (
+            again !== null &&
+            digestOf({
+              company,
+              plan: plainPlan(
+                await planOf(
+                  view,
+                  company,
+                  again,
+                  rule,
+                  day,
+                  parts?.parts ?? null,
+                ),
+              ),
+              row: again.values,
+              waits: await besideOf(view, company, again, rule),
+            }) === digestOf(agreed)
+          );
         };
         const tried = await make(
           view,
@@ -1029,7 +1118,7 @@ export function rowMakeEngines(options: {
           plan,
           randomUUID(),
           proof,
-          'try',
+          null,
         );
         return {
           kind: 'review',
@@ -1039,6 +1128,11 @@ export function rowMakeEngines(options: {
               kind: 'follows',
               sentences: [
                 ...(said ? [said] : []),
+                ...waits.map(({ says }) => says),
+                ...plan.figures.map(
+                  ({ part, of: account, day: at, cents }) =>
+                    `Part ${String(part + 1)} is worked out from ${shownCents(cents, placesOf(of.currency)!)} on ${account}${at === null ? '' : `, as it stood at the end of ${at}`}.`,
+                ),
                 ...plan.acts.map(({ label }) => `Then: ${label}.`),
                 tried.books
                   ? 'It is posted, and the line is matched with it. A line is a cost once: if a bill for it comes later, undo this first.'
@@ -1050,7 +1144,7 @@ export function rowMakeEngines(options: {
               ],
             },
           ],
-          agreed: { company, plan: plainPlan(plan), row: of.values } as never,
+          agreed: agreed as never,
           locks: null,
           run: async ({ requestKey }) => {
             try {
@@ -1061,7 +1155,7 @@ export function rowMakeEngines(options: {
                 plan,
                 requestKey,
                 proof,
-                'yes',
+                stillSo,
               );
               return doneAs(view, company, plan.entityId, requestKey, books);
             } catch (error) {
@@ -1347,7 +1441,7 @@ export function rowMakeEngines(options: {
                   : back.how === 'archive'
                     ? 'The record is removed; its history stays.'
                     : 'Both entries stay in the books, and each names the other.',
-                'The row is open again, also where its month is closed. No rule books it by itself any more: a person does.',
+                'The row is open again, also where its month is closed. No rule books it by itself any more: a person does. A row that is taken back and comes in again by a new file is a new row.',
               ],
             },
           ],
@@ -1539,11 +1633,28 @@ function partsTyped(
 }
 
 /** The plan without big numbers of the language, for the digest of a yes. */
-const plainPlan = ({ rule, entityId, day, fields, lines, acts }: RowPlan) => ({
+const plainPlan = ({
+  rule,
+  entityId,
+  day,
+  fields,
+  lines,
+  acts,
+  figures,
+}: RowPlan) => ({
   rule: canonicalizeAndHash(rule as never).contentHash,
   entityId,
   day,
   fields,
   lines: lines.map((one) => ({ cents: one.cents.toString(), ...one.fields })),
   acts: acts.map(({ operationId }) => operationId),
+  figures: figures.map((one) => ({ ...one, cents: one.cents.toString() })),
 });
+const digestOf = (value: {
+  readonly waits: readonly RowWait[];
+  readonly [other: string]: unknown;
+}) => canonicalizeAndHash(value as never).contentHash;
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);

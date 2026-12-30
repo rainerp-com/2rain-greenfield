@@ -5,6 +5,7 @@
  */
 import {
   allPopupOptions,
+  stepAskId,
   type PopupRevision,
 } from '../../packages/canonical-model/src/popup-actions.js';
 import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
@@ -61,6 +62,22 @@ export const LOAN = ofLines({
   currency: 'CAD',
   parts: '6100 6% a year of 2500\n2500',
 });
+/** A record of the company that books nothing: it asks for the paper of a line. */
+export const PAPER = 'custom_paper_wanted';
+export const papers: Json = {
+  kind: 'addRecordType',
+  label: 'Paper wanted',
+  companyOwnership: 'entityOwned',
+  fields: [
+    { label: 'For what', type: 'text', required: true },
+    { label: 'Of the day', type: 'date' },
+  ],
+};
+export const ASK_PAPER = ofLines({
+  label: 'Paper is missing',
+  make: `${NS}:entity.${PAPER}`,
+  fields: 'For what = Words\nOf the day = Day',
+});
 /** It fits no line by itself: a person says what the line is. */
 export const BY_HAND = ofLines({ label: 'Something else' });
 
@@ -107,6 +124,9 @@ export function engineButton(
   chain: readonly Json[],
   surface: string,
   kind: string,
+  /** What the company fixed, so that nobody is asked. */
+  fixed: Readonly<Record<string, string>> = {},
+  label = 'Press',
 ): PopupRevision {
   const option = allPopupOptions(booksAuthored(chain) as never).find(
     (one) => one.surface === surface && one.engine?.kind === kind,
@@ -114,13 +134,20 @@ export function engineButton(
   if (!option) throw new Error(`${kind} is not offered on ${surface}`);
   return popupCommand([option], {
     option: popupOptionId(option),
-    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
-    label: 'Press',
+    inputs: option.fields.map(({ id }) => {
+      const value = Object.entries(fixed).find(
+        ([ask]) => id === stepAskId(surface, ask),
+      )?.[1];
+      return value === undefined
+        ? { binding: id, source: 'entry' as const }
+        : { binding: id, source: 'constant' as const, value };
+    }),
+    label,
     yes: 'Yes',
   });
 }
 export const rowRuleChain = (rules: readonly Json[]): readonly Json[] => {
-  const types = [...harbour, ...rules];
+  const types = [...harbour, papers, ...rules];
   const authored = booksAuthored(types);
   const lists = [BANK_LINES_SOURCE, ROW_MAKES_SOURCE].map((source) =>
     readyList(source)(authored as never),

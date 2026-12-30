@@ -39,8 +39,13 @@ export interface RowHost {
   /** Beside the rights of what is made: whether this person may do it here. */
   may(view: RequestRuntimeView, company: string): Promise<boolean>;
   /** Takes what the thing holds, first of all in the transaction, and refuses a
-   * row that is done or gone. */
-  hold(view: RequestRuntimeView, company: string, key: string): Promise<void>;
+   * row that is gone, or done where it is to be booked. */
+  hold(
+    view: RequestRuntimeView,
+    company: string,
+    key: string,
+    books: boolean,
+  ): Promise<void>;
   /** Ties the row to what was made. True: the books have the row by it. */
   tie(
     view: RequestRuntimeView,
@@ -100,6 +105,7 @@ export function bankLineHost(options: {
     company: string,
     key: string,
     { entityId, recordId }: RowMade = NOBODY,
+    books = true,
   ): Promise<Held> => {
     const { rows } = await withRecordWrite(
       pool,
@@ -120,7 +126,7 @@ export function bankLineHost(options: {
     const found = rows[0]!.held;
     if (!found) throw new RowRefusal('notAllowed');
     if (found.refused) throw new RowRefusal('notFound');
-    if (found.finished)
+    if (books && found.finished)
       throw new RowRefusal(
         'refused',
         'This statement is finished. Reopen it first. Nothing was changed.',
@@ -171,9 +177,9 @@ export function bankLineHost(options: {
         )) === 'eligible'
       );
     },
-    hold: async (view: RequestRuntimeView, company: string, key: string) => {
-      const { left, amount } = await held(view, company, key);
-      if (left !== amount)
+    hold: async (view, company, key, books) => {
+      const { left, amount } = await held(view, company, key, NOBODY, books);
+      if (books && left !== amount)
         throw new RowRefusal(
           'refused',
           'This line is matched already. Nothing was done.',
