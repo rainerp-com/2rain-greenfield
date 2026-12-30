@@ -74,7 +74,7 @@ export const MAKER = 'northstar.app:entity.custom_maker';
 export const MADE_BY = 'northstar.app:relation.custom_kettle_maker';
 const MAKER_NAME = 'northstar.app:field.custom_maker_name';
 export const BY_MAKER = 'Kettles by maker';
-const priceBy = (dimension: object) =>
+const priceBy = (dimension: object, sum = 'sum') =>
   ({
     dimensions: [dimension],
     filters: [],
@@ -83,7 +83,7 @@ const priceBy = (dimension: object) =>
         kind: 'inline',
         measureId: 'northstar.app:measure.kettle_worth',
         label: 'Worth',
-        operator: { kind: 'sum', fieldId: kettle('price') },
+        operator: { kind: sum, fieldId: kettle('price') },
       },
     ],
     outputs: [{ kind: 'table' }],
@@ -122,6 +122,14 @@ export const reportNamed = (authored: Json, label: string): string => {
   assert.ok(found?.report, `no report “${label}”`);
   return found.report.reportId;
 };
+/** The same list and fields, but the largest price in place of the sum. */
+export const largestOf = (authored: Json) =>
+  draftReport(
+    kettleReports(authored),
+    BY_MAKER,
+    priceBy({ kind: 'link', via: [MADE_BY], fieldId: MAKER_NAME }, 'max'),
+    reportNamed(authored, BY_MAKER),
+  );
 /** The same report, by its same ID, over something else from now on. */
 export const ofMetal = (authored: Json) =>
   draftReport(

@@ -30,6 +30,7 @@ import {
 import {
   answerSource,
   askable,
+  reportAsks,
   seesWhole,
   type SourceAnswerHost,
 } from '../../packages/runtime/src/sources-answer.js';
@@ -375,4 +376,38 @@ test('what an answer was worked out from is kept with it', async () => {
     [],
     'it is gone, and stands for something',
   );
+});
+
+test('a report asks the same until its conditions, rows or sums are changed', () => {
+  const asks = (body: object) =>
+    reportAsks({
+      kind: 'grouped',
+      report: { revision: { body } },
+    } as never).asks;
+  const list = {
+    filters: [],
+    measures: [{ operator: { kind: 'sum', fieldId: 'worth' } }],
+    outputs: [{ kind: 'table' }],
+  };
+  const was = asks(list);
+  assert.match(was!, /^[a-f0-9]{64}$/u);
+  assert.equal(
+    asks({ ...list, outputs: [{ kind: 'table' }, { kind: 'csv' }] }),
+    was,
+    'how it is drawn was taken for another question',
+  );
+  for (const other of [
+    { filters: [{ kind: 'dateRange', fieldId: 'day' }] },
+    { measures: [{ operator: { kind: 'max', fieldId: 'worth' } }] },
+  ])
+    assert.notEqual(asks({ ...list, ...other }), was);
+  const engine = { sourceId: TIDES.sourceId, keep: 'high', csv: false };
+  const over = asks({ outputs: [], engine });
+  assert.equal(asks({ outputs: [], engine: { ...engine, csv: true } }), over);
+  assert.notEqual(
+    asks({ outputs: [], engine: { ...engine, keep: 'low' } }),
+    over,
+  );
+  // A source is asked in the words of the question: it has none of its own.
+  assert.deepEqual(reportAsks({ kind: 'over' } as never), {});
 });
