@@ -95,3 +95,11 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 | PROBES-OUT-1 | after must 8 | Which reads in SQL are meant: the packet says it "lists each" and names none |
 | COMPANY-2 | after must 7 | Which login sets up stock; who may add a company until question 7 is answered |
 | ADOPT-1 | the third part only | Questions 1 and 2, and whether CURRENCY-1 comes first |
+
+**Point 5, the list and the figures**
+- **The sample:** 20 of 154 by Python `random.seed(20261230)`, `random.sample` over the IDs in file order (RAN): books.core, plan.core, time.correct, companies.between, owed.credits, booking.change, time.day, time.clock, paper.email, books.rules, stock.other-numbers, time.breaks, assist.employees, trade.own-price, money.currencies, stock.codes, cost.making, stock.papers, booking.exchange, cost.plan. 19 are followed back without a loss.
+- **One wish was lost:** `OWED:owed.opening` ("what was open on the day you begin") is "later" for A and B and "needs" for H. It went into `books.core`, which A and B never have. A shop that starts with 12 unpaid bills from its old program and wants no books cannot bring them in: the kernel asks for a first day of the books (`0155`, `ledger.booksNotStarted`). Give it a part of its own that needs `owed.invoices`.
+- **What A and B lack has no packet.** `books.outside` (a month of papers for the accountant) is "missing" for A, B, C, D and H, and the brief says A keeps its books in the accountant's program. It stands in no packet and not under "not built here". The same question for the other 13 parts marked "missing" (RAN): name the packet, the branch or the reason for each.
+- "At most 12 lines, nothing anywhere shows more" holds for A to H only. Over 20,000 drawn companies the most was 14, in "Own lists and rules" (RAN).
+- B is counted without sales tax ("later"). A shop that charges it from the first sale meets one more menu place and one more box; say so beside the table.
+- **A business that is none of A to H:** a language school with 8 teachers, courses with places, deposits, whole days clocked, a calendar. It ends with 16 parts and no goods, cost or books (RAN), which is fair. Its course fee paid ahead fits only "Deposits held", which waits for question 2. "Ahead" sounds right and is money paid to a SUPPLIER; name it so.
