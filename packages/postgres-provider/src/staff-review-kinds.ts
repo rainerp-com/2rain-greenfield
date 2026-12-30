@@ -162,6 +162,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',
+  'declareErasing',
   'declareMadePlan',
   'declareCostPlan',
   'declareStartingValue',
@@ -456,6 +457,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
  * `outside_door`): without it no page of a company opens to anybody outside:
  *   outsideDoor    an owner may open pages for people outside with a passkey
+ * and OUTSIDE-1, E, no part of a design, asked by the rules themselves (migration
+ * `erasing_rules`): without it no rule can be written down, signed or listed:
+ *   eraseRules     an owner may sign how long words and files are kept, and a
+ *                  company may tick who may press "Do not erase"
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
@@ -484,6 +489,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'billArrivalAlone',
   'takeOffFiles',
   'outsideDoor',
+  'eraseRules',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -492,6 +498,7 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    holdErasing: 'eraseRules',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',

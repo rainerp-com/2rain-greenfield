@@ -64,6 +64,12 @@ import {
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
+import {
+  declaresErasings,
+  ERASING_SURFACE_READER,
+  erasingNoteOf,
+  erasingsOf,
+} from '../../canonical-model/src/erasing.js';
 import { bindOutsideViews } from '../../canonical-model/src/outside-binding.js';
 import {
   declaresOutsidePages,
@@ -1495,6 +1501,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       outsidePages: outsidePagesOf(verificationPackageRevision),
+    };
+  }
+  // OUTSIDE-1, E: how long records are kept. The page of a rule reads it.
+  if (declaresErasings(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      erasings: erasingsOf(verificationPackageRevision),
+      erasingWords: erasingNoteOf(verificationPackageRevision).rules,
     };
   }
   // SCREENS-UPGRADE-1: how the application looks.
@@ -2963,6 +2980,7 @@ function surfaceManifestPayload(
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
+    declaresErasings(original) ? ERASING_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,

@@ -9,6 +9,7 @@ import {
 import { firstPageSources } from '../../canonical-model/src/first-page.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { erasingProblem } from '../../canonical-model/src/erasing.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
@@ -667,6 +668,15 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OUTSIDE_PAGE_INVALID' as const,
         message: outsidePage.rule,
+        patchIndex: patches.length - 1,
+      });
+    // OUTSIDE-1, E: a field or stage taken away that a rule still names.
+    const erasing = recorded ? null : erasingProblem(authored);
+    if (erasing)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ERASING_INVALID' as const,
+        message: erasing.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

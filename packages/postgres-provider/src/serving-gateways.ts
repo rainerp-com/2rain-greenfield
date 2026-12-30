@@ -82,6 +82,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import { createErasingGateway } from './erasing.js';
 import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
@@ -1050,6 +1051,7 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const outsideDoors = createOutsideDoorsGateway(runtimePool);
+  const erasing = createErasingGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
@@ -1306,6 +1308,7 @@ export function composeServingGateways(
     openAccounts,
     dueAgain,
     outsideDoors,
+    erasing,
     outsideRecords,
     heldRoles,
     ownResult,

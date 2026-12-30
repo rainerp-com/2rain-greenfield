@@ -183,6 +183,7 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'documentGenerations',
   'documentTemplateRevisions',
   'entities',
+  'erasings',
   'fields',
   'firstPages',
   'ownPages',

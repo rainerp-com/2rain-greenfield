@@ -100,6 +100,8 @@ const WITHHELD: readonly RegExp[] = [
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
   /^outsideViews\[\]\.(?:only|parts\[\](?:\.parts\[\])?)\.fieldId$/u,
+  // and how long it is kept: an owner reads that page, and no value stands on it.
+  /^erasings\[\]\.(?:after|parts\[\])\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -122,6 +124,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'derivedDecimals',
   'derivedTotals',
   'entities',
+  // OUTSIDE-1, E: how long it is kept. The list asks who may read each record.
+  'erasings',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   'fields',

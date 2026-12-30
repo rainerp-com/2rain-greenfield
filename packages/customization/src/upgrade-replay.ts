@@ -87,6 +87,7 @@ const declarationKeys = {
   stateMachines: 'machineId',
   outsideViews: 'viewId',
   outsidePages: 'pageId',
+  erasings: 'erasingId',
 } as const;
 function declarations(def: Definition) {
   const ids = new Map<string, Member>();
@@ -147,6 +148,15 @@ function referencedIds(
       const { fields, lines = [] } = value as Record<string, string[]>;
       for (const place of [...fields!, ...lines])
         referencedIds(place.split('>'), out, skipped);
+    }
+    // OUTSIDE-1, E: what goes, after what, each in one word: `line link>field`.
+    if (kind === 'declareErasing') {
+      const { parts, after = '' } = value as {
+        parts: readonly string[];
+        after?: string;
+      };
+      for (const word of [...parts, after])
+        referencedIds(word.split(/[ >]/u), out, skipped);
     }
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.

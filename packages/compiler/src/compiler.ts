@@ -161,6 +161,7 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { erasingProblem } from '../../canonical-model/src/erasing.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
@@ -1040,6 +1041,24 @@ function compileApplicationInternal(
             outside.subject,
           ),
           rule: outside.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // OUTSIDE-1, E: likewise. A later block that reads a field of a rule stops the
+  // rule, and never the design (`erasingNoteOf`).
+  const erasing = erasingProblem(packageRevision);
+  if (erasing)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.erasings',
+            erasing.subject,
+          ),
+          rule: erasing.rule,
         },
       ],
       maximumDiagnostics,

@@ -107,6 +107,7 @@ import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { erasingSchemas } from './erasing-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { CompanyLookSchema } from './company-look.js';
@@ -3888,6 +3889,8 @@ const firstPages = {
 const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
+  // and, beside it, how long what they gave is kept.
+  ...erasingSchemas(CanonicalIdSchema),
 };
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.

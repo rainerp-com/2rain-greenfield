@@ -18,6 +18,7 @@ import {
   documentPaperPermission,
   documentSendPermission,
 } from './documents.js';
+import { ERASING_HOLD_GRANT } from './erasing-schema.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
@@ -28,6 +29,7 @@ export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
   'customers',
+  'holdErasing',
   'items',
   'locations',
   'makePapers',
@@ -44,6 +46,8 @@ export type RoleChoice = (typeof ROLE_CHOICES)[number];
 export const ROLE_CHOICES_OPERATION_READER = 226;
 /** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
 export const ROLE_PAPERS_OPERATION_READER = 268;
+/** OUTSIDE-1, E: nor the tick for "Do not erase". Provisional. */
+export const ROLE_HOLDS_OPERATION_READER = 302;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
 
@@ -474,6 +478,14 @@ export function declaresRolePapers(definition: Json): boolean {
   );
 }
 
+/** OUTSIDE-1, E: true when any staff role may press "Do not erase". */
+export function declaresRoleHolds(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('holdErasing'),
+  );
+}
+
 /** True when any staff role of the package has one of the press ticks. */
 export function declaresPressTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -573,6 +585,8 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  // OUTSIDE-1, E: "Do not erase", on records whose view it also holds.
+  if (has('holdErasing')) grants.push(ERASING_HOLD_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))

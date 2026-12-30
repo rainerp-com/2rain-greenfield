@@ -204,6 +204,16 @@ import {
   type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
+import {
+  copiesFromFields,
+  releaseDesign,
+} from '../../../packages/canonical-model/src/design-writes.js';
+import {
+  declaresErasings,
+  erasingsOf,
+  erasingNoteOf,
+  type ErasingNote,
+} from '../../../packages/canonical-model/src/erasing.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
@@ -215,6 +225,22 @@ import {
   placeOf,
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
+import {
+  ERASING_LIST,
+  ERASING_PARAMETER,
+  ERASING_RECORD,
+  ERASING_TITLE,
+  erasingBrakes,
+  erasingHref,
+  erasingListBody,
+  erasingRecordBody,
+  erasingRefused,
+  erasingRuleBody,
+  erasingToldBody,
+  type ErasingGateway,
+  type ErasingNews,
+  type ErasingPress,
+} from './erasing-page.js';
 import {
   outsideDoorWords,
   type OutsideDoorPress,
@@ -1787,6 +1813,8 @@ export interface SurfaceRuntimeGateways {
   readonly outsideRecords?: OutsideRecordsPageGateway;
   /** OUTSIDE-1: whether those pages are open to people outside. */
   readonly outsideDoors?: OutsideDoorsGateway;
+  /** and, E, how long what stands on a record is kept. */
+  readonly erasing?: ErasingGateway;
   readonly heldRoles?: HeldRolesPageGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
   readonly ownResult?: MyResultPageGateway;
@@ -20282,6 +20310,306 @@ export async function renderOutsidePreview(
     statusCode: 200,
   });
 }
+/** OUTSIDE-1, E: what each record is called and where it opens, for the person
+ * who looks. One they may not read is not in it, whatever a list said of it. */
+async function erasingNames(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { queryGateway }: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  records: readonly { readonly id: string; readonly company: string | null }[],
+  wanted: number,
+): Promise<ReadonlyMap<string, { name: string; href: string | null }>> {
+  const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
+  const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+  const field = displayFieldOf(view, entityId);
+  const page = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      one.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, one) === entityId,
+  );
+  const named = new Map<string, { name: string; href: string | null }>();
+  if (definition?.queryType !== 'get') return named;
+  const scope = definition.legalEntityScope;
+  const end = performance.now() + OUTSIDE_READ_MS;
+  // A few at a time, in their order, until the page has what it shows.
+  for (
+    let at = 0;
+    at < records.length && named.size < wanted && performance.now() < end;
+    at += 5
+  )
+    await Promise.all(
+      records.slice(at, at + 5).map(async ({ id, company }) => {
+        const read = await queryGateway
+          .invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              recordId: id,
+              includeArchived: true,
+              ...(scope && { [scope.operand.parameterId]: company }),
+            },
+          })
+          .catch((error: unknown) => {
+            if (error instanceof SemanticQueryPolicyDeniedError) return null;
+            throw error;
+          });
+        const row = read?.outcome === 'exact' ? read.records[0] : undefined;
+        if (!row) return;
+        const said = field && (row.displayValues?.[field] ?? row.values[field]);
+        named.set(id, {
+          name:
+            typeof said === 'string' && said.trim() ? said : 'Without a name',
+          href: page
+            ? surfaceHref(page, id, false, {
+                view,
+                legalEntitySelection: company ? [company] : [],
+              })
+            : null,
+        });
+      }),
+    );
+  return named;
+}
+const UUID_SHAPE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+/** How many rows of the list are read for one page. */
+const ERASING_ROWS = 100;
+
+/**
+ * OUTSIDE-1, E: the page of one rule, the list of what is due, or one record
+ * that somebody holds. Who may see or press what is asked in SQL each time, and
+ * a record is named only for a person who may open it.
+ */
+export async function renderErasing(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  press?: ErasingPress,
+  submission: Readonly<Record<string, string>> = {},
+): Promise<SurfaceRuntimeResponse> {
+  const none = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const { erasing } = gateways;
+  const { payload } = view.projections.surface;
+  if (!erasing) return none();
+  const asked = url.searchParams.get(ERASING_PARAMETER) ?? '';
+  const at = view as never;
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const companyName = (id: string | null) =>
+    id === null
+      ? 'All companies'
+      : (companies.find(({ recordId }) => recordId === id)?.label ??
+        'Another company');
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const answer = async (body: string, title = ERASING_TITLE) => {
+    await loadShellMenu(view, gateways);
+    return Object.freeze({
+      html: shellDocument(
+        view,
+        selection.surfaces,
+        selection.navigation,
+        null,
+        body,
+        null,
+        false,
+        null,
+        title,
+      ),
+      statusCode: 200,
+    });
+  };
+  const reason = submission.reason ?? '';
+  if (asked === ERASING_RECORD) {
+    const entity = url.searchParams.get('entity') ?? '';
+    const record = url.searchParams.get('record') ?? '';
+    if (!UUID_SHAPE.test(record)) return none();
+    const refusal =
+      press === 'hold'
+        ? await erasing.hold(at, entity, record, reason)
+        : press === 'holdOff' && UUID_SHAPE.test(submission.hold ?? '')
+          ? await erasing.holdOff(at, submission.hold!, reason)
+          : undefined;
+    const held = await erasing.ofRecord(at, entity, record);
+    if (!held) return none();
+    // In which company it stands is found by asking as the person who looks.
+    let name: string | undefined;
+    for (const company of [
+      ...companies.map(({ recordId }) => recordId),
+      null,
+    ]) {
+      name = (
+        await erasingNames(view, gateways, entity, [{ id: record, company }], 1)
+      ).get(record)?.name;
+      if (name !== undefined) break;
+    }
+    if (name === undefined) return none();
+    return answer(
+      erasingRecordBody(
+        { name, entity, id: record },
+        held,
+        refusal === undefined
+          ? null
+          : refusal === null
+            ? press === 'hold'
+              ? 'Nothing of this record goes until this is taken off.'
+              : 'Taken off. The record stands its seven days anew.'
+            : erasingRefused(refusal),
+      ),
+    );
+  }
+  const typeOf = (entityId: string) =>
+    entityLabelOf(view, entityId) ?? 'A type that is gone';
+  const rowsOf = async (rule?: string) => {
+    const all = await erasing.listed(at, null, rule);
+    const rows = all.slice(0, ERASING_ROWS);
+    const names = new Map<string, { name: string; href: string | null }>();
+    for (const entity of new Set(rows.map((one) => one.entity)))
+      for (const [id, one] of await erasingNames(
+        view,
+        gateways,
+        entity,
+        rows
+          .filter((row) => row.entity === entity)
+          .map(({ item, company }) => ({ id: item, company })),
+        ERASING_ROWS,
+      ))
+        names.set(id, one);
+    return erasingListBody(
+      rows.flatMap((one) => {
+        const named = names.get(one.item);
+        return named
+          ? [
+              {
+                ...one,
+                ...named,
+                type: typeOf(one.entity),
+                companyName: companyName(one.company),
+              },
+            ]
+          : [];
+      }),
+      all.length > rows.length,
+    );
+  };
+  if (asked === ERASING_LIST) {
+    const news = await erasing.news(at);
+    if (!news) return none();
+    return answer(
+      `<header class="surface-head"><h1>${escapeHtml(ERASING_TITLE)}</h1></header>${await rowsOf()}${erasingToldBody(news)}`,
+    );
+  }
+  const rule = erasingsOf(payload).find(({ erasingId }) => erasingId === asked);
+  const before = rule && (await erasing.shown(at, asked));
+  if (!rule || !before) return none();
+  const chosen = before.shared
+    ? []
+    : companies
+        .map(({ recordId }) => recordId)
+        .filter((id) =>
+          press
+            ? submission[`company:${id}`] === 'yes'
+            : companies.length === 1,
+        );
+  const old = Object.keys(submission).flatMap((key) =>
+    key.startsWith('old:') && submission[key] === 'yes' ? [key.slice(4)] : [],
+  );
+  const live = before.rules.find(({ id }) => id === submission.rule);
+  const refusal =
+    press === 'prepare'
+      ? await erasing.prepare(at, asked, chosen, old)
+      : press === 'stop' && live
+        ? await erasing.stop(at, live.id)
+        : press === 'look'
+          ? await erasing.look(at)
+          : press === 'holdType'
+            ? await erasing.hold(at, rule.entityId, null, reason)
+            : undefined;
+  const shown = (await erasing.shown(at, asked)) ?? before;
+  const looks = before.shared || chosen.length > 0;
+  const preview =
+    looks && shown.checked && !shown.readBy
+      ? await erasing.preview(at, asked, chosen)
+      : null;
+  const said =
+    typeof preview === 'string'
+      ? erasingRefused(preview)
+      : refusal
+        ? erasingRefused(refusal)
+        : refusal === null
+          ? {
+              prepare:
+                'Written down. Read it on Decisions and confirm with your passkey.',
+              stop: 'Stopped. To start it again it is signed anew.',
+              look: 'The nights go on. Every record stands its seven days anew.',
+              holdType: 'None of them goes until this is taken off.',
+            }[press as 'holdType' | 'look' | 'prepare' | 'stop']
+          : press === 'show' && !looks
+            ? 'Tick at least one company.'
+            : null;
+  const seen = preview !== null && typeof preview !== 'string' ? preview : null;
+  const names = seen
+    ? await erasingNames(
+        view,
+        gateways,
+        rule.entityId,
+        seen.records.map(({ record, company }) => ({ id: record, company })),
+        20,
+      )
+    : new Map<string, { name: string; href: string | null }>();
+  return answer(
+    `${erasingRuleBody({
+      rule: ruleOfPage(view, asked),
+      shown,
+      preview: seen,
+      companies: companies.map(({ recordId, label }) => ({
+        id: recordId,
+        name: label,
+      })),
+      chosen,
+      names,
+      copies: filledFrom(
+        view,
+        rule.parts.flatMap((part) => ('fieldId' in part ? [part.fieldId] : [])),
+      ),
+      said,
+    })}${shown.rules.some(({ state }) => state === 'live') ? await rowsOf(shown.rules.find(({ state }) => state === 'live')!.id) : ''}${erasingToldBody(await erasing.news(at))}`,
+    rule.title,
+  );
+}
+/** What the rule says, from the design this page is served by. */
+const ruleOfPage = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  erasingId: string,
+): ErasingNote['rules'][string] =>
+  (
+    view.projections.surface.payload as {
+      readonly erasingWords?: ErasingNote['rules'];
+    }
+  ).erasingWords![erasingId]!;
+const entityLabelOf = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+): string | undefined =>
+  readCompiledSurfaceManifest(view).surfaces.find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      one.surfaceRole === 'list' &&
+      surfaceSourceEntityId(view, one) === entityId,
+  )?.label;
+/** The names of fields elsewhere that the design fills from one of these. */
+function filledFrom(
+  view: RuntimeViewContract.RequestRuntimeView,
+  fieldIds: readonly string[],
+): readonly string[] {
+  const from = new Set(fieldIds);
+  const to = new Set(
+    copiesFromFields(releaseDesign(view.projections as never)).flatMap((one) =>
+      from.has(one.from) && !from.has(one.to) ? [one.by] : [],
+    ),
+  );
+  return [...to].sort();
+}
 /** A program runs for each: a third says where it is. */
 const MOST_DRAWINGS_ON_A_PAGE = 2;
 
@@ -22199,12 +22527,12 @@ function shellDocument(
           ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}${loadedShellMenus.get(view)?.erasing ? `<a href="${escapeHtml(erasingHref(ERASING_LIST))}">${ERASING_TITLE}</a>` : ''}
           <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
-        ${surfaceContent(body)}
+        ${surfaceContent(erasingBrakes(loadedShellMenus.get(view)?.erasing) + body)}
       </div>
     </div>
     ${scanParts(workspaceContext?.selectedRecordId ?? '')}${everyPage(view.projections.surface.payload)}
@@ -22938,6 +23266,9 @@ interface ShellMenu {
   readonly listsAreMade: boolean;
   /** PAGES-1: the company's own pages this person finds in the menu. */
   readonly ownPages: readonly OwnPage[];
+  /** OUTSIDE-1, E: the brakes an owner reads on every page; and that there is a
+   * list for this person. */
+  readonly erasing: ErasingNews | null;
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
 /**
@@ -22951,6 +23282,7 @@ export async function loadShellMenu(
   gateways: Pick<
     SurfaceRuntimeGateways,
     | 'dailyStock'
+    | 'erasing'
     | 'heldRoles'
     | 'listsAreMade'
     | 'ownResult'
@@ -22989,6 +23321,11 @@ export async function loadShellMenu(
     ...(dailyStock && { dailyStock }),
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
+    // Asked only where the design has such a rule.
+    erasing: declaresErasings(view.projections.surface.payload)
+      ? ((await gateways.erasing?.news(view as never).catch(() => null)) ??
+        null)
+      : null,
   });
 }
 

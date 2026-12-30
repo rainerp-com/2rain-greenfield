@@ -23,6 +23,7 @@ import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
+import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
@@ -370,6 +371,7 @@ export interface ComposedApplicationRuntime {
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
   readonly outsideDoors: OutsideDoorsGateway;
+  readonly erasing: ErasingGateway;
   readonly outsideRecords: OutsideRecordsGateway;
   readonly heldRoles: HeldRolesGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
@@ -721,6 +723,7 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       outsideDoors,
+      erasing,
       outsideRecords,
       heldRoles,
       ownResult,
@@ -798,6 +801,7 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       outsideDoors,
+      erasing,
       outsideRecords,
       heldRoles,
       ownResult,

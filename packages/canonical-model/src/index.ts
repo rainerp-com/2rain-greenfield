@@ -419,6 +419,7 @@ export * from './outside-page.js';
 export * from './outside-costs.js';
 export * from './outside-door.js';
 export * from './outside-view.js';
+export * from './erasing.js';
 export * from './step-deadline.js';
 export * from './step-deadline-source.js';
 export * from './workflow-sources.js';

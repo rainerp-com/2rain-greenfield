@@ -284,6 +284,7 @@ import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
+import { erasingSentences } from './erasing-words.js';
 import { outsidePageSentences } from './outside-page-words.js';
 import { outsideViewSentences } from './outside-view-words.js';
 import { companyLookSentences } from './company-look-words.js';
@@ -1172,6 +1173,7 @@ export function renderReleaseDiff(input: {
   // OUTSIDE-1: what people outside the company may be shown.
   lines.push(...outsideViewSentences(from, to));
   lines.push(...outsidePageSentences(from, to));
+  lines.push(...erasingSentences(from, to));
   lines.push(...companyLookSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(

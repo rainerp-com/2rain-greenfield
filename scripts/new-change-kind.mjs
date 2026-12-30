@@ -77,7 +77,7 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  outsidePageKind,\n] as const);',
+      anchor: '  erasingKind,\n] as const);',
       text: null,
       replace: `  outsidePageKind,\n  ${n.descriptor},\n] as const);`,
     },
