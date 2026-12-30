@@ -209,6 +209,25 @@ test(
               200,
               'another rate than was shown was booked',
             );
+            // And the ledger itself, for whoever is past the button's own reading.
+            const behind = await w.world
+              .invoke('bookkeeping_currency_exchange', {
+                recordId: COMPANY,
+                expectedRevision: 1,
+                arguments: {
+                  from: '1020',
+                  to: '1030',
+                  left: '100.00',
+                  arrived: '91.23',
+                  date: day,
+                  expectedRate: randomUUID(),
+                },
+              } as never)
+              .then(
+                () => 'another rate than was shown was booked',
+                (error: unknown) => (error as Error).message,
+              );
+            assert.match(behind, /^ledger\.previewChanged/u);
             assert.match((await at.yes(await at.review(asked))).text, /Done/u);
             assert.deepEqual((await entries()).slice(3), [
               '4 USD currency.exchange: 1070D10000=14000 1020C10000=14000',

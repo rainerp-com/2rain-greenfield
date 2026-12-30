@@ -230,8 +230,8 @@
       "name": "currency-exchange-is-what-its-row-says",
       "claim": "No entry of changed money is written that its own act did not store in the same transaction.",
       "file": "db/migrations/0409_currency_accounts.sql",
-      "original": "IF x.exchange_id IS NULL OR currency NOT IN",
-      "replacement": "IF false AND currency NOT IN",
+      "original": "THEN RAISE EXCEPTION 'ledger.exchangeUnbound'; END IF;",
+      "replacement": "THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/currency-money.test.ts"]
       },
@@ -250,13 +250,13 @@
       "original": "  IF NOT north_star_internal.currency_fits(a, home, currency) THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
-        "files": ["test/postgres/currency-money.test.ts"]
+        "files": ["test/postgres/home-currency.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/currency-money.test.ts",
-          "name": "a bank account says its currency and takes no other",
-          "expected": "Missing expected rejection"
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "a bank account holds one currency",
+          "expected": "admitted"
         }
       ]
     },

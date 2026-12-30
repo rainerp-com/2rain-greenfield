@@ -575,6 +575,21 @@ test('an entry in another currency carries what it is worth at home', async (t) 
           'ledger.rateMissing: USD, 2026-05-04',
         );
       });
+      await t.test('a bank account holds one currency', async () => {
+        for (const [credit, currency, words] of [
+          [a.bank, 'USD', 'ledger.accountCurrency: 1000 bank, CAD, USD'],
+          [a.dollars, 'CAD', 'ledger.accountCurrency: 1010 dollars, USD, CAD'],
+        ] as const)
+          assert.equal(
+            await refusal(
+              w.write(a, '2026-05-04', currency, [
+                [a.costs, 'D', 100],
+                [credit, 'C', 100],
+              ]),
+            ),
+            words,
+          );
+      });
     } finally {
       client.release();
     }
