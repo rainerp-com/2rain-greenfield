@@ -214,7 +214,9 @@ test(
       });
 
       await t.test('what cannot be read is not taken for away', async () => {
-        let away = '';
+        const query = (local: string) =>
+          op(local).replace(':operation.', ':query.');
+        let away: readonly string[] = [];
         const { queryGateway } = w.app;
         const b = assistantOf(
           {
@@ -227,7 +229,7 @@ test(
                     if (typeof own !== 'function') return own;
                     return (...asked: unknown[]) => {
                       const { queryId } = (asked[1] ?? {}) as Json;
-                      if (key === 'invoke' && away && queryId === away)
+                      if (key === 'invoke' && away.includes(String(queryId)))
                         return Promise.reject(new Error('the read failed'));
                       return Reflect.apply(own, target, asked) as unknown;
                     };
@@ -242,13 +244,14 @@ test(
         await b.look('custom_account', w.supplier);
         await b.does(journals('7200', 12));
         const unread = /could not be read just now.*count twice/u;
-        away = op(`${DRAFT}_get`).replace(':operation.', ':query.');
+        // Neither the paper nor its lines.
+        away = [`${DRAFT}_get`, `${DRAFT}_line_get`].map(query);
         assert.match(await b.refused(...bill('7200', '12')), unread);
-        away = '';
+        away = [];
         await b.does(...bill('8400', '12'));
-        away = op(`${BILL}_lines_get`).replace(':operation.', ':query.');
+        away = [query(`${BILL}_lines_get`)];
         assert.match(await b.refused(journals('8400', 12)), unread);
-        away = '';
+        away = [];
         assert.match(
           await b.refused(journals('8400', 12)),
           /would count the cost twice/u,
