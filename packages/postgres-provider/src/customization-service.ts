@@ -2423,18 +2423,15 @@ export class PostgresCustomizationService {
       async (client) =>
         (
           await client.query<{ id: string; design: Buffer; costs: boolean }>(
-            `SELECT release.release_id::text AS id, revision.desired_state AS design,
-                    position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0 AS costs
-               FROM platform.tenant_releases AS release
-               JOIN platform.app_package_revisions AS revision
-                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
-              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
-                AND (position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0
-                  OR EXISTS (SELECT 1 FROM platform.tenant_releases AS live
-                      JOIN platform.app_package_revisions AS design
-                        ON design.tenant_id = live.tenant_id AND design.revision_id = live.app_package_revision_id
-                     WHERE live.tenant_id = $1 AND live.environment_id = $2 AND live.release_id = $4
-                       AND position(convert_to('"rateReadPermission"', 'UTF8') IN design.desired_state) > 0))`,
+            `SELECT one.id, one.design, one.costs FROM (
+               SELECT release.release_id::text AS id, revision.desired_state AS design,
+                      position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0 AS costs,
+                      bool_or(release.release_id = $4 AND position(convert_to('"rateReadPermission"', 'UTF8') IN revision.desired_state) > 0) OVER () AS rates
+                 FROM platform.tenant_releases AS release
+                 JOIN platform.app_package_revisions AS revision
+                   ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+                WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+             ) AS one WHERE one.costs OR one.rates`,
             [
               context.tenantId,
               context.environmentId,

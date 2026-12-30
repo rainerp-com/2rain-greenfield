@@ -28,6 +28,7 @@ import {
   ns,
   relation,
 } from '../helpers/part-for-record-designs.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -257,6 +258,54 @@ test(
           );
         } finally {
           await w.runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'COST-RATE-1: before a rollback takes away what a rate may name, the owner reads what becomes of the hours',
+  { timeout: 900_000 },
+  async () => {
+    const tone = `${relation(`${JOB}_makes`)}/${field('custom_item_tone')}`;
+    await withEphemeralPostgres(
+      'cost-rate-rollback',
+      async ({ connection, pool }) => {
+        const w = await partForRecordService(
+          design(),
+          {
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addField',
+                entity: entity('item'),
+                field: { label: 'Tone', type: 'text' },
+              },
+              {
+                kind: 'declareLabourCost',
+                entity: entity(JOB),
+                worker: entity('party'),
+                forWork: 'yes',
+                by: [WORK, GRADE, tone],
+              },
+            ],
+          },
+          'cost-rate-rollback',
+          connection,
+          pool,
+        );
+        try {
+          assert.match(
+            String((await w.service.status()).rollbackHides),
+            /^Pay rates of Jobs may name “Makes: Tone”, which goes away\. .+ go to the next closest rate/u,
+          );
+          const rolled = await w.service.rollback();
+          assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
+          assert.equal((await w.service.status()).rollbackHides, undefined);
+        } finally {
+          await w.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

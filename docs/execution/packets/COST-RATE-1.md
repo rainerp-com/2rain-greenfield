@@ -1,6 +1,6 @@
 # COST-RATE-1 — What an hour costs, by any field of the hour
 
-Status: BUILDING (gates running)
+Status: BUILT (gates green in lane; one read of the code is owed)
 CI tier: pull request
 Branch `packet/COST-RATE-1` from origin/main b4d5630f7b. Critical: money. Provisional: migration 0408 (0427 would leave a gap), operation reader 290, shards 859 and 860. All names and amounts are invented.
 **RULE ZERO.** Which blocks make this? "Pay rates" of any record type with a clock (`declareLabourCost`), widened; no new kind, table, page or button. Can a company build the same without us? Yes, in Customize. Proof: Kiln loads, Glaze batches and Clay mixes, types no code names.
@@ -32,7 +32,18 @@ REVISE at 21ca965960 (`claude/review-COST-RATE-1-design`), all four musts and th
 ## Size (this sandbox)
 One job with 5,000 hours among 105,000, 500 rates: 0.4 to 0.5 s (2.4 s before hours that say the same were asked once). A job with 50 hours: 0.05 s. Adding a rate: under 0.04 s.
 
-@@GATES@@
+## Controls (`test/evidence/COST-RATE-1.expected-red.json`)
+Eight, each run red for its declared reason and restored: equal on any day, two people at once, the kept rate, the right to the linked record, the value not told, one company, a number never rounded, a person one link away. Twelve older ones (six of LABOUR-COST-2, six of MADE-COST-1) follow their text to 0408; all twelve run red again.
+
+## Gates (this sandbox: Node 22.22.2, PostgreSQL 16 without Docker)
+- **New, on PostgreSQL:** `cost-rate` 10, `cost-rate-books` 7 (both again after the last change of the migration).
+- **The full rounds of 0220 and 0406:** `labour-cost` 10, `rate-asks` 7, `made-cost` 10, `-corrections` 14, `-beside` 10, `own-equipment` 11, `-beside` 10.
+- **Beside it:** time-rules 7, clock-corrections 16, merge-clocked-time 5, merge-records 15, kept-at-change 13, stock-finish 3, task-journal-labour 1, record-parts-rights 5, step-buttons-clicks 8, universal-calculations 7, cost-home-books-rollback 5, batch-276-finish-rollback 4.
+- **Every unit, compiler and integration file: 699.** Eight were red in the wide run. Two were mine, cured: the word pins of the drafter (one kind moved, compared kind by kind with the base) and the decision for two new keys of the language. The other six ran out of time or memory beside the others and are green alone; `performance-budget` was red once alone too, then green twice with the times of the base.
+- Types of both projects, eslint, the check of document names, prettier, boundaries, app release check, `regen-shared --check`, `check-expected-red.sh`, schema snapshot: clean.
+- **Architecture:** 52 of 55 files run; red only for this machine: `dependency-boundaries` 3 and `repository-hygiene` 1 (no Docker), `ci-checkout` 1 (a shallow clone). **Not run:** `test-lock-observability`, `preflight`, `record-claim-fidelity`; `check-records.sh` stops at the shallow clone.
+- `rate-asks`, one test changed: two of its rates were equally close and are refused now.
+- **Not verified:** hosted CI, a real browser pressing the wider "Add a pay rate" (the page was rendered and read), a real model.
 
 ## Left out
 - Something of the person who clocked ("Trade: welder"): that record is not the hour's (S2). Such a rate would be a person's and never booked.
