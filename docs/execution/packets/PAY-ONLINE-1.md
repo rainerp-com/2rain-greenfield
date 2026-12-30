@@ -1,6 +1,6 @@
 # PAY-ONLINE-1: a customer pays a paper online
 
-Status: LAST ROUND, built, its wide runs and controls under way (read a second time at a24676ef2e: the door and the rights ACCEPTED, the money REVISE with one small must; that and the shoulds of both reads are cured)
+Status: CODE FINAL, the packet is whole (read a second time at a24676ef2e: the door and the rights ACCEPTED, the money REVISE with one small must; that and the shoulds of both reads are cured)
 CI tier: pull request
 Branch `packet/PAY-ONLINE-1` from packet/BANK-MATCH-1 at 1f70cd21c3. Critical: money, and a door to the internet. One migration, 0416 here, behind BANK-MATCH-1's 0415 (0442 was named; the stream refuses a gap). Everything closed.
 
