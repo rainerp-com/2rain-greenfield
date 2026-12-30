@@ -88,6 +88,7 @@ test('filing and taking back post only by a person’s yes, and are no step of a
     const entry = STEP_CATALOG[kind];
     assert.equal(entry.onlyByYes, 'posts');
     assert.ok(entry.notAStep, kind);
+    assert.ok(typeof entry.button !== 'string', kind);
     assert.equal(entry.button.keys, 'derived');
     assert.equal(entry.button.compared, 'underLocks');
   }
