@@ -96,6 +96,8 @@ export interface TaxCodeInForce {
     readonly jurisdictionId: string;
     readonly ratePercent: string;
     readonly recoverablePercent: string;
+    /** TAX-BOXES-1: no supplier charges it; the company owes it itself. */
+    readonly ownedByUs?: true;
   }[];
 }
 
@@ -144,6 +146,8 @@ export interface TaxVersion {
     readonly label: string;
     readonly ratePercent: string;
     readonly recoverablePercent: string;
+    /** TAX-BOXES-1: no supplier charges it; the company owes it itself. */
+    readonly ownedByUs?: true;
   }[];
 }
 
