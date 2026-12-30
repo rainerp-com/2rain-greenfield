@@ -172,7 +172,7 @@ import {
   writeRows,
   type Stock,
 } from './posting-rows.js';
-import { lockReservedStocks } from './reserved-stock.js';
+import { lockReservedStocks, shippedBy } from './reserved-stock.js';
 import { assertTrustedActorEnvelope } from './trust/trusted-actor-envelope.js';
 import {
   RECEIPT_KIND_OPTIONS,
@@ -7843,6 +7843,37 @@ async function fulfillmentRowForEntity(
   return result.rows[0]!;
 }
 
+/** Many of them by their ids, each missing one refused as above when it is asked
+ * for; locked in the order of the ids where that is asked. */
+async function fulfillmentRowsForEntity(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  recordIds: readonly string[],
+  lock: boolean,
+): Promise<(recordId: string) => Record<string, unknown>> {
+  const { rows } = await client.query<Record<string, unknown>>(
+    `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
+       FROM ${fulfillmentTable(entity)} row
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${quoteFulfillmentIdentifier(entity.legalEntity!.column)}=$3
+        AND record_id=ANY($4::uuid[]) ORDER BY record_id ${lock ? 'FOR NO KEY UPDATE OF row' : ''}`,
+    [context.tenantId, context.environmentId, legalEntityId, recordIds],
+  );
+  const byId = new Map(rows.map((row) => [String(row.record_id), row]));
+  return (recordId) => {
+    const row = byId.get(recordId);
+    if (!row)
+      throw postingError(
+        'FULFILLMENT_SHIPMENT_INVALID',
+        'Fulfillment record is missing or outside the legal-entity scope',
+        { recordId },
+      );
+    return row;
+  };
+}
+
 function assertReleasedSalesOrder(
   binding: FulfillmentBinding,
   order: Record<string, unknown>,
@@ -7899,80 +7930,60 @@ async function assertShipmentCustomer(
     );
 }
 
-async function reservationRemainingForPosting(
+async function reservationsRemainingForPosting(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  reservation: Record<string, unknown>,
-): Promise<bigint> {
-  const original = fulfillmentQuantity(
-    String(
-      reservation[
-        fulfillmentColumn(binding.reservation, 'reservation_quantity')
-      ],
-    ),
+  reservations: readonly Record<string, unknown>[],
+): Promise<(reservation: Record<string, unknown>) => bigint> {
+  const shippedOf = await shippedBy(
+    client,
+    binding,
+    context,
+    legalEntityId,
+    'shipment_line_reservation',
+    reservations.map((reservation) => String(reservation.record_id)),
   );
-  const consumed = await client.query<{ quantity: string }>(
-    `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-       FROM ${fulfillmentTable(binding.movement)} m
-       JOIN ${fulfillmentTable(binding.shipmentLine)} sl
-         ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-        AND sl.${quoteFulfillmentIdentifier(binding.shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}
-        AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_line'))}
-      WHERE m.tenant_id=$1 AND m.environment_id=$2
-        AND m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-        AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(binding, binding.shipmentLine, 'shipment_line_reservation'))}=$4
-        AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_type'))}='shipment'
-        AND m.archived_at IS NULL`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      reservation.record_id,
-    ],
-  );
-  return original - fulfillmentQuantity(consumed.rows[0]!.quantity);
+  return (reservation) =>
+    fulfillmentQuantity(
+      String(
+        reservation[
+          fulfillmentColumn(binding.reservation, 'reservation_quantity')
+        ],
+      ),
+    ) - shippedOf(String(reservation.record_id)).quantity;
 }
 
-async function shippedLedger(
+async function shippedLedgers(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  orderLineId: string,
-): Promise<{ quantity: bigint; unit: string | null; count: number }> {
-  const result = await client.query<{
-    quantity: string;
+  orderLineIds: readonly string[],
+): Promise<
+  (orderLineId: string) => {
+    quantity: bigint;
     unit: string | null;
-    count: string;
-    units: string;
-  }>(
-    `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity,
-            min(m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_unit_id'))}) AS unit,
-            count(*)::text AS count,
-            count(DISTINCT m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_unit_id'))})::text AS units
-       FROM ${fulfillmentTable(binding.movement)} m
-       JOIN ${fulfillmentTable(binding.shipmentLine)} sl
-         ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-        AND sl.${quoteFulfillmentIdentifier(binding.shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}
-        AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_line'))}
-      WHERE m.tenant_id=$1 AND m.environment_id=$2
-        AND m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-        AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(binding, binding.shipmentLine, 'shipment_line_order_line'))}=$4
-        AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_type'))}='shipment'
-        AND m.archived_at IS NULL`,
-    [context.tenantId, context.environmentId, legalEntityId, orderLineId],
+    count: number;
+  }
+> {
+  const shippedOf = await shippedBy(
+    client,
+    binding,
+    context,
+    legalEntityId,
+    'shipment_line_order_line',
+    orderLineIds,
   );
-  if (Number(result.rows[0]!.units) > 1)
-    throw postingError(
-      'FULFILLMENT_SHIPMENT_INVALID',
-      'Order-line shipment ledger contains multiple base units',
-    );
-  return {
-    quantity: fulfillmentQuantity(result.rows[0]!.quantity),
-    unit: result.rows[0]!.unit,
-    count: Number(result.rows[0]!.count),
+  return (orderLineId) => {
+    const { quantity, units, count } = shippedOf(orderLineId);
+    if (units.size > 1)
+      throw postingError(
+        'FULFILLMENT_SHIPMENT_INVALID',
+        'Order-line shipment ledger contains multiple base units',
+      );
+    return { quantity, unit: [...units][0] ?? null, count };
   };
 }
 
@@ -8014,65 +8025,67 @@ async function lockShipment(
   );
   assertReleasedSalesOrder(binding, order);
   await assertShipmentCustomer(client, binding, context, order);
-  const orderLines = new Map<string, Record<string, unknown>>();
-  for (const id of [
+  const orderLineIds = [
     ...new Set(command.lines.map((line) => line.orderLineId)),
-  ].sort())
-    orderLines.set(
-      id,
-      await fulfillmentRowForEntity(
-        client,
-        binding.orderLine,
-        context,
-        command.legalEntityId,
-        id,
-        true,
-      ),
-    );
-  const reservations = new Map<string, Record<string, unknown>>();
-  const priorReservationBalances = new Map<
-    string,
-    Record<string, unknown> | null
-  >();
-  for (const id of [
+  ].sort();
+  const orderLineOf = await fulfillmentRowsForEntity(
+    client,
+    binding.orderLine,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+    true,
+  );
+  const orderLines = new Map(orderLineIds.map((id) => [id, orderLineOf(id)]));
+  const reservationIds = [
     ...new Set(command.lines.map((line) => line.reservationId)),
-  ].sort())
-    reservations.set(
-      id,
-      await fulfillmentRowForEntity(
-        client,
-        binding.reservation,
-        context,
-        command.legalEntityId,
-        id,
-        true,
-      ),
-    );
-  for (const id of reservations.keys()) {
-    const balanceId = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'reservation',
-      id,
+  ].sort();
+  const reservationOf = await fulfillmentRowsForEntity(
+    client,
+    binding.reservation,
+    context,
+    command.legalEntityId,
+    reservationIds,
+    true,
+  );
+  const reservations = new Map(
+    reservationIds.map((id) => [id, reservationOf(id)]),
+  );
+  // Projections, in the order of what they are of.
+  const lockProjection = async (
+    entity: StorageEntityTarget,
+    of: 'reservation' | 'shipped',
+    ids: readonly string[],
+  ) => {
+    const identities = ids.map((id) =>
+      fulfillmentProjectionIdentity(context, command.legalEntityId, of, id),
     );
     await client.query(
       'SET LOCAL ROLE north_star_fulfillment_projection_writer',
     );
-    const prior = await client.query<Record<string, unknown>>(
-      `SELECT * FROM ${fulfillmentTable(binding.reservationBalance)}
+    const { rows } = await client.query<Record<string, unknown>>(
+      `SELECT * FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2
-          AND ${qf(binding.reservationBalance.legalEntity!.column)}=$3
-          AND record_id=$4 FOR NO KEY UPDATE`,
+          AND ${qf(entity.legalEntity!.column)}=$3 AND record_id=ANY($4::uuid[])
+        ORDER BY array_position($4::uuid[],record_id) FOR NO KEY UPDATE`,
       [
         context.tenantId,
         context.environmentId,
         command.legalEntityId,
-        balanceId,
+        identities,
       ],
     );
     await client.query('SET LOCAL ROLE north_star_module_runtime');
-    priorReservationBalances.set(id, prior.rows[0] ?? null);
-  }
+    const byId = new Map(rows.map((row) => [String(row.record_id), row]));
+    return new Map(
+      ids.map((id, index) => [id, byId.get(identities[index]!) ?? null]),
+    );
+  };
+  const priorReservationBalances = await lockProjection(
+    binding.reservationBalance,
+    'reservation',
+    reservationIds,
+  );
   const lockedHeader = await fulfillmentRowForEntity(
     client,
     binding.shipment,
@@ -8104,32 +8117,11 @@ async function lockShipment(
       'INVENTORY_TRANSACTION_STATE_CONFLICT',
       'Shipment line set changed while posting locks were acquired',
     );
-  const priorProgress = new Map<string, Record<string, unknown> | null>();
-  for (const orderLineId of orderLines.keys()) {
-    const identity = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await client.query(
-      'SET LOCAL ROLE north_star_fulfillment_projection_writer',
-    );
-    const progress = await client.query<Record<string, unknown>>(
-      `SELECT * FROM ${fulfillmentTable(binding.shipped)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${qf(binding.shipped.legalEntity!.column)}=$3 AND record_id=$4
-        FOR NO KEY UPDATE`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        identity,
-      ],
-    );
-    await client.query('SET LOCAL ROLE north_star_module_runtime');
-    priorProgress.set(orderLineId, progress.rows[0] ?? null);
-  }
+  const priorProgress = await lockProjection(
+    binding.shipped,
+    'shipped',
+    orderLineIds,
+  );
   return {
     header: lockedHeader,
     lines: linesResult.rows,
@@ -8198,10 +8190,9 @@ async function assertShipmentBounds(
 
   const attemptedByReservation = new Map<string, bigint>();
   const attemptedByOrderLine = new Map<string, bigint>();
+  const storedLines = new Map(locked.lines.map((row) => [row.record_id, row]));
   for (const line of command.lines) {
-    const stored = locked.lines.find(
-      (row) => row.record_id === line.shipmentLineId,
-    );
+    const stored = storedLines.get(line.shipmentLineId);
     const orderLine = locked.orderLines.get(line.orderLineId);
     const reservation = locked.reservations.get(line.reservationId);
     if (!stored || !orderLine || !reservation)
@@ -8321,14 +8312,15 @@ async function assertShipmentBounds(
     }
   }
   if (command.kind === 'initial') {
+    const remainingOf = await reservationsRemainingForPosting(
+      client,
+      binding,
+      context,
+      command.legalEntityId,
+      [...locked.reservations.values()],
+    );
     for (const [id, quantity] of attemptedByReservation) {
-      const remaining = await reservationRemainingForPosting(
-        client,
-        binding,
-        context,
-        command.legalEntityId,
-        locked.reservations.get(id)!,
-      );
+      const remaining = remainingOf(locked.reservations.get(id)!);
       if (quantity > remaining)
         throw postingError(
           'FULFILLMENT_RESERVATION_SHORTAGE',
@@ -8340,6 +8332,13 @@ async function assertShipmentBounds(
           },
         );
     }
+    const shippedOf = await shippedLedgers(
+      client,
+      binding,
+      context,
+      command.legalEntityId,
+      [...attemptedByOrderLine.keys()],
+    );
     for (const [id, quantity] of attemptedByOrderLine) {
       const line = locked.orderLines.get(id)!;
       const ordered = fulfillmentQuantity(
@@ -8352,13 +8351,7 @@ async function assertShipmentBounds(
           ],
         ),
       );
-      const shipped = await shippedLedger(
-        client,
-        binding,
-        context,
-        command.legalEntityId,
-        id,
-      );
+      const shipped = shippedOf(id);
       if (shipped.quantity + quantity > ordered)
         throw postingError(
           'FULFILLMENT_QUANTITY_OUT_OF_BOUNDS',
@@ -8412,35 +8405,57 @@ async function assertShipmentCompensation(
   );
   const used = new Set<string>();
   const remaining = new Map<string, bigint>();
-  for (const movement of movements.rows) {
-    const compensated = await client.query<{ quantity: string }>(
-      `SELECT coalesce(sum(${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-         FROM ${fulfillmentTable(binding.movement)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-          AND ${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_reversal_of_movement_id'))}=$4
-          AND archived_at IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        movement.record_id,
-      ],
-    );
+  const reversalOf = quoteFulfillmentIdentifier(
+    fulfillmentColumn(
+      binding.movement,
+      'inventory_movement_reversal_of_movement_id',
+    ),
+  );
+  const quantityColumn = fulfillmentColumn(
+    binding.movement,
+    'inventory_movement_quantity_delta',
+  );
+  const compensated = new Map(
+    (
+      await client.query<{ id: string; quantity: string }>(
+        `SELECT ${reversalOf} AS id, sum(${quoteFulfillmentIdentifier(quantityColumn)})::text AS quantity
+           FROM ${fulfillmentTable(binding.movement)}
+          WHERE tenant_id=$1 AND environment_id=$2
+            AND ${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
+            AND ${reversalOf}=ANY($4::text[]) AND archived_at IS NULL
+          GROUP BY 1`,
+        [
+          context.tenantId,
+          context.environmentId,
+          command.legalEntityId,
+          movements.rows.map((movement) => String(movement.record_id)),
+        ],
+      )
+    ).rows.map((row) => [row.id, row.quantity]),
+  );
+  for (const movement of movements.rows)
     remaining.set(
       String(movement.record_id),
-      -fulfillmentQuantity(
-        String(
-          movement[
-            fulfillmentColumn(
-              binding.movement,
-              'inventory_movement_quantity_delta',
-            )
-          ],
-        ),
-      ) - fulfillmentQuantity(compensated.rows[0]!.quantity),
+      -fulfillmentQuantity(String(movement[quantityColumn])) -
+        fulfillmentQuantity(compensated.get(String(movement.record_id)) ?? '0'),
     );
-  }
+  const originals = new Map(
+    movements.rows.map((row) => [String(row.record_id), row]),
+  );
+  const sourceLineOf = (movement: Record<string, unknown>) =>
+    String(
+      movement[
+        fulfillmentColumn(binding.movement, 'inventory_movement_source_line')
+      ],
+    );
+  const originalLineOf = await fulfillmentRowsForEntity(
+    client,
+    binding.shipmentLine,
+    context,
+    command.legalEntityId,
+    movements.rows.map(sourceLineOf),
+    false,
+  );
   for (const line of command.lines) {
     if (used.has(line.reversalOfMovementId!))
       throw postingError(
@@ -8448,26 +8463,13 @@ async function assertShipmentCompensation(
         'A correction can reference an original movement only once',
       );
     used.add(line.reversalOfMovementId!);
-    const original = movements.rows.find(
-      (row) => row.record_id === line.reversalOfMovementId,
-    );
+    const original = originals.get(line.reversalOfMovementId!);
     if (!original)
       throw postingError(
         'FULFILLMENT_SHIPMENT_INVALID',
         'Compensated movement is not part of the linked shipment',
       );
-    const originalLine = await fulfillmentRowForEntity(
-      client,
-      binding.shipmentLine,
-      context,
-      command.legalEntityId,
-      String(
-        original[
-          fulfillmentColumn(binding.movement, 'inventory_movement_source_line')
-        ],
-      ),
-      false,
-    );
+    const originalLine = originalLineOf(sourceLineOf(original));
     if (
       originalLine[
         fulfillmentRelation(
@@ -8563,57 +8565,68 @@ async function writeShipmentConsequences(
       'Shipment changed while its posting consequences were written',
     );
 
-  await client.query('SET LOCAL ROLE north_star_fulfillment_projection_writer');
-  for (const orderLineId of locked.orderLines.keys()) {
-    const ledger = await shippedLedger(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      orderLineId,
-    );
-    const identity = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await client.query(
-      `INSERT INTO ${fulfillmentTable(fulfillment.shipped)} AS progress
-        (tenant_id,environment_id,${quoteFulfillmentIdentifier(fulfillment.shipped.legalEntity!.column)},record_id,revision,archived_at,
-         ${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, fulfillment.shipped, 'sales_order_shipped_order_line'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))})
-       VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)
-       ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(fulfillment.shipped.legalEntity!.column)},record_id)
-       DO UPDATE SET revision=progress.revision+1,archived_at=NULL,
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))}`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        identity,
-        orderLineId,
-        fulfillmentDecimal(ledger.quantity),
-        ledger.unit,
-      ],
-    );
-  }
-  await client.query('SET LOCAL ROLE north_star_module_runtime');
+  const orderLineIds = [...locked.orderLines.keys()];
+  const shippedOf = await shippedLedgers(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+  );
+  const shippedQuantity = fulfillmentColumn(
+    fulfillment.shipped,
+    'sales_order_shipped_shipped_quantity',
+  );
+  const shippedUnit = fulfillmentColumn(
+    fulfillment.shipped,
+    'sales_order_shipped_unit_id',
+  );
+  await writeProjectionRows(
+    client,
+    context,
+    command.legalEntityId,
+    fulfillment.shipped,
+    orderLineIds.map((orderLineId) => {
+      const ledger = shippedOf(orderLineId);
+      return {
+        record_id: fulfillmentProjectionIdentity(
+          context,
+          command.legalEntityId,
+          'shipped',
+          orderLineId,
+        ),
+        [fulfillmentRelation(
+          fulfillment,
+          fulfillment.shipped,
+          'sales_order_shipped_order_line',
+        )]: orderLineId,
+        [shippedQuantity]: fulfillmentDecimal(ledger.quantity),
+        [shippedUnit]: ledger.unit,
+      };
+    }),
+    [shippedQuantity, shippedUnit],
+  );
 
-  for (const reservation of locked.reservations.values()) {
-    const currentState = String(
-      reservation[
-        fulfillmentColumn(fulfillment.reservation, 'reservation_state')
-      ],
-    );
-    const released = fulfillmentOption(
-      fulfillment.reservation,
-      'reservation_state',
-      'released',
-    );
-    if (currentState === released) continue;
+  const stateColumn = fulfillmentColumn(
+    fulfillment.reservation,
+    'reservation_state',
+  );
+  const released = fulfillmentOption(
+    fulfillment.reservation,
+    'reservation_state',
+    'released',
+  );
+  const live = [...locked.reservations.values()].filter(
+    (reservation) => String(reservation[stateColumn]) !== released,
+  );
+  const remainingOf = await reservationsRemainingForPosting(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    live,
+  );
+  const changes = live.map((reservation) => {
     const original = fulfillmentQuantity(
       String(
         reservation[
@@ -8621,61 +8634,73 @@ async function writeShipmentConsequences(
         ],
       ),
     );
-    const remaining = await reservationRemainingForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      reservation,
-    );
+    const remaining = remainingOf(reservation);
     if (remaining < 0n || remaining > original)
       throw postingError(
         'FULFILLMENT_RESERVATION_STATE_CONFLICT',
         'Shipment consequences would put a reservation outside zero and its original quantity',
         { reservationId: String(reservation.record_id) },
       );
-    const state = fulfillmentOption(
-      fulfillment.reservation,
-      'reservation_state',
-      remaining === 0n
-        ? 'consumed'
-        : remaining === original
-          ? 'active'
-          : 'partially_consumed',
-    );
-    const updated = await client.query(
-      `UPDATE ${fulfillmentTable(fulfillment.reservation)}
-          SET ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.reservation, 'reservation_state'))}=$5,
-              revision=revision+1
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
-          AND record_id=$4 AND revision=$6`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        reservation.record_id,
-        state,
-        reservation.revision,
-      ],
-    );
-    if (updated.rowCount !== 1)
-      throw postingError(
-        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-        'Reservation changed while shipment consequences were applied',
-      );
-    await writeReservationBalanceForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      String(reservation.record_id),
-      fulfillmentDecimal(remaining),
-      String(
+    return {
+      reservationId: String(reservation.record_id),
+      revision: String(reservation.revision),
+      state: fulfillmentOption(
+        fulfillment.reservation,
+        'reservation_state',
+        remaining === 0n
+          ? 'consumed'
+          : remaining === original
+            ? 'active'
+            : 'partially_consumed',
+      ),
+      remaining: fulfillmentDecimal(remaining),
+      unitId: String(
         reservation[
           fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
         ],
       ),
+    };
+  });
+  if (changes.length) {
+    const updated = await client.query(
+      `UPDATE ${fulfillmentTable(fulfillment.reservation)}
+          SET ${quoteFulfillmentIdentifier(stateColumn)}=$5::jsonb->>record_id::text,
+              revision=revision+1
+        WHERE tenant_id=$1 AND environment_id=$2
+          AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
+          AND record_id=ANY($4::uuid[])
+          AND revision=($6::jsonb->>record_id::text)::bigint`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        changes.map(({ reservationId }) => reservationId),
+        JSON.stringify(
+          Object.fromEntries(
+            changes.map(({ reservationId, state }) => [reservationId, state]),
+          ),
+        ),
+        JSON.stringify(
+          Object.fromEntries(
+            changes.map(({ reservationId, revision }) => [
+              reservationId,
+              revision,
+            ]),
+          ),
+        ),
+      ],
+    );
+    if (updated.rowCount !== changes.length)
+      throw postingError(
+        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+        'Reservation changed while shipment consequences were applied',
+      );
+    await writeReservationBalancesForPosting(
+      client,
+      fulfillment,
+      context,
+      command.legalEntityId,
+      changes,
     );
   }
   await verifyShipmentPosting(
@@ -8691,43 +8716,72 @@ async function writeShipmentConsequences(
   return Number(changed.rows[0]!.revision);
 }
 
-async function writeReservationBalanceForPosting(
+async function writeReservationBalancesForPosting(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  reservationId: string,
-  remainingQuantity: string,
-  unitId: string,
+  balances: readonly {
+    readonly reservationId: string;
+    readonly remaining: string;
+    readonly unitId: string;
+  }[],
 ): Promise<void> {
   const entity = binding.reservationBalance;
-  const id = fulfillmentProjectionIdentity(
+  const remaining = fulfillmentColumn(
+    entity,
+    'reservation_balance_remaining_quantity',
+  );
+  const unit = fulfillmentColumn(entity, 'reservation_balance_unit_id');
+  await writeProjectionRows(
+    client,
     context,
     legalEntityId,
-    'reservation',
-    reservationId,
+    entity,
+    balances.map((balance) => ({
+      record_id: fulfillmentProjectionIdentity(
+        context,
+        legalEntityId,
+        'reservation',
+        balance.reservationId,
+      ),
+      [fulfillmentRelation(binding, entity, 'reservation_balance_reservation')]:
+        balance.reservationId,
+      [remaining]: balance.remaining,
+      [unit]: balance.unitId,
+    })),
+    [remaining, unit],
   );
+}
+
+/** Rows of a projection of shipments, created or brought up to `kept`, by the
+ * one role that may write them. */
+async function writeProjectionRows(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  entity: StorageEntityTarget,
+  rows: readonly Record<string, string | null>[],
+  kept: readonly string[],
+): Promise<void> {
+  const company = entity.legalEntity!.column;
   await client.query('SET LOCAL ROLE north_star_fulfillment_projection_writer');
-  await client.query(
-    `INSERT INTO ${fulfillmentTable(entity)} AS balance
-      (tenant_id,environment_id,${quoteFulfillmentIdentifier(entity.legalEntity!.column)},record_id,revision,archived_at,
-       ${quoteFulfillmentIdentifier(fulfillmentRelation(binding, entity, 'reservation_balance_reservation'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))})
-     VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)
-     ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(entity.legalEntity!.column)},record_id)
-     DO UPDATE SET revision=balance.revision+1,archived_at=NULL,
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      id,
-      reservationId,
-      remainingQuantity,
-      unitId,
-    ],
+  await writeRows(
+    client,
+    fulfillmentTable(entity),
+    {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      [company]: legalEntityId,
+      revision: 1,
+      archived_at: null,
+    },
+    rows,
+    `ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(company)},record_id)
+     DO UPDATE SET revision=stored.revision+1,archived_at=NULL,${kept
+       .map(quoteFulfillmentIdentifier)
+       .map((column) => `${column}=EXCLUDED.${column}`)
+       .join(',')}`,
   );
   await client.query('SET LOCAL ROLE north_star_module_runtime');
 }
@@ -8946,51 +9000,61 @@ async function verifyShipmentPosting(
   const fulfillment = binding.fulfillment!;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query<Record<string, unknown>>(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
          FROM ${table(binding, entity)} row
         WHERE tenant_id=$1 AND environment_id=$2
           AND ${quoted(entity.legalEntityColumn!)}=$3
-          AND ${quoted(entity.recordIdColumn)}=$4`,
-      [context.tenantId, context.environmentId, command.legalEntityId, id],
+          AND ${quoted(entity.recordIdColumn)}=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (result.rows.length !== 1)
-      throw postingError(
+    const stored = new Map(
+      result.rows.map((row) => [String(row[entity.recordIdColumn]), row]),
+    );
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row)
+        throw postingError(
+          'INVENTORY_POSTING_STORAGE_REJECTED',
+          'Shipment posting read-back row is missing',
+          { recordId: id },
+        );
+      const { __relation, ...actual } = row;
+      const equals = (value: unknown, wanted: unknown): boolean =>
+        value instanceof Date
+          ? value.toISOString() ===
+            (wanted instanceof Date ? wanted.toISOString() : wanted)
+          : value === wanted;
+      assertPersistedRowVerified(
+        `shipment posting ${id}`,
         'INVENTORY_POSTING_STORAGE_REJECTED',
-        'Shipment posting read-back row is missing',
+        entity,
+        actual,
         { recordId: id },
-      );
-    const { __relation, ...actual } = result.rows[0]!;
-    const equals = (value: unknown, wanted: unknown): boolean =>
-      value instanceof Date
-        ? value.toISOString() ===
-          (wanted instanceof Date ? wanted.toISOString() : wanted)
-        : value === wanted;
-    assertPersistedRowVerified(
-      `shipment posting ${id}`,
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected)
-        .filter(
-          ([column]) =>
-            column !== '__relation' &&
-            !entity.foldedColumns.some((folded) => folded.name === column),
-        )
-        .map(([column, value]) =>
-          verified(
-            column,
-            equals(actual[column], value),
-            'differs from committed shipment fact',
+        Object.entries(expected)
+          .filter(
+            ([column]) =>
+              column !== '__relation' &&
+              !entity.foldedColumns.some((folded) => folded.name === column),
+          )
+          .map(([column, value]) =>
+            verified(
+              column,
+              equals(actual[column], value),
+              'differs from committed shipment fact',
+            ),
           ),
-        ),
-    );
-    coverage.observed(verifyShipmentPosting, __relation);
+      );
+      coverage.observed(verifyShipmentPosting, __relation);
+    }
   };
   const base = (id: string) => ({
     tenant_id: context.tenantId,
@@ -9005,12 +9069,17 @@ async function verifyShipmentPosting(
     const abs = scaled < 0n ? -scaled : scaled;
     return `${scaled < 0n ? '-' : ''}${abs / 10n ** 18n}.${(abs % 10n ** 18n).toString().padStart(18, '0')}`;
   };
-  await verify(bindEntity(fulfillment.shipment), command.sourceId, {
-    ...locked.header,
-    revision: String(command.sourceRevision + 1),
-    [fulfillmentColumn(fulfillment.shipment, 'shipment_state')]:
-      fulfillmentOption(fulfillment.shipment, 'shipment_state', 'posted'),
-  });
+  await verify(bindEntity(fulfillment.shipment), [
+    [
+      command.sourceId,
+      {
+        ...locked.header,
+        revision: String(command.sourceRevision + 1),
+        [fulfillmentColumn(fulfillment.shipment, 'shipment_state')]:
+          fulfillmentOption(fulfillment.shipment, 'shipment_state', 'posted'),
+      },
+    ],
+  ]);
   const transaction: Record<string, unknown> = base(command.transactionId);
   for (const [name, value] of [
     [
@@ -9030,36 +9099,48 @@ async function verifyShipmentPosting(
     transaction[
       requiredField(binding.transaction, `inventory_transaction_${name}`).name
     ] = value;
-  await verify(binding.transaction, command.transactionId, transaction);
-  for (const line of command.lines) {
-    const expected: Record<string, unknown> = {
-      ...base(line.transactionLineId),
-      [binding.transactionLineRelationToTransactionColumn]:
-        command.transactionId,
-    };
-    for (const [name, value] of [
-      ['line_number', line.sourceLine],
-      ['item_id', line.itemId],
-      [
-        'from_location_id',
-        line.quantityDelta.startsWith('-') ? command.locationId : null,
-      ],
-      [
-        'to_location_id',
-        line.quantityDelta.startsWith('-') ? null : command.locationId,
-      ],
-      ['quantity', numeric(line.quantityDelta)],
-      ['unit_id', line.unitId],
-      ...enteredNumberField(binding, line),
-    ] as const)
-      expected[
-        requiredField(
-          binding.transactionLine,
-          `inventory_transaction_line_${name}`,
-        ).name
-      ] = value;
-    await verify(binding.transactionLine, line.transactionLineId, expected);
-  }
+  await verify(binding.transaction, [[command.transactionId, transaction]]);
+  await verify(
+    binding.transactionLine,
+    command.lines.map((line): ExpectedRow => {
+      const expected: Record<string, unknown> = {
+        ...base(line.transactionLineId),
+        [binding.transactionLineRelationToTransactionColumn]:
+          command.transactionId,
+      };
+      for (const [name, value] of [
+        ['line_number', line.sourceLine],
+        ['item_id', line.itemId],
+        [
+          'from_location_id',
+          line.quantityDelta.startsWith('-') ? command.locationId : null,
+        ],
+        [
+          'to_location_id',
+          line.quantityDelta.startsWith('-') ? null : command.locationId,
+        ],
+        ['quantity', numeric(line.quantityDelta)],
+        ['unit_id', line.unitId],
+        ...enteredNumberField(binding, line),
+      ] as const)
+        expected[
+          requiredField(
+            binding.transactionLine,
+            `inventory_transaction_line_${name}`,
+          ).name
+        ] = value;
+      return [line.transactionLineId, expected];
+    }),
+  );
+  const remainingOf = await reservationsRemainingForPosting(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    [...locked.reservations.values()],
+  );
+  const reservations: ExpectedRow[] = [];
+  const balances: ExpectedRow[] = [];
   for (const reservation of locked.reservations.values()) {
     const before = String(
       reservation[
@@ -9082,13 +9163,7 @@ async function verifyShipmentPosting(
         ],
       ),
     );
-    const remaining = await reservationRemainingForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      reservation,
-    );
+    const remaining = remainingOf(reservation);
     const expectedState = fulfillmentOption(
       fulfillment.reservation,
       'reservation_state',
@@ -9098,8 +9173,7 @@ async function verifyShipmentPosting(
           ? 'active'
           : 'partially_consumed',
     );
-    await verify(
-      bindEntity(fulfillment.reservation),
+    reservations.push([
       String(reservation.record_id),
       {
         ...reservation,
@@ -9107,71 +9181,86 @@ async function verifyShipmentPosting(
         [fulfillmentColumn(fulfillment.reservation, 'reservation_state')]:
           expectedState,
       },
-    );
+    ]);
     const balanceId = fulfillmentProjectionIdentity(
       context,
       command.legalEntityId,
       'reservation',
       String(reservation.record_id),
     );
-    await verify(bindEntity(fulfillment.reservationBalance), balanceId, {
-      ...base(balanceId),
-      revision: String(
-        Number(
-          locked.priorReservationBalances.get(String(reservation.record_id))
-            ?.revision ?? 0,
-        ) + 1,
-      ),
-      [fulfillmentRelation(
-        fulfillment,
-        fulfillment.reservationBalance,
-        'reservation_balance_reservation',
-      )]: reservation.record_id,
-      [fulfillmentColumn(
-        fulfillment.reservationBalance,
-        'reservation_balance_remaining_quantity',
-      )]: numeric(fulfillmentDecimal(remaining)),
-      [fulfillmentColumn(
-        fulfillment.reservationBalance,
-        'reservation_balance_unit_id',
-      )]:
-        reservation[
-          fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
-        ],
-    });
+    balances.push([
+      balanceId,
+      {
+        ...base(balanceId),
+        revision: String(
+          Number(
+            locked.priorReservationBalances.get(String(reservation.record_id))
+              ?.revision ?? 0,
+          ) + 1,
+        ),
+        [fulfillmentRelation(
+          fulfillment,
+          fulfillment.reservationBalance,
+          'reservation_balance_reservation',
+        )]: reservation.record_id,
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_remaining_quantity',
+        )]: numeric(fulfillmentDecimal(remaining)),
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_unit_id',
+        )]:
+          reservation[
+            fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
+          ],
+      },
+    ]);
   }
-  for (const orderLineId of locked.orderLines.keys()) {
-    const ledger = await shippedLedger(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      orderLineId,
-    );
-    const id = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await verify(bindEntity(fulfillment.shipped), id, {
-      ...base(id),
-      revision: String(
-        Number(locked.priorProgress.get(orderLineId)?.revision ?? 0) + 1,
-      ),
-      [fulfillmentRelation(
-        fulfillment,
-        fulfillment.shipped,
-        'sales_order_shipped_order_line',
-      )]: orderLineId,
-      [fulfillmentColumn(
-        fulfillment.shipped,
-        'sales_order_shipped_shipped_quantity',
-      )]: numeric(fulfillmentDecimal(ledger.quantity)),
-      [fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id')]:
-        ledger.unit,
-    });
-  }
+  await verify(bindEntity(fulfillment.reservation), reservations);
+  await verify(bindEntity(fulfillment.reservationBalance), balances);
+  const orderLineIds = [...locked.orderLines.keys()];
+  const shippedOf = await shippedLedgers(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+  );
+  await verify(
+    bindEntity(fulfillment.shipped),
+    orderLineIds.map((orderLineId): ExpectedRow => {
+      const ledger = shippedOf(orderLineId);
+      const id = fulfillmentProjectionIdentity(
+        context,
+        command.legalEntityId,
+        'shipped',
+        orderLineId,
+      );
+      return [
+        id,
+        {
+          ...base(id),
+          revision: String(
+            Number(locked.priorProgress.get(orderLineId)?.revision ?? 0) + 1,
+          ),
+          [fulfillmentRelation(
+            fulfillment,
+            fulfillment.shipped,
+            'sales_order_shipped_order_line',
+          )]: orderLineId,
+          [fulfillmentColumn(
+            fulfillment.shipped,
+            'sales_order_shipped_shipped_quantity',
+          )]: numeric(fulfillmentDecimal(ledger.quantity)),
+          [fulfillmentColumn(
+            fulfillment.shipped,
+            'sales_order_shipped_unit_id',
+          )]: ledger.unit,
+        },
+      ];
+    }),
+  );
 }
 
 async function verifyGoodsReceiptPosting(

@@ -34,6 +34,80 @@ export interface HeldStock {
   readonly number: string | null;
 }
 
+/** What shipments took, and in which units. */
+export interface Shipped {
+  readonly quantity: bigint;
+  readonly units: ReadonlySet<string>;
+  readonly count: number;
+}
+
+/**
+ * What was shipped of each of these reservations or order lines, whichever
+ * `link` of a shipment line names, from the movements themselves. In two steps,
+ * by the shipment lines and then by their movements: movements have no index by
+ * their source, so a read for each went through all of them each time.
+ */
+export async function shippedBy(
+  client: PoolClient,
+  binding: StockHoldBinding & {
+    readonly shipmentLine: NonNullable<StockHoldBinding['shipmentLine']>;
+  },
+  scope: Scope,
+  company: string,
+  link: 'shipment_line_reservation' | 'shipment_line_order_line',
+  ids: readonly string[],
+): Promise<(id: string) => Shipped> {
+  const { movement, shipmentLine } = binding;
+  const at = [scope.tenantId, scope.environmentId, company] as const;
+  const linked = q(fulfillmentRelation(binding, shipmentLine, link));
+  const lines = await client.query<{ id: string; of: string }>(
+    `SELECT record_id::text AS id, ${linked}::text AS of
+       FROM ${fulfillmentTable(shipmentLine)}
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${q(shipmentLine.legalEntity!.column)}=$3 AND ${linked}=ANY($4::uuid[])`,
+    [...at, ids],
+  );
+  const sourceLine = q(
+    fulfillmentColumn(movement, 'inventory_movement_source_line'),
+  );
+  const moved = lines.rows.length
+    ? await client.query<{
+        id: string;
+        unit: string | null;
+        quantity: string;
+        count: string;
+      }>(
+        `SELECT ${sourceLine} AS id,
+                ${q(fulfillmentColumn(movement, 'inventory_movement_unit_id'))} AS unit,
+                sum(-${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))})::text AS quantity,
+                count(*)::text AS count
+           FROM ${fulfillmentTable(movement)}
+          WHERE tenant_id=$1 AND environment_id=$2
+            AND ${q(movement.legalEntity!.column)}=$3
+            AND ${q(fulfillmentColumn(movement, 'inventory_movement_source_type'))}='shipment'
+            AND ${sourceLine}=ANY($4::text[])
+            AND archived_at IS NULL
+          GROUP BY 1, 2`,
+        [...at, lines.rows.map(({ id }) => id)],
+      )
+    : { rows: [] };
+  const of = new Map(lines.rows.map((line) => [line.id, line.of]));
+  const totals = new Map<
+    string,
+    { quantity: bigint; units: Set<string>; count: number }
+  >();
+  const none = () => ({ quantity: 0n, units: new Set<string>(), count: 0 });
+  for (const row of moved.rows) {
+    const id = of.get(row.id)!;
+    const total = totals.get(id) ?? none();
+    totals.set(id, total);
+    total.quantity += fulfillmentQuantity(row.quantity);
+    total.count += Number(row.count);
+    if (row.unit !== null) total.units.add(row.unit);
+  }
+  return (id) => totals.get(id) ?? none();
+}
+
 /**
  * Locked by record, ascending, whichever stock they are of. The caller holds the
  * stock keys, so no other posting or hold of these stocks is under way.
@@ -45,7 +119,7 @@ export async function lockReservedStocks(
   company: string,
   stocks: readonly Stock[],
 ): Promise<(stock: Stock) => readonly HeldStock[]> {
-  const { movement, reservation, shipmentLine } = binding;
+  const { reservation, shipmentLine } = binding;
   const column = (local: string) => fulfillmentColumn(reservation, local);
   const at = [scope.tenantId, scope.environmentId, company] as const;
   const { rows } = await client.query<Record<string, unknown>>(
@@ -64,45 +138,17 @@ export async function lockReservedStocks(
     ],
   );
   // Only a shipment uses a hold up in part.
-  const consumed = new Map<string, bigint>();
-  if (shipmentLine && rows.length) {
-    const lines = await client.query<{ id: string; reservation: string }>(
-      `SELECT record_id::text AS id,
-              ${q(fulfillmentRelation(binding, shipmentLine, 'shipment_line_reservation'))}::text AS reservation
-         FROM ${fulfillmentTable(shipmentLine)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${q(shipmentLine.legalEntity!.column)}=$3
-          AND ${q(fulfillmentRelation(binding, shipmentLine, 'shipment_line_reservation'))}=ANY($4::uuid[])`,
-      [...at, rows.map((row) => String(row.record_id))],
-    );
-    const sourceLine = q(
-      fulfillmentColumn(movement, 'inventory_movement_source_line'),
-    );
-    const shipped = lines.rows.length
-      ? await client.query<{ id: string; quantity: string }>(
-          `SELECT ${sourceLine} AS id,
-                  sum(-${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))})::text AS quantity
-             FROM ${fulfillmentTable(movement)}
-            WHERE tenant_id=$1 AND environment_id=$2
-              AND ${q(movement.legalEntity!.column)}=$3
-              AND ${q(fulfillmentColumn(movement, 'inventory_movement_source_type'))}='shipment'
-              AND ${sourceLine}=ANY($4::text[])
-              AND archived_at IS NULL
-            GROUP BY 1`,
-          [...at, lines.rows.map(({ id }) => id)],
+  const shippedOf =
+    shipmentLine && rows.length
+      ? await shippedBy(
+          client,
+          { ...binding, shipmentLine },
+          scope,
+          company,
+          'shipment_line_reservation',
+          rows.map((row) => String(row.record_id)),
         )
-      : { rows: [] };
-    const reservationOf = new Map(
-      lines.rows.map((line) => [line.id, line.reservation]),
-    );
-    for (const { id, quantity } of shipped.rows) {
-      const held = reservationOf.get(id)!;
-      consumed.set(
-        held,
-        (consumed.get(held) ?? 0n) + fulfillmentQuantity(quantity),
-      );
-    }
-  }
+      : null;
   const byStock = Map.groupBy(rows, (row) =>
     stockKey({
       itemId: String(row[column('reservation_item_id')]),
@@ -113,7 +159,7 @@ export async function lockReservedStocks(
     (byStock.get(stockKey(stock)) ?? []).map((row) => ({
       remaining:
         fulfillmentQuantity(String(row[column('reservation_quantity')])) -
-        (consumed.get(String(row.record_id)) ?? 0n),
+        (shippedOf?.(String(row.record_id)).quantity ?? 0n),
       number: heldNumberOf(binding, row),
     }));
 }
