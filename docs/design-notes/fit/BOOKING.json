@@ -1,0 +1,1217 @@
+{
+ "lane": "BOOKING",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "engines": [
+  "booking"
+ ],
+ "parts": [
+  {
+   "id": "booking.core",
+   "name": "One record books one named thing for a time",
+   "core": true,
+   "needs": [
+    "records.type"
+   ],
+   "notBeside": [
+    "booking.quantity"
+   ],
+   "kinds": [
+    "declareBookableResource",
+    "declareBookingSlot",
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Let one record book another",
+     "at": "apps/web/src/customize-screen.ts:10753",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "settings form",
+     "page": "Customize of a record, real sign-in",
+     "words": "New record with a booked period",
+     "at": "apps/web/src/component-registry.ts:3645",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareBookableResource\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:393",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareBookingSlot\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:398",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"addBookingSlotTasks\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:413",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Hold <name>",
+     "at": "packages/customization/src/booking-slot.ts:1397",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Confirm <name>",
+     "at": "packages/customization/src/booking-slot.ts:1439",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Cancel <name>",
+     "at": "packages/customization/src/booking-slot.ts:1448",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "See <thing> availability",
+     "at": "packages/customization/src/booking-slot.ts:861",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "See <record> bookings",
+     "at": "packages/customization/src/booking-slot.ts:1226",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "automation trigger",
+     "page": "Automations",
+     "words": "a booking is held, confirmed, out, back",
+     "at": "packages/canonical-model/src/booking.ts:1375",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "Who has it now",
+     "at": "packages/canonical-model/src/has-now-source.ts:84",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "What this record has now",
+     "at": "packages/canonical-model/src/has-now-source.ts:92",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Easy: records from before stay and simply have no booking. A booking cannot begin in the past (RAN: booking.startInPast).",
+   "takeOff": "Not possible. A booking role can be declared and never taken off; the app says \"Retire every role that books Kiln first\" and nothing can do that (RAN). Only rolling back the latest change removes it.",
+   "oneWay": true
+  },
+  {
+   "id": "booking.handover",
+   "name": "Hand over and take back",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Customize",
+     "words": "Track hand-over and return",
+     "at": "apps/web/src/customize-screen.ts:10753",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Customize",
+     "words": "Days a hand-over or return may be recorded late",
+     "at": "apps/web/src/customize-screen.ts:10753",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Hand over <name>",
+     "at": "packages/customization/src/booking-slot.ts:114",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Return <name>",
+     "at": "packages/customization/src/booking-slot.ts:115",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "Correct <record> hand-overs and returns",
+     "at": "packages/customization/src/booking-slot.ts:1196",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Time of a booking",
+     "at": "apps/web/src/customize-screen.ts:8832",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Cannot be added to a booking that exists: the same name is refused (RAN: \"Firing already books a kiln; choose a new role name\"). A second booking beside the first is needed, and the first cannot be taken off. What is already out cannot be entered: 90 and 20 days back were both refused (RAN).",
+   "takeOff": "Not possible, as the core.",
+   "oneWay": true
+  },
+  {
+   "id": "booking.stages",
+   "name": "Booked only in chosen stages",
+   "core": false,
+   "needs": [
+    "booking.core",
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "limitBookingStates"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "When can <name> be booked on a <record>?",
+     "at": "apps/web/src/customize-screen.ts:8485",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"limitBookingStates\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:403",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bookings made before keep standing.",
+   "takeOff": "Can be opened again at any time.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.unavailable",
+   "name": "A thing in a chosen state takes no booking",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareResourceBlock"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "When can <thing> not be booked?",
+     "at": "apps/web/src/customize-screen.ts:9955",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareResourceBlock\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:378",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bookings it has stay; asks one question for each step already in use.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.hours",
+   "name": "Working hours, days off, many at once",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareResourceBlock"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "When is <thing> available?",
+     "at": "apps/web/src/customize-screen.ts:8464",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bookings already made keep their times.",
+   "takeOff": "Can be taken off; the right to book more than there is stays behind unused.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.fits",
+   "name": "Only what fits the work",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareResourceEligibility"
+   ],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareResourceEligibility\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:383",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Holds for new bookings only.",
+   "takeOff": "Can be taken off. No form in Customize: only the assistant makes it.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.quantity",
+   "name": "Reserve a number of like things, name them later",
+   "core": false,
+   "needs": [
+    "records.type"
+   ],
+   "notBeside": [
+    "booking.core"
+   ],
+   "kinds": [
+    "declareBookingClass"
+   ],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareBookingClass\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:388",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "More is asked for than there is",
+     "at": "packages/canonical-model/src/booking-facts-source.ts:23",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Each single thing has to be put into its group.",
+   "takeOff": "Can be taken off. No form in Customize: only the assistant makes it.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.byKind",
+   "name": "Ask for some of a kind, pick the one later",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [
+    "booking.quantity"
+   ],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Ask for <name> by kind",
+     "at": "apps/web/src/customize-screen.ts:11158",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A record type for the kinds is needed first, and every thing must be given its kind.",
+   "takeOff": "Ends for new ones; what was asked for stays counted.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.together",
+   "name": "Several bookings at once or none",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [
+    "booking.handover"
+   ],
+   "kinds": [
+    "declareBookingSet"
+   ],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareBookingSet\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:970",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Needs a calendar that shows every booking of the set first.",
+   "takeOff": "The set ends, Cancel stays until the last one is let go. A set gains bookings and never loses one. No form in Customize.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.fromDates",
+   "name": "The booking takes the dates of its record",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Hours of <name>",
+     "at": "apps/web/src/customize-screen.ts:10788",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bookings stay as they are.",
+   "takeOff": "Can be taken off; Hold asks again.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.changeDates",
+   "name": "Change the dates of a booking",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Change the dates of <name>",
+     "at": "apps/web/src/customize-screen.ts:11131",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Change dates of <name>",
+     "at": "packages/customization/src/booking-slot-dates.ts:360",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for bookings that exist.",
+   "takeOff": "Can be taken off, after \"goes out after its end\".",
+   "oneWay": false
+  },
+  {
+   "id": "booking.lateOut",
+   "name": "Goes out after its booked end",
+   "core": false,
+   "needs": [
+    "booking.changeDates",
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Hand over <name> after its booked end",
+     "at": "apps/web/src/customize-screen.ts:6055",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A booking keeps the word it was made with.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.exchange",
+   "name": "Exchange it for another",
+   "core": false,
+   "needs": [
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Exchange <name>",
+     "at": "apps/web/src/customize-screen.ts:10966",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Exchange <name>",
+     "at": "apps/web/src/customize-screen.ts:10934",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for bookings that exist.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.corrections",
+   "name": "Put a hand-over or return right",
+   "core": false,
+   "needs": [
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Correct hand-overs and returns of <name>",
+     "at": "apps/web/src/customize-screen.ts:11026",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "Correct when it was handed over / came back / it never happened",
+     "at": "packages/customization/src/booking-slot-corrections.ts:203",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "never",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Reaches back 31 days, fixed.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.lost",
+   "name": "It is lost",
+   "core": false,
+   "needs": [
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "What is booked can be reported lost",
+     "at": "apps/web/src/customize-screen.ts:11038",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for bookings that exist; brings no button by itself.",
+   "takeOff": "Can be taken off once no action uses it.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.down",
+   "name": "Time it did not work",
+   "core": false,
+   "needs": [
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Down time of <name>",
+     "at": "apps/web/src/customize-screen.ts:11195",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record that books",
+     "words": "<name> is down / works again / take off down time",
+     "at": "packages/customization/src/booking-slot-pause.ts:399",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused while a price rule does not look at it.",
+   "takeOff": "Can be taken off; what is recorded stays free of charge.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.stopCharge",
+   "name": "The charge stops before it is back",
+   "core": false,
+   "needs": [
+    "booking.handover",
+    "billing.time"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Stop the charge before the return",
+     "at": "apps/web/src/customize-screen.ts:11078",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused while a price rule charges to the agreed end.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.collected",
+   "name": "It is collected before it is back",
+   "core": false,
+   "needs": [
+    "booking.handover",
+    "booking.stopCharge"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "It is collected before it is back",
+     "at": "apps/web/src/customize-screen.ts:11106",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "Where it is",
+     "at": "packages/canonical-model/src/has-now-source.ts:27",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for bookings that exist.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.stock",
+   "name": "Handing over moves stock",
+   "core": false,
+   "needs": [
+    "booking.handover",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addBookingSlotTasks"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Stock moved by <name>",
+     "at": "apps/web/src/customize-screen.ts:10761",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "settings form",
+     "page": "Customize of a record, real sign-in",
+     "words": "For things you hand over and take back that are also in stock",
+     "at": "apps/web/src/component-registry.ts:5419",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Each thing needs its item and its two places filled in first.",
+   "takeOff": "Refused while one is handed over: it could not come back into stock.",
+   "oneWay": false
+  },
+  {
+   "id": "due.meter",
+   "name": "A reading of a meter",
+   "core": false,
+   "needs": [
+    "records.type"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addMeterReading"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "A reading of a meter",
+     "at": "packages/customization/src/change-kinds/add-meter-reading.ts:102",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"addMeterReading\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:970",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Readings already stored count too; one that goes down without a reason reads \"not known\".",
+   "takeOff": "Not possible: there is no way to take it off (READ).",
+   "oneWay": true
+  },
+  {
+   "id": "due.again",
+   "name": "Due again after a time or after use",
+   "core": false,
+   "needs": [
+    "records.type",
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareDue"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Due again",
+     "at": "packages/customization/src/change-kinds/declare-due.ts:145",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareDue\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:970",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "Due",
+     "at": "packages/canonical-model/src/service-due-source.ts:56",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record that books",
+     "words": "Due before this booking ends",
+     "at": "packages/canonical-model/src/service-due-source.ts:40",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Needs \"last done\" once for every old record, else it reads \"not known\".",
+   "takeOff": "Can be taken off; no record changes.",
+   "oneWay": false
+  },
+  {
+   "id": "due.stage",
+   "name": "A stage is late",
+   "core": false,
+   "needs": [
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareStepDeadline"
+   ],
+   "shows": [
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "When a stage is late",
+     "at": "packages/customization/src/change-kinds/declare-step-deadline.ts:138",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"declareStepDeadline\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:970",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts for records that stand in the stage already.",
+   "takeOff": "Can be taken off, after the first page that shows it.",
+   "oneWay": false
+  },
+  {
+   "id": "map.record",
+   "name": "A small map beside an address",
+   "core": false,
+   "needs": [
+    "records.address"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addMapPlacement"
+   ],
+   "shows": [
+    {
+     "kind": "settings link",
+     "page": "Customize",
+     "words": "Company address and map settings",
+     "at": "apps/web/src/customize-screen.ts:3733",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "settings form",
+     "page": "Customize",
+     "words": "Map on <page>",
+     "at": "apps/web/src/customize-screen.ts:4281",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"addMapPlacement\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:650",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "never",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Addresses from before must be looked up once.",
+   "takeOff": "Only by taking the address field away: a placed map has no way off (READ).",
+   "oneWay": false
+  },
+  {
+   "id": "map.list",
+   "name": "A list as a map, with the order of a round",
+   "core": false,
+   "needs": [
+    "records.address",
+    "screens.lists"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "addMapViewRevision"
+   ],
+   "shows": [
+    {
+     "kind": "settings link",
+     "page": "Customize",
+     "words": "Add Map view",
+     "at": "apps/web/src/customize-screen.ts:3568",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Choosing what kind of change fits",
+     "words": "the line \"addMapViewRevision\" in the list the assistant reads",
+     "at": "packages/customization/src/ai-draft-kinds.ts:655",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "As the small map.",
+   "takeOff": "Can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "custody.returnables",
+   "name": "Counted things a customer keeps and gives back",
+   "core": false,
+   "needs": [
+    "records.type"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "engine",
+     "page": "nowhere",
+     "words": "nothing: no company can add it",
+     "at": "packages/canonical-model/src/custody.ts:7",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "missing",
+   "E": "missing",
+   "F": "never",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "The engine stands ready, no kind of change reaches it.",
+   "takeOff": "Does not apply.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.moveIn",
+   "name": "Take over what is already out",
+   "core": false,
+   "needs": [
+    "booking.handover"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "engine",
+     "page": "nowhere",
+     "words": "nothing: no company can add it",
+     "at": "packages/postgres-provider/src/booking-capability-executor.ts:152",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "missing",
+   "E": "never",
+   "F": "later",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "The engine can record an existing booking; no company can reach that.",
+   "takeOff": "Does not apply.",
+   "oneWay": false
+  },
+  {
+   "id": "booking.takeOff",
+   "name": "Stop using a booking and keep its history",
+   "core": false,
+   "needs": [
+    "booking.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "message",
+     "page": "Customize",
+     "words": "Retire every role that books {X} first.",
+     "at": "packages/customization/src/booking-slot.ts:705",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "missing",
+   "addLater": "Does not exist.",
+   "takeOff": "Does not exist.",
+   "oneWay": true
+  }
+ ],
+ "leaks": 5,
+ "leaksForThoseWhoBook": 4,
+ "handedOver": [
+  {
+   "lane": "RECORDS",
+   "what": "The form \"New address field\" stands in Customize of an empty company; how an address or a record type is taken off."
+  },
+  {
+   "lane": "SCREENS",
+   "what": "The calendar with one row for each booked thing (addCalendarResourceRowsRevision): 20 rows, 31 days, made only by the assistant."
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The first list the assistant reads holds all 109 kinds of change for every company; 13 are of this lane."
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "The Customize page of the real sign-in offers the two booking forms to everybody; one page with every form."
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "The clock of the company, on which every booking counts, is set when the company is installed."
+  },
+  {
+   "lane": "BILLING",
+   "what": "The real time out (addBookedTime) and the price rules that read it."
+  }
+ ],
+ "notChecked": [
+  "What the two booking forms of the real sign-in look like in a browser (read in the code only).",
+  "Whether the buttons Hold, Confirm and Cancel can each be taken off a page by the button block.",
+  "Map pages and address look-up with a real provider.",
+  "Speed with many bookings: only the figures in older records were read.",
+  "A thing shared by several own companies, booked by two of them.",
+  "Limits in the older database files may have been replaced by newer ones where the note says so."
+ ]
+}
