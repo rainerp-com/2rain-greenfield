@@ -3547,10 +3547,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again:
         'A second press finds the record changed by the first one, and changes nothing.',
       undo: 'Do it again on the record, as any other change.',
-      compared: {
-        before:
-          'The version of the record is compared again by the step itself, when it is done.',
-      },
+      // The step itself compares the version of the record, or the books.
+      compared: 'underLocks',
     },
   }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
