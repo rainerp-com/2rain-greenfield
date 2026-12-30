@@ -150,7 +150,7 @@ test(
           const open = await http(actor).open(at[LINES]!, tie.actionId, line);
           const boxes = [
             ...open.html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
+              /<label><input type="checkbox" name="(ask:entries@[^"]+)"[^>]*>[^<]*<\/label>/gu,
             ),
           ];
           const ticks = amounts.map((amount) => {
@@ -344,7 +344,7 @@ test(
               tie.actionId,
               line,
             );
-            assert.doesNotMatch(open.html, /tick:entries/u);
+            assert.doesNotMatch(open.html, /ask:entries@/u);
           },
         );
 

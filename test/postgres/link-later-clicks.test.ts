@@ -148,9 +148,6 @@ test('the customer of an order, by clicking', { timeout: 900_000 }, (t) =>
         const buttons = () => button().count();
         let pressed = '';
         const press = async () => {
-          await page
-            .locator('summary[aria-label="More record actions"]')
-            .click();
           await page.locator('summary', { hasText: 'Custom actions' }).click();
           pressed = (await button().getAttribute('data-action-id'))!;
           await button().click();

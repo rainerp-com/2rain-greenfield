@@ -2249,8 +2249,8 @@ const cases = {
   declareEnginePart: {
     conflict: applied(base, [BANK_PART]),
     change: BANK_PART,
-    code: 'WHOLE_PACKAGE_FAILURE',
-    subject: 'northstar.app:package.application',
+    code: 'ID_COLLISION',
+    subject: BANK_PART.page,
   },
   // BANK-MATCH-1: what the new base says already is refused, as in Customize.
   declareMatching: {

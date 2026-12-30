@@ -480,6 +480,9 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .form-field--wide{grid-column:1/-1}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
 .draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
+form[data-step-ask]{display:grid;gap:12px;max-width:720px;margin-top:12px}
+form[data-step-ask]>.field{display:grid;gap:5px}
+form[data-step-ask]>button{justify-self:start}
 /* Every text control reads the sheet and ink, whatever form it sits in. */
 input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
 /* VISUAL §4.7: a control's edge meets 3:1 (--field-border); hover darkens it;
@@ -942,10 +945,10 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-inputs{display:grid;gap:12px;max-width:none}
 .composition-inputs label,.composition-inputs .field{display:grid;gap:5px;color:var(--ink-2);font-size:12px;font-weight:500}
 .composition-inputs .composition-input{display:grid;gap:4px}
-.composition-inputs [data-task-offers]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
+.composition-inputs [data-task-offers],[data-step-several]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
 .composition-inputs [data-task-offers] ul{margin:0;padding:0;list-style:none}
-.composition-inputs [data-task-offers] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
-.composition-inputs [data-task-offers] input{width:18px;min-height:18px;margin:0}
+.composition-inputs [data-task-offers] label,[data-step-several] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
+.composition-inputs [data-task-offers] input,[data-step-several] input{width:18px;min-height:18px;margin:0}
 .composition-inputs [data-task-offers] small{grid-column:2}
 .composition-inputs input,.composition-inputs select,.composition-inputs textarea{scroll-margin-bottom:7rem}
 .composition-inputs .derived-value{min-height:auto}

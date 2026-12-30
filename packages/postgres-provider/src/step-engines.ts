@@ -690,9 +690,11 @@ export function wrongAnswer(
     case 'file':
       return heldFileOf(value) ? null : `Choose a file for “${label}”.`;
     case 'several':
-      return value.length <= 20_000 && /^[\w-]+(?:,[\w-]+)*$/u.test(value)
-        ? null
-        : `Tick what you mean in “${label}”.`;
+      return value.length > 20_000
+        ? `Tick fewer of “${label}”: do it in parts.`
+        : /^[\w:.-]+(?:, ?[\w:.-]+)*$/u.test(value)
+          ? null
+          : `Tick what you mean in “${label}”.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -1256,9 +1258,11 @@ export function createStepButtonGateway(options: {
         (answers[key] || asking.fills?.[key]) ??
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
-      ...(['choice', 'record', 'company', 'several'].includes(ask.type) && {
+      ...(['choice', 'several', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
+      // A text may be typed all the same: these are what it is likely to be.
+      ...(ask.type === 'text' && choices?.length && { choices }),
     });
     return {
       kind: 'ask',

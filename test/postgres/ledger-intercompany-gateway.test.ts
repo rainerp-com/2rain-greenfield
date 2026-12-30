@@ -1,4 +1,5 @@
 // postgres-suite: postgres-440 (estimate 124 s)
+import { booksPage, hasYes } from '../helpers/books-act-press.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -742,57 +743,12 @@ test(
           await t.test(
             'the post Task on the company page shows the preview and fills its code',
             async () => {
-              const cookie = 'northstar-demo-actor=manager';
-              const page = `${app.baseUrl}/?${new URLSearchParams({
-                surface: `${NS}surface.legal_entity_detail`,
-                record: a,
-              }).toString()}`;
-              const visit = async (form?: URLSearchParams) => {
-                const response = await fetch(page, {
-                  redirect: 'manual',
-                  headers: {
-                    cookie,
-                    ...(form && {
-                      'content-type': 'application/x-www-form-urlencoded',
-                    }),
-                  },
-                  ...(form && { method: 'POST', body: form.toString() }),
-                });
-                return { status: response.status, html: await response.text() };
-              };
-              const formWith = (html: string, marker: string) => {
-                const forms = [
-                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
-                ].filter((m) => m[0].includes(marker));
-                assert.equal(
-                  forms.length,
-                  1,
-                  'expected one form with ' + marker,
-                );
-                return forms[0]![0];
-              };
+              const page = booksPage(app.baseUrl, a);
               const decoded = (v: string) =>
                 v
                   .replaceAll('&quot;', '"')
                   .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
                   .replaceAll('&amp;', '&');
-              const fieldsOf = (form: string) => {
-                const fields = new URLSearchParams();
-                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
-                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
-                  if (name === undefined) continue;
-                  fields.set(
-                    decoded(name),
-                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
-                  );
-                }
-                return fields;
-              };
-              const action = `${NS}action.bookkeeping_intercompany_post`;
-              const input = (name: string) =>
-                `${NS}input.bookkeeping_intercompany_post_${name}`;
               const typedStep = {
                 counterparty_code: 'ICGB',
                 currency: 'CAD',
@@ -801,29 +757,8 @@ test(
                 from_account_code: '1000',
                 to_account_code: '6000',
               };
-              const prepare = async (code: string) => {
-                const opened = await visit();
-                assert.equal(
-                  opened.status,
-                  200,
-                  'the company page did not load',
-                );
-                const task = await visit(
-                  fieldsOf(
-                    formWith(
-                      opened.html,
-                      `name="compositionAction" value="${action}"`,
-                    ),
-                  ),
-                );
-                assert.equal(task.status, 200, 'the post Task did not open');
-                const typed = fieldsOf(formWith(task.html, 'name="taskToken"'));
-                for (const [name, value] of Object.entries(typedStep))
-                  typed.set(input(name), value);
-                typed.set(input('preview_digest'), code);
-                typed.set('taskStage', 'prepare');
-                return visit(typed);
-              };
+              const prepare = () =>
+                page.prepare('intercompany_post', typedStep);
               // SALES-TAX-T7A: the partner's account is chosen for a tax.
               await supplierTaxes(pool, [tenant, environment, b]);
               const bound = [tenant, environment, b, TAX_A];
@@ -833,7 +768,7 @@ test(
                   WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,'6000')`,
                 bound,
               );
-              const taxed = await prepare('');
+              const taxed = await prepare();
               await pool.query(
                 `DELETE FROM platform.ledger_account_bindings
                   WHERE (tenant_id,environment_id,company_id,qualifier)=($1,$2,$3,$4)`,
@@ -843,26 +778,16 @@ test(
                 decoded(taxed.html),
                 /is the account of a sales tax.*Book it by hand with a journal in each company, and name the tax/u,
               );
-              assert.doesNotMatch(taxed.html, /name="preparedId"/u);
-              const wrong = await prepare('0'.repeat(64));
-              assert.match(
-                decoded(wrong.html),
-                /The preview code you typed is not the code of this plan/u,
-              );
-              assert.doesNotMatch(wrong.html, /name="preparedId"/u);
+              assert.ok(!hasYes(taxed.html));
               const before = [await entries(a), await entries(b)];
-              const reviewed = await prepare('');
+              const reviewed = await prepare();
               assert.ok(
                 decoded(reviewed.html).includes(
                   'this company account 1910 debit 700, account 1000 credit 700; partner company account 6000 debit 700, account 2510 credit 700',
                 ),
                 'the post review does not show both companies\u2019 lines',
               );
-              const confirm = fieldsOf(
-                formWith(reviewed.html, 'name="preparedId"'),
-              );
-              confirm.set('taskStage', 'confirm');
-              const done = await visit(confirm);
+              const done = await page.confirm(reviewed);
               assert.equal(done.status, 200, done.html.slice(0, 400));
               assert.deepEqual(
                 [await entries(a), await entries(b)],

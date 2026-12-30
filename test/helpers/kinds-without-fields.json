@@ -83,5 +83,6 @@
   "saveWorkflow",
   "setTimeClockRules",
   "unNarrowPermission",
-  "declareCostLines"
+  "declareCostLines",
+  "declareEnginePart"
 ]

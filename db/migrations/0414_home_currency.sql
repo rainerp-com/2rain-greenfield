@@ -118,8 +118,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE kind
     WHEN 'posting' THEN coalesce(provenance->>'reasonCode', '') IN ('openItem.issue', 'postingRule.post')
     WHEN 'opening' THEN coalesce(provenance->>'reasonCode', '') = 'openItem.carryIn'
-    -- A journal by hand has no reason; the bank's fee, interest and deposit have theirs.
-    WHEN 'manual' THEN coalesce(provenance->>'reasonCode', '') IN ('', 'bank.deposit', 'bank.fee', 'bank.interest')
+    -- A journal by hand has no reason; the bank's fee, interest, deposit and difference have theirs.
+    WHEN 'manual' THEN coalesce(provenance->>'reasonCode', '') IN ('', 'bank.deposit', 'bank.fee', 'bank.interest', 'bank.difference')
     ELSE false END $$;
 
 -- Accounts that keep the rate of the day a thing came, or that wait for the accountant.
@@ -335,7 +335,7 @@ DECLARE
     IF original_entry IS NOT NULL THEN
       SELECT * INTO STRICT follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,original_entry);
       from_what := 'entry';
-    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal') THEN
+    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal','bank.differenceUndo') THEN
       -- An undo that hands in opposite lines names what it takes back, and carries its cents.
       SELECT * INTO follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.company_id,x.currency_code,x.entry_id)
         =(t,e,company,currency,(provenance->>'takesBackEntry')::uuid);
@@ -558,12 +558,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (p.tenant_id, p.environment_id, p.entry_id) = (t, e, posted) AND p.live;
   RETURN reversal; END $$;
 
-CREATE OR REPLACE FUNCTION platform.bank_apply_deposit_void(grant_key uuid, released uuid, expected_fence bigint, operation text, request_key uuid, channel text, policy_version text, input jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $$
+CREATE OR REPLACE FUNCTION platform.bank_apply_deposit_void(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   args jsonb := input->'arguments'; head record; d platform.bank_deposits; reason text; legs jsonb; entry uuid;
   day date; BEGIN
@@ -591,10 +588,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF d.state <> 'posted' THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;
   IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m
       WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)
-     AND (EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_reconciliations x
-           USING (tenant_id, environment_id, reconciliation_id)
-         WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live
-           AND x.state <> 'completed')
+     AND (north_star_internal.bank_entry_open_match(head.company, d.entry_id)
        OR day <= (SELECT max(x.period_end) FROM platform.bank_reconciliations x
          WHERE (x.tenant_id, x.environment_id, x.company_id, x.bank_account_id, x.currency_code)
            = (t, e, head.company, d.bank_account_id, d.currency_code) AND x.state = 'completed')) THEN
@@ -622,6 +616,32 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact', 'deposit',
       'old', jsonb_build_object('depositId', d.deposit_id, 'state', 'posted'),
       'new', jsonb_build_object('depositId', d.deposit_id, 'state', 'voided', 'entryId', entry))))); END $$;
+
+-- BANK-MATCH-1: a difference taken back carries the home cents it was booked with.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_match_undo(released uuid, s platform.bank_match_sets, invocation uuid) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  legs jsonb; written uuid; posted uuid; BEGIN
+  IF s.undone_at IS NOT NULL THEN RAISE EXCEPTION 'bank.matchUndone'; END IF;
+  SELECT p.entry_id INTO posted FROM platform.bank_line_posts p JOIN platform.bank_reconciliation_matches m
+      ON (m.tenant_id, m.environment_id, m.entry_id) = (p.tenant_id, p.environment_id, p.entry_id) AND m.live
+    WHERE (m.tenant_id, m.environment_id, m.match_set) = (t, e, s.match_set) AND p.live;
+  IF s.difference_entry IS NOT NULL THEN
+    SELECT jsonb_agg(jsonb_build_object('accountId', j.account_id, 'side', CASE j.side WHEN 'D' THEN 'C' ELSE 'D' END, 'amount', j.amount)
+        ORDER BY j.line_number) INTO legs
+      FROM platform.ledger_lines j WHERE (j.tenant_id, j.environment_id, j.entry_id) = (t, e, s.difference_entry);
+    written := north_star_internal.ledger_write_entry(released, s.company_id, 'manual', jsonb_build_object('civil',
+        to_char(greatest(north_star_internal.ledger_business_day(s.company_id, clock_timestamp()), (SELECT x.accounting_date FROM platform.ledger_entries x
+          WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, s.difference_entry))), 'YYYY-MM-DD')), s.currency_code, legs,
+      jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1, 'reasonCode', 'bank.differenceUndo')
+        || north_star_internal.currency_takes_back(s.company_id, s.currency_code, s.difference_entry), NULL); END IF;
+  UPDATE platform.bank_reconciliation_matches m SET live = false, unmatch_invocation_id = invocation
+    WHERE (m.tenant_id, m.environment_id, m.match_set) = (t, e, s.match_set);
+  UPDATE platform.bank_match_sets x SET undone_principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid,
+      undone_invocation_id = invocation, undone_at = clock_timestamp(), undo_entry = written
+    WHERE (x.tenant_id, x.environment_id, x.match_set) = (t, e, s.match_set);
+  IF posted IS NOT NULL THEN written := north_star_internal.bank_reverse_post(released, s.company_id, posted, invocation); END IF;
+  RETURN written; END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_manual_plan(released uuid, operation text, company uuid, draft_id uuid, expected_revision bigint, reviewing boolean, OUT revision bigint, OUT state text, OUT currency text, OUT civil text, OUT lines jsonb, OUT rows jsonb, OUT posting_digest text, OUT reverse_on text)
  RETURNS record

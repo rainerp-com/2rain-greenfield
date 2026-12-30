@@ -5,6 +5,10 @@
  * nothing. So its page, the statements, the cash flow, the reconciliation of
  * each account and turning it back need to know nothing of it.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import type { Pool } from 'pg';
 
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
@@ -281,7 +285,7 @@ export function moneyMoveEngine(options: {
           hints:
             money && accounts.length < 2
               ? [
-                  'This company has fewer than two accounts with statements in use. Add one, or say of another that it has statements.',
+                  `This company has fewer than two accounts with statements in use. Add one with ${buttonNamed('putAccount')} first, or say of another that it has statements. ${whereButton('putAccount')}`,
                 ]
               : [],
           problem: null,

@@ -446,6 +446,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'ownCompanyBills',
       'package',
       'permissions',
+      'placedThings',
       'postingRules',
       'quantityEntries',
       'queries',

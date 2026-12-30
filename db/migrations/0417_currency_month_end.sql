@@ -248,7 +248,7 @@ DECLARE
     IF original_entry IS NOT NULL THEN
       SELECT * INTO STRICT follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,original_entry);
       from_what := 'entry';
-    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal','currency.exchangeVoid') THEN
+    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal','bank.differenceUndo','currency.exchangeVoid') THEN
       -- An undo that hands in opposite lines names what it takes back, and carries its cents.
       SELECT * INTO follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.company_id,x.currency_code,x.entry_id)
         =(t,e,company,currency,(provenance->>'takesBackEntry')::uuid);
@@ -477,40 +477,9 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
       OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
         WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF; END IF; END $$;
 
-CREATE OR REPLACE FUNCTION north_star_internal.bank_open_lines(r platform.bank_reconciliations)
- RETURNS TABLE(entry_id uuid, line_number integer, amount bigint, entry_number bigint, accounting_date date, listed boolean)
- LANGUAGE sql
- STABLE
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $$
-  SELECT j.entry_id, j.line_number, CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END, x.entry_number, x.accounting_date,
-      CASE WHEN prior.reconciliation_id IS NULL THEN x.accounting_date >= r.period_start
-        ELSE x.accounting_date > prior.period_end OR EXISTS (SELECT FROM platform.bank_outstanding_items c
-          WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion, c.entry_id, c.entry_line)
-            = (prior.tenant_id, prior.environment_id, prior.reconciliation_id, prior.revision, j.entry_id, j.line_number)) END
-    FROM platform.ledger_lines j JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
-    LEFT JOIN LATERAL (SELECT p.* FROM platform.bank_reconciliations p
-        WHERE (p.tenant_id, p.environment_id, p.company_id, p.bank_account_id, p.currency_code)
-          = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
-          AND p.state = 'completed' AND p.period_end < r.period_start
-        ORDER BY p.period_end DESC LIMIT 1) prior ON true
-    WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code)
-        = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
-      AND x.accounting_date <= r.period_end
-      -- CURRENCY-1: what the rate did to money held is no movement a bank shows.
-      AND j.amount > 0
-      AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m
-        WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
-          = (j.tenant_id, j.environment_id, j.company_id, j.entry_id, j.line_number) AND m.live)
-      AND NOT north_star_internal.bank_entry_netted_as_of(r.company_id, j.entry_id, r.period_end)
-$$;
-
 CREATE OR REPLACE FUNCTION north_star_internal.bank_source_not_matched(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
- RETURNS TABLE(row_id text, account text, stands text, day date, words text, amount numeric, currency text)
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $$
+RETURNS TABLE (row_id text, account text, stands text, day date, words text, amount numeric, currency text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   today date; BEGIN
@@ -525,26 +494,30 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND c.books_start IS NOT NULL) THEN RETURN; END IF;
   today := north_star_internal.ledger_business_day(company, statement_timestamp());
   RETURN QUERY
-    SELECT r.reconciliation_id || '/' || s.line_number, a.account_code || ' ' || a.label, 'statement', s.statement_date, s.description,
-        round(s.amount / 10::numeric ^ u.minor_unit, u.minor_unit), r.currency_code
-      FROM platform.bank_reconciliations r
-      JOIN platform.bank_statement_lines s ON (s.tenant_id, s.environment_id, s.reconciliation_id) = (r.tenant_id, r.environment_id, r.reconciliation_id)
-      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id)
-      JOIN platform.ledger_currencies u ON u.currency_code = r.currency_code
-      WHERE (r.tenant_id, r.environment_id, r.company_id, r.state) = (t, e, company, 'open')
-        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.reconciliation_id, m.statement_line)
-          = (t, e, r.reconciliation_id, s.line_number) AND m.live)
+    SELECT coalesce(s.reconciliation_id || '/' || s.line_number, l.line_id::text), a.account_code || ' ' || a.label, 'statement', l.day, l.words,
+        round((l.amount - coalesce(k.matched, 0)) / 10::numeric ^ u.minor_unit, u.minor_unit), l.currency_code
+      FROM platform.bank_lines l
+      LEFT JOIN platform.bank_line_totals k ON (k.tenant_id, k.environment_id, k.line_id) = (l.tenant_id, l.environment_id, l.line_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code
+      -- On a reconciliation, or on none yet.
+      LEFT JOIN platform.bank_statement_lines s ON (s.tenant_id, s.environment_id, s.line_id) = (l.tenant_id, l.environment_id, l.line_id) AND s.held
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live
+        AND k.matched IS DISTINCT FROM l.amount
     UNION ALL
     SELECT x.entry_number || '/' || l.line_number, a.account_code || ' ' || a.label, 'books', x.accounting_date, 'Journal entry ' || x.entry_number,
-        round(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END / 10::numeric ^ u.minor_unit, u.minor_unit), l.currency_code
+        round((CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END - coalesce(k.matched, 0)) / 10::numeric ^ u.minor_unit, u.minor_unit), l.currency_code
       FROM platform.ledger_accounts a
       JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.account_id) = (a.tenant_id, a.environment_id, a.company_id, a.account_id)
       JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (l.tenant_id, l.environment_id, l.entry_id)
       JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code
+      LEFT JOIN platform.bank_entry_totals k ON (k.tenant_id, k.environment_id, k.entry_id, k.entry_line) = (l.tenant_id, l.environment_id, l.entry_id, l.line_number)
       LEFT JOIN LATERAL (SELECT p.* FROM platform.bank_reconciliations p
         WHERE (p.tenant_id, p.environment_id, p.company_id, p.bank_account_id, p.currency_code, p.state)
           = (t, e, company, a.account_id, l.currency_code, 'completed') ORDER BY p.period_end DESC LIMIT 1) prior ON true
-      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')
+      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
+        AND (a.kind_role_id = 'northstar.ledger:role.cash' OR EXISTS (SELECT FROM platform.bank_statement_accounts h
+          WHERE (h.tenant_id, h.environment_id, h.company_id, h.account_id) = (t, e, company, a.account_id)))
         AND x.accounting_date <= today
         -- CURRENCY-1: what the rate did to money held is no movement a bank shows.
         AND l.amount > 0
@@ -554,14 +527,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
               = (t, e, prior.reconciliation_id, prior.revision, l.entry_id, l.line_number)))
         AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
           AND a.account_id IN (d.due_from_account_id, d.due_to_account_id))
-        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
-          = (t, e, company, l.entry_id, l.line_number) AND m.live)
-        -- Asked only of the few that can net each other: a voided deposit, a line that was taken back.
-        AND NOT (l.entry_id IN (SELECT n.entry_id FROM platform.bank_deposits d CROSS JOIN LATERAL (VALUES (d.entry_id), (d.void_entry_id)) n(entry_id)
-              WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (t, e, company, 'voided') AND n.entry_id IS NOT NULL
-            UNION ALL SELECT n.entry_id FROM platform.bank_line_posts p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.reversal_entry_id)) n(entry_id)
-              WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND NOT p.live AND n.entry_id IS NOT NULL)
-          AND north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today)); END $$;
+        AND k.matched IS DISTINCT FROM CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END
+        AND l.entry_id NOT IN (SELECT north_star_internal.bank_netted(company, today)); END $$;
 
 -- What a person reads and what the press compares: the lines with their figures, in one order.
 CREATE FUNCTION north_star_internal.currency_month_end_told(company uuid, day date) RETURNS jsonb

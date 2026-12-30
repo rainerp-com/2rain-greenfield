@@ -9,7 +9,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { companyTask, companyToday } from '../helpers/owner-clicks-journey.js';
+import {
+  companyTask,
+  companyToday,
+  reviewAct,
+  yesRefused,
+} from '../helpers/owner-clicks-journey.js';
 import { CODE, codesOnPages } from '../helpers/small-cures-walk.js';
 import { KETTLE_HAND, KETTLE_STEPS } from '../helpers/small-cures-design.js';
 import {
@@ -227,12 +232,9 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         const first = { [through]: '2025-11-30' };
         await companyTask(o, 'Close books through', first, first);
         await companyPage(shop);
-        await o.press('Close books through');
-        await o.fill(through, '2025-12-31');
-        await o.press('Review Close books through');
-        await o.press('Confirm Close books through');
+        await reviewAct(o, 'Close books through', { [through]: '2025-12-31' });
         assert.match(
-          await o.text(),
+          await yesRefused(o, 'Close books through'),
           /“Books closed through now” was left empty, but the books are closed through 2025-11-30\. Write 2025-11-30 there, then do it again\. Nothing was changed\./u,
         );
         // An account by its name now: one that is not there, one of another
@@ -244,19 +246,17 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
         ] as const) {
           await o.home();
           await companyPage(shop);
-          await o.press('Put account');
-          for (const [label, value] of Object.entries({
+          await reviewAct(o, 'Put account', {
             'Account code': code,
             'Kind (a core role name, such as cash)': 'cash',
             Name: 'Tin',
             'Active (yes or no)': 'yes',
             'Current name (empty for a new code)': name,
-            'Currently active (yes or no; empty for a new code)': name && 'yes',
-          }))
-            await o.fill(label, value);
-          await o.press('Review Put account');
-          await o.press('Confirm Put account');
-          assert.match(await o.text(), said);
+            ...(name && {
+              'Currently active (yes or no; empty for a new code)': 'yes',
+            }),
+          });
+          assert.match(await yesRefused(o, 'Put account'), said);
         }
         await o.home();
       });

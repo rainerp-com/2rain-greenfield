@@ -8,14 +8,20 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 **RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
 
+## Where this stands (30 December, the lane that took over)
+**Merged:** packet/BANK-MATCH-1 at 1f70cd21c3 (with BANK-LINES-1) and packet/BOOKS-PARTS-1 at 6d55fb11a6. The migrations are 0414 to 0417. Written anew over the bank's text: `bank_apply_deposit_void`, `bank_match_undo` (both name what they take back), `bank_source_not_matched`, `bank_undone_pairs`, `bank_receipt_void_guard` with its trigger (both know `currency.exchangeVoid`). `bank_open_lines` stays the bank's: it leaves out an amount of nothing by itself. `bank.difference` is on the closed list.
+**Several ticks of one question** were built twice, by BANK-LINES-1 and BOOKS-PARTS-1: one way is left (`ask:<question>@<one>`), and none ticked is an answer.
+**Green on the join:** the six files of this part (50 tests), `bank-match`, `bank-match-pages`, `bank-lines` with `-pages`, `-reconciled`, `-carried`, `bank-reconciliation`, `books-gaps-month`.
+**Next:** the rest of slice 2 (`open_item_settlements`), then what reads the uses, then all controls and the schema snapshots.
+
 ## What stands (the build)
-Migrations 0408 to 0411 (the stream has no gaps, so they cannot be 0426 yet; they are numbered anew when BANK-LINES-1 and BANK-MATCH-1 are merged). The register of parts of BOOKS-PARTS-1 (its slice 1, 6c4751137b) is merged here, because the buttons hang on it.
+Migrations 0414 to 0417 (provisional, behind those of the bank). The register of parts of BOOKS-PARTS-1 (its slice 1, 6c4751137b) is merged here, because the buttons hang on it.
 
 | Slice | Stands | Waits |
 |---|---|---|
-| 1 (0408) | home currency and set-up; home amount and rate on entries, lines and balances; rates typed, corrected, refused; the list "Exchange rates"; before the yes a paper says "USD 1,000.00 at 1.35 of 2026-05-03: CAD 1,350.00." | nothing |
-| 2 (0409) | an account says its currency; money that changes its currency, and back; the arithmetic of a use (`currency_let_go`, `currency_use_result`) with its tests, **called by nothing yet** | the use itself (`open_item_settlements`, `open_item_settle` and its preview), a credit at its paper's rate, ticked rows in two currencies, 1,392.40 on a USD bill: they are built in THE ONE PLACE, after BANK-MATCH-1's slice 1 (CODE FINAL at c865fb1efd) is accepted |
-| 3 (0410, 0411) | every report at home or in one currency; the month's end; Close asks for it; the wall of readers | what reads the uses: a paper's "carried at home", "rate" and "gain or loss" as record facts, open amounts in other currencies as a list, the tie at home of "What is owed, beside the books" |
+| 1 (0414) | home currency and set-up; home amount and rate on entries, lines and balances; rates typed, corrected, refused; the list "Exchange rates"; before the yes a paper says "USD 1,000.00 at 1.35 of 2026-05-03: CAD 1,350.00." | nothing |
+| 2 (0415) | an account says its currency; money that changes its currency, and back; the arithmetic of a use (`currency_let_go`, `currency_use_result`) with its tests, **called by nothing yet** | the use itself (`open_item_settlements`, `open_item_settle` and its preview), a credit at its paper's rate, ticked rows in two currencies, 1,392.40 on a USD bill: they are built in THE ONE PLACE, after BANK-MATCH-1's slice 1 (CODE FINAL at c865fb1efd) is accepted |
+| 3 (0416, 0417) | every report at home or in one currency; the month's end; Close asks for it; the wall of readers | what reads the uses: a paper's "carried at home", "rate" and "gain or loss" as record facts, open amounts in other currencies as a list, the tie at home of "What is owed, beside the books" |
 
 **Not to be landed before slice 2 is whole:** until then a USD paper that is paid leaves its gain or loss standing on the account of what is owed, and the month's end books it and turns it back every time.
 

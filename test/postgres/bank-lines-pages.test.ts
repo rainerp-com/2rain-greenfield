@@ -229,7 +229,7 @@ test(
             assert.equal(asked.status, 422);
             assert.match(asked.text, /look like lines that are here/u);
             assert.equal(
-              [...asked.html.matchAll(/type="checkbox" name="tick:againBut:/gu)]
+              [...asked.html.matchAll(/type="checkbox" name="ask:againBut@/gu)]
                 .length,
               2,
             );
@@ -239,7 +239,7 @@ test(
               file: held,
               again: 'same',
               stepSeveral: 'againBut',
-              'tick:againBut:1': '1',
+              'ask:againBut@1': '1',
             });
             assert.equal(review.status, 200, review.text.slice(0, 900));
             assert.match(review.text, /New lines 2/u);

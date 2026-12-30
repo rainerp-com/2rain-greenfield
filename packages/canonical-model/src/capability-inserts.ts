@@ -267,7 +267,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     // CURRENCY-1: the resource of the right to type rates; nothing runs under it.
     'northstar.ledger:capability.currency': one(
       'none',
-      'exchange rates and what they are for (0408)',
+      'exchange rates and what they are for (0414)',
       'none',
     ),
     'northstar.ledger:capability.currency_account': one(

@@ -5,6 +5,11 @@
  * A company adds a part to a page and takes it off in one press; each thing is
  * then placed by itself, as an ordinary button, list or page of its own design.
  *
+ * A page, statement or act that companies have already is no longer theirs once
+ * a part takes it in and their design has not placed it: whoever registers it adds
+ * it to `placedThings` (or its button) by the upgrade, for every design that has
+ * it. What is stored already goes on as it was compiled (`unplacedIn`).
+ *
  * Nothing asks whether a part "is there". A thing is there when it is placed, and
  * what is of a part and not placed is not in the company's release at all
  * (`placed-things.ts`). What no part names is offered as before. No reader knows
@@ -36,9 +41,20 @@ export interface EnginePart {
   readonly needs?: readonly string[];
   /** What stays, and what then waits, once it is taken off; read before the yes. */
   readonly takenOff: readonly string[];
+  /** What of this design that is no part of it stops or changes with it, in whole
+   * sentences: read before the yes, beside what is found by itself (lists,
+   * reports, workflows and what repeats over its pages). */
+  readonly restsOnIt?: (design: unknown) => readonly string[];
   /** What it does by the clock, and what of that goes on when it is taken off,
    * as a sentence; `none` where nothing of it runs without a person. */
-  readonly clock: 'none' | { readonly takenOff: string };
+  readonly clock:
+    | 'none'
+    | {
+        readonly takenOff: string;
+        /** The source whose rows are what is due by the clock now: how many
+         * there are is said before the yes. */
+        readonly due?: string;
+      };
 }
 
 const parts = new Map<string, EnginePart>();

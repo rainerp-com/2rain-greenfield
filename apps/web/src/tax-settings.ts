@@ -12,6 +12,10 @@ import type {
 import type { TaxSettingsScreens } from '../../../packages/postgres-provider/src/tax-settings-page.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { unprintableInPdf } from '../../../packages/canonical-model/src/documents.js';
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 export type { TaxSettingsScreens };
@@ -69,6 +73,7 @@ export const TAX_WORDS = {
     'Only a person can say yes to this. An AI employee may prepare it; a person then looks at it and confirms it.',
   changed:
     'Somebody else changed this after you opened it. Compare “Now” with what you typed before you say yes.',
+  noAccount: `Nobody can choose the account of a tax here now, because that is done by ${buttonNamed('putAccount')}. ${whereButton('putAccount')}`,
 } as const;
 
 export interface TaxTaxRow {
@@ -148,6 +153,8 @@ export type TaxPage =
   | { readonly kind: 'choose'; readonly companies: readonly Company[] }
   | (Base & {
       readonly kind: 'main';
+      /** Whether the account of a tax can be chosen here. */
+      readonly choosesAccount: boolean;
       readonly saved: boolean;
       readonly proofs: ShownProofs;
       readonly status: number;
@@ -1136,8 +1143,7 @@ function accountShown(
 }
 
 const ACCOUNT_REFUSALS: Readonly<Record<string, string>> = {
-  'ledger.booksNotStarted':
-    'The books of this company have not started, so it has no accounts yet. Open the company, choose “Set books start”, and come back.',
+  'ledger.booksNotStarted': `The books of this company have not started, so it has no accounts yet. Open the company, choose ${buttonNamed('setBooksStart')}, and come back. ${whereButton('setBooksStart')}`,
   'ledger.accountKindFixed':
     'The account with this code is of another kind, so it cannot hold this tax. Choose another account code.',
   'ledger.staleRevision':
@@ -1435,6 +1441,7 @@ export async function taxSettingsPage(
   const main = async (alert: string | null = null): Promise<TaxPage> => ({
     ...(await base(alert)),
     kind: 'main',
+    choosesAccount: screens.putAccount(view) !== null,
     proofs: await shownProofs(),
     saved: alert === null && asked.saved === 'yes',
     status: alert === null ? 200 : 409,
@@ -1443,7 +1450,8 @@ export async function taxSettingsPage(
   if (!TAX_FORMS.includes(form) || (SHARED.has(form) && !standing.allCompanies))
     return { kind: 'denied' };
   const operationId = screens.putAccount(view);
-  if (form === 'account' && operationId === null) return { kind: 'denied' };
+  if (form === 'account' && operationId === null)
+    return main(TAX_WORDS.noAccount);
 
   if (
     (form === 'proof' || form === 'proofEnd') &&

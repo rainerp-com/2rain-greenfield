@@ -15,6 +15,10 @@ import {
   CURRENCY_REFUSALS,
   currencySentence,
 } from '../../../packages/canonical-model/src/currency-words.js';
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import {
@@ -318,23 +322,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
     'The depreciation of a month in that time was started and is not finished. Review that month again under fixed assets and confirm it, then close.',
-  'ledger.closeRecognitionDue':
-    'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
+  'ledger.closeRecognitionDue': `A cost or revenue that is booked month by month is still due in that time. Book the due months with ${buttonNamed('recognizeOverTime')} first, then close. ${whereButton('recognizeOverTime')}`,
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
   'ledger.closePriorChanged':
-    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at what stands there now, write it, then do it again.',
   'ledger.priorChanged':
     'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
-  'ledger.booksNotStarted':
-    'The books of this company have not started yet. Set the day they start on the company page first.',
+  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
   'ledger.booksStartLocked':
     'The books of this company already hold an entry, so the day they start can no longer change.',
-  'ledger.chartBeforeBooksStart':
-    'This company needs its accounts and its calendar before the books can start. Set them up on the company page first.',
+  'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
@@ -662,8 +663,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Costs and revenue over months ----------------------------------------
   'recognition.alreadyRecognized': 'That month is booked already.',
   'recognition.alreadyReversed': 'This was taken back already.',
-  'recognition.costsBooked':
-    'Months of the cost of this bill are in the books. Take them back first on the company page, the latest first, then void the bill.',
+  'recognition.costsBooked': `Months of the cost of this bill are in the books. Take them back first with ${buttonNamed('reverseRecognized')}, the latest first, then void the bill. ${whereButton('reverseRecognized')}`,
   'recognition.creditCurrency': `The credit note has another currency than its invoice. ${CREDIT}`,
   'recognition.creditExceedsInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
   'recognition.creditInvoiceNotIssued': `That invoice is not issued yet. Choose an issued one. ${CREDIT}`,

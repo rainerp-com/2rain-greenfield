@@ -477,6 +477,8 @@ for (const [leg, id] of [
 
 test('the target and application retain their declared posting terms', () => {
   const { authored, bindings } = targetIssued();
+  // The catalogue is compared whole here: with every part of the books placed.
+  delete authored.placedThings;
   const compiled = compileOpenItems(authored, bindings);
   assert.equal(compiled.status, 'compiled');
   if (compiled.status !== 'compiled') return;

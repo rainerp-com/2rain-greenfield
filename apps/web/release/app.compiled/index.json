@@ -1,14 +1,18 @@
 {
   "schemaVersion": "northstar.web:compiled-application-release-index/v1",
-  "envelopeVersion": "northstar.web:compiled-application-release/v1",
+  "envelopeVersion": "northstar.web:compiled-application-release/v2",
   "bootstrap": {
-    "releaseRoot": "abe2981fd282695fd408903ed2964d5530d2772ec1e18dfbe21a057e156b475a",
-    "sha256": "7ccc6adc8d30241e2e50a1ce3e7c6e855998764978e8bdfa03ff3279e47101fd"
+    "releaseRoot": "8b46c55582526c076d0095f724f49e72b4379761e1de07d041f9c495fb1a72be",
+    "sha256": "952f830fc25474f65cc4ee8bcfc0117733077b368a5835c662c15e59e5d9488e"
   },
   "applications": [
     {
-      "releaseRoot": "e28b7dfb9151aa05556665329e08810fba6872d7947185ebf2f23d6774f0fc55",
-      "sha256": "297b5c03ebc887b88956582f3300fb94d2e03b717b79b925ab45defdc7af6cbc"
+      "releaseRoot": "82a6141b3a32983909e16c0b9d2dc2465e6bc6c7ac317bb4a4ca54d7ed3cc28d",
+      "sha256": "b0d44382d3471dcae744da4990e35afc9ca706ba8460b90e577731672bc120ed"
+    },
+    {
+      "releaseRoot": "4edb1316167ade4ba9e917428374ed8258fc7f4cb996a55abc40f8a4a194ff29",
+      "sha256": "466388b8f38891b928b5b18191ce5ab015319550922d771ab2d4f6f4563f3b79"
     }
   ]
 }

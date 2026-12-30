@@ -21,6 +21,7 @@ import {
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
 import {
+  partPages,
   placedActs,
   placedThingsOf,
 } from '../../canonical-model/src/placed-things.js';
@@ -104,9 +105,9 @@ export const ownListsOver = (reads: PartReads, part: EnginePart): string[] =>
       ? [String(surface.label)]
       : [];
   });
-const thingsOf = (design: Design, { pages, statements }: EnginePart) => [
-  ...(pages?.(design) ?? []),
-  ...(statements?.(design) ?? []),
+const thingsOf = (design: Design, part: EnginePart) => [
+  ...partPages(design, part),
+  ...(part.statements?.(design) ?? []),
 ];
 
 /** What it would do, or in words why it cannot be done. */
@@ -124,9 +125,13 @@ export function enginePartPlan(
   if (!acts.length && page !== undefined)
     return `“${label}” has no buttons, so it stands on no page. Leave the page out.`;
   const placed = placedThingsOf(design);
+  // A design of before the parts has them all: it says which are to stay, for
+  // the version that asks (`acts-that-go.ts`).
   const things = placed
     ? thingsOf(design, part).filter((one) => placed.includes(one) !== show)
-    : [];
+    : show
+      ? thingsOf(design, part)
+      : [];
   const made = lists.map((sourceId) => ({
     sourceId,
     list: madeList(reads, sourceId),
@@ -172,11 +177,21 @@ export function enginePartPlan(
   }
   if (noRoom.length)
     return `There is no room on this page for ${noRoom.map((one) => `“${one}”`).join(', ')}. Take buttons off it, or choose another page. Nothing was added.`;
+  if (
+    acts.length &&
+    !acts.some((act) => offered.some(({ engine }) => engine?.kind === act))
+  )
+    return `“${label}” cannot stand on this page. Choose another one.`;
   const back = made.flatMap(({ list }) =>
     list?.lifecycle === 'retired' ? [String(list.surfaceId)] : [],
   );
   const make = made.flatMap(({ sourceId, list }) => (list ? [] : [sourceId]));
-  if (!buttons.length && !back.length && !make.length && !things.length)
+  if (
+    !buttons.length &&
+    !back.length &&
+    !make.length &&
+    !(placed && things.length)
+  )
     return `“${label}” is there already.`;
   return { part, buttons, lists: back, things, along, make };
 }
@@ -193,8 +208,15 @@ function takenOff(
   const isOf = (one: PopupRevision) =>
     one.status === 'active' && acts.includes(actOf(one) ?? '');
   const gone = surface ? buttonsOf(surface).filter(isOf) : [];
-  const elsewhere = pagesNow(design).some(
-    (one) => one !== surface && buttonsOf(one).some(isOf),
+  /** Its acts that another page has a button of. */
+  const elsewhere = new Set(
+    pagesNow(design).flatMap((one) =>
+      one === surface
+        ? []
+        : buttonsOf(one)
+            .filter(isOf)
+            .map((button) => actOf(button)!),
+    ),
   );
   // What another part cannot do without stays, where it stands only here.
   const kept = new Set(
@@ -207,19 +229,19 @@ function takenOff(
     ),
   );
   const buttons = gone
-    .filter((one) => !kept.has(actOf(one)!) || elsewhere)
+    .filter((one) => !kept.has(actOf(one)!) || elsewhere.has(actOf(one)!))
     .map((one): PopupRevision => ({
       ...one,
       revisionId: fixedUuid([one.revisionId, 'off']),
       predecessor: one.revisionId,
       status: 'retired',
     }));
-  const lists = elsewhere
+  const lists = elsewhere.size
     ? []
     : made.flatMap(({ list }) =>
         list && active(list) ? [String(list.surfaceId)] : [],
       );
-  const left = elsewhere ? [] : things;
+  const left = elsewhere.size ? [] : things;
   if (!buttons.length && !lists.length && !left.length)
     return `“${label}” does not stand there, so there is nothing to take off.`;
   return { part, buttons, lists, things: left, along: [], make: [] };

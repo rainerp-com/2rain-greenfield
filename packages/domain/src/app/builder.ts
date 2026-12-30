@@ -213,8 +213,7 @@ const RECORD_COMPOSITIONS: Readonly<
   location_detail: locationWorkspace,
   // The period lock's Close and Reopen commands (WAREHOUSE-MODE).
   inventory_period_lock_detail: periodLockWorkspace,
-  // A company's facts and its books-start command (ACCOUNTING-1 1a-ii): the
-  // legal-entity record Inventory declares, with Books' ledger Task.
+  // A company's facts, from the legal-entity record Inventory declares.
   legal_entity_detail: (namespace: string) =>
     bookkeepingCompanyWorkspace(namespace, {
       title: { field: `${namespace}:field.legal_entity_name`, label: 'Name' },
@@ -407,6 +406,9 @@ export function composedApplicationDefinition(): Record<string, unknown> {
       },
     ],
     queries,
+    // BOOKS-PARTS-1: a new company starts with no page and no statement of an
+    // engine's part; what it adds is placed here.
+    placedThings: [],
     relations: merged(definitions, 'relations'),
     schemaVersion: version,
     stateMachines: merged(definitions, 'stateMachines'),
@@ -461,10 +463,10 @@ export function composedApplicationDefinition(): Record<string, unknown> {
               ...(slots.some((value) => value.slot === 'sections')
                 ? []
                 : [slot('sections', 'sections', 50)]),
-              // ... and its record commands in the command bar, which a
-              // read-only record never declared (the period lock's).
-              ...(slots.some((value) => value.slot === 'commandBar') ||
-              !(composition.actions as unknown[]).length
+              // ... and a command bar, which a read-only record never declared:
+              // for its own commands (the period lock's), and for the buttons a
+              // company puts there (BOOKS-PARTS-1).
+              ...(slots.some((value) => value.slot === 'commandBar')
                 ? []
                 : [slot('commandBar', 'command_bar', 30)]),
               slot('childTables', 'children', 60),

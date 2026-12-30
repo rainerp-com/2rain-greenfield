@@ -24,8 +24,9 @@ export type { StepButtonGateway, StepButtonShown };
 
 const ANSWER = 'ask:';
 const SEARCH = 'find:';
-/** A tick of an ask for several, and a file as the page sent it. */
-const TICK = 'tick:';
+/** Between a question and one of the things ticked for it, and a file as the page
+ * sent it. */
+const TICKED = '@';
 export const STEP_FILE = 'file:';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
@@ -80,7 +81,9 @@ export function readStepSubmission(
   const named = (prefix: string) =>
     Object.fromEntries(
       Object.entries(submission).flatMap(([name, value]) =>
-        name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+        name.startsWith(prefix) && !name.includes(TICKED)
+          ? [[name.slice(prefix.length), value]]
+          : [],
       ),
     );
   const files = Object.entries(named(STEP_FILE)).map(([ask, base64]) => ({
@@ -88,26 +91,26 @@ export function readStepSubmission(
     name: submission[`fileName:${ask}`] ?? '',
     bytes: Buffer.from(base64, 'base64'),
   }));
+  // Each tick is a box of its own; the answer is what was ticked. Every ask for
+  // several sends its name, so that no tick is an answer too.
+  const ticked: Record<string, string> = Object.fromEntries(
+    (submission.stepSeveral ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map((id) => [id, '']),
+  );
+  for (const [name, value] of Object.entries(submission)) {
+    const [id, one] = name.startsWith(ANSWER)
+      ? name.slice(ANSWER.length).split(TICKED)
+      : [];
+    if (id && one && value)
+      ticked[id] = ticked[id] ? `${ticked[id]},${one}` : one;
+  }
   return {
     actionId,
     rowId: stepRow || null,
     step,
-    answers: {
-      ...named(ANSWER),
-      // Every ask for several sends its name, so that no tick is an answer too.
-      ...Object.fromEntries(
-        (submission.stepSeveral ?? '')
-          .split(',')
-          .filter(Boolean)
-          .map((id) => [
-            id,
-            Object.keys(submission)
-              .filter((name) => name.startsWith(`${TICK}${id}:`))
-              .map((name) => name.slice(TICK.length + id.length + 1))
-              .join(','),
-          ]),
-      ),
-    },
+    answers: { ...named(ANSWER), ...ticked },
     ...(files.length && { files }),
     search: named(SEARCH),
     yes: {
@@ -201,11 +204,11 @@ function control(ask: StepAskShown, search: string, called = ''): string {
       return `${held ? `${hidden(ANSWER + ask.id, ask.value)}<span data-step-file>${h(held)}</span> ` : ''}<input type="file" name="${h(STEP_FILE + ask.id)}" aria-label="${h(held ? `Another file for ${ask.label}` : ask.label)}"${ask.required && !held ? ' required' : ''}>`;
     }
     case 'several': {
-      const ticked = new Set(ask.value.split(','));
+      const now = new Set(ask.value.split(',').map((one) => one.trim()));
       return `<span class="step-ticks">${(ask.choices ?? [])
         .map(
           (one) =>
-            `<label><input type="checkbox" name="${h(`${TICK}${ask.id}:${one.id}`)}" value="1"${ticked.has(one.id) ? ' checked' : ''}> ${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</label>`,
+            `<label><input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${one.id}`)}" value="yes"${now.has(one.id) ? ' checked' : ''}> ${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</label>`,
         )
         .join('<br>')}</span>`;
     }
@@ -225,10 +228,11 @@ function control(ask: StepAskShown, search: string, called = ''): string {
       // A longer text is written on several lines.
       if ((ask.maximumLength ?? 0) > 240)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
-      return plain(
+      const list = `offers-${ask.id}`;
+      return `${plain(
         '',
-        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
-      );
+        `${ask.choices?.length ? `list="${h(list)}" ` : ''}${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
+      )}${ask.choices?.length ? `<datalist id="${h(list)}">${options(ask.choices)}</datalist>` : ''}`;
     }
   }
 }

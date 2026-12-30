@@ -101,7 +101,7 @@
       "name": "currency-closed-list",
       "claim": "A kind of entry nobody thought about is refused in another currency.",
       "file": "db/migrations/0414_home_currency.sql",
-      "original": "IN ('', 'bank.deposit', 'bank.fee', 'bank.interest')",
+      "original": "IN ('', 'bank.deposit', 'bank.fee', 'bank.interest', 'bank.difference')",
       "replacement": "IS NOT NULL",
       "test": {
         "files": ["test/postgres/home-currency.test.ts"]

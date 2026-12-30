@@ -273,7 +273,7 @@ DECLARE
     IF original_entry IS NOT NULL THEN
       SELECT * INTO STRICT follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.entry_id)=(t,e,original_entry);
       from_what := 'entry';
-    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal','currency.exchangeVoid') THEN
+    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('bank.depositVoid','bank.postReversal','bank.differenceUndo','currency.exchangeVoid') THEN
       -- An undo that hands in opposite lines names what it takes back, and carries its cents.
       SELECT * INTO follows FROM platform.ledger_entries x WHERE (x.tenant_id,x.environment_id,x.company_id,x.currency_code,x.entry_id)
         =(t,e,company,currency,(provenance->>'takesBackEntry')::uuid);
@@ -884,11 +884,75 @@ INSERT INTO platform.capability_engine_grants (capability_id, binding, permissio
   ('northstar.ledger:capability.currency_exchange', '', 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal', false),
   ('northstar.ledger:capability.currency_exchange_void', '', 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal', false);
 
+-- Money that changed its currency, taken back, is an undone pair on each of its two accounts, and
+-- a half that is matched with the bank is not taken back (BANK-MATCH-1's list and wall, 0413).
+-- The half an undo takes back: the act stored its undo before it writes, and each half has a currency of its own.
+CREATE FUNCTION north_star_internal.currency_reversed_entry(v platform.ledger_entries) RETURNS uuid
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE v.currency_code WHEN r.from_currency THEN r.from_entry WHEN r.to_currency THEN r.to_entry END FROM platform.currency_exchanges r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.undo_invocation) = (v.tenant_id, v.environment_id, v.company_id, v.operation_receipt_id) $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.bank_undone_pairs(company uuid) RETURNS TABLE (entry_id uuid, undo_id uuid, undone_on date)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH at AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
+  named AS (
+    SELECT d.entry_id, d.void_entry_id AS undo_id FROM platform.bank_deposits d, at
+      WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (at.t, at.e, $1, 'voided')
+    UNION ALL SELECT p.entry_id, p.reversal_entry_id FROM platform.bank_line_posts p, at
+      WHERE (p.tenant_id, p.environment_id, p.company_id) = (at.t, at.e, $1) AND NOT p.live
+    UNION ALL SELECT s.difference_entry, s.undo_entry FROM platform.bank_match_sets s, at
+      WHERE (s.tenant_id, s.environment_id, s.company_id) = (at.t, at.e, $1) AND s.undo_entry IS NOT NULL
+    UNION ALL SELECT x.entry_id, v.entry_id FROM at JOIN platform.ledger_entries v ON (v.tenant_id, v.environment_id, v.company_id) = (at.t, at.e, $1)
+        AND v.reason_code IN ('openItem.void', 'openItem.carryInVoid')
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
+          = (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id) AND x.reason_code IN ('openItem.issue', 'openItem.carryIn')
+    UNION ALL SELECT north_star_internal.posting_rule_reversed_entry(v), v.entry_id FROM at JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.company_id, v.reason_code) = (at.t, at.e, $1, 'postingRule.reverse')
+    UNION ALL SELECT north_star_internal.intercompany_reversed_entry(v), v.entry_id FROM at JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.company_id, v.reason_code) = (at.t, at.e, $1, 'intercompany.reversal')
+    -- CURRENCY-1: money that changed its currency, taken back: each half on its own account.
+    UNION ALL SELECT half.entry_id, half.undo_id FROM platform.currency_exchanges r CROSS JOIN LATERAL (VALUES
+        (r.from_entry, r.undo_from_entry), (r.to_entry, r.undo_to_entry)) half(entry_id, undo_id), at
+      WHERE (r.tenant_id, r.environment_id, r.company_id) = (at.t, at.e, $1) AND half.undo_id IS NOT NULL
+    UNION ALL SELECT v.reverses_entry_id, v.entry_id FROM at JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.company_id) = (at.t, at.e, $1) AND v.reverses_entry_id IS NOT NULL)
+  SELECT n.entry_id, n.undo_id, v.accounting_date FROM at CROSS JOIN named n JOIN platform.ledger_entries v
+      ON (v.tenant_id, v.environment_id, v.entry_id) = (at.t, at.e, n.undo_id)
+    WHERE n.entry_id IS NOT NULL
+$$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.bank_receipt_void_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x platform.ledger_entries; BEGIN
+  FOR x IN SELECT o.* FROM platform.ledger_entries o WHERE (o.tenant_id, o.environment_id, o.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+      AND CASE WHEN NEW.reverses_entry_id IS NOT NULL THEN o.entry_id = NEW.reverses_entry_id
+        WHEN NEW.reason_code = 'intercompany.reversal' THEN o.entry_id = north_star_internal.intercompany_reversed_entry(NEW)
+        WHEN NEW.reason_code = 'currency.exchangeVoid' THEN o.entry_id = north_star_internal.currency_reversed_entry(NEW)
+        ELSE (o.source_type_id, o.record_id) = (NEW.source_type_id, NEW.record_id) END ORDER BY o.entry_id LOOP
+    PERFORM north_star_internal.bank_receipt_lock(x.company_id, x.source_type_id, coalesce(x.record_id, x.entry_id));
+    IF EXISTS (SELECT FROM platform.bank_deposit_items i WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id)
+        = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND i.live) THEN RAISE EXCEPTION 'bank.receiptDeposited'; END IF;
+    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;
+    -- The opposite of a posting rule's entry has the day of the first, so there only reopening helps.
+    IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_match_sets s USING (tenant_id, environment_id, match_set)
+         JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code, r.state)
+           = (s.tenant_id, s.environment_id, s.company_id, s.account_id, s.currency_code, 'completed')
+         WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND m.live
+           AND NEW.accounting_date <= r.period_end) THEN
+      IF NEW.reason_code = 'postingRule.reverse' THEN
+        RAISE EXCEPTION 'bank.entryFinishedReopen'; END IF;
+      RAISE EXCEPTION 'bank.entryFinished'; END IF; END LOOP;
+  RETURN NEW; END $$;
+DROP TRIGGER bank_receipt_void_guard ON platform.ledger_entries;
+CREATE TRIGGER bank_receipt_void_guard BEFORE INSERT ON platform.ledger_entries FOR EACH ROW
+  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal', 'currency.exchangeVoid') OR NEW.reverses_entry_id IS NOT NULL)
+  EXECUTE FUNCTION north_star_internal.bank_receipt_void_guard();
+
 REVOKE ALL ON FUNCTION north_star_internal.currency_exchange_filled_once(), north_star_internal.currency_exchange_whole(),
   north_star_internal.currency_let_go(numeric, numeric, numeric), north_star_internal.currency_use_result(text, numeric, numeric),
   north_star_internal.currency_fits(platform.ledger_accounts, text, text), north_star_internal.currency_account_takes(uuid, uuid, text, text), north_star_internal.currency_line_allowed(uuid, uuid, text, text, text),
   north_star_internal.currency_ordered(uuid, text, text, date, jsonb, jsonb), north_star_internal.currency_entry_planned(uuid, jsonb),
-  north_star_internal.currency_plan(uuid), north_star_internal.currency_cash_account(uuid, text),
+  north_star_internal.currency_plan(uuid), north_star_internal.currency_cash_account(uuid, text), north_star_internal.currency_reversed_entry(platform.ledger_entries),
   platform.currency_apply_account(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_exchange(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_exchange_void(uuid, uuid, bigint, text, uuid, text, text, jsonb),

@@ -4,8 +4,9 @@
  * company puts the bank on a record type of its own: a deposit is pressed there,
  * and an asset, a journal, a statement and their addresses are answered like
  * something that does not exist, on every road, also to the owner who holds
- * every right. The bank taken off and put back finds its open statement.
+ * every right.
  */
+import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

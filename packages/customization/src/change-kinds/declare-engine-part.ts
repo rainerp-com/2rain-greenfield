@@ -5,11 +5,14 @@ import {
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
 import {
+  partPages,
   placedActs,
   placedThingsOf,
+  restsOnPage,
 } from '../../../canonical-model/src/placed-things.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
 import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
+import { partsInTasks } from '../acts-that-go.js';
 import { applyEnginePart } from '../apply/declare-engine-part.js';
 import {
   enginePartPages,
@@ -30,6 +33,8 @@ export interface EnginePartOffer {
   readonly about: string;
   /** Sources whose ready list is made with it. */
   readonly make: readonly string[];
+  /** The page has its acts as Tasks, which the next version does not bring. */
+  readonly keeps?: true;
 }
 
 /** What a person or the assistant says of it. */
@@ -39,6 +44,19 @@ export const EnginePartInput = z.strictObject({
   page: draftId.optional(),
   show: z.boolean(),
 });
+/** What the assistant says beside it: what the person named that no part does
+ * yet, in their words. It is told to them and is no part of the change. */
+const EnginePartDraft = EnginePartInput.extend({
+  later: z.array(z.string().trim().min(1).max(80)).min(1).max(5).optional(),
+});
+export const laterWords = (input: unknown): readonly string[] => {
+  const { data } = EnginePartDraft.safeParse(input);
+  return data?.later
+    ? [
+        `There is no ready part for ${quoted(data.later)} yet. It comes later, and this change does not have it.`,
+      ]
+    : [];
+};
 /** The persisted member: `writes` is ours, written when it is drafted. */
 export const EnginePartPatch = EnginePartInput.extend({
   writes: z
@@ -54,6 +72,7 @@ type Row = Readonly<Record<string, unknown>>;
 
 export function enginePartOffers(definition: Row): EnginePartOffer[] {
   const reads = new PartReads(definition);
+  const inTasks = partsInTasks(definition);
   return enginePartPages(reads).flatMap(({ part, page }) =>
     [true, false].flatMap((show) => {
       const asked = {
@@ -70,10 +89,33 @@ export function enginePartOffers(definition: Row): EnginePartOffer[] {
               label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
               about: part.about,
               make: plan.make,
+              ...(show &&
+                inTasks.some(
+                  (one) => one.part === part && one.page === page?.surfaceId,
+                ) && { keeps: true as const }),
             },
           ];
     }),
   );
+}
+
+/** What the assistant is told of them: each part once, with the pages it can
+ * be added to and those it can be taken off. */
+export function enginePartLines(offers: readonly EnginePartOffer[]): string[] {
+  const parts = [...new Set(offers.map(({ part }) => part))];
+  return parts.map((part) => {
+    const mine = offers.filter((one) => one.part === part);
+    const pages = (show: boolean) =>
+      mine.flatMap((one) =>
+        one.show === show ? [one.page ?? 'without a page'] : [],
+      );
+    return JSON.stringify({
+      part,
+      about: mine[0]!.about,
+      add: pages(true),
+      takeOff: pages(false),
+    });
+  });
 }
 
 const quoted = (all: readonly string[]) =>
@@ -112,7 +154,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
     const shows = (design: Row) => {
       const placed = placedThingsOf(design) ?? [];
       return [
-        ...(part.pages?.(design) ?? []),
+        ...partPages(design, part),
         ...(part.statements?.(design) ?? []),
       ].filter((one) => placed.includes(one)).length;
     };
@@ -139,6 +181,29 @@ export function enginePartSentences(from: Row, to: Row): string[] {
       lines.push(...part.takenOff.map((one) => `“${label}”: ${one}`));
       if (part.clock !== 'none')
         lines.push(`“${label}”: ${part.clock.takenOff}`);
+      if (placedThingsOf(to)) lines.push(...(part.restsOnIt?.(to) ?? []));
+      for (const id of partPages(to, part)) {
+        if (!placedThingsOf(from)?.includes(id)) continue;
+        const page = rows(to, 'surfaces').find((one) => one.surfaceId === id);
+        const rests = restsOnPage(to, id);
+        if (rests.monthly)
+          lines.push(
+            `“${String(page?.label)}” stays, because a part of the monthly books stands beside it. Take that off, and it goes too.`,
+          );
+        else if (rests.ownPages.length)
+          lines.push(
+            `Pages you made yourself of the same records go with “${String(page?.label)}”, and come back with it: ${quoted(rests.ownPages)}.`,
+          );
+        if (rests.works.length)
+          lines.push(
+            `These go on with the records of “${String(page?.label)}”: ${quoted(rests.works)}.`,
+          );
+      }
+      const left = needs.filter((act) => after.has(act));
+      if (all && left.length)
+        lines.push(
+          `${quoted(left.map(nameOf))} ${left.length === 1 ? 'stays' : 'stay'}. Take ${left.length === 1 ? 'it' : 'them'} off with the part ${left.length === 1 ? 'it is' : 'they are'} of, or by ${left.length === 1 ? 'itself' : 'themselves'}.`,
+        );
       const own = ownListsOver(new PartReads(to), part);
       if (own.length)
         lines.push(
@@ -178,10 +243,11 @@ export const enginePartKind = defineChangeKind({
   targets: { key: 'enginePartOffers', offers: enginePartOffers },
   apply: applyEnginePart,
   drafter: {
-    input: EnginePartInput,
+    input: EnginePartDraft,
     // Its ready lists are ordinary lists of the company, made beside it.
     toMembers: ({ input, local }) => {
-      const asked = EnginePartInput.parse(input);
+      const { later: _later, ...asked } = EnginePartDraft.parse(input);
+      void _later;
       const targets: CustomizationTargets = local();
       const offer = targets.enginePartOffers?.find(
         ({ part, page, show }) =>
@@ -197,7 +263,7 @@ export const enginePartKind = defineChangeKind({
       ];
     },
     guidance:
-      'Use declareEnginePart to put a ready part (books, bank, assets) on a page. Propose the listed parts the request needs, each on one listed page (that of the company, unless they name another), and nothing else. Say in words what they named that no listed part does yet. show false takes a part off a page. For one single button use addPopupActionRevision, for one list saveListView. A part gives nobody a right and posts nothing.',
+      'Use declareEnginePart to put a ready part (books, bank, assets) on a page. Propose the listed parts the request needs, each on one listed page (that of the company, unless they name another), and nothing else. What they named that no listed part does yet goes in later, in their words, and is told to them: it makes the request neither unsupported nor bigger. show false takes a part off a page. For one single button use addPopupActionRevision, for one list saveListView. A part gives nobody a right and posts nothing.',
     examples: [
       {
         kind: 'declareEnginePart',
