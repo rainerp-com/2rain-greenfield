@@ -165,7 +165,8 @@ const written = (all: unknown) => {
  * What is of a part, not placed, and that nothing which stands rests on.
  *
  * What stands comes first: a button, a Task, a list over a source, a page, a
- * statement, and what works with the records of a type by itself. All they need
+ * page of rows on a list that is there, a statement, and what works with the
+ * records of a type by itself. All they need
  * is kept. Then a page that is not placed closes its type, and an act that is not
  * placed closes the operation that is the engine's own (a registered capability)
  * and that no page beside the parts uses: never the ordinary edit of a type.
@@ -235,6 +236,15 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
       for (const step of steps) kept.add(String(target(step.operation)));
     if (hasSource(list as ListOf)) kept.add(String(target(dataSource)));
   }
+  // A page of rows does its act without a button of it (BOOKS-START-1).
+  const listed = new Set(
+    others.map(({ dataSource }) =>
+      types.queriesOf.get(String(target(dataSource))),
+    ),
+  );
+  for (const { entityId, step } of rows(design, 'fileImports'))
+    if (step && listed.has(String(entityId)))
+      kept.add(String((step as Row).operationId));
   // A list or a report names its source by the source's ID, wherever it stands.
   const named = written([others, rows(design, 'reports').filter(active)]);
   for (const [sourceId, source] of engineCatalogue(design).sources)
