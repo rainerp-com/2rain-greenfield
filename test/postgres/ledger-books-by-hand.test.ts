@@ -1134,7 +1134,14 @@ test(
                 /ledger\.booksNotStarted/u,
                 `an account put before books start was not refused by name: ${outcome}`,
               );
-              // BOOKS-START-1: off is open without a first day, on is not.
+              // BOOKS-START-1: off is open without a first day, on is not. The
+              // books of the company are there now, as after its first day
+              // was taken off.
+              await pool.query(
+                "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),north_star_internal.ledger_provision_company($3)",
+                [tenant, environment, companyB],
+              );
+              assert.equal(await booksStart(companyB), null);
               const on = outcomeOf(
                 await tryPut({
                   who: unscoped,

@@ -99,6 +99,11 @@
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "once all is done it can be done once more, unless an act is done once",
           "expected": "All of it is done"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "an old page changes nothing of a newer run, and that one can be put away",
+          "expected": "no form for again"
         }
       ]
     },
@@ -480,6 +485,11 @@
           "file": "test/postgres/ready-set-first-day.test.ts",
           "name": "nothing closed, no statement, no stock",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "ledger\\.[a-zA-Z]+"
         }
       ]
     },
@@ -497,6 +507,11 @@
           "file": "test/postgres/ready-set-first-day.test.ts",
           "name": "nothing closed, no statement, no stock",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "ledger\\.[a-zA-Z]+"
         }
       ]
     },

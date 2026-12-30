@@ -6,10 +6,13 @@
   "obligationKinds": [
     "authoredLanguage:$.readySets.$presence",
     "authoredLanguage:$.readySets[].offered.$presence",
+    "authoredLanguage:$.readySets[].offered.unless.$presence",
     "authoredLanguage:$.readySets[].questions[].asks[].options.$presence",
     "authoredLanguage:$.readySets[].questions[].asks[].required",
     "authoredLanguage:$.readySets[].questions[].asks[].required.$presence",
     "authoredLanguage:$.readySets[].questions[].asks[].type",
+    "authoredLanguage:$.readySets[].questions[].from.$presence",
+    "authoredLanguage:$.readySets[].questions[].from.where.$presence",
     "authoredLanguage:$.readySets[].questions[].options.$presence",
     "authoredLanguage:$.readySets[].questions[].required",
     "authoredLanguage:$.readySets[].questions[].required.$presence",
