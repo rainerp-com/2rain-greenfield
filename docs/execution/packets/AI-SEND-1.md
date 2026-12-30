@@ -22,7 +22,7 @@ Decided on the way, one line each: a message names the record it is about, and w
 ![Asked of you, with a message](../evidence/AI-SEND-1/asked-of-you-phone.png)
 
 ## On the join
-`packet/AI-JOIN-1` 293d33724d is merged in 567ccbddd6, and **`packet/BOOKS-ASK-1` at 157364665e, its accepted head,** in 0a760e90ee: the three things of point (a) stand on its proof and could not be built without it. Its three later commits, up to 3c77403a71, are not in here. The parts below this one tell of slice 1 alone at 87e501ec12, but for the owner's part, which is of today.
+`packet/AI-JOIN-1` 293d33724d is merged in 567ccbddd6, and **`packet/BOOKS-ASK-1` at 157364665e, its accepted head,** in 0a760e90ee: the three things of point (a) stand on its proof and could not be built without it. Its three later commits, up to its accepted head 3c77403a71, came in with f41508a28f (see “After the read of the join”). The parts below this one tell of slice 1 alone at 87e501ec12, but for the owner's part, which is of today.
 
 **What clashed (six files), and what was kept**
 | File | Kept |
@@ -67,7 +67,7 @@ Decided on the way, one line each: a message names the record it is about, and w
 - **`refusal-words`, brought in by BOOKS-ASK-1**: its refusals `agent.noProof` and `agent.proofKept` had no sentence. Cured with the very sentences that BOOKS-READ-1 has. **BOOKS-ASK-1 at 3c77403a71 still lacks them**, so it is red there.
 - `workflow-proposals-clicks` was red in slice 1; the join cured it, green now.
 
-**What comes next:** the read of this join. Nothing of slices 2 and 3 is begun.
+**What comes next:** the orchestrator looks at the lines of the part below; no new read. Nothing of slices 2 and 3 is begun.
 
 **What a reader reads now** (only what is new since 87e501ec12)
 1. `packages/postgres-provider/src/act-receipt.ts`, whole, and its use in `send-step.ts` (`run`, `WayHalf.send`, `tellPerson`).
@@ -76,6 +76,17 @@ Decided on the way, one line each: a message names the record it is about, and w
 4. `catalogueActId` in `step-catalog.ts`: the same name as before in a plan, a limit and now the receipt.
 5. In `person-tell.test.ts`: "stopped between the message and its proof", "her last role goes"; the control `tell-once`.
 6. `#runAct` and `#proveAct` in `session.ts`; `rowsFor` in `agent-trail-read.ts`; `actOf` and `backWords` in `agent-trail-words.ts`; in `person-tell.test.ts` "in the list of what the assistant did".
+
+## After the read of the join (ACCEPT at 71b0e89598, no musts)
+- **The number of a limit stands in the proof** (da3394095b). `#proveAct` in `session.ts` wrote down an amount only, so "ask above 3" read "Asks first, always" beside "By itself: no limit asked first". It now reads "Asks first, always, above 3 in one chat", for every act, in the words of the limit itself (`manyInChat` in `limit-words.ts`). Tested in `person-tell`, "in the list of what the assistant did", with a limit above 3 that did not ask: red without the cure, for that very text.
+- **`packet/BOOKS-ASK-1` at 3c77403a71 is merged** (f41508a28f), without a clash. No migration, function, right or table came with it or with the cure, so the owner's list below stays as it is.
+- Not done: the second should of the read (a test that the look from a second company says "none"); the order did not ask for it.
+
+**What ran on f41508a28f** (Node 22.22.2, PostgreSQL 16, the machine's Chromium), 0 red:
+- PostgreSQL, 14 files: `person-tell` 16, `person-tell-clicks` 7, `person-ask` 17, `ai-five-together` 7, `agent-limits-amount` 29, `ai-limits-button` 7, `agent-run-worker` 25, `bulk-agent` 12, `books-proof` 13, `books-proof-own` 1, `books-proof-back` 5, `books-ask` 33, `books-ask-rights` 11, `books-gaps-money` 8.
+- Without a database: `send-step`, `source-ask`, `agent-run-rights`, `agent-run-talk`, `trail-black-out`, `refusal-words` (60 tests); all of `test/agent` (111).
+- Types, both projects; eslint and prettier on what changed; `check:boundaries`; `check-expected-red`; `regen-shared --check`.
+- Not run: no control was run red again, because the cure touches none of their lines (`check-expected-red` finds each one's text), and `bp1-other-question` ran red on BOOKS-ASK-1; `test/architecture` was not run again; the full CI is the orchestrator's.
 
 ## FOR THE OWNER: everything new in slice 1
 Nothing lands before your yes. "The pages" is the program that answers a person's browser. **No new table, login or role, and no right on a table.**
