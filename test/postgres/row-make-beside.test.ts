@@ -210,14 +210,14 @@ test(
             const row = await line(may, -3_300, 'SHOP 12');
             const asked = await paper(row);
             assert.match(asked.text, /SHOP 12/u);
-            assert.match(asked.text, /stays open until/u);
+            assert.match(asked.text, /stays as open as it is/u);
             assert.match(await yes(lines, asked.html), /It is made\./u);
             assert.deepEqual(await entries(), []);
             assert.equal(await p.matched(row), 'No');
             // A second one of the same type is refused; the line does not go.
             const again = await paper(row);
             assert.doesNotMatch(again.html, /data-step-review/u);
-            assert.match(again.text, /Somebody did this just now/u);
+            assert.match(again.text, /asked for already/u);
             await assert.rejects(
               w.asOwner(
                 `UPDATE platform.bank_lines SET live=false, gone_reason='discarded', gone_principal_id=gen_random_uuid(),

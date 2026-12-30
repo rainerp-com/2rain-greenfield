@@ -39,13 +39,22 @@ export interface RowHost {
   /** Beside the rights of what is made: whether this person may do it here. */
   may(view: RequestRuntimeView, company: string): Promise<boolean>;
   /** Takes what the thing holds, first of all in the transaction, and refuses a
-   * row that is gone, or done where it is to be booked. */
+   * row that is gone, or done where it is to be booked, or that cannot take
+   * what is made of it. */
   hold(
     view: RequestRuntimeView,
     company: string,
     key: string,
     books: boolean,
+    entityId: string,
   ): Promise<void>;
+  /** What a person has to know before the yes, where what is made books nothing. */
+  says(
+    view: RequestRuntimeView,
+    company: string,
+    key: string,
+    entityId: string,
+  ): Promise<readonly string[]>;
   /** Ties the row to what was posted: the books have the row by it. */
   tie(
     view: RequestRuntimeView,
@@ -77,6 +86,37 @@ interface Held {
   }[];
   readonly matchSet: string | null;
 }
+
+/** What `bank_paper_lookup` tells of one line and a type (0415). */
+interface Asked {
+  /** Papers on the line, whoever put them there. */
+  readonly papers: number;
+  /** Records of this type go into the books. */
+  readonly posts?: boolean;
+  /** What stands against one that does: the entry the line is booked by. */
+  readonly twice?: string | null;
+  /** One was made of the line already; `gone`: and was removed since. */
+  readonly asked?: 'there' | 'gone' | null;
+}
+/** What the wall of the papers of a line refuses, said as a reason of a rule. */
+const TWICE = /^bank\.countsTwice: (\S+) (\S+)$/u;
+const besidePaper = (error: unknown): RowRefusal | null => {
+  for (
+    let at: unknown = error, depth = 0;
+    at instanceof Error && depth < 6;
+    at = at.cause, depth += 1
+  ) {
+    const [, , paper] = TWICE.exec(at.message.trim()) ?? [];
+    if (paper)
+      return new RowRefusal(
+        'refused',
+        paper === 'will'
+          ? 'A paper is on this line, and records of its type go into the books themselves: the purchase would be there twice. Match the line with the entry of its paper once that is posted, or take the paper off first. Nothing was done.'
+          : `The paper on this line is in the books already, as entry ${paper}: the purchase would be there twice. Match the line with that entry. Nothing was done.`,
+      );
+  }
+  return null;
+};
 
 /** A line of a statement: booked only as a part of its match (BANK-MATCH-1). */
 export function bankLineHost(options: {
@@ -133,6 +173,30 @@ export function bankLineHost(options: {
       );
     return found;
   };
+  const asked = async (
+    view: RequestRuntimeView,
+    company: string,
+    key: string,
+    entityId: string,
+  ): Promise<Asked> => {
+    const { rows } = await withRecordWrite(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client: PoolClient) =>
+        client.query<{ told: Asked | null }>(
+          'SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told',
+          [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            JSON.stringify({ lineId: key, entityId }),
+          ],
+        ),
+    );
+    const { told } = rows[0]!;
+    if (!told) throw new RowRefusal('notAllowed');
+    return told;
+  };
   const match = async (
     view: RequestRuntimeView,
     company: string,
@@ -177,13 +241,43 @@ export function bankLineHost(options: {
         )) === 'eligible'
       );
     },
-    hold: async (view, company, key, books) => {
+    hold: async (view, company, key, books, entityId) => {
       const { left, amount } = await held(view, company, key, NOBODY, books);
-      if (books && left !== amount)
+      if (books) {
+        if (left !== amount)
+          throw new RowRefusal(
+            'refused',
+            'This line is matched already. Nothing was done.',
+          );
+        return;
+      }
+      const told = await asked(view, company, key, entityId);
+      if (told.asked)
         throw new RowRefusal(
           'refused',
-          'This line is matched already. Nothing was done.',
+          told.asked === 'gone'
+            ? 'It was asked for already, and that record was removed since. Undo it first, on the list of what was made from rows. Nothing was done.'
+            : 'It was asked for already: a record of this type was made of this line. Open that one, or undo it on the list of what was made from rows. Nothing was done.',
         );
+      if (told.twice)
+        throw new RowRefusal(
+          'refused',
+          `This line is booked already as entry ${told.twice.split(' ')[0]!}, and records of this type go into the books too, so the purchase would be there twice. Undo that match first, or ask with a type that books nothing. Nothing was done.`,
+        );
+    },
+    says: async (view, company, key, entityId) => {
+      const { posts, papers } = await asked(view, company, key, entityId);
+      return [
+        posts
+          ? 'Records of this type go into the books themselves. Its entry is then the booking of this line: match the line with it, and book the line in no other way.'
+          : 'Records of this type book nothing.',
+        ...(papers
+          ? [
+              `${String(papers)} ${papers === 1 ? 'paper is' : 'papers are'} on this line already.`,
+            ]
+          : []),
+        'While it stands, the statement of this line is not taken back.',
+      ];
     },
     tie: async (view, company, key, made, requestKey) => {
       const {
@@ -203,7 +297,7 @@ export function bankLineHost(options: {
           'refused',
           'What is made does not come to the amount of the line on its own account. Nothing was done.',
         );
-      await match(
+      const tied = match(
         view,
         company,
         revision,
@@ -220,6 +314,11 @@ export function bankLineHost(options: {
         },
         requestKey,
       );
+      try {
+        await tied;
+      } catch (error) {
+        throw besidePaper(error) ?? error;
+      }
     },
     untie: async (view, company, key, made, requestKey) => {
       const { company: revision, matchSet } = await held(

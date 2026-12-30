@@ -135,10 +135,10 @@ const refused = (
   ...(sentence && { sentence }),
 });
 
-/** What the ledger refuses by name, in a sentence; `detail` in minor units. */
 /** CARD-1: an account that was handed back, and nobody has it yet. */
 const NOBODY = { id: 'nobody', label: 'Nobody, from that day on' } as const;
 
+/** What the ledger refuses by name, in a sentence; `detail` in minor units. */
 function sentenceOf(
   code: string,
   detail: string | undefined,
@@ -1197,15 +1197,36 @@ export function statementEngines(options: {
       return sentenceOf('bank.importTakenBack', undefined, 0);
     if (seen.ofReconciliation)
       return sentenceOf('bank.importOfReconciliation', undefined, 0);
-    if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
     if (seen.cameAgain)
       return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
-    const papers =
-      (
-        await lookup<{ readonly papers: number }>(view, thing.company, {
-          importId: thing.rowId,
-        })
-      )?.papers ?? 0;
+    const { papers, made } = (await lookup<{
+      readonly papers: number;
+      readonly made: number;
+    }>(view, thing.company, { importId: thing.rowId })) ?? {
+      papers: 0,
+      made: 0,
+    };
+    // A paper that a person put on a line goes along to the right file; a line
+    // that something was made of holds its statement. Which one, before the yes.
+    if (seen.bound && made)
+      return refused(
+        'refused',
+        [
+          `${String(seen.bound)} lines of this statement hold it. Something was made of ${String(made)} of them, such as a paper that was asked for: undo that first, on the list of what was made from rows.`,
+          ...(seen.bound > made
+            ? [
+                'The others stand in a reconciliation or are matched: discard that one, or undo the matches.',
+              ]
+            : []),
+          ...(papers
+            ? [
+                `The ${String(papers)} papers that were put on lines by hand hold nothing back: they go along to the right file.`,
+              ]
+            : []),
+          'Nothing was taken back.',
+        ].join(' '),
+      );
+    if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
     return reviewed(
       view,
       operation,

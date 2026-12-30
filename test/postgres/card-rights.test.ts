@@ -325,7 +325,7 @@ test(
           const has = async (line: string) =>
             (
               await w.asOwner<{ record: string }>(
-                `SELECT record_id AS record FROM north_star_internal.bank_papers($1,$2,$3,NULL)`,
+                `SELECT record_id AS record FROM north_star_internal.bank_papers($1,$2,ARRAY[$3::uuid],NULL)`,
                 [w.releaseId, COMPANY, line],
               )
             ).map(({ record }) => record);

@@ -5,70 +5,22 @@
  * was owed do not count twice. The types are the test's own, and so is every amount.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { BILL, SLIP, withCards } from '../helpers/card-lines-world.js';
-import { firstOf, NS, type Json } from '../helpers/monthly-books-world.js';
+import {
+  bindAccounts,
+  posting,
+  postingPapers,
+} from '../helpers/card-posting-types.js';
+import { firstOf, NS } from '../helpers/monthly-books-world.js';
 
 const day = (of: number) =>
   `${firstOf(-1).slice(0, 8)}${String(of).padStart(2, '0')}`;
 const RECEIPT = 'custom_shop_receipts';
 const COVER = 'custom_cover_notes';
 const OLD = 'custom_old_stubs';
-const role = (name: string) => `northstar.ledger:role.${name}`;
-
-/** A type whose records post their amount when they are booked, and turn it back. */
-const posting = (label: string, type: string, owed: string): Json[] => [
-  {
-    kind: 'addRecordType',
-    label,
-    companyOwnership: 'entityOwned',
-    fields: [
-      { label: 'Name', type: 'text', required: true },
-      { label: 'Currency', type: 'currency', required: true },
-      { label: 'Bought on', type: 'date', required: true },
-      {
-        label: 'Amount',
-        type: 'money',
-        currency: { kind: 'stored', fieldLabel: 'Currency' },
-        required: true,
-      },
-    ],
-  },
-  {
-    kind: 'declareLifecycle',
-    entity: `${NS}:entity.${type}`,
-    initial: 'Open',
-    states: [{ label: 'Open' }, { label: 'Booked' }],
-    transitions: [
-      { label: 'Book', from: 'Open', to: 'Booked' },
-      { label: 'Turn back', from: 'Booked', to: 'Open' },
-    ],
-  },
-  {
-    kind: 'addPostingRule',
-    schemaVersion: 'v6',
-    entity: `${NS}:entity.${type}`,
-    postStep: `${NS}:transition.${type}_book`,
-    reverseStep: `${NS}:transition.${type}_turn_back`,
-    dateField: `${NS}:field.${type}_bought_on`,
-    currencyField: `${NS}:field.${type}_currency`,
-    legs: (
-      [
-        ['cost', 'debit', 'expense'],
-        ['owed', 'credit', owed],
-      ] as const
-    ).map(([legId, side, kind]) => ({
-      legId,
-      side,
-      roleId: role(kind),
-      scope: 'header',
-      amount: { kind: 'field', fieldId: `${NS}:field.${type}_amount` },
-    })),
-  },
-];
 const TYPES = [
   ...posting('Shop receipts', RECEIPT, 'other_current_liability'),
   ...posting('Cover notes', COVER, 'accrued_liability'),
@@ -93,52 +45,12 @@ test(
         await w.lined(CARD, 'other_current_liability');
         await w.account('2170', 'accrued_liability', 'Costs still owed');
         await w.account('1020', 'cash', 'Paid by card, passing through');
-        for (const [kind, code] of [
+        await bindAccounts(w, [
           ['expense', '6000'],
           ['other_current_liability', CARD],
           ['accrued_liability', '2170'],
-        ] as const)
-          await w.asOwner(
-            `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
-               SELECT p.tenant_id,p.environment_id,$1,$2,$3 FROM platform.active_release_pointers p WHERE p.release_id=$4`,
-            [
-              COMPANY,
-              role(kind),
-              w.accounts.get(`${COMPANY} ${code}`),
-              w.releaseId,
-            ],
-          );
-        const revisions = new Map<string, number>();
-        const step = async (type: string, id: string, does: string) => {
-          await w.g.done(`${type}_action_${does}`, {
-            recordId: id,
-            expectedRevision: revisions.get(id)!,
-          });
-          revisions.set(id, revisions.get(id)! + 1);
-        };
-        /** A record that posts, booked; its entry has the number that is told. */
-        const paper = async (
-          type: string,
-          name: string,
-          amount: string,
-          book = true,
-        ) => {
-          const recordId = randomUUID();
-          await w.g.done(`${type}_create`, {
-            recordId,
-            legalEntityId: COMPANY,
-            relations: {},
-            values: {
-              [`${NS}:field.${type}_name`]: name,
-              [`${NS}:field.${type}_currency`]: 'CAD',
-              [`${NS}:field.${type}_bought_on`]: day(6),
-              [`${NS}:field.${type}_amount`]: amount,
-            },
-          });
-          revisions.set(recordId, 1);
-          if (book) await step(type, recordId, 'book');
-          return recordId;
-        };
+        ]);
+        const { step, paper } = postingPapers(w, day(6));
         const line = async (amount: number, words: string, on = CARD) =>
           (await w.lines(on, [[day(6), amount, words]]))[0]!;
         /** A cost booked by hand. */
@@ -317,6 +229,60 @@ test(
         );
 
         await t.test(
+          'one payment pays two papers, with a fee of the bank beside it',
+          async () => {
+            const both = [
+              await paper(COVER, 'Boat', '300'),
+              await paper(COVER, 'Shed', '300'),
+            ];
+            await w.f.write(COMPANY, day(6), [
+              ['2170', 'D', 60000],
+              ['1010', 'C', 60000],
+            ]);
+            const pays = await w.entryOf();
+            const fee = await cost(500, '1010');
+            const at = await line(-60500, 'Both covers', '1010');
+            for (const one of both)
+              assert.equal(await tie(COVER, one, at), 'done');
+            assert.match(
+              await w.matchEntries(at, [pays, fee]),
+              MATCHED,
+              'a payment of two papers was refused beside a fee',
+            );
+
+            const shop = await w.supplier('Two at once');
+            const card = await line(-18640, 'Two bills by card');
+            const bills = [
+              await w.bill(shop, 'Rope', '90', day(6)),
+              await w.bill(shop, 'Chain', '90', day(6)),
+            ];
+            for (const bill of bills)
+              await w.paid(shop, bill, '90', day(6), '1020');
+            await w.f.write(COMPANY, day(6), [
+              ['1020', 'D', 18000],
+              [CARD, 'C', 18000],
+            ]);
+            const move = await w.entryOf();
+            const small = await cost(640);
+            for (const bill of bills)
+              assert.equal(await tie(BILL, bill, card), 'done');
+            assert.match(await w.matchEntries(card, [move, small]), MATCHED);
+
+            // Less than one of them was left owed is no payment of it.
+            const other = await line(-30000, 'Paid in part', '1010');
+            const third = await paper(COVER, 'Dock', '300');
+            await w.f.write(COMPANY, day(6), [
+              ['2170', 'D', 20000],
+              ['1010', 'C', 20000],
+            ]);
+            const part = await w.entryOf();
+            const rest = await cost(10000, '1010');
+            assert.equal(await tie(COVER, third, other), 'done');
+            assert.match(await w.matchEntries(other, [part, rest]), TWICE);
+          },
+        );
+
+        await t.test(
           'a type whose rule was ended posts no more, and stands on any line',
           async () => {
             const stub = await paper(OLD, 'Stub', '12');
@@ -340,8 +306,8 @@ test(
             const receipt = await paper(RECEIPT, 'Began to post', '25', false);
             // As it was put there while its type did not post.
             await w.asOwner(
-              `INSERT INTO platform.bank_line_papers (tenant_id,environment_id,company_id,line_id,entity_id,record_id,way,added_by,added_key)
-                 SELECT l.tenant_id,l.environment_id,l.company_id,l.line_id,$2,$3,'tied',gen_random_uuid(),gen_random_uuid()
+              `INSERT INTO platform.bank_line_papers (tenant_id,environment_id,company_id,line_id,entity_id,record_id,added_by,added_key)
+                 SELECT l.tenant_id,l.environment_id,l.company_id,l.line_id,$2,$3,gen_random_uuid(),gen_random_uuid()
                    FROM platform.bank_lines l WHERE l.line_id=$1`,
               [at, `${NS}:entity.${RECEIPT}`, receipt],
             );

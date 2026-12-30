@@ -238,6 +238,7 @@ async function papersRead(
     ...asked,
     `${companyOf(at)} ${at.companies[0]!.company}`,
     at.person.recordId,
+    at.storage.accountLinkTarget?.entityId ?? null,
   ];
   const people = at.storage.entities.find(
     ({ entityId }) => entityId === at.storage.accountLinkTarget?.entityId,
@@ -251,6 +252,7 @@ async function papersRead(
   return {
     kind: 'statement',
     text: `SELECT b.row_id, b.account, b.day, b.words, b.amount, b.currency, b.paper, b.record, $4::text AS company,
+        CASE WHEN b.person IS NOT NULL THEN $6::text || ' ' || b.person END AS person,
         coalesce(b.person = $5::uuid, false) AS mine, CASE WHEN b.named_other THEN 'The record names somebody else now. Say again who holds it.' ELSE ${called ? `p.${quoted(called.physicalName)}::text` : 'NULL::text'} END AS holder
       FROM north_star_internal.bank_source_papers($1, $2, $3, false) b
       ${called ? `LEFT JOIN north_star_module.${quoted(people!.physicalTableName)} p ON (p.tenant_id, p.environment_id, p.${quoted(people!.recordIdentity.column)}) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), b.person)` : ''}
@@ -263,6 +265,7 @@ async function papersRead(
       amount: BANK_PAPERS.amount,
       currency: BANK_PAPERS.currency,
       holder: BANK_PAPERS.holder,
+      ...(name && { person: BANK_PAPERS.person }),
       mine: BANK_PAPERS.mine,
       paper: BANK_PAPERS.paper,
       record: BANK_PAPERS.record,

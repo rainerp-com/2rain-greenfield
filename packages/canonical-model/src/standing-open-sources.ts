@@ -91,6 +91,8 @@ export const BANK_PAPERS = {
   amount: `${BANK_PROVIDER}:column.paper_amount`,
   currency: `${BANK_PROVIDER}:column.paper_currency`,
   holder: `${BANK_PROVIDER}:column.paper_holder`,
+  /** The same person as a record, so that a rule can name them on what it makes. */
+  person: `${BANK_PROVIDER}:column.paper_person`,
   mine: `${BANK_PROVIDER}:column.paper_mine`,
   paper: `${BANK_PROVIDER}:column.paper_stands`,
   record: `${BANK_PROVIDER}:column.paper_record`,
@@ -181,15 +183,17 @@ const companyColumn = (
 });
 
 /** The list of the people who can sign in, and what names them; null without one. */
-function namedPeople(
-  definition: unknown,
-): { queryId: string; fieldIds: readonly string[] } | null {
+function namedPeople(definition: unknown): {
+  entityId: string;
+  queryId: string;
+  fieldIds: readonly string[];
+} | null {
   const [entityId] = personTypes(definition);
   const [queryId] = entityId ? listsOf(definition, [entityId]) : [];
   const titles =
     entityId && queryId ? titlesOf(definition, entityId, queryId) : [];
-  return queryId && titles.length
-    ? { queryId, fieldIds: titles.slice(0, 1) }
+  return entityId && queryId && titles.length
+    ? { entityId, queryId, fieldIds: titles.slice(0, 1) }
     : null;
 }
 
@@ -406,6 +410,10 @@ registerEngineSourceProvider({
       ({ entityId }) => personLinks(definition, entityId).length > 0,
     );
     const people = namedPeople(definition);
+    const name = people && {
+      queryId: people.queryId,
+      fieldIds: people.fieldIds,
+    };
     const M = BANK_MATCHES;
     const day = (columnId: string, label: string) => ({
       columnId,
@@ -548,10 +556,24 @@ registerEngineSourceProvider({
           {
             ...text(P.holder, 'Held by'),
             empty: true,
-            ...(people && {
-              rests: { queryIds: [], fieldIds: [], names: [people] },
+            ...(name && {
+              rests: { queryIds: [], fieldIds: [], names: [name] },
             }),
           },
+          ...(people && name
+            ? [
+                {
+                  columnId: P.person,
+                  label: 'Who holds it',
+                  value: {
+                    kind: 'record' as const,
+                    typeIds: [people.entityId],
+                  },
+                  empty: true as const,
+                  rests: { queryIds: [], fieldIds: [], names: [name] },
+                },
+              ]
+            : []),
           { columnId: P.mine, label: 'My own', value: { kind: 'yesNo' } },
           {
             columnId: P.paper,
@@ -570,6 +592,15 @@ registerEngineSourceProvider({
           companyColumn(P.company, own),
         ],
         standsFor: { columnId: P.record },
+        // A paper is asked for from here. Without an account and without what is
+        // done: nothing is booked of a row of this list.
+        carries: {
+          thing: BANK_LINE_THING,
+          called: 'line',
+          day: { columnId: P.day },
+          amount: { columnId: P.amount },
+          words: { columnId: P.words },
+        },
         ...common,
         parts: [...common.parts, ...typeParts(BANK_PROVIDER, holding)],
         narrowedBy: [P.company],

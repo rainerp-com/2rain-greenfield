@@ -50,6 +50,8 @@ interface Line {
   readonly minorUnit: number;
   readonly account: string;
   readonly papers: number;
+  /** This record was asked for from this very line: the undo of that takes it off. */
+  readonly asked: boolean;
   readonly alike: boolean;
   readonly apart: number;
   /** The entry this line is booked by, beside what the record brings itself; `no`
@@ -78,6 +80,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   'bank.paperNotThere': 'notOn',
   'ledger.unavailable': 'notAllowed',
 };
+const ASKED =
+  'This record was asked for from its line. Undo that on the list of what was made from rows, and the line is free again. Nothing was changed.';
 const NOT_NOW =
   'This line cannot take this paper now. Ask who matches the bank. Nothing was tied.';
 /** One purchase is a cost once: `212 214`, or `212 will`. */
@@ -100,6 +104,7 @@ const refusalOf = (error: unknown): StepRefused | null => {
     const [code = '', detail] = at.message.trim().split(': ');
     if (code === 'bank.countsTwice' && detail) return twiceOf(detail);
     if (code === 'bank.paperNotNow') return twiceOf('no');
+    if (code === 'bank.paperAsked') return refused('refused', ASKED);
     const reason = REFUSALS[code];
     if (reason) return refused(reason);
   }
@@ -357,13 +362,16 @@ export function paperEngines(options: {
         recordId,
         label: recordLabel(record, recordLabelFields(view, entityId)),
       };
-      const offered = act === 'tied' ? seen.lines : seen.on;
+      const offered =
+        act === 'tied' ? seen.lines : seen.on.filter(({ asked }) => !asked);
       if (!offered.length)
         return {
           kind: 'nothing',
           says:
             act === 'off'
-              ? 'This record is on no line that you can see.'
+              ? seen.on.length
+                ? ASKED
+                : 'This record is on no line that you can see.'
               : seen.on.length
                 ? 'This record is on its line already, and there is no other line that you can see.'
                 : 'There is no line of a statement that you can see here.',

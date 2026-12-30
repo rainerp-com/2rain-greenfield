@@ -779,7 +779,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.paperThere': 'This record is on that line already.',
   'bank.paperNotThere': 'This record is not on that line any more. Look again.',
   'bank.paperAsked':
-    'A paper was asked for already for this line. Open that record instead.',
+    'This record was asked for from its line. Undo that on the list of what was made from rows.',
   'bank.holderUnavailable':
     'What this record says about the account changed. Look again, then say it again.',
   'bank.holderNamesNobody':

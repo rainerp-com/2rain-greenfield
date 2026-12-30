@@ -238,6 +238,28 @@ export function matchEngines(options: {
         'read committed',
       )
     ).rows[0]!.told;
+  /** The entries of the papers of a line; null for who is told no line. */
+  const paperEntries = async (
+    view: RequestRuntimeView,
+    company: string,
+    lineId: string,
+  ): Promise<{ readonly entries?: readonly string[] } | null> =>
+    (
+      await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{
+            told: { readonly entries?: readonly string[] } | null;
+          }>('SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told', [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            JSON.stringify({ lineId }),
+          ]),
+        'read committed',
+      )
+    ).rows[0]!.told;
   /** One yes: the operation of the ledger, under the key of the form. */
   const reviewed = async (
     view: RequestRuntimeView,
@@ -339,11 +361,18 @@ export function matchEngines(options: {
     const keyOf = (one: Line['entries'][number]) =>
       `${one.entryId}_${String(one.lineNumber)}`;
     const alike = line.entries.filter(({ left }) => left === line.left);
+    // CARD-1: the entry of a paper of this line is its booking, so it goes
+    // before another one of the same amount.
+    const papers =
+      (await paperEntries(view, thing.company, thing.rowId))?.entries ?? [];
+    const own = line.entries.filter(({ entryId }) => papers.includes(entryId));
+    const ownAlike = own.filter(({ left }) => left === line.left);
+    const first = ownAlike.length === 1 ? ownAlike : own.length ? [] : alike;
     const asking: StepAsking = {
       kind: 'ask',
       parts: [facts],
       // One entry with this very amount is ticked beforehand; a person says yes.
-      starts: { ...(alike.length === 1 && { entries: keyOf(alike[0]!) }) },
+      starts: { ...(first.length === 1 && { entries: keyOf(first[0]!) }) },
       choices: {
         entries: line.entries.map((one) => ({
           id: keyOf(one),
@@ -352,6 +381,11 @@ export function matchEngines(options: {
         })),
       },
       hints: [
+        ...(own.length
+          ? [
+              `The paper of this line is in the books as entry ${own.map(({ number }) => String(number)).join(' and ')}. That is what the line is matched with.`,
+            ]
+          : []),
         ...(line.open === 0
           ? ['Nothing is open in the books of this account up to that day.']
           : []),

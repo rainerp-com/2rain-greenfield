@@ -127,16 +127,19 @@ export async function withCards(
   more: Parameters<typeof withMonthlyBooks>[3] = {},
   /** Record types that a test adds to those here. */
   added: readonly Json[] = [],
+  /** Parts of the design that stand on all of it: a list, a button on it. */
+  last: (chain: readonly Json[]) => readonly Json[] = () => [],
 ) {
   const { types: all, buttons, lists, rows } = cardDesign(added);
+  const chain = [
+    ...all,
+    ...Object.values(buttons).map(({ button }) => button),
+    ...lists,
+    ...(Object.values(rows) as unknown as Json[]),
+  ];
   await withMonthlyBooks(
     slug,
-    [
-      ...all,
-      ...Object.values(buttons).map(({ button }) => button),
-      ...lists,
-      ...(Object.values(rows) as unknown as Json[]),
-    ],
+    [...chain, ...last(chain)],
     async (w) => run(await cards(w, buttons, rows)),
     { documentDemoScanner: true, ...more },
   );
@@ -432,6 +435,75 @@ async function cards(
     (await toMatch(line, amounts)).yes();
   const matchEntries = async (line: string, numbers: readonly string[]) =>
     (await toMatch(line, numbers, 'number')).yes();
+  /** The form of a match as it opens: its words, and the entries ticked beforehand. */
+  const openMatch = async (line: string) => {
+    const { html } = await http.open(
+      await pathOf(LINES),
+      rows.match.actionId,
+      line,
+    );
+    return {
+      text: mainOf(html),
+      chosen: [
+        ...html.matchAll(
+          /<label><input type="checkbox" name="tick:entries:[^"]+"([^>]*)>([^<]*)<\/label>/gu,
+        ),
+      ].flatMap(([, marks, label]) =>
+        /\bchecked\b/u.test(marks!) ? [/Entry (\d+)/u.exec(label!)![1]!] : [],
+      ),
+    };
+  };
+  /** Undoes the match of a line at the ledger. */
+  const unmatch = async (line: string) => {
+    await w.asOwner(
+      `SELECT north_star_internal.bank_match_undo($1, s, gen_random_uuid())
+         FROM (SELECT set_config('north_star.principal_id',$3,true) OFFSET 0) who, platform.bank_match_sets s
+        WHERE s.undone_at IS NULL AND s.match_set IN (SELECT m.match_set FROM platform.bank_reconciliation_matches m WHERE m.line_id=$2 AND m.live)`,
+      [w.releaseId, line, await principalOf('manager')],
+    );
+  };
+  /** How long one match of each line with the entry of its record takes, in ms;
+   * nothing of it is kept. */
+  const timedMatch = async (
+    code: string,
+    lines: readonly string[],
+    records: readonly string[],
+    wall: boolean,
+  ) => {
+    const principal = await principalOf('manager');
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [w.tenantId, w.environmentId, principal],
+      );
+      if (!wall)
+        await client.query(
+          'ALTER TABLE platform.bank_reconciliation_matches DISABLE TRIGGER bank_match_beside_paper',
+        );
+      const { rows: parts } = await client.query<{ parts: unknown }>(
+        `SELECT jsonb_agg(jsonb_build_object('lineId', l.line_id, 'entryId', j.entry_id, 'lineNumber', j.line_number, 'amount', l.amount)) AS parts
+           FROM unnest($1::uuid[],$2::uuid[]) x(line,record) JOIN platform.bank_lines l ON l.line_id=x.line
+           JOIN platform.ledger_entries e ON e.record_id=x.record JOIN platform.ledger_lines j ON j.entry_id=e.entry_id AND j.account_id=l.account_id`,
+        [lines, records],
+      );
+      const from = performance.now();
+      await client.query(
+        `SELECT north_star_internal.bank_match_make($1,$2,$3,'CAD',$4,false,gen_random_uuid(),NULL,NULL)`,
+        [
+          w.releaseId,
+          COMPANY,
+          w.accounts.get(`${COMPANY} ${code}`),
+          JSON.stringify(parts[0]!.parts),
+        ],
+      );
+      return performance.now() - from;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
   /** Makes an issued document void. */
   const voided = (type: string, recordId: string) =>
     g.done(`${type}_action_void`, {
@@ -623,6 +695,9 @@ async function cards(
     match,
     toMatch,
     matchEntries,
+    openMatch,
+    unmatch,
+    timedMatch,
     voided,
     paid,
     takeBack,
@@ -648,6 +723,9 @@ async function cards(
     bringIn,
     papers,
     said,
+    pathOf,
+    mainOf,
+    http,
   };
 }
 export type CardWorld = Awaited<ReturnType<typeof cards>>;
