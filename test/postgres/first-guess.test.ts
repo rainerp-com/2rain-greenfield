@@ -468,3 +468,31 @@ test('an old record that comes after "Forget" does not bring the choice back', a
   await s.create(PLANTINGS, { bed: bed('shade') }, { customer });
   assert.equal((await remembered(s, customer))?.value, bed('shade'));
 });
+
+test('behind very many old records the choice made here is still found', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const one = await brought(s, customer, 'shade', '2026-01-05');
+  const table = `north_star_module."${s.tableOf(PLANTINGS)}"`;
+  // More than are looked at one by one; they are as old as a file can be.
+  const { rows } = await s.w.admin.query<{ columns: string }>(
+    `SELECT string_agg(quote_ident(column_name), ',') AS columns
+       FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND table_name = $1
+        AND is_generated = 'NEVER' AND column_name <> 'record_id'`,
+    [s.tableOf(PLANTINGS)],
+  );
+  const { columns } = rows[0]!;
+  await s.w.admin.query(
+    `INSERT INTO ${table} (record_id, ${columns})
+     SELECT gen_random_uuid(), ${columns} FROM ${table}, generate_series(1, 2001)
+      WHERE record_id = $1`,
+    [one],
+  );
+  await s.create(PLANTINGS, { bed: bed('sunny') }, { customer });
+  for (const day of ['2026-02-01', '2026-02-02', '2026-02-03'])
+    await brought(s, customer, 'shade', day);
+  const now = (await remembered(s, customer))!;
+  assert.equal(now.value, bed('sunny'), 'an old file hid a correction');
+  assert.match(String(now.by), /Ana/u);
+});

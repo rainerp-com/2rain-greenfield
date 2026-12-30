@@ -142,6 +142,23 @@
           "expected": "Chosen by a person"
         }
       ]
+    },
+    {
+      "name": "first-guess-walk-past-the-file",
+      "claim": "A big old file does not hide a correction made here.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "            !at.get(id)?.brought,",
+      "replacement": "            at.has(id),",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "behind very many old records the choice made here is still found",
+          "expected": "an old file hid a correction"
+        }
+      ]
     }
   ]
 }
