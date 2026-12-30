@@ -61,6 +61,7 @@ export interface PayingShape {
       readonly entityId: string;
       readonly sourceRelationId: string;
       readonly targetRelationId: string;
+      readonly amountFieldId: string;
     };
   }[];
   readonly partyEntityId: string;
@@ -224,6 +225,7 @@ function payingOf(
               entityId: application.entityId,
               sourceRelationId: application.sourceRelationId,
               targetRelationId: application.targetRelationId,
+              amountFieldId: application.amountFieldId,
             },
           },
         ];

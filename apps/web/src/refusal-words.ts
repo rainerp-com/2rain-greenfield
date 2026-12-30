@@ -1449,6 +1449,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Paying online ---------------------------------------------------------
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
+  'pay.bookFirst':
+    'This payment is not booked yet. Book it first, then take back what came back.',
   'pay.bookedAlready': 'This payment is booked already.',
   'pay.bookedOtherwise':
     'What was to be booked is not what the payment service confirmed. Nothing was booked.',
@@ -1466,6 +1468,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'That is more than is left to ask for. What was asked for already counts until its page is closed. Ask for less.',
   'pay.notConfirmed':
     'The payment service has not confirmed this payment yet. It is asked again by itself.',
+  'pay.nothingBack':
+    'Nothing of this payment went back that is not taken back already.',
   'pay.otherAccount':
     'This is of another account than this connection, so it is not booked here.',
   'pay.pagesOpen':
@@ -1481,6 +1485,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'You may not do this for payments of this company. Ask an owner.',
   'pay.until':
     'The last day to pay has to be today or later, and within a year. Choose another day.',
+  'pay.wentBack':
+    'All of this went back to the payer, and it is taken back in the books.',
 
   // ---- Settings, sign-in, connections, scheduled work ------------------------
   'calendar.changeNotFutureDayStart':

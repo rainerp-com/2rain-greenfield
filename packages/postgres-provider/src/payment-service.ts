@@ -117,6 +117,8 @@ export interface PaymentServiceDeclaration {
     readonly account: Place;
     readonly trial: PaymentFlag;
     readonly fee?: Place;
+    /** How much of it went back to the payer until now, all told; not there: nothing. */
+    readonly back: Place;
     /** The page it was paid on, where a payment says it. */
     readonly page?: Place;
   };
@@ -457,6 +459,8 @@ export interface PaymentTaken {
   readonly account: string;
   readonly trial: boolean;
   readonly fee: string | null;
+  /** What of it went back until now. */
+  readonly back: string;
   readonly page: string | null;
 }
 export interface PaymentPage {
@@ -601,8 +605,13 @@ export function paymentService(options: {
       service.amount,
       places(currency),
     );
-    // Nothing is no payment.
-    if (amount === 0n) return refuse('pay.answer');
+    const back = minorOf(
+      at(document, payment.back) ?? 0,
+      service.amount,
+      places(currency),
+    );
+    // Nothing is no payment, and no more goes back than came.
+    if (amount === 0n || back > amount) return refuse('pay.answer');
     return {
       reference: referenceOf(
         service,
@@ -626,6 +635,7 @@ export function paymentService(options: {
         fee === undefined || fee === null
           ? null
           : minorOf(fee, service.amount, places(currency)).toString(),
+      back: back.toString(),
       page:
         page === undefined || page === null
           ? null

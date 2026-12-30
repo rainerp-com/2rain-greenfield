@@ -37,6 +37,7 @@ const COLUMNS = {
   waits_for: PAY.waitsFor,
   service: PAY.service,
   paid_out_at: PAY.paidOut,
+  went_back: PAY.wentBack,
 } as const;
 const PAYOUT_COLUMNS = {
   reference: PAYOUT.reference,
@@ -53,7 +54,7 @@ const PAYOUT_COLUMNS = {
   service: PAYOUT.service,
 } as const;
 const SHOWN =
-  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service, p.paid_out_at';
+  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service, p.paid_out_at, p.went_back';
 
 registerEngineSourceReader({
   provider: PAY_PROVIDER,

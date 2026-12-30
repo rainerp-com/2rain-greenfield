@@ -26,6 +26,7 @@ export const PAY = {
   waitsFor: `${P}:column.waits_for`,
   service: `${P}:column.account_there`,
   paidOut: `${P}:column.paid_out_on`,
+  wentBack: `${P}:column.went_back`,
 } as const;
 export const PAYOUTS_SOURCE = `${P}:source.payouts`;
 export const PAYOUT = {
@@ -74,6 +75,8 @@ export const PAY_STANDS = {
   heard: 'The service has not confirmed this yet',
   waits: 'Paid, waits to be booked',
   booked: 'Booked',
+  cameBack: 'Went back, waits to be taken back here',
+  back: 'Went back',
   trial: 'A trial, no money',
 } as const;
 /** Why somebody has to look, or why a link was closed. */
@@ -87,6 +90,7 @@ export const PAY_WHY = {
   message: 'The message and the service do not say the same amount',
   messages: 'The service sent two different messages with one number',
   later: 'The service says something else now than when it confirmed this',
+  returned: 'It went back since: book it first, then take it back',
   person: 'A person ended it',
   until: 'Its last day is over',
   changed: 'The customer, the currency or the stage of the paper changed',

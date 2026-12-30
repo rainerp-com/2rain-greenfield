@@ -4,10 +4,14 @@
  * and used on its papers by the operations a person has, each under the one yes of the press.
  * The caller holds every lock before and says in which transaction it stands.
  */
+import type { Pool, PoolClient } from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -15,12 +19,18 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { storageOf } from './charge-so-far.js';
+import { counterpartyLockText } from './issue-locks.js';
+import { LineStockStorage } from './line-stock-guard.js';
 import {
   nameFieldOf,
   type OpenPaper,
   type PayingShape,
 } from './match-papers.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withConfirmedStepRequest } from './record-writer-transaction.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { lockStepRecords } from './step-locks.js';
 
 export type PressChannel = 'UI' | 'AGENT';
 type Gateway = Pick<
@@ -219,7 +229,7 @@ export async function bookPaperPayments(
               lines: used.map(({ paper, amount }) => ({
                 applicationId: openedRecordKey(
                   requestKey,
-                  `used ${paper.recordId}`,
+                  `${part} used ${paper.recordId}`,
                 ),
                 target: paper.recordId,
                 amount: plainAmount(amount, minorUnit),
@@ -231,5 +241,173 @@ export async function bookPaperPayments(
         ),
       );
     }
+  }
+}
+
+/** A payment of the books as it stands now, with every paper it is used on. */
+export interface StandingPayment {
+  readonly shape: PayingShape;
+  readonly recordId: string;
+  readonly revision: number;
+  readonly party: string;
+  readonly number: string;
+  readonly state: string;
+  readonly uses: readonly {
+    readonly unapply: string | null;
+    readonly live: readonly {
+      readonly id: string;
+      readonly target: string;
+      readonly number: string;
+      /** Minor units of its currency, where they are asked for. */
+      readonly amount: string;
+    }[];
+  }[];
+}
+
+/** Null: one of them is of no kind that this application takes back any more. */
+export async function standingPayments(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  payments: readonly { readonly entityId: string; readonly recordId: string }[],
+  shapesOf: (target: StorageTargetPayloadV1) => readonly PayingShape[],
+  minorUnit = 0,
+): Promise<readonly StandingPayment[] | null> {
+  const target = await storageOf(pool, view);
+  const shapes = shapesOf(target);
+  const storage = new LineStockStorage(target);
+  return withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      withModuleRuntimeRole(client, async () => {
+        const found: StandingPayment[] = [];
+        for (const { entityId, recordId } of payments) {
+          const shape = shapes.find(({ pays }) => pays.entityId === entityId);
+          if (!shape) return null;
+          const own = storage.entity(entityId);
+          const { rows } = await client.query<
+            Pick<StandingPayment, 'revision' | 'party' | 'number' | 'state'>
+          >(
+            `SELECT ${storage.revision(own)}::int AS revision, ${storage.relation(own, shape.pays.counterpartyRelationId)}::text AS party,
+                    ${columnOf(own, shape.pays.numberFieldId)}::text AS number, ${columnOf(own, shape.pays.stateFieldId)}::text AS state
+               FROM ${storage.table(own)} WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.company(own)}=$3 AND ${storage.id(own)}=$4`,
+            [view.tenantId, view.environmentId, company, recordId],
+          );
+          if (!rows[0]) return null;
+          const uses: StandingPayment['uses'][number][] = [];
+          for (const { use, unapply, item } of shape.opens) {
+            const type = storage.entity(use.entityId);
+            const paper = storage.entity(item.entityId);
+            const { rows: live } = await client.query<
+              StandingPayment['uses'][number]['live'][number]
+            >(
+              `SELECT u.${storage.id(type)}::text AS id, u.${storage.relation(type, use.targetRelationId)}::text AS target,
+                      coalesce(p.${columnOf(paper, item.numberFieldId)}::text, '') AS number,
+                      trunc(u.${columnOf(type, use.amountFieldId)} * 10::numeric ^ $4::int)::text AS amount
+                 FROM ${storage.table(type)} u JOIN ${storage.table(paper)} p ON p.tenant_id=u.tenant_id AND p.environment_id=u.environment_id
+                  AND p.${storage.id(paper)}=u.${storage.relation(type, use.targetRelationId)}
+                WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.${storage.relation(type, use.sourceRelationId)}=$3 AND u.${storage.archived(type)} IS NULL
+                ORDER BY 1`,
+              [view.tenantId, view.environmentId, recordId, minorUnit],
+            );
+            if (live.length) uses.push({ unapply, live });
+          }
+          found.push({ shape, recordId, ...rows[0], uses });
+        }
+        return found;
+      }),
+  );
+}
+/** Its stored column, or that of its state or figures the engines keep. */
+export const columnOf = (
+  entity: StorageTargetPayloadV1['entities'][number],
+  fieldId: string,
+): string =>
+  `"${
+    entity.derivedStateFields?.find((one) => one.fieldId === fieldId)
+      ?.physicalName ??
+    entity.columns.find((one) => one.canonicalFieldId === fieldId)!.physicalName
+  }"`;
+
+/** The customers of these payments, then the payments and their papers, in the one order. */
+export async function holdPayments(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  { tenantId, environmentId }: RequestRuntimeView,
+  company: string,
+  payments: readonly StandingPayment[],
+): Promise<void> {
+  const scope = { tenantId, environmentId };
+  for (const text of [...new Set(payments.map(({ party }) => party))]
+    .map((party) => counterpartyLockText(scope, company, party))
+    .sort())
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [text],
+    );
+  await withModuleRuntimeRole(client, () =>
+    lockStepRecords(
+      client,
+      target,
+      scope,
+      payments.flatMap(({ shape, recordId, uses }) => [
+        { entityId: shape.pays.entityId, recordId },
+        ...uses.flatMap(({ live, unapply }) => {
+          const { item } = shape.opens.find((one) => one.unapply === unapply)!;
+          return live.map((one) => ({
+            entityId: item.entityId,
+            recordId: one.target,
+          }));
+        }),
+      ]),
+    ),
+  );
+}
+
+/** Each payment comes off its papers and is made void, of the day of the press. */
+export async function takePaymentsBack(
+  {
+    invoke,
+    view,
+    company,
+    requestKey,
+  }: {
+    readonly invoke: Invoke;
+    readonly view: RequestRuntimeView;
+    readonly company: string;
+    readonly requestKey: string;
+  },
+  payments: readonly StandingPayment[],
+  reason: string,
+): Promise<void> {
+  const step = (part: string, operationId: string, input: ImmutableJsonValue) =>
+    withConfirmedStepRequest(
+      view,
+      openedRecordKey(requestKey, `${part} request`),
+      (child) =>
+        invoke(
+          child,
+          company,
+          operationId,
+          input,
+          openedRecordKey(requestKey, part),
+        ),
+    );
+  for (const { shape, recordId, revision, uses } of payments) {
+    let now = revision;
+    for (const { unapply, live } of uses) {
+      await step(`${recordId} off ${unapply!}`, unapply!, {
+        recordId,
+        expectedRevision: now,
+        arguments: { applicationIds: live.map(({ id }) => id) },
+      });
+      now += 1;
+    }
+    await step(`${recordId} void`, shape.void!, {
+      recordId,
+      expectedRevision: now,
+      arguments: { reason },
+    });
   }
 }

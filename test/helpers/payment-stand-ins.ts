@@ -125,6 +125,7 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
     account: 'account',
     trial: { place: 'livemode', trial: false, real: true },
     fee: 'fee',
+    back: 'refunded',
   },
   payout: {
     listed: 'data',
@@ -235,6 +236,7 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
     account: 'shop',
     trial: { place: 'world', trial: 'practice', real: 'real' },
     fee: 'kept',
+    back: 'gaveBack',
     page: 'linkNo',
   },
   payout: {
@@ -265,6 +267,8 @@ export interface StandInPayment {
   amount: bigint;
   currency: string;
   fee: bigint | null;
+  /** What of it was given back until now. */
+  back: bigint;
   at: Date;
   state: 'taken' | 'pending' | 'failed';
 }
@@ -346,6 +350,7 @@ export class StandInService implements ConnectorTransport {
           account: this.account,
           livemode: !this.trial,
           fee: one.fee === null ? null : Number(one.fee),
+          refunded: Number(one.back),
           payer: { name: 'Ada Moss', last4: '4242' },
         }
       : {
@@ -360,6 +365,7 @@ export class StandInService implements ConnectorTransport {
           shop: this.account,
           world: this.trial ? 'practice' : 'real',
           kept: one.fee === null ? null : amountFor(one.fee, 'decimal', places),
+          gaveBack: one.back ? amountFor(one.back, 'decimal', places) : null,
         };
   }
   #pageAs(one: StandInPage): object {
@@ -577,6 +583,7 @@ export class StandInService implements ConnectorTransport {
       amount: options.amount ?? page.amount,
       currency: options.currency ?? page.currency,
       fee: options.fee ?? null,
+      back: 0n,
       at: options.at ?? new Date(this.now()),
       state: options.state ?? 'taken',
     };
@@ -592,11 +599,17 @@ export class StandInService implements ConnectorTransport {
       amount,
       currency,
       fee: null,
+      back: 0n,
       at: new Date(this.now()),
       state: 'taken',
     };
     this.payments.set(made.id, made);
     return made;
+  }
+  /** Gives money back there, all of it or a part, and says what a payout holds of it. */
+  giveBack(one: StandInPayment, amount = one.amount - one.back) {
+    one.back += amount;
+    return { kind: 'return' as const, of: one.id, gross: -amount };
   }
   /** Pays out these payments, less their fees, and whatever else it says. */
   payOut(

@@ -119,6 +119,7 @@ export type StepEngineKind =
   | 'endPayLink'
   | 'bookPayment'
   | 'bookPayments'
+  | 'takeBackPayment'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -1614,6 +1615,29 @@ const PAY_ENTRIES = {
       refusals: BOOK_REFUSALS,
       again: 'A payment is booked once.',
       undo: 'Make the payment void on its own page. Then it waits here again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  takeBackPayment: engine('takeBackPayment', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is made void',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'Take back what came back',
+      does: 'It follows in the books what the payment service gave back: the payment comes off its papers and is made void, and what stayed of it is booked anew on the same papers. The paper is open again for what went back. It gives no money back.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay:
+        'Who has the right to ask for a payment online in the company, and there makes such a payment void.',
+      reads: ['what the service says went back, and the payment as it stands'],
+      refusals: BOOK_REFUSALS,
+      again: 'What went back is taken back once.',
+      undo: 'It is not undone: the money is not here any more. If the customer pays again, that is a new payment.',
       compared: 'underLocks',
       keys: 'derived',
     },

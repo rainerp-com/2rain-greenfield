@@ -118,6 +118,7 @@ registerEngineSourceProvider({
           text(PAY.waitsFor, 'Waits for'),
           text(PAY.service, 'Account there'),
           moment(PAY.paidOut, 'Paid out on'),
+          money(PAY.wentBack, 'Went back'),
         ],
         standsFor: { columnId: PAY.record },
         parts: [

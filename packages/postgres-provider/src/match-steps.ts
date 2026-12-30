@@ -8,7 +8,6 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
-import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { waitsFor, waitsWords } from '../../canonical-model/src/match-rule.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
@@ -35,8 +34,6 @@ import {
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { planJournalEntries } from './entry-plan.js';
-import { counterpartyLockText } from './issue-locks.js';
-import { LineStockStorage } from './line-stock-guard.js';
 import {
   answersFor,
   entryKey,
@@ -49,12 +46,14 @@ import {
   type PayingShape,
   type SaidOfAccount,
 } from './match-papers.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   bookPaperPayments,
+  holdPayments,
   invoker,
   mayAll,
   paymentRecordOf,
+  standingPayments,
+  takePaymentsBack,
   type PressChannel,
 } from './paper-payment.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
@@ -63,12 +62,8 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
-import {
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+import { withTrustedRequestTransaction } from './request-context.js';
 import { holdOpenRows } from './settle-rows.js';
-import { lockStepRecords } from './step-locks.js';
 import type {
   FormReceipts,
   StepAsking,
@@ -151,16 +146,6 @@ const shown = (minor: string | bigint, places: number): string => {
     .replaceAll(/\B(?=(?:\d{3})+$)/gu, ',');
   return `${units < 0n ? '-' : ''}${whole}${places ? `.${digits.slice(-places)}` : ''}`;
 };
-/** Its stored column, or that of its state or figures the engines keep. */
-const columnOf = (
-  entity: StorageTargetPayloadV1['entities'][number],
-  fieldId: string,
-) =>
-  `"${
-    entity.derivedStateFields?.find((one) => one.fieldId === fieldId)
-      ?.physicalName ??
-    entity.columns.find((one) => one.canonicalFieldId === fieldId)!.physicalName
-  }"`;
 const size = (units: bigint) => (units < 0n ? -units : units);
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
@@ -1060,63 +1045,14 @@ export function bankMatching(options: {
   };
 
   /** The payments a match made, as they stand now, each with its uses. */
-  const madeWith = async (
+  const madeWith = (
     view: RequestRuntimeView,
     company: string,
     { payments }: Made,
-  ) => {
-    const target = await storageOf(pool, view);
-    const shapes = [true, false].flatMap((into) =>
-      payingShapes(view, target, into),
+  ) =>
+    standingPayments(pool, view, company, payments, (target) =>
+      [true, false].flatMap((into) => payingShapes(view, target, into)),
     );
-    const storage = new LineStockStorage(target);
-    return withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      (client) =>
-        withModuleRuntimeRole(client, async () => {
-          const found = [];
-          for (const { entityId, recordId } of payments) {
-            const shape = shapes.find(({ pays }) => pays.entityId === entityId);
-            if (!shape) return null;
-            const own = storage.entity(entityId);
-            const { rows } = await client.query<{
-              revision: number;
-              party: string;
-              number: string;
-              state: string;
-            }>(
-              `SELECT ${storage.revision(own)}::int AS revision, ${storage.relation(own, shape.pays.counterpartyRelationId)}::text AS party,
-                      ${columnOf(own, shape.pays.numberFieldId)}::text AS number, ${columnOf(own, shape.pays.stateFieldId)}::text AS state
-                 FROM ${storage.table(own)} WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.company(own)}=$3 AND ${storage.id(own)}=$4`,
-              [view.tenantId, view.environmentId, company, recordId],
-            );
-            if (!rows[0]) return null;
-            const uses = [];
-            for (const { use, unapply, item } of shape.opens) {
-              const type = storage.entity(use.entityId);
-              const paper = storage.entity(item.entityId);
-              const { rows: live } = await client.query<{
-                id: string;
-                target: string;
-                number: string;
-              }>(
-                `SELECT u.${storage.id(type)}::text AS id, u.${storage.relation(type, use.targetRelationId)}::text AS target,
-                        coalesce(p.${columnOf(paper, item.numberFieldId)}::text, '') AS number
-                   FROM ${storage.table(type)} u JOIN ${storage.table(paper)} p ON p.tenant_id=u.tenant_id AND p.environment_id=u.environment_id
-                    AND p.${storage.id(paper)}=u.${storage.relation(type, use.targetRelationId)}
-                  WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.${storage.relation(type, use.sourceRelationId)}=$3 AND u.${storage.archived(type)} IS NULL
-                  ORDER BY 1`,
-                [view.tenantId, view.environmentId, recordId],
-              );
-              if (live.length) uses.push({ unapply, live });
-            }
-            found.push({ shape, recordId, ...rows[0], uses });
-          }
-          return found;
-        }),
-    );
-  };
 
   const undo: StepEngine['read'] = async (
     view,
@@ -1255,40 +1191,10 @@ export function bankMatching(options: {
     requestKey: string,
   ): Promise<void> => {
     const context = trustedContextForRequestRuntimeView(view);
-    const scope = {
-      tenantId: view.tenantId,
-      environmentId: view.environmentId,
-    };
     return commitConfirmedSteps(pool, context, requestKey, async () => {
       const target = await storageOf(pool, view);
       await withRecordWrite(pool, context, async (client) => {
-        const parties = [...new Set(payments.map(({ party }) => party))];
-        for (const text of parties
-          .map((party) => counterpartyLockText(scope, company, party))
-          .sort())
-          await client.query(
-            'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-            [text],
-          );
-        await withModuleRuntimeRole(client, () =>
-          lockStepRecords(
-            client,
-            target,
-            scope,
-            payments.flatMap(({ shape, recordId, uses }) => [
-              { entityId: shape.pays.entityId, recordId },
-              ...uses.flatMap(({ live, unapply }) => {
-                const { item } = shape.opens.find(
-                  (one) => one.unapply === unapply,
-                )!;
-                return live.map((one) => ({
-                  entityId: item.entityId,
-                  recordId: one.target,
-                }));
-              }),
-            ]),
-          ),
-        );
+        await holdPayments(client, target, view, company, payments);
         await client.query(
           'SELECT platform.bank_match_hold($1,$2,$3,NULL,$4)',
           [company, view.release.releaseId, view.pointer.fence, matchSet],
@@ -1317,40 +1223,11 @@ export function bankMatching(options: {
           requestKey,
         ),
       );
-      for (const { shape, recordId, revision, uses } of payments) {
-        let now = revision;
-        for (const { unapply, live } of uses) {
-          const expected = now;
-          now += 1;
-          await step(`${recordId} off ${unapply!}`, (child) =>
-            invoke(
-              child,
-              company,
-              unapply!,
-              {
-                recordId,
-                expectedRevision: expected,
-                arguments: { applicationIds: live.map(({ id }) => id) },
-              },
-              openedRecordKey(requestKey, `${recordId} off ${unapply!}`),
-            ),
-          );
-        }
-        const last = now;
-        await step(`${recordId} void`, (child) =>
-          invoke(
-            child,
-            company,
-            shape.void!,
-            {
-              recordId,
-              expectedRevision: last,
-              arguments: { reason: 'Its match with the bank was undone.' },
-            },
-            openedRecordKey(requestKey, `${recordId} void`),
-          ),
-        );
-      }
+      await takePaymentsBack(
+        { invoke, view, company, requestKey },
+        payments,
+        'Its match with the bank was undone.',
+      );
     });
   };
 

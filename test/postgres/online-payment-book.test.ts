@@ -35,7 +35,11 @@ import {
   refusal,
   withOnlinePayments,
 } from '../helpers/online-payment-world.js';
-import { SOUTH_MONEY, StandInService } from '../helpers/payment-stand-ins.js';
+import {
+  NORTH_PAY,
+  SOUTH_MONEY,
+  StandInService,
+} from '../helpers/payment-stand-ins.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { MOORING, PAID } from '../helpers/write-off-designs.js';
 
@@ -75,6 +79,7 @@ test(
         yes: 'Yes, book it',
       });
     };
+    const back = button(LIST, 'takeBackPayment', 'Take back what came back');
     const HARBOUR = `${NS}:surface.${MOORING}_detail`;
     const one = button(LIST, 'bookPayment', 'Book it');
     const all = button(HARBOUR, 'bookPayments', 'Book what came online');
@@ -397,6 +402,109 @@ test(
           },
         );
 
+        for (const declared of [NORTH_PAY, SOUTH_MONEY])
+          await t.test(
+            `${declared.transport.connectorId}: a part goes back, then the rest: the paper is open again for just that`,
+            async () => {
+              const there = await w.connect(new StandInService(declared));
+              const invoice = await w.invoice(ada, '500');
+              const link = await w.open(there, invoice, 50000);
+              await w.work(there.there);
+              const paid = there.there.pay(
+                there.there.pages.get((await w.link(link)).reference!)!,
+              );
+              await w.wait(1, there);
+              await w.work(there.there);
+              const payment = await paymentOf(paid.id);
+              const before = await waiting();
+              const nothing = await http.review(
+                path,
+                back.actionId,
+                {},
+                payment,
+              );
+              assert.match(text(nothing.html), /Nothing of this payment went/u);
+              // It goes back before it is booked: booked first, then taken back.
+              const heard = async () => {
+                await w.tell(
+                  there,
+                  there.there.tell(paid, {
+                    what:
+                      declared === NORTH_PAY
+                        ? 'payment.refunded'
+                        : 'MONEY_BACK',
+                  }),
+                );
+                await w.work(there.there);
+              };
+              there.there.giveBack(paid, 20000n);
+              await heard();
+              assert.deepEqual(await stands(payment), [
+                'Paid, waits to be booked',
+                'It went back since: book it first, then take it back',
+              ]);
+              const early = await http.review(path, back.actionId, {}, payment);
+              assert.match(text(early.html), /is not booked yet/u);
+              const { html: whole } = await press(payment, { use: 'yes' });
+              assert.match(text(whole), /A payment of 500\.00 CAD/u);
+              assert.deepEqual(await stands(payment), [
+                'Went back, waits to be taken back here',
+                null,
+              ]);
+              const { html } = await http.review(
+                path,
+                back.actionId,
+                {},
+                payment,
+              );
+              assert.match(
+                text(html),
+                /Payment MP-\d+ is taken off MI-\d+ and made void today\. What stayed, 300\.00 CAD, is booked anew, dated [\d-]+, and used on MI-\d+: 300\.00 CAD\./u,
+              );
+              const yes = engineForm(html, 'review');
+              const two = await Promise.all([
+                http.post(path, yes),
+                http.post(path, yes),
+              ]);
+              assert.ok(
+                two.some(({ html: said }) =>
+                  /is taken back in the books/u.test(said),
+                ),
+                two.map(({ html: said }) => main(said)).join('\n'),
+              );
+              assert.deepEqual(await paper(invoice), [20000, true]);
+              assert.equal(await waiting(), before + 30000);
+              assert.deepEqual(await stands(payment), ['Booked', null]);
+              // What went back can be asked for again, and only that.
+              assert.equal((await w.review(invoice))?.free, 20000);
+              there.there.giveBack(paid);
+              await heard();
+              const last = engineForm(
+                (await http.review(path, back.actionId, {}, payment)).html,
+                'review',
+              );
+              const done = await http.post(path, last);
+              assert.ok(
+                /is taken back in the books/u.test(done.html),
+                main(done.html),
+              );
+              // The same yes once more finds what it did.
+              const again = await http.post(path, last);
+              assert.ok(
+                /is taken back in the books/u.test(again.html),
+                main(again.html),
+              );
+              assert.deepEqual(await paper(invoice), [50000, true]);
+              assert.equal(await waiting(), before);
+              assert.deepEqual(await stands(payment), ['Went back', null]);
+              assert.match(
+                text((await look(payment, { use: 'yes' })).html),
+                /All of this went back/u,
+              );
+              assert.equal((await w.review(invoice))?.free, 50000);
+            },
+          );
+
         await t.test(
           'the books of that day are closed: it stands on the first open one',
           async () => {
@@ -447,11 +555,12 @@ test(
               [randomUUID(), 'pay.bookedOtherwise'],
             ] as const)
               await assert.rejects(
-                w.asPerson('SELECT platform.pay_book_done($1,$2,$3,$4)', [
+                w.asPerson('SELECT platform.pay_book_done($1,$2,$3,$4,$5)', [
                   COMPANY,
                   payment,
                   entity,
                   record,
+                  ada,
                 ]),
                 (error) => {
                   assert.match(refusal(error), new RegExp(code, 'u'));
@@ -475,7 +584,7 @@ test(
           },
         );
       },
-      () => [...lists, one, all] as unknown as Json[],
+      () => [...lists, one, back, all] as unknown as Json[],
     );
   },
 );

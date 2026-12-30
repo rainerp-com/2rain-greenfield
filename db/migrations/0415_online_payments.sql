@@ -134,6 +134,12 @@ CREATE TABLE platform.pay_payments (
   -- again, after which it waits once more.
   booked_entity text, booked_record uuid, booked_by uuid, booked_at timestamptz,
   voided_records uuid[] NOT NULL DEFAULT '{}',
+  -- What the service says went back to the payer until now; what of that is taken back in the
+  -- books; and each time apart: how much, the payment that was made void, and the one that was
+  -- made for what stayed.
+  returned bigint NOT NULL DEFAULT 0, gone bigint NOT NULL DEFAULT 0, taken_back jsonb NOT NULL DEFAULT '[]',
+  CHECK (gone >= 0 AND gone <= returned AND returned <= coalesce(amount, 0)),
+  CHECK (booked_record IS NULL OR gone < amount),
   CHECK ((booked_record IS NULL) = (booked_entity IS NULL) AND (booked_record IS NULL) = (booked_by IS NULL) AND (booked_record IS NULL) = (booked_at IS NULL)),
   CHECK (booked_record IS NULL OR (state = 'confirmed' AND NOT trial)),
   UNIQUE (tenant_id, environment_id, booked_record),
@@ -229,10 +235,12 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
        OR (OLD.state = 'sent' AND (NEW.state, NEW.net, NEW.currency, NEW.sent_at, NEW.trial, NEW.digest)
          IS DISTINCT FROM (OLD.state, OLD.net, OLD.currency, OLD.sent_at, OLD.trial, OLD.digest))
        OR (OLD.differs IS NOT NULL AND NEW.differs IS DISTINCT FROM OLD.differs) THEN RAISE EXCEPTION 'pay.rowsStand'; END IF;
-  ELSIF (to_jsonb(NEW) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records'])
-       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records'])
+  ELSIF (to_jsonb(NEW) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returned','gone','taken_back'])
+       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returned','gone','taken_back'])
      OR (OLD.link_id IS NOT NULL AND NEW.link_id IS DISTINCT FROM OLD.link_id)
      OR (OLD.booked_record IS NOT NULL AND NEW.booked_record IS NOT NULL AND NEW.booked_record <> OLD.booked_record)
+     OR NEW.returned < OLD.returned OR NEW.gone < OLD.gone OR NOT (NEW.voided_records @> OLD.voided_records)
+     OR EXISTS (SELECT FROM jsonb_array_elements(OLD.taken_back) WITH ORDINALITY o(one, n) WHERE NEW.taken_back->(n::integer - 1) IS DISTINCT FROM o.one)
      OR (OLD.state = 'confirmed' AND (NEW.state, NEW.confirmed_at, NEW.amount, NEW.currency, NEW.paid_at, NEW.trial)
        IS DISTINCT FROM (OLD.state, OLD.confirmed_at, OLD.amount, OLD.currency, OLD.paid_at, OLD.trial)) THEN
     RAISE EXCEPTION 'pay.rowsStand'; END IF;
@@ -344,10 +352,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, entity, record))
   SELECT (SELECT coalesce(sum(l.amount), 0)::bigint FROM links l WHERE l.state IN ('waiting','open')
            AND NOT EXISTS (SELECT FROM platform.pay_payments p WHERE p.link_id = l.link_id AND p.state <> 'none' AND p.trial IS NOT TRUE)),
-         (SELECT coalesce(sum(coalesce(p.amount, p.said_amount, l.amount)), 0)::bigint FROM links l JOIN platform.pay_payments p USING (link_id)
-           WHERE p.state <> 'none' AND p.trial IS NOT TRUE AND p.booked_record IS NULL),
+         (SELECT coalesce(sum(coalesce(p.amount - p.gone, p.said_amount, l.amount)), 0)::bigint FROM links l JOIN platform.pay_payments p USING (link_id)
+           WHERE p.state <> 'none' AND p.trial IS NOT TRUE AND p.booked_record IS NULL AND p.gone IS DISTINCT FROM p.amount),
          (SELECT min(coalesce(p.paid_at, p.heard_at)) FROM links l JOIN platform.pay_payments p USING (link_id)
-           WHERE p.state <> 'none' AND p.trial IS NOT TRUE AND p.booked_record IS NULL)
+           WHERE p.state <> 'none' AND p.trial IS NOT TRUE AND p.booked_record IS NULL AND p.gone IS DISTINCT FROM p.amount)
 $$;
 
 -- Whether this person may ask for money online on papers of this type in this company.
@@ -523,7 +531,7 @@ CREATE FUNCTION north_star_internal.pay_why(differs text, link uuid, nth bigint,
 -- the reader joins each paper as its own list does.
 CREATE FUNCTION north_star_internal.pay_source_payments(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, link text, entity text, record uuid, paper text, amount numeric, fee numeric, currency text, stands text, why text,
-  asked_at timestamptz, open_until timestamptz, paid_at timestamptz, page text, waits_for text, service text, paid_out_at timestamptz)
+  asked_at timestamptz, open_until timestamptz, paid_at timestamptz, page text, waits_for text, service text, paid_out_at timestamptz, went_back numeric)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -546,11 +554,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       person AS MATERIALIZED (SELECT x.asked_by, north_star_internal.pay_person_may($1, x.asked_by) AS may FROM (SELECT DISTINCT z.asked_by FROM came z WHERE z.asked_by IS NOT NULL) x)
     SELECT z.payment_id::text, z.link_id::text, z.entity_id, z.record_id, z.called, round(coalesce(z.amount, z.said_amount, z.wanted) / 10::numeric ^ u.minor_unit, u.minor_unit),
         round(coalesce(z.fee, o2.fee) / 10::numeric ^ u.minor_unit, u.minor_unit), coalesce(z.currency, z.said_currency, z.wanted_in),
-        CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' WHEN z.booked_record IS NOT NULL THEN 'booked' ELSE 'waits' END,
-        CASE WHEN z.trial OR z.state = 'heard' THEN NULL WHEN z.booked_record IS NOT NULL THEN nullif(z.differs, 'messages')
+        CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' WHEN z.booked_record IS NOT NULL THEN CASE WHEN z.returned > z.gone THEN 'cameBack' ELSE 'booked' END WHEN z.gone = z.amount THEN 'back' ELSE 'waits' END,
+        CASE WHEN z.trial OR z.state = 'heard' OR z.gone = z.amount THEN NULL WHEN z.booked_record IS NULL AND z.returned > z.gone AND z.differs IS NULL THEN 'returned' WHEN z.booked_record IS NOT NULL THEN nullif(z.differs, 'messages')
           ELSE north_star_internal.pay_why(z.differs, z.link_id, z.nth, z.amount, z.currency, z.wanted, z.wanted_in,
             o.is_open IS TRUE AND o.party IS NOT DISTINCT FROM z.party_id, o.remains) END,
-        z.asked_at, NULL::timestamptz, z.paid_at, NULL::text, a.display_name, c.account_ref, o2.sent_at
+        z.asked_at, NULL::timestamptz, z.paid_at, NULL::text, a.display_name, c.account_ref, o2.sent_at,
+        CASE WHEN z.returned > 0 THEN round(z.returned / 10::numeric ^ u.minor_unit, u.minor_unit) END
       FROM came z JOIN platform.connections c ON c.connection_id = z.connection_id
       LEFT JOIN now o ON (o.entity_id, o.record) = (z.entity_id, z.record_id)
       LEFT JOIN person w ON w.asked_by = z.asked_by
@@ -564,7 +573,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           WHEN k.state = 'waiting' THEN 'preparing' ELSE 'open' END,
         CASE WHEN k.trouble IS NOT NULL AND k.state <> 'closed' THEN k.trouble WHEN k.trouble = 'refused' THEN 'refused' ELSE k.end_why END,
         k.asked_at, k.open_until - interval '1 second', NULL::timestamptz,
-        CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref, NULL::timestamptz
+        CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref, NULL::timestamptz, NULL::numeric
       FROM platform.pay_links k JOIN platform.connections c ON c.connection_id = k.connection_id
       JOIN platform.ledger_currencies u ON u.currency_code = k.currency
       WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, $1)
@@ -619,8 +628,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         WHERE (x.tenant_id, x.environment_id, x.company_id, x.entity_id)
           = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2)) k
     JOIN platform.ledger_currencies u ON u.currency_code = k.currency
-    LEFT JOIN LATERAL (SELECT sum(coalesce(y.amount, y.said_amount, k.amount)) AS came, min(coalesce(y.paid_at, y.heard_at)) AS came_at
-      FROM platform.pay_payments y WHERE y.link_id = k.link_id AND y.state <> 'none' AND y.trial IS NOT TRUE AND y.booked_record IS NULL) p ON true
+    LEFT JOIN LATERAL (SELECT sum(coalesce(y.amount - y.gone, y.said_amount, k.amount)) AS came, min(coalesce(y.paid_at, y.heard_at)) AS came_at
+      FROM platform.pay_payments y WHERE y.link_id = k.link_id AND y.state <> 'none' AND y.trial IS NOT TRUE AND y.booked_record IS NULL AND y.gone IS DISTINCT FROM y.amount) p ON true
     GROUP BY k.record_id
 $$;
 
@@ -690,8 +699,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT count(*) INTO nth FROM platform.pay_payments x WHERE x.link_id = y.link_id AND x.state <> 'none' AND (x.paid_at, x.payment_id) <= (y.paid_at, y.payment_id); END IF;
   RETURN jsonb_build_object('refused', CASE WHEN north_star_internal.ledger_company_live(company, false) IS NULL THEN 'pay.unavailable'
         WHEN y.booked_record IS NOT NULL THEN 'pay.bookedAlready' WHEN y.state <> 'confirmed' THEN 'pay.notConfirmed'
-        WHEN y.trial THEN 'pay.trial' WHEN y.differs = 'account' THEN 'pay.otherAccount' END,
-    'amount', y.amount::text, 'currency', y.currency, 'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = y.currency),
+        WHEN y.trial THEN 'pay.trial' WHEN y.differs = 'account' THEN 'pay.otherAccount' WHEN y.gone = y.amount THEN 'pay.wentBack' END,
+    'amount', (y.amount - y.gone)::text, 'back', (y.returned - y.gone)::text, 'currency', y.currency, 'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = y.currency),
     'paidOn', north_star_internal.pay_day(company, y.paid_at), 'day', north_star_internal.pay_book_day(company, y.paid_at),
     'reference', y.reference, 'account', c.account_ref,
     'why', north_star_internal.pay_why(y.differs, k.link_id, nth, y.amount, y.currency, k.amount, k.currency,
@@ -729,25 +738,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF stand IS NULL THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
     RETURN NEXT stand || jsonb_build_object('payment', one); END LOOP; END $$;
 
--- The payment of the books against the one the service confirmed: made in this very press, of
--- the same amount, currency, day and customer, waiting to be brought to the bank, and used on
--- no other paper than its own. Nothing the caller says is believed but which customer it named
--- for money that nobody here asked for.
-CREATE FUNCTION platform.pay_book_done(company uuid, payment uuid, entity text, record uuid) RETURNS void
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- One payment of the books against what the service confirmed: made in this very press, of this
+-- amount, currency, day and one of these customers, waiting to be brought to the bank, and used
+-- on none but these papers. Nothing the caller says is believed.
+CREATE FUNCTION north_star_internal.pay_booked_right(company uuid, entity text, record uuid, amount bigint, currency text, on_day date, parties uuid[], papers uuid[]) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_variable
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  released uuid; ops jsonb; storage jsonb; item jsonb; spec jsonb; fields jsonb; stand jsonb; y platform.pay_payments; k platform.pay_links;
-  made record; one record; elsewhere bigint; posted record; BEGIN
-  PERFORM north_star_internal.ledger_require_writer();
-  stand := north_star_internal.pay_book_stand(company, payment, true);
-  IF stand IS NULL THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
-  -- A person books, never a robot.
-  IF north_star_internal.address_principal() IS NULL OR north_star_internal.is_not_a_person(t, e, north_star_internal.address_principal()) THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
-  IF stand->>'refused' IS NOT NULL THEN RAISE EXCEPTION '%', stand->>'refused'; END IF;
-  SELECT * INTO STRICT y FROM platform.pay_payments x WHERE x.payment_id = payment;
-  SELECT * INTO k FROM platform.pay_links x WHERE x.link_id = y.link_id;
+  released uuid; ops jsonb; storage jsonb; item jsonb; spec jsonb; fields jsonb; made record; one record; elsewhere bigint; posted record; places integer; BEGIN
   SELECT p.release_id INTO STRICT released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
+  SELECT u.minor_unit INTO STRICT places FROM platform.ledger_currencies u WHERE u.currency_code = currency;
   ops := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations';
   storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
   SELECT u#>'{openItem,item}' INTO item FROM jsonb_array_elements(ops) u WHERE u->>'lifecycle' = 'active'
@@ -761,31 +761,219 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     fields->>(item->>'amountFieldId'), fields->>(item->>'currencyFieldId'), fields->>(item#>>'{posting,documentDateFieldId}'),
     (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') q WHERE q->>'relationId' = item->>'counterpartyRelationId'),
     spec->>'physicalTableName', spec#>>'{legalEntity,column}') INTO made USING t, e, company, record;
-  IF (made.amount * 10::numeric ^ (stand->>'places')::integer, made.currency, made.day) IS DISTINCT FROM (y.amount::numeric, y.currency, (stand->>'day')::date)
-     OR (k.link_id IS NOT NULL AND made.party::text NOT IN (k.party_id::text, stand->>'party')) OR made.party IS NULL THEN
-    RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+  IF (made.amount * 10::numeric ^ places, made.currency, made.day) IS DISTINCT FROM (amount::numeric, currency, on_day)
+     OR made.party IS NULL OR made.party <> ALL (parties) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
   -- Issued in this press; where the company keeps books, with the one entry it says.
   IF NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code)
       = (t, e, company, entity, record, 'openItem.issue') AND d.xmin = pg_current_xact_id()::xid) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
   FOR posted IN SELECT x.entry_id, x.currency_code, x.accounting_date FROM platform.open_item_post_dispositions d JOIN platform.ledger_entries x
       ON (x.tenant_id, x.environment_id, x.entry_id) = (d.tenant_id, d.environment_id, d.entry_id)
       WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code) = (t, e, company, entity, record, 'openItem.issue') LOOP
-    IF (posted.currency_code, posted.accounting_date) IS DISTINCT FROM (y.currency, (stand->>'day')::date)
+    IF (posted.currency_code, posted.accounting_date) IS DISTINCT FROM (currency, on_day)
        OR (SELECT array_agg((l.role_id, l.side, l.amount)::text ORDER BY l.side) FROM platform.ledger_lines l
          WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, posted.entry_id))
-       IS DISTINCT FROM ARRAY[('northstar.ledger:role.receivable', 'C', y.amount)::text, ('northstar.ledger:role.undeposited_funds', 'D', y.amount)::text] THEN
+       IS DISTINCT FROM ARRAY[('northstar.ledger:role.receivable', 'C', amount)::text, ('northstar.ledger:role.undeposited_funds', 'D', amount)::text] THEN
       RAISE EXCEPTION 'pay.bookedOtherwise'; END IF; END LOOP;
-  -- Used on its own paper or on none.
-  FOR one IN SELECT h->>'physicalTableName' AS tab,
-        (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') q WHERE q->>'relationId' = u#>>'{openItem,application,sourceRelationId}') AS source,
-        (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') q WHERE q->>'relationId' = u#>>'{openItem,application,targetRelationId}') AS target
-      FROM jsonb_array_elements(ops) u JOIN jsonb_array_elements(storage->'entities') h ON h->>'entityId' = u#>>'{openItem,application,entityId}'
-      WHERE u->>'lifecycle' = 'active' AND u#>>'{openItem,bindingVersion}' = 'openItem.apply/v1' AND u#>>'{openItem,source,entityId}' = entity LOOP
-    EXECUTE format('SELECT count(*) FROM north_star_module.%I u WHERE (u.tenant_id, u.environment_id, u.%I) = ($1, $2, $3) AND u.archived_at IS NULL AND u.%I IS DISTINCT FROM $4',
-      one.tab, one.source, one.target) INTO elsewhere USING t, e, record, k.record_id;
-    IF elsewhere > 0 THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF; END LOOP;
-  UPDATE platform.pay_payments x SET booked_entity = entity, booked_record = record, booked_by = north_star_internal.address_principal(), booked_at = clock_timestamp()
+  FOR one IN SELECT * FROM north_star_internal.pay_uses(ops, storage, entity) LOOP
+    EXECUTE format('SELECT count(*) FROM north_star_module.%I u WHERE (u.tenant_id, u.environment_id, u.%I) = ($1, $2, $3) AND u.archived_at IS NULL AND NOT (u.%I = ANY ($4))',
+      one.tab, one.source, one.target) INTO elsewhere USING t, e, record, papers;
+    IF elsewhere > 0 THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF; END LOOP; END $$;
+-- Where the uses of a type of payment stand: the table and its two ends.
+CREATE FUNCTION north_star_internal.pay_uses(ops jsonb, storage jsonb, entity text) RETURNS TABLE (tab text, source text, target text)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT h->>'physicalTableName',
+      (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements($2->'relations') q WHERE q->>'relationId' = u#>>'{openItem,application,sourceRelationId}'),
+      (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements($2->'relations') q WHERE q->>'relationId' = u#>>'{openItem,application,targetRelationId}')
+    FROM jsonb_array_elements($1) u JOIN jsonb_array_elements($2->'entities') h ON h->>'entityId' = u#>>'{openItem,application,entityId}'
+    WHERE u->>'lifecycle' = 'active' AND u#>>'{openItem,bindingVersion}' = 'openItem.apply/v1' AND u#>>'{openItem,source,entityId}' = $3 $$;
+-- Who presses: a person, never a robot.
+CREATE FUNCTION north_star_internal.pay_presser() RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE p uuid := north_star_internal.address_principal(); BEGIN
+  IF p IS NULL OR north_star_internal.is_not_a_person(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p) THEN
+    RAISE EXCEPTION 'pay.unavailable'; END IF;
+  RETURN p; END $$;
+
+-- For money that nobody here asked for, the customer is the one the person named.
+CREATE FUNCTION platform.pay_book_done(company uuid, payment uuid, entity text, record uuid, customer uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE stand jsonb; k platform.pay_links; who uuid := north_star_internal.pay_presser(); BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  stand := north_star_internal.pay_book_stand(company, payment, true);
+  IF stand IS NULL THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
+  IF stand->>'refused' IS NOT NULL THEN RAISE EXCEPTION '%', stand->>'refused'; END IF;
+  SELECT x.* INTO k FROM platform.pay_links x JOIN platform.pay_payments y ON y.link_id = x.link_id WHERE y.payment_id = payment;
+  PERFORM north_star_internal.pay_booked_right(company, entity, record, (stand->>'amount')::bigint, stand->>'currency', (stand->>'day')::date,
+    CASE WHEN k.link_id IS NULL THEN ARRAY[customer] ELSE ARRAY[k.party_id, (stand->>'party')::uuid] END,
+    CASE WHEN k.link_id IS NULL THEN '{}'::uuid[] ELSE ARRAY[k.record_id] END);
+  UPDATE platform.pay_payments x SET booked_entity = entity, booked_record = record, booked_by = who, booked_at = clock_timestamp()
     WHERE x.payment_id = payment; END $$;
+
+-- ---------------------------------------------------------------------------
+-- What came back. The service says how much of a payment went back; a person takes that back in
+-- the books: the payment comes off its papers and is made void, and what stayed is booked anew
+-- on the same papers. All of the day of the press.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION north_star_internal.pay_return_stand(company uuid, payment uuid, locking boolean) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); y platform.pay_payments; k platform.pay_links; BEGIN
+  IF locking THEN
+    SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.company_id, x.payment_id) = (t, e, company, payment) FOR UPDATE;
+  ELSE
+    SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.company_id, x.payment_id) = (t, e, company, payment); END IF;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO k FROM platform.pay_links x WHERE x.link_id = y.link_id;
+  IF NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('refused', CASE WHEN north_star_internal.ledger_company_live(company, false) IS NULL THEN 'pay.unavailable'
+        WHEN y.state <> 'confirmed' THEN 'pay.notConfirmed' WHEN y.returned = y.gone THEN 'pay.nothingBack' WHEN y.booked_record IS NULL THEN 'pay.bookFirst' END,
+    'back', (y.returned - y.gone)::text, 'rest', (y.amount - y.returned)::text, 'currency', y.currency,
+    'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = y.currency),
+    'reference', y.reference, 'entity', y.booked_entity, 'record', y.booked_record, 'own', k.record_id, 'last', y.taken_back->-1->>'voided',
+    'day', north_star_internal.pay_book_day(company, clock_timestamp())); END $$;
+CREATE FUNCTION platform.pay_return_review(company uuid, payment uuid) RETURNS jsonb
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.pay_return_stand($1, $2, false) $$;
+CREATE FUNCTION platform.pay_return_hold(company uuid, payment uuid) RETURNS jsonb
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
+  SELECT north_star_internal.pay_return_stand($1, $2, true) $$;
+
+-- Where something stayed the press writes two entries: the opposite of the first, and the new
+-- one. The plan of 0273 for these two, with the one series of numbers the new one takes from.
+-- The caller holds the customer, the papers and the company already.
+CREATE FUNCTION platform.pay_return_plan(company uuid, payment uuid, series text) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); stand jsonb; original uuid; closed date; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  stand := north_star_internal.pay_return_stand(company, payment, true);
+  IF stand IS NULL THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
+  IF stand->>'refused' IS NOT NULL THEN RAISE EXCEPTION '%', stand->>'refused'; END IF;
+  SELECT d.entry_id INTO original FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code)
+    = (t, e, company, stand->>'entity', (stand->>'record')::uuid, 'openItem.issue');
+  IF original IS NULL OR (stand->>'rest')::bigint = 0 THEN RETURN; END IF;
+  IF EXISTS (SELECT FROM north_star_internal.ledger_entry_plans p WHERE (p.tenant_id, p.environment_id, p.planned_xact) = (t, e, pg_current_xact_id()))
+     OR coalesce(current_setting('north_star.ledger_entry_written', true), '') <> '' THEN RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.openitem:number:' || t || ':' || e || ':' || company || ':' || q, 0))
+    FROM (SELECT series AS q UNION SELECT n.sequence_id FROM platform.open_item_issued_numbers n
+      WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id) = (t, e, company, (stand->>'record')::uuid) ORDER BY 1) one;
+  PERFORM FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, original) FOR NO KEY UPDATE;
+  SELECT c.closed_through INTO closed FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR NO KEY UPDATE;
+  IF closed >= north_star_internal.ledger_business_day(company, clock_timestamp()) THEN RAISE EXCEPTION 'ledger.closedBooks: %', closed; END IF;
+  INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences, mirrors)
+    VALUES (t, e, company, '{}', ARRAY[series], ARRAY[original]); END $$;
+-- The one new entry such a plan lets through beside the opposite: a customer's payment into what
+-- waits for the bank, of exactly what stayed of the payment whose entry is turned back.
+CREATE FUNCTION north_star_internal.pay_rest_planned(plan north_star_internal.ledger_entry_plans, kind text, lines jsonb, provenance jsonb, original uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce($2 = 'posting' AND $5 IS NULL AND $4->>'reasonCode' = 'openItem.issue' AND jsonb_array_length($3) = 2 AND cardinality(($1).mirrors) = 1
+    AND EXISTS (SELECT FROM platform.open_item_issued_numbers n WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id)
+      = (($1).tenant_id, ($1).environment_id, ($1).company_id, ($4->>'recordId')::uuid) AND n.sequence_id = ANY (($1).sequences))
+    AND EXISTS (SELECT FROM platform.pay_payments y JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id) = (y.tenant_id, y.environment_id, y.company_id)
+        AND x.entry_id = (($1).mirrors)[1] AND x.record_id = y.voided_records[cardinality(y.voided_records)]
+      WHERE (y.tenant_id, y.environment_id, y.company_id) = (($1).tenant_id, ($1).environment_id, ($1).company_id) AND y.booked_record IS NULL
+        AND NOT EXISTS (SELECT FROM jsonb_array_elements($3) l WHERE (l->>'roleId', l->>'side', (l->>'amount')::bigint)
+          NOT IN (('northstar.ledger:role.undeposited_funds', 'D', y.amount - y.returned), ('northstar.ledger:role.receivable', 'C', y.amount - y.returned)))), false) $$;
+-- 0414's text and one more kind: what stayed of a payment, beside the opposite of the first.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN cardinality(s.mirrors) > 0
+    THEN s.company_id = company AND (north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+      OR north_star_internal.bank_difference_planned(s, kind, lines, provenance, original)
+      OR north_star_internal.pay_rest_planned(s, kind, lines, provenance, original))
+    ELSE (s.company_id = company AND north_star_internal.bank_difference_planned(s, kind, lines, provenance, original)) OR coalesce(kind = 'posting' AND (original IS NULL OR provenance->>'reasonCode' = 'stock.shipmentMirror')
+      AND s.company_id = company
+      AND CASE
+        -- DROP-SHIP-1: an arrival beside the slip that takes the same goods to the customer; and
+        -- the undo of both: the slip put back, the goods sent back. Each item its movements name.
+        WHEN provenance->>'reasonCode' IN ('stock.receipt', 'stock.shipmentPartReturn', 'stock.shipmentMirror', 'stock.supplierReturn')
+          THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
+          AND (SELECT bool_and(m.item_id = ANY (s.items) AND (m.effect, m.quantity_delta > 0) IN (VALUES
+              ('receive', provenance->>'reasonCode' = 'stock.receipt'),
+              ('return', provenance->>'reasonCode' IN ('stock.shipmentPartReturn', 'stock.shipmentMirror')))
+              AND (m.effect = 'receive') = (provenance->>'reasonCode' IN ('stock.receipt', 'stock.supplierReturn')))
+            FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+              (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid)) IS TRUE
+        ELSE CASE provenance->>'reasonCode'
+        -- A slip at cost: each item its stock movements name.
+        WHEN 'stock.shipment' THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
+          AND EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid))
+          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid)
+              AND (m.effect <> 'issue' OR m.item_id <> ALL (s.items)))
+        -- A customer's invoice, or a payment to a supplier: the series its number came from.
+        WHEN 'openItem.issue' THEN EXISTS (SELECT FROM platform.open_item_issued_numbers n
+            WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id) =
+              (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid) AND n.sequence_id = ANY (s.sequences))
+          AND ((EXISTS (SELECT FROM jsonb_array_elements(lines) l
+              WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'D')
+            AND NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable'))
+          -- BOOKS-MONTH-1: payable against cash alone. A supplier's bill or credit has another line.
+          OR (jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.cash' AND l->>'side' = 'C'))
+          -- BANK-MATCH-1: a customer's payment is its other side: money in, into the bank or not yet
+          -- banked, against what customers owe, and nothing else. Its locks are the same.
+          OR (jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'side' = 'D'
+              AND l->>'roleId' IN ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds'))
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'C'))
+          -- BILL-FIRST-1: a supplier's bill whose goods came in in this very transaction: its claim
+          -- names their movements, and every one was written here, of an item the plan holds. What it
+          -- clears then belongs to nobody else, so nothing is waited for behind the books.
+          OR EXISTS (SELECT FROM platform.bill_clearing_claims c
+            WHERE (c.tenant_id, c.environment_id, c.company_id, c.entity_id, c.record_id, c.reason_code, c.claimed_xact) =
+              (s.tenant_id, s.environment_id, s.company_id, provenance->>'sourceTypeId', (provenance->>'recordId')::uuid,
+                'openItem.issue', s.planned_xact)
+              AND cardinality(c.movements) > 0
+              AND NOT EXISTS (SELECT FROM unnest(c.movements) named(id) LEFT JOIN platform.inventory_movement_facts m
+                ON (m.tenant_id, m.environment_id, m.company_id, m.movement_id) = (s.tenant_id, s.environment_id, s.company_id, named.id)
+                WHERE (m.effect = 'receive' AND m.quantity_delta > 0 AND m.item_id = ANY (s.items)
+                  AND m.xmin = pg_current_xact_id()::xid) IS NOT TRUE)))
+          -- A line that bills what was taken holds the key of its order line (0262): no class of the plan.
+          AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines o WHERE (o.tenant_id, o.environment_id, o.item_id) =
+            (s.tenant_id, s.environment_id, (provenance->>'recordId')::uuid) AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)
+        ELSE false END END, false) END
+    FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
+      AND s.began_at = transaction_timestamp() $$;
+
+CREATE FUNCTION platform.pay_return_done(company uuid, payment uuid, back bigint, entity text, rest uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); y platform.pay_payments;
+  voided uuid; released uuid; ops jsonb; storage jsonb; one record; more uuid[]; papers uuid[] := '{}'; who uuid := north_star_internal.pay_presser(); parties uuid[]; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.company_id, x.payment_id) = (t, e, company, payment) FOR UPDATE;
+  voided := y.voided_records[cardinality(y.voided_records)];
+  -- The payment that stood for it was made void in this very press, and all that went back is taken back.
+  IF NOT FOUND OR y.state <> 'confirmed' OR y.booked_record IS NOT NULL OR back <> y.returned - y.gone OR back < 1 OR voided IS NULL
+     OR NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.company_id, d.record_id, d.reason_code)
+       = (t, e, company, voided, 'openItem.void') AND d.xmin = pg_current_xact_id()::xid)
+     OR (rest IS NULL) <> (y.amount = y.returned) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+  IF rest IS NOT NULL THEN
+    SELECT p.release_id INTO STRICT released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
+    ops := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations';
+    storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+    -- The papers and the customer the voided one had.
+    FOR one IN SELECT * FROM north_star_internal.pay_uses(ops, storage, entity) LOOP
+      EXECUTE format('SELECT array_agg(u.%I) FROM north_star_module.%I u WHERE (u.tenant_id, u.environment_id, u.%I) = ($1, $2, $3)', one.target, one.tab, one.source)
+        INTO more USING t, e, voided;
+      papers := papers || coalesce(more, '{}'); END LOOP;
+    SELECT format('SELECT array_agg(%I::uuid) FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3)',
+        (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') q WHERE q->>'relationId' = u#>>'{openItem,item,counterpartyRelationId}'),
+        (SELECT h->>'physicalTableName' FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = entity)) AS sql INTO one
+      FROM jsonb_array_elements(ops) u WHERE u->>'lifecycle' = 'active' AND u#>>'{openItem,bindingVersion}' IN ('openItem.issue/v1','openItem.issue/v2')
+        AND u#>>'{openItem,item,entityId}' = entity;
+    IF one.sql IS NULL THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+    EXECUTE one.sql INTO parties USING t, e, voided;
+    PERFORM north_star_internal.pay_booked_right(company, entity, rest, y.amount - y.returned, y.currency, north_star_internal.ledger_business_day(company, clock_timestamp()),
+      coalesce(parties, '{}'), papers); END IF;
+  UPDATE platform.pay_payments x SET gone = x.returned, taken_back = x.taken_back || jsonb_build_object('amount', back, 'voided', voided, 'rest', rest, 'by', who, 'at', clock_timestamp()),
+      booked_entity = CASE WHEN rest IS NOT NULL THEN entity END, booked_record = rest, booked_by = CASE WHEN rest IS NOT NULL THEN who END,
+      booked_at = CASE WHEN rest IS NOT NULL THEN clock_timestamp() END WHERE x.payment_id = payment; END $$;
 
 -- A payment that is made void waits again, in the same transaction, so it can be put right and
 -- never vanishes. A void is not undone; what was voided stays known.
@@ -796,6 +984,44 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   RETURN NULL; END $$;
 CREATE TRIGGER pay_void_follows AFTER INSERT ON platform.open_item_post_dispositions
   FOR EACH ROW WHEN (NEW.reason_code = 'openItem.void') EXECUTE FUNCTION north_star_internal.pay_void_follows();
+-- 0413's text: a payment that is in a deposit is made void only where the service said that it
+-- went back.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_receipt_void_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x platform.ledger_entries; BEGIN
+  FOR x IN SELECT o.* FROM platform.ledger_entries o WHERE (o.tenant_id, o.environment_id, o.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+      AND CASE WHEN NEW.reverses_entry_id IS NOT NULL THEN o.entry_id = NEW.reverses_entry_id
+        WHEN NEW.reason_code = 'intercompany.reversal' THEN o.entry_id = north_star_internal.intercompany_reversed_entry(NEW)
+        ELSE (o.source_type_id, o.record_id) = (NEW.source_type_id, NEW.record_id) END ORDER BY o.entry_id LOOP
+    PERFORM north_star_internal.bank_receipt_lock(x.company_id, x.source_type_id, coalesce(x.record_id, x.entry_id));
+    IF EXISTS (SELECT FROM platform.bank_deposit_items i WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id)
+        = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND i.live)
+       -- PAY-ONLINE-1: but the payment of which the service itself said that money went back.
+       AND NOT (NEW.reason_code = 'openItem.void' AND EXISTS (SELECT FROM platform.pay_payments y WHERE (y.tenant_id, y.environment_id, y.company_id, y.booked_entity, y.booked_record)
+         = (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id) AND y.returned > y.gone)) THEN RAISE EXCEPTION 'bank.receiptDeposited'; END IF;
+    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;
+    -- The opposite of a posting rule's entry has the day of the first, so there only reopening helps.
+    IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_match_sets s USING (tenant_id, environment_id, match_set)
+         JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code, r.state)
+           = (s.tenant_id, s.environment_id, s.company_id, s.account_id, s.currency_code, 'completed')
+         WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND m.live
+           AND NEW.accounting_date <= r.period_end) THEN
+      IF NEW.reason_code = 'postingRule.reverse' THEN
+        RAISE EXCEPTION 'bank.entryFinishedReopen'; END IF;
+      RAISE EXCEPTION 'bank.entryFinished'; END IF; END LOOP;
+  RETURN NEW; END $$;
+-- And only by the act that takes back exactly that, in the same transaction.
+CREATE FUNCTION north_star_internal.pay_banked_void_whole() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.ledger_entries x JOIN platform.bank_deposit_items i ON (i.tenant_id, i.environment_id, i.company_id, i.entry_id)
+        = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND i.live
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id, x.reason_code)
+        = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.entity_id, NEW.record_id, 'openItem.issue'))
+     AND NOT EXISTS (SELECT FROM platform.pay_payments y WHERE (y.tenant_id, y.environment_id, y.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+       AND y.taken_back @> jsonb_build_array(jsonb_build_object('voided', NEW.record_id))) THEN RAISE EXCEPTION 'bank.receiptDeposited'; END IF;
+  RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER pay_banked_void_whole AFTER INSERT ON platform.open_item_post_dispositions DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.reason_code = 'openItem.void') EXECUTE FUNCTION north_star_internal.pay_banked_void_whole();
 
 -- ---------------------------------------------------------------------------
 -- The listener. It knows an address, and learns a key and the connector; never a paper.
@@ -984,12 +1210,14 @@ DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; BEGIN
   IF y.state = 'confirmed' THEN
     UPDATE platform.pay_payments x SET fee = coalesce(x.fee, (said->>'fee')::bigint), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL,
         differs = coalesce(x.differs, CASE WHEN said->>'state' <> 'taken' OR (x.amount, x.currency, x.trial)
-          IS DISTINCT FROM ((said->>'amount')::bigint, said->>'currency', (said->>'trial')::boolean) THEN 'later' END, wrong)
+          IS DISTINCT FROM ((said->>'amount')::bigint, said->>'currency', (said->>'trial')::boolean) OR (said->>'back')::bigint < x.returned THEN 'later' END, wrong),
+        returned = CASE WHEN (x.amount, x.currency) = ((said->>'amount')::bigint, said->>'currency') AND said->>'account' = c.account_ref
+          THEN greatest(x.returned, (said->>'back')::bigint) ELSE x.returned END
       WHERE x.payment_id = y.payment_id;
   ELSIF said->>'state' = 'taken' THEN
     UPDATE platform.pay_payments x SET state = 'confirmed', confirmed_at = clock_timestamp(), amount = (said->>'amount')::bigint, currency = said->>'currency',
         paid_at = (said->>'at')::timestamptz, fee = (said->>'fee')::bigint, trial = (said->>'trial')::boolean,
-        differs = coalesce(x.differs, wrong), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL WHERE x.payment_id = y.payment_id;
+        returned = coalesce((said->>'back')::bigint, 0), differs = coalesce(x.differs, wrong), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL WHERE x.payment_id = y.payment_id;
   ELSE
     -- On its way: asked again. Not taken: it never was money.
     UPDATE platform.pay_payments x SET state = CASE said->>'state' WHEN 'failed' THEN 'none' ELSE 'heard' END, trouble = NULL,
@@ -1026,7 +1254,10 @@ DECLARE wrong text; now_digest text := md5(said::text); BEGIN
     INSERT INTO platform.pay_payments (tenant_id, environment_id, company_id, connection_id, about, reference)
       SELECT DISTINCT c.tenant_id, c.environment_id, c.company_id, c.connection_id, 'payment', w.name FROM jsonb_array_elements(said->'parts') q
         CROSS JOIN LATERAL (SELECT CASE q.value->>'kind' WHEN 'payment' THEN q.value->>'reference' ELSE q.value->>'of' END AS name) w
-        WHERE w.name IS NOT NULL ORDER BY w.name ON CONFLICT (connection_id, about, reference) DO NOTHING; END IF;
+        WHERE w.name IS NOT NULL ORDER BY w.name ON CONFLICT (connection_id, about, reference) DO NOTHING;
+    -- What a return is of is asked about once more: how much of it went back is said there.
+    UPDATE platform.pay_payments x SET next_at = clock_timestamp() WHERE x.connection_id = c.connection_id AND x.about = 'payment' AND x.state = 'confirmed'
+      AND x.reference IN (SELECT q.value->>'of' FROM jsonb_array_elements(said->'parts') q WHERE q.value->>'kind' = 'return'); END IF;
   RETURN 'sent'; END $$;
 
 -- What the service answered, under the ticket of that one question; a ticket is used once.
@@ -1139,7 +1370,8 @@ DO $$ DECLARE f regprocedure; BEGIN
 GRANT EXECUTE ON FUNCTION platform.pay_connection_add(uuid,text,integer,text,text[]), platform.pay_connection_end(uuid,uuid,bigint,boolean),
   platform.pay_link_review(uuid,text,uuid), platform.pay_link_open(uuid,text,uuid,bigint,uuid,bigint,timestamptz,uuid,uuid,uuid,bigint),
   platform.pay_link_end(uuid,uuid), platform.pay_link_did(uuid,uuid), platform.pay_link_told(uuid,uuid),
-  platform.pay_book_review(uuid,uuid), platform.pay_book_fitting(uuid), platform.pay_book_hold(uuid,uuid[],boolean), platform.pay_book_done(uuid,uuid,text,uuid)
+  platform.pay_book_review(uuid,uuid), platform.pay_book_fitting(uuid), platform.pay_book_hold(uuid,uuid[],boolean), platform.pay_book_done(uuid,uuid,text,uuid,uuid),
+  platform.pay_return_review(uuid,uuid), platform.pay_return_hold(uuid,uuid), platform.pay_return_plan(uuid,uuid,text), platform.pay_return_done(uuid,uuid,bigint,text,uuid)
   TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.pay_source_payments(uuid,uuid,bigint,boolean), north_star_internal.pay_source_payouts(uuid,uuid,bigint,boolean),
   north_star_internal.pay_source_papers(uuid,text) TO north_star_module_runtime;

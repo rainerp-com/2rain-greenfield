@@ -1,5 +1,5 @@
 /**
- * PAY-ONLINE-1: "Book it" and "Book what came online". A payment that the service confirmed is
+ * PAY-ONLINE-1: "Book it", "Book what came online" and "Take back what came back". A payment that the service confirmed is
  * booked by a person, by the acts that make, issue and use any payment (`paper-payment.ts`),
  * into the money that waits to be brought to the bank. The database says what may be booked,
  * and afterwards compares what was booked with what the service confirmed
@@ -32,10 +32,14 @@ import { ledgerOwnerType } from './ledger-file-read.js';
 import { payingShapes, type PayingShape } from './match-papers.js';
 import {
   bookPaperPayments,
+  holdPayments,
   invoker,
   mayAll,
   paymentRecordOf,
+  standingPayments,
+  takePaymentsBack,
   type PaymentToBook,
+  type StandingPayment,
 } from './paper-payment.js';
 import { paymentRefused } from './match-steps.js';
 import { payRefusalOf } from './online-payment-steps.js';
@@ -65,6 +69,8 @@ type Gateway = Pick<
 interface Came {
   readonly refused: string | null;
   readonly amount: string;
+  /** What of it went back to the payer meanwhile. */
+  readonly back: string;
   readonly currency: string;
   readonly places: number;
   readonly paidOn: string;
@@ -105,6 +111,18 @@ const WAITS: Readonly<Record<string, StepRefused>> = {
     'The service has not confirmed this payment yet. It is asked again by itself.',
   ),
   'pay.trial': refused('refused', 'This is a trial: no money came.'),
+  'pay.wentBack': refused(
+    'refused',
+    'All of this went back to the payer, and it is taken back in the books.',
+  ),
+  'pay.nothingBack': refused(
+    'refused',
+    'Nothing of this payment went back that is not taken back already.',
+  ),
+  'pay.bookFirst': refused(
+    'refused',
+    'This payment is not booked yet. Book it first, then take back what came back: the payout holds both.',
+  ),
   'pay.otherAccount': refused(
     'refused',
     'This is of another account than this connection, so it is not booked here. Ask whoever made the connection.',
@@ -352,12 +370,13 @@ export function onlinePaymentBooking(options: {
           ),
       );
       await withRecordWrite(pool, context, async (client) => {
-        for (const [at, { payment, shape }] of bookings.entries())
-          await client.query('SELECT platform.pay_book_done($1,$2,$3,$4)', [
+        for (const [at, { payment, shape, party }] of bookings.entries())
+          await client.query('SELECT platform.pay_book_done($1,$2,$3,$4,$5)', [
             company,
             payment,
             shape.pays.entityId,
             paymentRecordOf(requestKey, partOf(at)),
+            party.id,
           ]);
       });
     });
@@ -501,7 +520,14 @@ export function onlinePaymentBooking(options: {
           use: 'No: it stays open for this customer, to be used on another paper',
         }),
       },
-      hints: came.why ? [`${PAY_WHY[came.why]}.`] : [],
+      hints: [
+        ...(came.why ? [`${PAY_WHY[came.why]}.`] : []),
+        ...(came.back === '0'
+          ? []
+          : [
+              `${money(came, BigInt(came.back))} of it went back to the payer since. Book it whole; then take that back, on this row.`,
+            ]),
+      ],
       problem: null,
     };
     if (!filled) return asking;
@@ -521,6 +547,222 @@ export function onlinePaymentBooking(options: {
       ],
       [facts],
     );
+  };
+
+  /** What the database says of a payment of which something went back. */
+  interface Back {
+    readonly refused: string | null;
+    readonly back: string;
+    readonly rest: string;
+    readonly currency: string;
+    readonly places: number;
+    readonly reference: string;
+    readonly entity: string | null;
+    readonly record: string | null;
+    readonly own: string | null;
+    /** The payment that was made void the last time something was taken back. */
+    readonly last: string | null;
+    readonly day: string;
+  }
+  const backOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    payment: string,
+  ) =>
+    (
+      await ask<{ told: Back | null }>(
+        view,
+        'SELECT platform.pay_return_review($1,$2) AS told',
+        [company, payment],
+      )
+    )[0]!.told;
+  /** What stayed, on the papers it was on: its own first, each as far as it had it. */
+  const staysOn = (
+    { shape, uses }: StandingPayment,
+    { own, rest }: Back,
+  ): PaymentToBook['uses'] => {
+    let left = BigInt(rest);
+    return uses
+      .flatMap(({ unapply, live }) =>
+        live.map((one) => ({
+          paper: {
+            entityId: shape.opens.find((of) => of.unapply === unapply)!.item
+              .entityId,
+            recordId: one.target,
+          },
+          amount: BigInt(one.amount),
+        })),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.paper.recordId === own) - Number(a.paper.recordId === own),
+      )
+      .flatMap(({ paper, amount }) => {
+        const used = least(amount, left);
+        left -= used;
+        return used > 0n ? [{ paper, amount: used }] : [];
+      });
+  };
+  const REST = 'what stayed';
+  const takeBack = (
+    view: RequestRuntimeView,
+    company: string,
+    payment: string,
+    back: Back,
+    standing: StandingPayment,
+    requestKey: string,
+  ) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const { shape } = standing;
+    const rest = BigInt(back.rest);
+    return commitConfirmedSteps(pool, context, requestKey, async () => {
+      const target = await storageOf(pool, view);
+      await withRecordWrite(pool, context, async (client) => {
+        const { rows } = await client.query<{ told: Back | null }>(
+          'SELECT platform.pay_return_hold($1,$2) AS told',
+          [company, payment],
+        );
+        const now = rows[0]!.told;
+        if (
+          !now ||
+          (Object.keys(back) as (keyof Back)[]).some(
+            (name) => now[name] !== back[name],
+          )
+        )
+          throw new TickFiguresChanged();
+        await holdPayments(client, target, view, company, [standing]);
+        await client.query('SELECT FROM platform.pay_book_hold($1,NULL,true)', [
+          company,
+        ]);
+        await client.query('SELECT platform.pay_return_plan($1,$2,$3)', [
+          company,
+          payment,
+          shape.pays.number.sequenceId,
+        ]);
+      });
+      await takePaymentsBack(
+        { invoke, view, company, requestKey },
+        [standing],
+        'The payment service gave this money back.',
+      );
+      if (rest > 0n)
+        await bookPaperPayments(
+          { operationGateway, invoke, view, company, requestKey },
+          [
+            {
+              part: REST,
+              shape,
+              partyId: standing.party,
+              amount: rest,
+              name: `Paid online, what stayed on ${back.day}`,
+              day: back.day,
+              currency: back.currency,
+              minorUnit: back.places,
+              uses: staysOn(standing, back),
+            },
+          ],
+          () => Promise.resolve(),
+        );
+      await withRecordWrite(pool, context, (client) =>
+        client.query('SELECT platform.pay_return_done($1,$2,$3,$4,$5)', [
+          company,
+          payment,
+          back.back,
+          shape.pays.entityId,
+          rest > 0n ? paymentRecordOf(requestKey, REST) : null,
+        ]),
+      );
+    });
+  };
+  const TAKEN_BACK: StepDone = {
+    kind: 'done',
+    says: ['What came back is taken back in the books.'],
+  };
+  const readBack: StepEngine['read'] = async (view, { company, rowId }) => {
+    if (!company || !rowId) return refused('unavailable');
+    const back = await backOf(view, company, rowId);
+    if (!back) return refused('notFound');
+    if (back.refused) return WAITS[back.refused] ?? refused('refused');
+    const shapes = await shapesOf(view);
+    const [standing] =
+      (await standingPayments(
+        pool,
+        view,
+        company,
+        [{ entityId: back.entity!, recordId: back.record! }],
+        () => shapes,
+        back.places,
+      )) ?? [];
+    if (!standing) return NONE_HERE;
+    const { shape, uses, number } = standing;
+    const rest = BigInt(back.rest);
+    if (
+      !(await mayAll(operationGateway, view, company, [
+        shape.void,
+        ...uses.map(({ unapply }) => unapply),
+        ...(rest > 0n
+          ? [shape.create, shape.issue, ...shape.opens.map((one) => one.apply)]
+          : []),
+      ]))
+    )
+      return refused(
+        'refused',
+        'You do not have the right to make such a payment void or to book one. Nothing was changed.',
+      );
+    const said = (minor: bigint) =>
+      `${shown(minor, back.places)} ${back.currency}`;
+    const papers = uses.flatMap(({ live }) => live);
+    const kept = staysOn(standing, back);
+    return {
+      kind: 'review',
+      parts: [
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Went back', value: said(BigInt(back.back)) },
+            { label: 'Stays', value: said(rest) },
+            { label: 'Reference there', value: back.reference },
+            { label: 'Payment here', value: number },
+          ],
+        },
+        {
+          kind: 'follows',
+          sentences: [
+            `Payment ${number} is ${papers.length ? `taken off ${papers.map((one) => one.number).join(', ')} and ` : ''}made void today.`,
+            ...(rest > 0n
+              ? [
+                  `What stayed, ${said(rest)}, is booked anew, dated ${back.day}${
+                    kept.length
+                      ? `, and used on ${kept
+                          .map(
+                            ({ paper, amount }) =>
+                              `${papers.find((one) => one.target === paper.recordId)!.number}: ${said(amount)}`,
+                          )
+                          .join(', ')}`
+                      : ''
+                  }.`,
+                ]
+              : []),
+            ...(papers.length
+              ? ['What the customer owes again stands open on the paper.']
+              : []),
+            'The service gave the money back already: nothing is sent from here. It comes off with the payout that holds it.',
+          ],
+        },
+      ],
+      agreed: { company, payment: rowId, back, standing },
+      locks: null,
+      run: async ({ requestKey }) => {
+        try {
+          await takeBack(view, company, rowId, back, standing, requestKey);
+        } catch (error) {
+          const why = refusalOf(error);
+          if (why) return why;
+          throw error;
+        }
+        return TAKEN_BACK;
+      },
+    };
   };
 
   /** The companies this person books such payments in, by name. */
@@ -656,6 +898,35 @@ export function onlinePaymentBooking(options: {
       },
       read: readOne,
       did,
+    },
+    {
+      kind: 'takeBackPayment',
+      may: async (view, thing) =>
+        thing.rowId === null ||
+        (thing.company !== null &&
+          (await backOf(view, thing.company, thing.rowId)) !== null),
+      there: async (view, thing) => {
+        const back =
+          thing.company && thing.rowId
+            ? await backOf(view, thing.company, thing.rowId)
+            : null;
+        return back && !back.refused ? {} : null;
+      },
+      read: readBack,
+      // A press that is done already leaves nothing to take back, and says so.
+      did: async (view, { company, rowId }, requestKey) => {
+        const shapes = await shapesOf(view);
+        const back =
+          company && rowId ? await backOf(view, company, rowId) : null;
+        return back?.last &&
+          (await options.receipts(
+            view,
+            shapes.flatMap((one) => (one.void ? [one.void] : [])),
+            openedRecordKey(requestKey, `${back.last} void`),
+          ))
+          ? TAKEN_BACK
+          : null;
+      },
     },
     {
       kind: 'bookPayments',
