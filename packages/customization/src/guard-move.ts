@@ -143,7 +143,7 @@ const filesRequirement = z.strictObject({
   field: canonicalId,
 });
 
-export const GuardMovePatch = z.strictObject({
+const guardMoveParts = {
   kind: z.literal('guardMove'),
   /** The record type whose move is guarded. */
   entity: canonicalId,
@@ -217,6 +217,9 @@ export const GuardMovePatch = z.strictObject({
   otherwise: z.enum(['refuse', 'warn']).optional(),
   /** The owner's own sentence; replaces the default (note §2.5). */
   message: z.string().trim().min(1).max(240).optional(),
+};
+export const GuardMovePatch = z.strictObject({
+  ...guardMoveParts,
   /** OUTSIDE-1-A1: it is asked only while this holds, or cannot be told. Of a
    * thing the action asks already it says anew of which records; null: again
    * of every one. */
@@ -231,9 +234,9 @@ export type GuardMovePatch = z.infer<typeof GuardMovePatch>;
  * one that is asked only of some records: a set of a ready form is admitted by
  * its kinds, and this waits for a review of its own.
  */
-export const SignedMoveMember = GuardMovePatch.omit({
-  askedWhen: true,
-}).extend({
+export const SignedMoveMember = z.strictObject({
+  ...guardMoveParts,
+  askedWhen: z.never().optional(),
   requires: signedRequirement,
 });
 
