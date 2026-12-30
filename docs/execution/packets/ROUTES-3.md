@@ -1,9 +1,9 @@
 # ROUTES-3: trips and stops, planned with general blocks
 
-Status: DESIGN (built: [ROUTES-3A](ROUTES-3A.md), [ROUTES-3B-1](ROUTES-3B-1.md); the page of slice 2 stands at the end, as cured after its read)
+Status: DESIGN (built: [ROUTES-3A](ROUTES-3A.md), [ROUTES-3B-1](ROUTES-3B-1.md), [ROUTES-3B-2](ROUTES-3B-2.md); the page of slice 2 stands at the end, as cured after its read)
 CI tier: pull request
 
-Slices: 3A and 3B-1 built, 3B-2 designed below, 3C after it.
+Slices: 3A, 3B-1 and 3B-2 built; 3C is next, with its own page first.
 
 **Which blocks make this, and can a company build the same without us?** Its own record types with links, numbers, addresses and dates with a time; a work plan "at a place"; "What fits"; a list over an engine's rows; a rule on an action. Yes: all of it is said in Customize, by hand or through the assistant, and taken off there.
 Design: [ROUTES-2-design](ROUTES-2-design.md). Engine: ROUTES-2A to 2D, merged unchanged. Base: main 0e3b8857d (batch 286).
@@ -101,7 +101,7 @@ Entries of `STEP_CATALOG` with an engine half (`step-engines.ts`), behind button
 A time or a name of another booking only for who may read it; else "not free then". Offers and reasons rest on `planRests` with the lines' lists, on the bookings of the trip, and on what "must match" reads. Trips left out: "some are not shown", with no count and no name. The order of the places uses minutes only.
 
 ## Must 5: cost
-Nobody else moves, so it asks trip by trip: only trips whose time can meet the window of the work, the shortest detour first, one budget for all, in a thread of its own. It says "looked at 60 of 200" when it stops early. Measured: 200 trips of 10 stops, one of 60.
+Nobody else moves, so it asks trip by trip: only trips whose time can meet the window of the work, the shortest detour first, one budget for all, and it gives way to other work between two places. It says "looked at 60 of 200" when it stops early. Measured: 200 trips of 10 stops, one of 60.
 
 ## Must 6: unknown is not offered
 Work without a pin, minutes or an amount that a limit asks for gets no places, only what is missing. A trip that is not "holds: yes" gets no offer and is named with why. "Not checked" is said beside the offer. At the yes "not known" refuses like "no".
