@@ -168,6 +168,16 @@
           "file": "test/unit/goods-between.test.ts",
           "name": "North had them from West at a gain: at what West paid",
           "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then all of it sold back: said",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then sold on to West: said",
+          "expected": "Expected values to be strictly"
         }
       ]
     },
@@ -385,6 +395,11 @@
         },
         {
           "file": "test/postgres/together-credits.test.ts",
+          "name": "no right to one of two kinds of bills",
+          "expected": "The input was expected to not match"
+        },
+        {
+          "file": "test/postgres/together-credits.test.ts",
           "name": "the total of an invoice is hidden",
           "expected": "The input was expected to not match"
         }
@@ -551,6 +566,16 @@
         {
           "file": "test/unit/goods-between.test.ts",
           "name": "what the goods cost may not be read",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then all of it sold back: said",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then sold on to West: said",
           "expected": "Expected values to be strictly"
         }
       ]
