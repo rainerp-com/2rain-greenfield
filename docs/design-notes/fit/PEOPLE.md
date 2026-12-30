@@ -111,7 +111,7 @@ How often a person of A or B meets each decided the order. The first five were c
 | 12 | Everybody's account menu has "Diagnostics" with six inside numbers | `surface-runtime.ts:23181` | `RAN` |
 | 13 | Manage staff shows recover, deactivate and link record before anybody was invited | `staff-identity-http.ts:382` | `RAN` |
 | 14 | "Warehouse" stays in the menu of every role: start pages are left out of the check | `linked-records.ts:191` | `RAN` (3 of 3 roles) |
-| 15 | "Who owes us" and "What we owe" are named to a technician and a clerk who may read no invoice | `surface-runtime.ts:23107` | `RAN` |
+| 15 | "Who owes us" and "What we owe" are named to a technician and a clerk who may read no invoice | `surface-runtime.ts:23109` | `RAN` |
 | 16 | A search box for stock documents and items for everybody, whatever they may read | `surface-runtime.ts:23303` | `RAN` |
 | 17 | "Inventory value" stood in the technician's menu; the page answered "Not yours to open" | `linked-records.ts:177` | `RAN`; the cause is NOT CHECKED |
 | 18 | The approvals page and a person without a role get menu places ("To reorder", stock lists) they may not open | `surface-runtime.ts` (menu) | `RAN` |

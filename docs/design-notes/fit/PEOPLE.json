@@ -67,7 +67,7 @@
      "kind": "menu",
      "page": "Account menu",
      "words": "Who owes us; What we owe",
-     "at": "apps/web/src/surface-runtime.ts:23107",
+     "at": "apps/web/src/surface-runtime.ts:23109",
      "keptAwayBy": "always there",
      "proof": "RAN"
     },
