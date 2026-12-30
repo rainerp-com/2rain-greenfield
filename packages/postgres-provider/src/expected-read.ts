@@ -37,8 +37,10 @@ import {
   MOST_MONTHS_LOOKED_AT,
   owedRows,
   mayBe,
+  owedBeside,
   standsAt,
   type CamePaper,
+  type DaysPaper,
   type ExpectedRow,
   type ExpectedTake,
   type HandEntry,
@@ -203,6 +205,9 @@ export interface ExpectedThing {
     readonly why: (lastDay: string) => string;
     /** Why less of it is owed than was drafted, where no paper says it. */
     readonly less?: (lastDay: string) => string;
+    /** Papers in the books at that day that were taken back since, and for
+     * which this one may stand; null: none. */
+    readonly before?: (lastDay: string) => string | null;
     readonly from: string;
     readonly to: string;
     /** The papers that name it. */
@@ -360,7 +365,11 @@ interface Line {
   readonly currency: string | null;
   readonly net: string | null;
   readonly stood?: Stood;
+  /** It was booked before the books are read, and taken back since. */
+  readonly older?: true;
 }
+/** The day of what was booked before the books are read. */
+const BEFORE = '0001-01-01';
 class TooMany extends Error {}
 /** More papers than this behind one list are not told in part. */
 const PAPERS_MOST = 100_000;
@@ -380,6 +389,8 @@ interface Booked {
   readonly hand: string | null;
   readonly days: readonly string[];
   readonly nets: readonly string[];
+  /** The first of these days takes it back: it was booked before them all. */
+  readonly older: boolean;
 }
 interface Books {
   readonly booked: readonly Booked[];
@@ -401,22 +412,26 @@ async function booksOf(
   billTypes: readonly string[],
 ): Promise<Books> {
   const { rows } = await client.query<Booked & { stands: string[] | null }>(
-    `WITH l AS MATERIALIZED (SELECT from_type,from_record,code,class,currency,day,net,how,entry
+    `WITH l AS MATERIALIZED (SELECT from_type,from_record,code,class,currency,day,net,how,entry,takes_back='yes' AS back
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,$5::date,'9999-12-31'::date) WHERE from_record IS NOT NULL),
       goods AS (SELECT DISTINCT from_type,from_record FROM l WHERE code=ANY($6::text[])),
       hands AS (SELECT from_type,from_record,min(entry) AS hand FROM l WHERE how='manual' GROUP BY 1,2),
-      d AS (SELECT from_type,from_record,code,class,currency,day,sum(net) AS net FROM l
+      d AS (SELECT from_type,from_record,code,class,currency,day,sum(net) AS net,bool_and(back) AS back FROM l
         WHERE class IN ('expense','income') AND how IN ('posting','reversal','manual') GROUP BY 1,2,3,4,5,6 HAVING sum(net)<>0),
-      s AS (SELECT from_type,from_record,day,sum(sum(net)) OVER (PARTITION BY from_type,from_record,code,currency ORDER BY day) AS net
-        FROM l WHERE from_type=ANY($7::text[]) GROUP BY from_type,from_record,code,currency,day),
-      t AS (SELECT from_type,from_record,day,bool_or(net<>0) AS stands FROM s GROUP BY 1,2,3)
+      b AS (SELECT from_type,from_record,code,currency,day,sum(net) AS net,bool_and(back) AS back
+        FROM l WHERE from_type=ANY($7::text[]) GROUP BY 1,2,3,4,5),
+      -- One that was booked before these days starts with what is taken back.
+      s AS (SELECT from_type,from_record,day,first_value(back) OVER w AS older,
+          sum(net) OVER w-CASE WHEN first_value(back) OVER w THEN first_value(net) OVER w ELSE 0 END AS net
+        FROM b WINDOW w AS (PARTITION BY from_type,from_record,code,currency ORDER BY day)),
+      t AS (SELECT from_type,from_record,day,bool_or(net<>0) AS stands,bool_or(older) AS older FROM s GROUP BY 1,2,3)
      (SELECT d.from_type AS type,d.from_record::text AS record,d.code,d.class,d.currency,h.hand,
-        array_agg(d.day::text ORDER BY d.day) AS days,array_agg(d.net::text ORDER BY d.day) AS nets,NULL::text[] AS stands
+        array_agg(d.day::text ORDER BY d.day) AS days,array_agg(d.net::text ORDER BY d.day) AS nets,(array_agg(d.back ORDER BY d.day))[1] AS older,NULL::text[] AS stands
        FROM d LEFT JOIN hands h USING (from_type,from_record)
       WHERE NOT EXISTS (SELECT FROM goods g WHERE (g.from_type,g.from_record)=(d.from_type,d.from_record))
       GROUP BY 1,2,3,4,5,6 LIMIT ${String(PAPERS_MOST + 1)})
      UNION ALL
-     (SELECT from_type,from_record::text,NULL,NULL,NULL,NULL,array_agg(day::text ORDER BY day),NULL,
+     (SELECT from_type,from_record::text,NULL,NULL,NULL,NULL,array_agg(day::text ORDER BY day),NULL,bool_or(older),
         array_agg(CASE WHEN stands THEN '1' ELSE '0' END ORDER BY day) FROM t GROUP BY 1,2 LIMIT ${String(PAPERS_MOST + 1)})`,
     [
       company,
@@ -433,21 +448,31 @@ async function booksOf(
   return {
     booked,
     standing: new Map(
-      standing.map(({ record, days, stands }) => [
+      standing.map(({ record, days, stands, older }) => [
         record,
-        days.map((day, i) => ({ day, amount: BigInt(stands![i]!) })),
+        [
+          ...(older ? [{ day: BEFORE, amount: 1n }] : []),
+          ...days.map((day, i) => ({ day, amount: BigInt(stands![i]!) })),
+        ],
       ]),
     ),
   };
 }
 /** What stood after each of the days, in minor units. */
-function stoodOf({ days, nets, currency }: Booked, sign: 1n | -1n = 1n): Stood {
+function stoodOf(
+  { days, nets, currency, older }: Booked,
+  sign: 1n | -1n = 1n,
+): Stood {
   const minor = minorUnitOf(currency);
-  let amount = 0n;
-  return days.map((day, i) => {
-    amount += sign * minorOf(nets[i]!, minor);
-    return { day, amount };
-  });
+  const moved = nets.map((net) => sign * minorOf(net, minor));
+  let amount = older ? -moved[0]! : 0n;
+  return [
+    ...(older ? [{ day: BEFORE, amount }] : []),
+    ...days.map((day, i) => {
+      amount += moved[i]!;
+      return { day, amount };
+    }),
+  ];
 }
 /** An entry by hand on one account, as it stood. */
 function handOf(
@@ -498,11 +523,12 @@ async function papersOf(
     return [
       {
         ...paper,
-        day: line.days[0]!,
+        day: stood[0]!.day,
         code: line.code,
         currency: line.currency,
         net: fromMinor(amount, minorUnitOf(line.currency)),
         ...(stood.length > 1 && { stood }),
+        ...(line.older && { older: true as const }),
       },
     ];
   });
@@ -795,6 +821,7 @@ async function archivedOf(
   return new Set(drafts.filter((draft) => !live.has(draft)));
 }
 
+type Stated = PaperRecord & DaysPaper;
 interface Building {
   readonly thing: ExpectedThing;
   readonly papers: Map<string, PaperRecord & CamePaper>;
@@ -930,14 +957,28 @@ export async function readExpected(
   const rules = expectedOf(view.projections.surface.payload).filter(
     ({ id }) => ruleIds === undefined || ruleIds.includes(id),
   );
-  const all = await keptOf(reach, view, company, rules);
+  // Every draft is asked for, whichever rules are: an entry made for another
+  // rule is ours, and none by hand.
+  const every = await keptOf(
+    reach,
+    view,
+    company,
+    expectedOf(view.projections.surface.payload),
+  );
   // A company without books has no month that ends.
-  if (!all) return null;
+  if (!every) return null;
+  const ours = new Set(every.takes.map(({ draft }) => draft));
+  const asked = new Set(rules.map(({ id }) => id));
+  const all: Kept = {
+    ...every,
+    words: every.words.filter(({ rule }) => asked.has(rule)),
+    takes: every.takes.filter(({ rule }) => asked.has(rule)),
+  };
   const merged = await mergedParties(reach, storage, rules);
   const { kept, since } = readSince(stayed(all, merged), rules);
   try {
     return await reach.tables((client) =>
-      rowsOf(client, view, storage, company, rules, kept, since, merged),
+      rowsOf(client, view, storage, company, rules, kept, since, merged, ours),
     );
   } catch (error) {
     if (error instanceof TooMany) return TOO_MUCH;
@@ -991,6 +1032,8 @@ async function rowsOf(
   kept: Kept,
   since: string,
   merged: Merged,
+  /** The drafts of every rule. */
+  ours: ReadonlySet<string>,
 ): Promise<Expected> {
   const byCode = new Map(kept.accounts.map((one) => [one.code, one]));
   const byId = new Map(kept.accounts.map((one) => [one.id, one]));
@@ -1077,6 +1120,8 @@ async function rowsOf(
     if (rule.period) {
       const [paper] = rule.papers as [ExpectedPapers];
       const { booked } = await inBooks();
+      // By party, account and currency, with those that were taken back.
+      const stated = new Map<string, Stated[]>();
       for (const line of await papersOf(
         client,
         view,
@@ -1090,12 +1135,32 @@ async function rowsOf(
         const party = partyOf(paper, line);
         const minor = minorUnitOf(line.currency!);
         const amount = minorOf(line.net!, minor);
-        // One that is dated in the first month of its days owes nothing before.
         if (!days || !account || !party || amount <= 0n) continue;
+        const came = paperOf(paper, line, true);
+        const at = thingKey(party, account.id, line.currency!);
+        const same = stated.get(at) ?? [];
+        stated.set(at, same);
+        const own: Stated = { ...came, ...days, amount };
+        same.push(own);
         // One that was taken back says nothing of any month any more.
         if (line.stood?.at(-1)?.amount === 0n) continue;
+        // One that is dated in the first month of its days owes nothing before.
         if (monthOf(line.day) <= monthOf(days.from)) continue;
-        const came = paperOf(paper, line, true);
+        const beside = (lastDay: string) => owedBeside(own, same, lastDay);
+        /** Each that was taken back, with its amount. */
+        const before = (lastDay: string) => {
+          const { papers } = beside(lastDay);
+          return papers.length
+            ? `${papers
+                .map(
+                  (one) =>
+                    `“${one.name}”${one.day === BEFORE ? '' : ` of ${repeatDayWords(one.day)}`}, ${amountWords(one.amount, line.currency)!},`,
+                )
+                .join(
+                  ' and ',
+                )} ${papers.length === 1 ? 'was' : 'were'} in the books on ${repeatDayWords(lastDay)} and taken back since`
+            : null;
+        };
         const total = amountWords(amount, line.currency)!;
         known.push({
           thing: {
@@ -1113,6 +1178,10 @@ async function rowsOf(
               name: came.name,
               ...days,
               billIds: new Set([line.id]),
+              before,
+              less: (lastDay) =>
+                before(lastDay) ??
+                `“${came.name}” comes to ${amountWords(earnedThrough(own, lastDay), line.currency)!} for its days up to ${repeatDayWords(lastDay)} now`,
               why: (lastDay) =>
                 `“${came.name}” of ${repeatDayWords(line.day)} is for ${repeatDayWords(days.from)} to ${repeatDayWords(days.to)}, ${total} in all: its days up to ${repeatDayWords(lastDay)}`,
             },
@@ -1120,10 +1189,7 @@ async function rowsOf(
           papers: new Map([[line.id, came]]),
           monthAt: (end) => (end >= monthOf(days.from) ? end : null),
           handSince: () => monthOf(days.from),
-          owedAt: (lastDay) =>
-            line.day <= lastDay
-              ? 0n
-              : earnedThrough({ ...days, amount }, lastDay),
+          owedAt: (lastDay) => beside(lastDay).owed,
         });
       }
     } else if (rule.counted) {
@@ -1313,7 +1379,7 @@ async function rowsOf(
               typeId: billType,
               id: one.id,
               name: one.name ?? 'The paper',
-              day: stood?.[0]!.day ?? one.day,
+              day: stood && stood[0]!.day !== BEFORE ? stood[0]!.day : one.day,
               // One that was booked before the books are read stands since.
               posted: stood !== undefined || one.booked,
               ...(stood && { stood }),
@@ -1393,6 +1459,8 @@ async function rowsOf(
           one,
           booked,
         )) {
+          // Its own month is not read, so its way back is no credit of another.
+          if (line.older) continue;
           const account = byCode.get(line.code!);
           const party = partyOf(one, line);
           if (!account || !party) continue;
@@ -1502,7 +1570,6 @@ async function rowsOf(
       owedAt: () => 0n,
     });
   }
-  const ours = new Set(kept.takes.map(({ draft }) => draft));
   // By hand on accounts of costs: they may be it, whichever way it is known.
   const hand = rules.some(({ books }) => books)
     ? (await inBooks()).booked
@@ -1663,7 +1730,9 @@ function takesOf(
  * entries by hand were it, or were not. The newest word counts. */
 function saidOf(
   own: readonly Word[],
-  /** Finished work is one thing, whatever month it is said to be of today. */
+  /** Finished work is one thing, whatever month it is said to be of today: an
+   * entry that was it was it at every month-end. That it does not come counts
+   * from the month-end it was said at. */
   at = (month: string) => month,
 ) {
   const months = new Map<string, boolean>();
@@ -1671,19 +1740,19 @@ function saidOf(
   const others = new Set<string>();
   let never: string | undefined;
   for (const { kind, words } of own) {
-    const month = at(String(words.month));
+    const month = String(words.month);
     const is = words.is === true;
     if (kind === 'month') {
       months.set(month, is);
       // “It is expected again” takes back that an entry was it, too.
-      if (!is) said.delete(month);
+      if (!is) said.delete(at(month));
     } else if (kind === 'good') never = is ? month : undefined;
     else if (kind === 'hand') {
       const entry = String(words.entry);
       for (const all of said.values()) all.delete(entry);
       if (is) {
         others.delete(entry);
-        said.set(month, (said.get(month) ?? new Set()).add(entry));
+        said.set(at(month), (said.get(at(month)) ?? new Set()).add(entry));
       } else others.add(entry);
     }
   }
@@ -1754,8 +1823,8 @@ function rowsOfKnown(
           otherCurrency: true as const,
         }),
     })),
-    dismissed: (month) =>
-      dismissed.has(at(month)) || (never !== undefined && at(month) >= never),
+    dismissed: (end) =>
+      dismissed.has(end) || (never !== undefined && end >= never),
     hand: (end) =>
       byHand(end).filter(
         ({ entry, code }) => code === account?.code || wereIt.has(entry),
@@ -1982,11 +2051,13 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
   // Less is owed than was drafted, and no paper is the reason.
   const less = named ? null : (thing.one?.less?.(lastDay) ?? null);
   const month = monthWords(row.end);
+  // Taken back since, and this one may stand for it.
+  const before = thing.one?.before?.(lastDay) ?? null;
   const says: Readonly<Record<ExpectedRow['state'], string | null>> = {
     missing: thing.income
       ? 'Nothing is drafted for income: your company makes this one itself.'
       : named
-        ? `${named} is dated later. The entry goes into this month all the same, and the difference falls into the later one.`
+        ? `${named} is dated later. ${before ? `${before}, so it is taken off. ` : ''}The entry goes into this month all the same, and the difference falls into the later one.`
         : null,
     both: `${less ?? `${named ?? 'The paper'} is in this month`}, and ${less ? '' : 'so is '}our entry ${String(take?.entry ?? '')}${less ? ` still stands in ${month}` : ''}. Draft the opposite, so that ${less ? 'the month is right again' : 'it counts once'}.`,
     overtaken: `${
@@ -1996,9 +2067,11 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
     }. The draft cannot be posted. Reopen it if it is marked ready, and archive it.`,
     look: thing.one?.unsaid?.(row.end)
       ? `Say with “What is regular here” what one costs on average, and up to which day it stood in the books on ${repeatDayWords(lastDay)}. Nothing can be drafted before.`
-      : row.owed === null || row.amount === null
-        ? `${named ?? 'A paper in another currency'} names it, in another currency than ${thing.currency ?? 'its own'} and without a quantity, so how much is left is not worked out. Say with “Say what it is” that it is billed whole; what is left of it is written by hand.`
-        : `${row.hand?.length === 1 ? 'An entry' : 'Entries'} by hand on this account may be it: ${(row.hand ?? []).map((one) => handWords(one, thing.currency)).join('; ')}. Say whether it is.`,
+      : (row.owed === null || row.amount === null) && before
+        ? `${before}. This one may stand for ${before.includes(' were in the books ') ? 'them' : 'it'}, so what is left to draft is not worked out. Say with “Say what it is” that nothing more comes for ${month}; if something is left, it is written by hand.`
+        : row.owed === null || row.amount === null
+          ? `${named ?? 'A paper in another currency'} names it, in another currency than ${thing.currency ?? 'its own'} and without a quantity, so how much is left is not worked out. Say with “Say what it is” that it is billed whole; what is left of it is written by hand.`
+          : `${row.hand?.length === 1 ? 'An entry' : 'Entries'} by hand on this account may be it: ${(row.hand ?? []).map((one) => handWords(one, thing.currency)).join('; ')}. Say whether it is.`,
     here: `${named ?? 'It'} is here and not in the books. Post it.`,
     soon: 'Its usual day has passed. It can be drafted once the month has ended.',
     drafted: `The draft is made. A person posts it; it ${back}.${named ? ` ${named} has come since, in a later month.` : ''}`,

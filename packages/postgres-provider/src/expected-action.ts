@@ -924,7 +924,10 @@ export function expectedEngines({
         if (!now || now === TOO_MUCH) return notThere(now);
         const { found } = now;
         const { row, papers } = found;
-        const month = monthWords(row.month);
+        // What is known by itself is told at one month-end: said there, it takes
+        // nothing off a month-end before it.
+        const about = found.thing.one ? row.end : row.month;
+        const month = monthWords(about);
         const near: readonly {
           readonly id: string;
           readonly name: string;
@@ -1011,13 +1014,13 @@ export function expectedEngines({
               ? [['hand', { entry: of, month: row.month, is: kind === 'is' }]]
               : kind === 'back'
                 ? [
-                    ['month', { month: row.month, is: false, reason }],
-                    ['good', { month: row.month, is: false, reason }],
+                    ['month', { month: about, is: false, reason }],
+                    ['good', { month: about, is: false, reason }],
                   ]
                 : [
                     [
                       kind === 'good' ? 'good' : 'month',
-                      { month: row.month, is: true, reason },
+                      { month: about, is: true, reason },
                     ],
                   ];
         const agreed = ({ found: one }: { found: FoundRow }) => ({
@@ -1039,6 +1042,11 @@ export function expectedEngines({
                 ...(kind === 'is'
                   ? [
                       'It counts as long as that entry is in the books. Once it is turned back, this is owed again until its paper comes.',
+                    ]
+                  : []),
+                ...(found.thing.one && (kind === 'once' || kind === 'good')
+                  ? [
+                      `What is owed at the end of a month before ${month} stays in the list.`,
                     ]
                   : []),
                 ...(row.take && (kind === 'once' || kind === 'good')

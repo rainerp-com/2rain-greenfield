@@ -33,7 +33,7 @@ test(
         const x = expectedWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
-        const { open, work, named, drafted } = worksWorld(w, x);
+        const { open, work, named, stated, drafted } = worksWorld(w, x);
         const rows = async (company: string) =>
           (await x.told(company)).filter(
             (row) => !row.includes(` ${lastDayIn(0)} `),
@@ -141,6 +141,27 @@ test(
         );
 
         await t.test(
+          'a bill of 620.00 for its days is taken back and entered again as 650.00, asked from 50.00 on: no row, 620.00 and 30.00',
+          async () => {
+            const company = await open();
+            const days = [firstOf(-1), lastDayIn(-1)] as const;
+            const old = await stated(company, dayIn(-1, '20'), '620', ...days);
+            await old.void();
+            await stated(company, today(), '650', ...days);
+            // Whoever posts all that is offered does not double the month.
+            const offered = await rows(company);
+            if (offered.length) {
+              const draft = await drafted(company, { cost: '6000' });
+              assert.equal(await x.post(draft, company), 'succeeded');
+              await x.turnBack();
+            }
+            const cost = await x.costIn(company, '6000');
+            assert.deepEqual([cost[key(-1)], cost[key(0)]], [62_000, 3_000]);
+            assert.deepEqual(offered, []);
+          },
+        );
+
+        await t.test(
           'the same supplier bills every month and finished work too: one row, and one draft',
           async () => {
             const company = await w.company();
@@ -166,7 +187,11 @@ test(
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
       (authored) =>
-        withExpected(...RULES)(applied(authored as never, DESIGN) as never),
+        withExpected(
+          ...RULES.slice(0, -1),
+          // Small differences are not asked for here.
+          { ...RULES.at(-1), from: '50' },
+        )(applied(authored as never, DESIGN) as never),
     );
   },
 );

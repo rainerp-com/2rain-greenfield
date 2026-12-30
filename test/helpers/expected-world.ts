@@ -339,8 +339,9 @@ export function expectedWorld(w: MarksWorld) {
     state: ExpectedState,
     words: RegExp,
     reason = 'It is so',
+    nth = 0,
   ) => {
-    const { rowId } = await rowAt(company, state);
+    const { rowId } = await rowAt(company, state, nth);
     const form = press(company, rowId, 'answerExpected');
     const asked = JSON.stringify(await form.read(null));
     const found = [

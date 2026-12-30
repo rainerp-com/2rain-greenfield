@@ -27,6 +27,7 @@ import {
   worksWorld,
 } from '../helpers/expected-works.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
+import { withoutRight } from '../helpers/books-ask-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -263,6 +264,51 @@ test(
             assert.match(
               await x.noteAt(company, 'missing'),
               /was for all of it, say “It does not come any more”/u,
+            );
+          },
+        );
+        await t.test(
+          'what does not come any more counts from the month-end it was said at: the month before is still offered',
+          async () => {
+            const company = await open(-2);
+            const job = await work(company, dayIn(-2, '12'));
+            await named(company, dayIn(-1, '20'), '1080', job);
+            const both = async () => [
+              await x.at(company, -2),
+              await x.at(company, -1),
+            ];
+            assert.deepEqual(await both(), [
+              ['Not here 1140.00'],
+              ['Not here 60.00'],
+            ]);
+            await x.say(
+              company,
+              'missing',
+              /does not come any more/u,
+              'It was for all of it',
+              1,
+            );
+            assert.deepEqual(
+              await both(),
+              [['Not here 1140.00'], ['Not expected 60.00']],
+              'more was taken off than the person was shown',
+            );
+          },
+        );
+
+        await t.test(
+          'an entry made for another rule is no entry by hand, also for a person who may not read that rule',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            await work(company, dayIn(-1, '12'), '1');
+            const draft = await x.draft(company, 'missing', { cost: '6000' });
+            assert.equal(await x.post(draft, company), 'succeeded');
+            await withoutRight(w)(
+              'northstar.app:permission.custom_glaze_job_read',
+              async () => {
+                assert.deepEqual(await x.at(company, -1), ['Not here 410.00']);
+              },
             );
           },
         );

@@ -10,9 +10,11 @@ import {
   leftOfWork,
   monthOfPeriod,
   monthsOfPapers,
+  owedBeside,
   owedRows,
   standsAt,
   type CamePaper,
+  type DaysPaper,
   type ExpectedAsk,
   type ExpectedTake,
   type WorkBill,
@@ -539,5 +541,82 @@ void test('two entries that stand for one month, of two suppliers that became on
       }),
     ),
     ['2026-12 at 2026-12: both 410.00', '2026-12 at 2026-12: both 95.00'],
+  );
+});
+
+void test('a paper that says its days and was entered again: what the old one left in the books is taken off', () => {
+  const days = { from: '2026-12-01', to: '2026-12-31' };
+  const old = (id: string, more: Partial<DaysPaper> = {}): DaysPaper => ({
+    id,
+    day: '2026-12-20',
+    ...days,
+    amount: 62_000n,
+    stood: [
+      { day: '2026-12-20', amount: 62_000n },
+      { day: '2027-01-05', amount: 0n },
+    ],
+    ...more,
+  });
+  const again: DaysPaper = {
+    id: 'again',
+    day: '2027-01-05',
+    ...days,
+    amount: 65_000n,
+  };
+  const at = (
+    others: readonly DaysPaper[],
+    day = '2026-12-31',
+    one = again,
+  ) => {
+    const { owed, papers } = owedBeside(one, [...others, one], day);
+    return [owed, ...papers.map(({ id }) => id)];
+  };
+  assert.deepEqual(at([]), [65_000n]);
+  assert.deepEqual(at([old('a')]), [3_000n, 'a']);
+  assert.deepEqual(at([old('a')], '2027-01-31'), [0n]);
+  assert.deepEqual(
+    at([old('a')], '2026-12-31', { ...again, amount: 60_000n }),
+    [0n, 'a'],
+  );
+  // Taken back in its own month, or not at all.
+  assert.deepEqual(
+    at([
+      old('a', {
+        stood: [
+          { day: '2026-12-20', amount: 62_000n },
+          { day: '2026-12-28', amount: 0n },
+        ],
+      }),
+    ]),
+    [65_000n],
+  );
+  assert.deepEqual(at([{ ...old('a'), stood: undefined! }]), [65_000n]);
+  // Two old ones, other days, or two new ones: nobody can say which is which.
+  assert.deepEqual(at([old('a'), old('b')]), [null, 'a', 'b']);
+  assert.deepEqual(at([old('a', { to: '2026-12-20' })]), [null, 'a']);
+  assert.deepEqual(at([old('a'), { ...again, id: 'too' }]), [null, 'a']);
+  assert.deepEqual(at([old('a', { from: '2026-11-01', to: '2026-11-30' })]), [
+    65_000n,
+  ]);
+});
+
+void test('what a person said at one month-end takes nothing off a month-end before it', () => {
+  const rows = owedRows({
+    today: '2027-02-01',
+    closedThrough: '2026-11-30',
+    booksStart: null,
+    from: 0n,
+    monthAt: () => '2026-12-01',
+    owedAt: () => 6_000n,
+    papers: [],
+    takes: [],
+    dismissed: (end) => end >= '2027-01-01',
+  });
+  assert.deepEqual(
+    rows.map(({ end, state }) => [end, state]),
+    [
+      ['2026-12-01', 'missing'],
+      ['2027-01-01', 'dismissed'],
+    ],
   );
 });

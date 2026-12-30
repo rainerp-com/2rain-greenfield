@@ -21,7 +21,7 @@ import {
 import { DESIGN, RULES, worksWorld } from '../helpers/expected-works.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
-import { firstOf } from '../helpers/monthly-books-world.js';
+import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -38,17 +38,17 @@ test(
       async (w) => {
         const x = expectedWorld(w);
         const bill = sixBills(w);
-        const { open, work, paper } = worksWorld(w, x);
+        const { open, work, paper, stated } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
-        const drop = async (recordId: string) => {
-          // As if the press had been in the month of the bill itself.
+        const drop = async (recordId: string, day = dayIn(-1)) => {
+          // As if the press had been on that day.
           const client = await w.pool.connect();
           try {
             await client.query('BEGIN');
             await client.query('SET LOCAL session_replication_role = replica');
             const { rowCount } = await client.query(
               "UPDATE platform.ledger_entries SET accounting_date=$2::date WHERE record_id=$1 AND reason_code='openItem.void'",
-              [recordId, dayIn(-1)],
+              [recordId, day],
             );
             assert.equal(rowCount, 1);
             await client.query('COMMIT');
@@ -95,6 +95,155 @@ test(
             assert.deepEqual(await x.at(company, -1), []);
             await drop(whole.recordId);
             assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+          },
+        );
+
+        /** Drafts and posts all that is offered at the last month-end. */
+        const postAll = async (company: string) => {
+          while (
+            (await x.at(company, -1)).some((row) => /^Not here/u.test(row))
+          )
+            assert.equal(
+              await x.post(
+                await x.draft(company, 'missing', { cost: '6000' }),
+                company,
+              ),
+              'succeeded',
+            );
+          await x.turnBack();
+          const cost = await x.costIn(company, '6000');
+          return [cost[key(-1)], cost[key(0)]];
+        };
+        const whole = [firstOf(-1), lastDayIn(-1)] as const;
+
+        await t.test(
+          'a bill that says its days, taken back today and entered again: what it left in last month is taken off',
+          async () => {
+            const company = await open();
+            const old = await stated(company, dayIn(-1, '20'), '620', ...whole);
+            await old.void();
+            await stated(company, today(), '650', ...whole);
+            assert.deepEqual(
+              await x.at(company, -1),
+              ['Not here 30.00'],
+              'the bill that was taken back since is not seen',
+            );
+            assert.match(
+              await x.noteAt(company, 'missing'),
+              /of 20 .*, CAD 620\.00, was in the books on .* and taken back since, so it is taken off/u,
+            );
+            // 620.00 and 30.00, and then 650.00 less itself.
+            assert.deepEqual(await postAll(company), [65_000, 0]);
+          },
+        );
+
+        await t.test(
+          'entered again for as much or less: nothing is left; taken back in its own month: all of it is owed',
+          async () => {
+            const company = await open();
+            const old = await stated(company, dayIn(-1, '20'), '620', ...whole);
+            await old.void();
+            await stated(company, today(), '600', ...whole);
+            assert.deepEqual(await x.at(company, -1), []);
+            await drop(old.recordId);
+            assert.deepEqual(await x.at(company, -1), ['Not here 600.00']);
+          },
+        );
+
+        await t.test(
+          'over three months, 900.00 taken back and 930.00 entered: only the month-end at which the old one stood changes',
+          async () => {
+            const company = await open(-3);
+            const days = [firstOf(-3), lastDayIn(-1)] as const;
+            const old = await stated(company, dayIn(-1, '05'), '900', ...days);
+            await old.void();
+            await stated(company, today(), '930', ...days);
+            const length = (n: number) => Number(lastDayIn(n).slice(8));
+            const all = length(-3) + length(-2) + length(-1);
+            const part = (n: number) =>
+              `Not here ${(Math.floor((93_000 * n) / all) / 100).toFixed(2)}`;
+            assert.deepEqual(
+              [
+                await x.at(company, -3),
+                await x.at(company, -2),
+                await x.at(company, -1),
+              ],
+              [
+                [part(length(-3))],
+                [part(length(-3) + length(-2))],
+                ['Not here 30.00'],
+              ],
+            );
+          },
+        );
+
+        await t.test(
+          'two that were taken back, or days that overlap in part: looked at first, each is named, nothing is drafted',
+          async () => {
+            const refused = async (company: string) => {
+              assert.deepEqual(await x.at(company, -1), ['Look first -']);
+              const { rowId } = await x.rowAt(company, 'look');
+              const no = await x
+                .press(company, rowId, 'draftExpected')
+                .read({ account: '2300', cost: '6000' });
+              assert.equal(no.kind, 'refused', JSON.stringify(no));
+              return x.noteAt(company, 'look');
+            };
+            const two = await open();
+            for (const amount of ['620', '610'])
+              await (
+                await stated(two, dayIn(-1, '20'), amount, ...whole)
+              ).void();
+            await stated(two, today(), '650', ...whole);
+            assert.match(
+              await refused(two),
+              /CAD 6[12]0\.00, and “.*CAD 6[12]0\.00, were in the books on .*This one may stand for them/u,
+            );
+            await x.say(two, 'look', /does not come any more/u);
+            assert.deepEqual(await x.at(two, -1), ['Not expected -']);
+            const part = await open();
+            await (
+              await stated(
+                part,
+                dayIn(-1, '20'),
+                '620',
+                firstOf(-1),
+                dayIn(-1, '20'),
+              )
+            ).void();
+            await stated(part, today(), '650', ...whole);
+            assert.match(
+              await refused(part),
+              /CAD 620\.00, was in the books on .*This one may stand for it/u,
+            );
+          },
+        );
+
+        await t.test(
+          'booked before the months that are read, and taken back since: it stood, and it is no credit in an average',
+          async () => {
+            const company = await w.company();
+            const early = () =>
+              setClosedThroughAsOwner(
+                w.pool,
+                'UPDATE platform.ledger_companies SET books_start=$2 WHERE company_id=$1',
+                [company, firstOf(-24)],
+              );
+            await early();
+            const old = await bill.bill(company, dayIn(-20), '432');
+            const days = [firstOf(-20), lastDayIn(3)] as const;
+            const long = await stated(company, dayIn(-20), '2400', ...days);
+            await bill.six(company);
+            await old.void();
+            await drop(old.recordId, dayIn(-2));
+            assert.deepEqual(await x.at(company, -1), ['Not here 410.00']);
+            await long.void();
+            await stated(company, today(), '2400', ...days);
+            assert.deepEqual(
+              await x.at(company, -1),
+              ['Not here 410.00'],
+              'the old bill is not seen, for it was booked too long ago',
+            );
           },
         );
 

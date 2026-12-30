@@ -556,8 +556,8 @@ export interface OwedThing extends OpenMonths {
   /** By their month-end: an entry that stands keeps its row, whatever became of
    * what it was made for. */
   readonly takes: readonly ExpectedTake[];
-  /** Whether a person said that nothing comes, of a month. */
-  readonly dismissed: (month: string) => boolean;
+  /** Whether a person said that nothing comes, at a month-end. */
+  readonly dismissed: (end: string) => boolean;
   /** Entries by hand that may be it, or were said to be, at a month-end. */
   readonly hand?: (end: string) => readonly HandEntry[];
   /** Since which month an entry by hand may be it, at a month-end. */
@@ -599,7 +599,7 @@ export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
     ) => {
       rows.push({ month, end, state, amount, why: NO_MONTHS, ...more });
     };
-    const unwanted = ask.dismissed(month);
+    const unwanted = ask.dismissed(end);
     for (const take of live) {
       const less =
         owed === null ||
@@ -733,4 +733,59 @@ export function earnedThrough(
   if (lastDay < from) return 0n;
   if (lastDay >= to) return amount;
   return (amount * BigInt(days(from, lastDay))) / BigInt(days(from, to));
+}
+
+/** A paper that says its days, as the books hold it. */
+export interface DaysPaper {
+  readonly id: string;
+  /** Its day in the books. */
+  readonly day: string;
+  readonly from: string;
+  readonly to: string;
+  /** What it comes to; of one that was taken back, what it came to. */
+  readonly amount: bigint;
+  /** It ends at 0.00 where the paper was taken back. */
+  readonly stood?: Stood;
+}
+/** Papers that were in the books at the end of a day, for days that this one
+ * says too, and were taken back since: this one may stand for them. */
+export interface TakenBack<T extends DaysPaper> {
+  readonly papers: readonly T[];
+  /** What of it is owed beside them, never below zero; null: which one stands
+   * for which is not known, so nobody can work it out. */
+  readonly owed: bigint | null;
+}
+/**
+ * What of a paper is owed at the last day of a month. A paper that was taken
+ * back and entered again is one cost: what the first one left in the books at
+ * that day is taken off. That is certain only where the two say the same days,
+ * and each can be meant by the other alone.
+ */
+export function owedBeside<T extends DaysPaper>(
+  one: T,
+  /** All of the same party, account and currency, this one among them. */
+  all: readonly T[],
+  lastDay: string,
+): TakenBack<T> {
+  if (one.day <= lastDay) return { papers: [], owed: 0n };
+  const earned = earnedThrough(one, lastDay);
+  const overlap = (a: T, b: T) => a.from <= b.to && b.from <= a.to;
+  const wasTaken = ({ stood }: T) => stood?.at(-1)?.amount === 0n;
+  const papers = all.filter(
+    (old) => wasTaken(old) && overlap(old, one) && standsAt(old, lastDay),
+  );
+  const [old, ...more] = papers;
+  if (!old || earned === 0n) return { papers: [], owed: earned };
+  const others = all.some(
+    (other) =>
+      other.id !== one.id &&
+      !wasTaken(other) &&
+      other.day > lastDay &&
+      other.from <= lastDay &&
+      overlap(other, old),
+  );
+  if (more.length || others || old.from !== one.from || old.to !== one.to)
+    return { papers, owed: null };
+  const left = earned - stoodAt(old.stood!, lastDay)!;
+  return { papers, owed: left > 0n ? left : 0n };
 }

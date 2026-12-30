@@ -172,6 +172,27 @@ export function worksWorld(w: MarksWorld, x: ReturnType<typeof expectedWorld>) {
       {},
       more,
     );
+  /** A paper that says its days, in the books. */
+  const stated = async (
+    company: string,
+    day: string,
+    amount: string,
+    from: string,
+    to: string,
+  ) => {
+    const one = await w.document(
+      'fee_note',
+      company,
+      day,
+      [{ amount }],
+      undefined,
+      undefined,
+      {},
+      { [note('from_day')]: from, [note('to_day')]: to },
+    );
+    await one.issue(amount);
+    return one;
+  };
   const drafted = async (company: string, answers = {}) => {
     const { rowId } = await x.rowAt(company, 'missing');
     const done = await x
@@ -182,5 +203,5 @@ export function worksWorld(w: MarksWorld, x: ReturnType<typeof expectedWorld>) {
       .recordId;
   };
 
-  return { open, work, named, paper, drafted };
+  return { open, work, named, paper, stated, drafted };
 }
