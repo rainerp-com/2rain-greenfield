@@ -503,13 +503,33 @@ test(
           );
           await w.work(at.there);
           assert.deepEqual(await status(), { s: 'active', keys: '2' });
-          at.there.pay(await pageOf(at, paid));
+          const money = at.there.pay(await pageOf(at, paid));
           at.there.away = false;
           await w.wait(1);
           await w.work(at.there);
           assert.equal((await w.link(paid)).state, 'paid');
           assert.equal((await w.link(free)).state, 'closed');
           assert.equal((await w.review(one))?.came, 50000);
+          // Its pages are closed, and the money it took is not paid out yet: it goes on.
+          assert.deepEqual(await status(), { s: 'active', keys: '2' });
+          assert.equal(await end(false), 'closing');
+          await assert.rejects(
+            w.asPerson(
+              "SELECT platform.connection_set_status($1,$2,'revoked',$3)",
+              [COMPANY, at.id, await revision()],
+            ),
+            refused('pay.payoutsToCome'),
+          );
+          // Only its payouts are asked for: not what somebody pays there without us.
+          const loose = at.there.payWithoutPage(700n, 'CAD');
+          await w.tell(at, at.there.tell(loose));
+          at.there.asked.length = 0;
+          await w.wait(1, at);
+          await w.work(at.there);
+          assert.deepEqual([...new Set(at.there.asked)], ['payouts']);
+          at.there.payOut([money]);
+          await w.wait(1, at);
+          await w.work(at.there);
           assert.deepEqual(await status(), { s: 'revoked', keys: '0' });
           assert.equal(
             await w.tell(
@@ -543,6 +563,15 @@ test(
             [COMPANY, at.id, r],
           );
           assert.equal(said!.said, 'ended');
+          // What it left stays said: one page, and no money that came.
+          const [left] = await w.asPerson<{ told: Record<string, unknown> }>(
+            'SELECT platform.pay_connection_end_review($1,$2) AS told',
+            [COMPANY, at.id],
+          );
+          assert.deepEqual(
+            [left!.told.stands, left!.told.pages, left!.told.stays],
+            ['ended', [{ currency: 'CAD', count: 1, amount: '50000' }], []],
+          );
           // Nobody can be asked there any more, so it counts until its last day.
           assert.equal((await w.review(paper))?.free, 0);
           await w.wait(8);
@@ -555,6 +584,47 @@ test(
               [at.id],
             ),
             [{ state: 'open', next_at: null }],
+          );
+        },
+      );
+
+      await t.test(
+        'the owner goes on knowingly while money of it is not paid out: which payments stay, and how much',
+        async () => {
+          const at = await w.connect(new StandInService(SOUTH_MONEY));
+          const loose = at.there.payWithoutPage(80000n, 'CAD');
+          await w.tell(at, at.there.tell(loose));
+          await w.work(at.there);
+          const review = async () =>
+            (
+              await w.asPerson<{
+                told: { stands: string; revision: number; stays: unknown };
+              }>('SELECT platform.pay_connection_end_review($1,$2) AS told', [
+                COMPANY,
+                at.id,
+              ])
+            )[0]!.told;
+          const end = async (knowingly: boolean) =>
+            (
+              await w.asPerson<{ said: string }>(
+                'SELECT platform.pay_connection_end($1,$2,$3,$4) AS said',
+                [COMPANY, at.id, (await review()).revision, knowingly],
+              )
+            )[0]!.said;
+          const stays = [{ currency: 'CAD', count: 1, amount: '80000' }];
+          assert.equal(await end(false), 'closing');
+          assert.deepEqual((await review()).stays, stays);
+          assert.equal(await end(true), 'ended');
+          const after = await review();
+          assert.deepEqual([after.stands, after.stays], ['ended', stays]);
+          // Whoever may not make connections reads nothing of it.
+          await assert.rejects(
+            w.asPerson(
+              'SELECT platform.pay_connection_end_review($1,$2)',
+              [COMPANY, at.id],
+              'buyer',
+            ),
+            refused('connection.denied'),
           );
         },
       );

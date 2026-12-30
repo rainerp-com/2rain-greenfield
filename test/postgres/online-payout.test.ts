@@ -554,6 +554,79 @@ test(
           },
         );
 
+        for (const declared of [NORTH_PAY, SOUTH_MONEY])
+          await t.test(
+            `${declared.transport.connectorId}: ended while a payout is still to come: it comes, and the money leaves what waits for the bank`,
+            async () => {
+              const last = await w.connect(new StandInService(declared));
+              const before = await waiting();
+              const one = await paid(last, 50000, 1480);
+              const two = await paid(last, 20000, 0);
+              await payout(last, last.there.payOut([one]));
+              const back = last.there.giveBack(two, 5000n);
+              const [now] = await w.asOwner<{ revision: string }>(
+                'SELECT revision::text FROM platform.connections WHERE connection_id=$1',
+                [last.id],
+              );
+              const stands = async () =>
+                (
+                  await w.asPerson<{
+                    told: {
+                      stands: string;
+                      stays: Json[];
+                      payments: { reference: string; booked: boolean }[];
+                    };
+                  }>(
+                    'SELECT platform.pay_connection_end_review($1,$2) AS told',
+                    [COMPANY, last.id],
+                  )
+                )[0]!.told;
+              const [said] = await w.asPerson<{ said: string }>(
+                'SELECT platform.pay_connection_end($1,$2,$3,false) AS said',
+                [COMPANY, last.id, now!.revision],
+              );
+              assert.equal(said!.said, 'closing');
+              // What the owner reads before going on knowingly.
+              const told = await stands();
+              assert.deepEqual(
+                [told.stands, told.stays],
+                ['closing', [{ currency: 'CAD', count: 1, amount: '20000' }]],
+              );
+              assert.deepEqual(
+                told.payments.map(({ reference, booked }) => [
+                  reference,
+                  booked,
+                ]),
+                [[two.id, true]],
+              );
+              const page = await w.invoice(ada, '10');
+              await assert.rejects(w.open(last, page, 1000), (error) => {
+                assert.match(refusal(error), /pay\.connection/u);
+                return true;
+              });
+              const id = await payout(last, last.there.payOut([two], [back]));
+              await w.work(last.there);
+              assert.deepEqual(
+                [(await stands()).stands, (await stands()).stays],
+                ['ended', []],
+              );
+              // It is over, and everything is here that the books need.
+              await press(paths.payments, acts.back, await payment(two));
+              await press(paths.payouts, acts.bring, id, { account: bank });
+              const [first] = await w.asOwner<{ id: string }>(
+                'SELECT payout_id AS id FROM platform.pay_payouts WHERE connection_id=$1 AND payout_id<>$2',
+                [last.id, id],
+              );
+              await press(paths.payouts, acts.bring, first!.id, {
+                account: bank,
+              });
+              assert.equal((await waiting()) - before, 0);
+              await press(paths.lines, acts.match, await line(15000), {
+                entries: await entryOf(id),
+              });
+            },
+          );
+
         await t.test(
           'a payment in a deposit is made void by nobody, unless the service gave it back',
           async () => {

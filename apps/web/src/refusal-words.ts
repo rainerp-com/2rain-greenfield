@@ -1486,6 +1486,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'pay.payoutNotSent': 'The payment service has not sent this payout yet.',
   'pay.pagesOpen':
     'Pages of this connection can still take money. They are being closed; it ends when the last one is.',
+  'pay.payoutsToCome':
+    'Money that this connection took is not paid out yet. End it, and it is over by itself after the last payout.',
   'pay.requestConflict':
     'This form was used for another request already. Open the paper again and ask once more.',
   'pay.rowsStand':

@@ -320,6 +320,45 @@
           "expected": "pay.bookedOtherwise: payment"
         }
       ]
+    },
+    {
+      "name": "pay-ends-after-its-payouts",
+      "claim": "Money missing: a connection that is ended goes on until the money it took is paid out; without it the last payout is never heard of and its payments stay in undeposited funds.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM platform.pay_payments y\n    WHERE y.connection_id = $1 AND",
+      "replacement": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM platform.pay_payments y\n    WHERE false AND y.connection_id = $1 AND",
+      "test": {
+        "files": ["test/postgres/online-payout.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout.test.ts",
+          "name": "north-pay: ended while a payout is still to come: it comes, and the money leaves what waits for the bank",
+          "expected": "'ended' !== 'closing'"
+        },
+        {
+          "file": "test/postgres/online-payout.test.ts",
+          "name": "south-money: ended while a payout is still to come: it comes, and the money leaves what waits for the bank",
+          "expected": "'ended' !== 'closing'"
+        }
+      ]
+    },
+    {
+      "name": "pay-revoked-by-no-other-way",
+      "claim": "Money missing: the older way to switch a connection off waits for its payouts too; without it that way takes the keys while money is still out.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": "AND EXISTS (SELECT FROM north_star_internal.pay_still_out(NEW.connection_id)) THEN",
+      "replacement": "AND false THEN",
+      "test": {
+        "files": ["test/postgres/online-payments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "ending the connection closes its pages first, and a payment meanwhile is kept",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }
