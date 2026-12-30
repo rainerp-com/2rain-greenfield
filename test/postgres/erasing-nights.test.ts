@@ -33,6 +33,7 @@ import {
   WHAT,
   type ErasingWorld,
 } from '../helpers/erasing-world.js';
+import { relation } from '../helpers/role-reads-fixture.js';
 import {
   type EphemeralPostgres,
   withEphemeralPostgres,
@@ -305,6 +306,32 @@ nightTest(
         ['an approval waits', null, 0, false],
       ],
       'what rests on each record',
+    );
+    // A line of a line leads to the record as well, and to no other one.
+    const deeper = await w.make(TASK, { [WHAT]: 'Primer' }, AGO(100), {
+      parent: line,
+    });
+    const link = relation(`${TASK}_parent`);
+    const { rows: found } = await w.admin.query<{ member: string }>(
+      `SELECT m.member FROM platform.erasing_notes n, LATERAL north_star_internal.erasing_members(n.tenant_id, n.environment_id, $2,
+          jsonb_build_object('one', n.stored->$1, 'two', n.stored->$1), $3) m WHERE n.tenant_id = $4 AND m.item = $5 LIMIT 3`,
+      [
+        entity(TASK),
+        JSON.stringify({
+          lines: [
+            { entityId: 'one', relationId: link, of: entity(JOB) },
+            { entityId: 'two', relationId: link, of: 'one' },
+          ],
+        }),
+        [plain, booked],
+        w.scope.tenantId,
+        booked,
+      ],
+    );
+    assert.deepEqual(
+      found.map(({ member }) => member).sort(),
+      [booked, line, deeper].sort(),
+      'the lines of its lines',
     );
     assert.equal(await w.held(w.ana, plain), null);
     assert.equal(await w.held(w.ana, billed), 'a bill');

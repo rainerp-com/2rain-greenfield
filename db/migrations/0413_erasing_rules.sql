@@ -901,12 +901,18 @@ DECLARE kind text := rule #>> '{after,kind}'; state_column text := at_place #>> 
 -- The records with their lines: whatever rests on a line rests on its record.
 CREATE FUNCTION north_star_internal.erasing_members(t uuid, e uuid, rule jsonb, stored jsonb, items uuid[]) RETURNS TABLE (member uuid, item uuid)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE l jsonb; BEGIN
+DECLARE l jsonb; above uuid[]; tops uuid[]; got uuid[]; roots uuid[]; found_of text[]; found uuid[]; found_top uuid[]; BEGIN
   RETURN QUERY SELECT i, i FROM unnest(items) i;
+  -- The nearest first, so a line of a line finds the lines above it here.
   FOR l IN SELECT jsonb_array_elements(coalesce(rule->'lines', '[]')) LOOP
     IF stored #> ARRAY[l->>'entityId', 'links', l->>'relationId'] IS NULL THEN RAISE EXCEPTION 'erasing.ruleUnreadable'; END IF;
-    RETURN QUERY EXECUTE format('SELECT x.%I, x.%I FROM north_star_module.%I x WHERE (x.tenant_id, x.environment_id) = ($1, $2) AND x.%2$I = ANY ($3)',
-      stored #>> ARRAY[l->>'entityId', 'id'], stored #>> ARRAY[l->>'entityId', 'links', l->>'relationId'], stored #>> ARRAY[l->>'entityId', 'table']) USING t, e, items; END LOOP; END $$;
+    IF EXISTS (SELECT FROM jsonb_array_elements(rule->'lines') u WHERE u->>'entityId' = l->>'of') THEN
+      SELECT array_agg(f.one), array_agg(f.top) INTO above, tops FROM unnest(found_of, found, found_top) f(of_type, one, top) WHERE f.of_type = l->>'of';
+    ELSE above := items; tops := items; END IF;
+    EXECUTE format('SELECT array_agg(x.%I), array_agg(p.top) FROM north_star_module.%I x JOIN unnest($3, $4) p(one, top) ON x.%I = p.one WHERE (x.tenant_id, x.environment_id) = ($1, $2)',
+      stored #>> ARRAY[l->>'entityId', 'id'], stored #>> ARRAY[l->>'entityId', 'table'], stored #>> ARRAY[l->>'entityId', 'links', l->>'relationId']) INTO got, roots USING t, e, above, tops;
+    found_of := found_of || array_fill(l->>'entityId', ARRAY[coalesce(cardinality(got), 0)]); found := found || got; found_top := found_top || roots;
+    RETURN QUERY SELECT f.one, f.top FROM unnest(got, roots) f(one, top); END LOOP; END $$;
 
 -- What a row of the list of section 1 rests on: every ID in it is asked, in columns
 -- of IDs, in words that can be one, and inside what it keeps as a document. So a
@@ -1117,7 +1123,7 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
     WITH found AS MATERIALIZED (SELECT * FROM north_star_internal.erasing_due(t, e, v, n.stored->(v->>'entityId'), r.companies, at + interval '14 days')),
     left_it AS (DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId')
       AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id) RETURNING 1),
-    seen AS (SELECT f.*, l.item_id IS NULL AS is_new,
+    seen AS (SELECT f.*, l.item_id IS NULL AS is_new, l.began_at AS began_was,
         -- Anew when what makes it due is not what it was, when the history says that it
         -- was touched since, also there and back, or when the history does not know why
         -- the record changed.
@@ -1129,24 +1135,25 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
       FROM found f LEFT JOIN LATERAL (SELECT x.item_id, x.began_at, x.mark AS marked_was, x.revision AS seen_was FROM platform.erasing_list x
         WHERE (x.tenant_id, x.environment_id, x.rule_id, x.kind, x.item_id) = (t, e, r.rule_id, 'record', f.item)) l ON true),
     put AS (INSERT INTO platform.erasing_list AS l (tenant_id, environment_id, rule_id, kind, item_id, entity_id, company_id, due_at, mark, revision, began_at)
-      SELECT t, e, r.rule_id, 'record', s.item, v->>'entityId', s.company, s.due, s.marked, s.seen, at FROM seen s
+      SELECT t, e, r.rule_id, 'record', s.item, v->>'entityId', s.company, s.due, s.marked, s.seen, CASE WHEN s.anew THEN at ELSE s.began_was END FROM seen s
       ON CONFLICT (tenant_id, environment_id, rule_id, kind, item_id) DO UPDATE SET due_at = excluded.due_at, mark = excluded.mark, revision = excluded.revision,
-        began_at = CASE WHEN (SELECT s.anew FROM seen s WHERE s.item = excluded.item_id) THEN excluded.began_at ELSE l.began_at END,
-        nights = CASE WHEN (SELECT s.anew FROM seen s WHERE s.item = excluded.item_id) THEN 0 ELSE l.nights END,
-        ready_on = CASE WHEN (SELECT s.anew FROM seen s WHERE s.item = excluded.item_id) THEN NULL ELSE l.ready_on END RETURNING 1)
+        -- Only a row that begins anew carries the moment of this night.
+        began_at = CASE WHEN excluded.began_at = at THEN at ELSE l.began_at END, nights = CASE WHEN excluded.began_at = at THEN 0 ELSE l.nights END,
+        ready_on = CASE WHEN excluded.began_at = at THEN NULL ELSE l.ready_on END RETURNING 1)
     SELECT count(*) FILTER (WHERE s.is_new) INTO fresh FROM seen s;
     came := came + fresh;
     SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, v, n.stored,
       ARRAY(SELECT l.item_id FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId'))) m;
     WITH held AS (SELECT x.item, min(x.why) AS why FROM north_star_internal.erasing_rests(t, e, members, items) x GROUP BY x.item),
     waiting AS (SELECT w.item, w.why FROM north_star_internal.erasing_waits(t, e, members, items) w),
-    now AS (SELECT l.item_id, CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests
+    now AS (SELECT l.ctid AS place, CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests
       FROM platform.erasing_list l LEFT JOIN held h ON h.item = l.item_id LEFT JOIN waiting w ON w.item = l.item_id
       WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId'))
     UPDATE platform.erasing_list l SET waits = x.waits, rests = x.rests, last_day = today,
         nights = CASE WHEN x.waits IS NOT NULL THEN 0 WHEN l.last_day IS NOT DISTINCT FROM today THEN l.nights ELSE l.nights + 1 END,
         began_at = CASE WHEN x.waits IS NOT NULL THEN at ELSE l.began_at END, ready_on = CASE WHEN x.waits IS NULL THEN l.ready_on END
-      FROM now x WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.item_id) = (t, e, r.rule_id, 'record', x.item_id); END LOOP;
+      -- By its place: a row that somebody else changed meanwhile is left as that says.
+      FROM now x WHERE l.ctid = x.place; END LOOP;
     -- It would go in the night after its seventh, seven whole days after it came in,
     -- and only when something of it may go. Here that is only written beside it.
     SELECT count(*) INTO ready FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, r.rule_id) AND north_star_internal.erasing_ready(l, r, at);

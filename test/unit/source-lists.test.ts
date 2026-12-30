@@ -498,6 +498,32 @@ test('a cell opens a page of the staff sign-in, and no other address', () => {
   assert.equal(knownForAll(column), false);
 });
 
+test('a cell opens a page of the application itself, on its own address', () => {
+  const column = {
+    columnId: 'acme.test:column.act',
+    label: 'Act',
+    value: { kind: 'page' as const, label: 'Look', here: true as const },
+  };
+  const opens = (path: string) =>
+    staffPageInCell(
+      [column],
+      column.columnId,
+      { values: { [column.columnId]: path } } as never,
+      'https://staff.test',
+    );
+  const path = '/?kept=record&entity=acme.test:entity.jobs&record=a-b';
+  assert.equal(opens(path), path);
+  assert.equal(engineValueText(column, { [column.columnId]: path }), 'Look');
+  for (const wrong of [
+    '/customer-links#company=1',
+    '//elsewhere.test/?a=b',
+    '/?a=//elsewhere.test',
+    '/?a="><script>',
+    '',
+  ])
+    assert.equal(opens(wrong), null, wrong);
+});
+
 test('a colour goes by a value of the engine, on its own list and beside records', () => {
   const BILLS = listOf(BILL);
   const base = applied(listing, {

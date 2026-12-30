@@ -112,7 +112,7 @@ registerEngineSourceProvider({
       {
         columnId: DUE_TO_GO.keep,
         label: 'Do not erase',
-        value: { kind: 'page', label: 'Do not erase' },
+        value: { kind: 'page', label: 'Do not erase', here: true },
         empty: true,
       },
     ];

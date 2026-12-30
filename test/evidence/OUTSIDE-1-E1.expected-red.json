@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-E1",
+  "entries": [
+    {
+      "name": "erasing-date-set-back",
+      "claim": "A record that falls due because its date was set back stands seven nights before it would go.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "l.nights > 7 AND at >= l.began_at + interval '7 days' AND l.due_at <= at",
+      "replacement": "l.due_at <= at",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:a date set back makes the record due at once, and it stands seven nights)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a date set back makes the record due at once, and it stands seven nights",
+          "expected": "set back, it stands its first night"
+        }
+      ]
+    },
+    {
+      "name": "erasing-there-and-back",
+      "claim": "A date or stage changed and changed back between two nights begins the seven days anew.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "OR coalesce(bool_or(d.changes @> jsonb_build_array(jsonb_build_object('fieldId', v->'stateField'))",
+      "replacement": "OR coalesce(false AND bool_or(d.changes @> jsonb_build_array(jsonb_build_object('fieldId', v->'stateField'))",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:a date set back makes the record due at once, and it stands seven nights)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a date set back makes the record due at once, and it stands seven nights",
+          "expected": "there and back between two nights"
+        }
+      ]
+    },
+    {
+      "name": "erasing-seven-runs-in-one-day",
+      "claim": "Several runs of one day count as one night.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id, x.night_on) = (t, e, today) AND x.outcome <> 'unanswered') THEN RETURN 'already'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:seven runs in one day are one night)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "seven runs in one day are one night",
+          "expected": "a second run of one day"
+        }
+      ]
+    },
+    {
+      "name": "erasing-clock-ahead",
+      "claim": "A night whose clock jumped a year ahead does nothing and waits for an owner.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "  IF at < since OR at > since + interval '2 days' THEN",
+      "replacement": "  IF at < since THEN",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:the second brake: a clock a year ahead, or one that went back, does nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "the second brake: a clock a year ahead, or one that went back, does nothing",
+          "expected": "a clock a year ahead"
+        }
+      ]
+    },
+    {
+      "name": "erasing-many",
+      "claim": "A rule stops when more would go in one night than was said at the yes and a fifth.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "    IF ready > greatest(20, ceil(r.at_yes * 1.2)) THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:the first brake: more than was said at the yes and a fifth, never under 20)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "the first brake: more than was said at the yes and a fifth, never under 20",
+          "expected": "more in one night than the yes said"
+        }
+      ]
+    },
+    {
+      "name": "erasing-hold-ignored",
+      "claim": "A record with “Do not erase” is not counted a night nearer to its day.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests",
+      "replacement": "w.why AS waits, h.why AS rests",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:“Do not erase” counts at once, and seven days anew after)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "“Do not erase” counts at once, and seven days anew after",
+          "expected": "held in the night"
+        }
+      ]
+    },
+    {
+      "name": "erasing-right-to-hold",
+      "claim": "Nobody presses “Do not erase” without the right a company ticked, or an owner’s seat.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "    IF NOT north_star_internal.erasing_may_hold(t, e, p, at_place.company) THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF; END IF;",
+      "replacement": "    END IF;",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:“Do not erase” counts at once, and seven days anew after)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "“Do not erase” counts at once, and seven days anew after",
+          "expected": "without the right to hold"
+        }
+      ]
+    },
+    {
+      "name": "erasing-another-company",
+      "claim": "A rule lists only records of the companies it names.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "CASE WHEN of_companies <> '{}' THEN format('AND x.%I = ANY ($8)', at_place->>'company') END,\n    CASE WHEN jsonb_typeof(rule->'stages')",
+      "replacement": "NULL,\n    CASE WHEN jsonb_typeof(rule->'stages')",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:another company’s records are in no list of this rule)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "another company’s records are in no list of this rule",
+          "expected": "a record of another company in the list"
+        }
+      ]
+    },
+    {
+      "name": "erasing-told-to-another-company",
+      "claim": "The list tells a person only rows of companies and types they may read.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "x ON north_star_internal.erasing_reads(w.t, w.e, w.p, w.n, x.entity_id, x.company_id))",
+      "replacement": "x ON true)",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:another company’s records are in no list of this rule)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "another company’s records are in no list of this rule",
+          "expected": "told to another company"
+        }
+      ]
+    },
+    {
+      "name": "erasing-lines-rest",
+      "claim": "What rests on a line rests on its record.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "  FOR l IN SELECT jsonb_array_elements(coalesce(rule->'lines', '[]')) LOOP",
+      "replacement": "  FOR l IN SELECT jsonb_array_elements('[]') LOOP",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:what rests on a record, and what makes it wait, by the lines too)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "what rests on a record, and what makes it wait, by the lines too",
+          "expected": "what rests on each record"
+        }
+      ]
+    },
+    {
+      "name": "erasing-unticked-file",
+      "claim": "A file without the tick stays held once a bill was issued.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "ticked IS NOT TRUE THEN coalesce(",
+      "replacement": "false THEN coalesce(",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:a billed record: the ticked file is not held, the other one is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a billed record: the ticked file is not held, the other one is",
+          "expected": "the file without a tick is held by nothing"
+        }
+      ]
+    },
+    {
+      "name": "erasing-column-of-a-type",
+      "claim": "A filled column of a record type that no live design ever had stops the night.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "    IF found_one THEN RETURN NEXT",
+      "replacement": "    IF false THEN RETURN NEXT",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"],
+        "namePattern": "^(?:a table, or a column, that nobody answered for stops the night)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a table, or a column, that nobody answered for stops the night",
+          "expected": "a filled column no design ever had"
+        }
+      ]
+    },
+    {
+      "name": "erasing-table-unanswered",
+      "claim": "A table without an answer is named and stops the night.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "  SELECT p.s || '.' || p.t FROM places p WHERE NOT EXISTS (",
+      "replacement": "  SELECT p.s || '.' || p.t FROM places p WHERE false AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/erasing-columns.test.ts"],
+        "namePattern": "^(?:every table and column has an answer; what has none is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-columns.test.ts",
+          "name": "every table and column has an answer; what has none is named",
+          "expected": "a table, two columns of it and a new column"
+        }
+      ]
+    },
+    {
+      "name": "erasing-column-unanswered",
+      "claim": "A column without an answer is named and stops the night.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "FROM parts p WHERE NOT north_star_internal.erasing_wordless(p.kind)",
+      "replacement": "FROM parts p WHERE false AND NOT north_star_internal.erasing_wordless(p.kind)",
+      "test": {
+        "files": ["test/postgres/erasing-columns.test.ts"],
+        "namePattern": "^(?:every table and column has an answer; what has none is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-columns.test.ts",
+          "name": "every table and column has an answer; what has none is named",
+          "expected": "a table, two columns of it and a new column"
+        }
+      ]
+    },
+    {
+      "name": "erasing-no-login-more",
+      "claim": "No login runs a function of the rules that is not named for it.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "      AND p.proname LIKE 'erasing\\_%' LOOP",
+      "replacement": "      AND p.proname LIKE 'nothing\\_%' LOOP",
+      "test": {
+        "files": ["test/postgres/erasing-columns.test.ts"],
+        "namePattern": "^(?:every table and column has an answer; what has none is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-columns.test.ts",
+          "name": "every table and column has an answer; what has none is named",
+          "expected": "what a login reaches"
+        }
+      ]
+    },
+    {
+      "name": "erasing-one-of-two",
+      "claim": "A rule one of two approvers signed stays a draft.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "$$ SELECT count(*)::integer FROM north_star_internal.erasing_approvers(t, e, p) $$",
+      "replacement": "$$ SELECT 0 $$",
+      "test": {
+        "files": ["test/postgres/erasing-rule.test.ts"],
+        "namePattern": "^(?:signed by one of two it stays a draft)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-rule.test.ts",
+          "name": "signed by one of two it stays a draft",
+          "expected": "one yes of two"
+        }
+      ]
+    },
+    {
+      "name": "erasing-stopped-starts-again",
+      "claim": "A stopped rule never holds again without a new yes.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "('half','stopped'),\n      ('live','live')",
+      "replacement": "('half','stopped'), ('stopped','live'),\n      ('live','live')",
+      "test": {
+        "files": ["test/postgres/erasing-rule.test.ts"],
+        "namePattern": "^(?:a stopped rule is started again only with the yes of both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-rule.test.ts",
+          "name": "a stopped rule is started again only with the yes of both",
+          "expected": "a stopped rule lives again without a yes"
+        }
+      ]
+    },
+    {
+      "name": "erasing-changed-since",
+      "claim": "What is signed is the rule as it stands in the design now.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "OR n.note #> ARRAY['rules', r.design_rule] IS DISTINCT FROM rule OR rule",
+      "replacement": "OR rule",
+      "test": {
+        "files": ["test/postgres/erasing-rule.test.ts"],
+        "namePattern": "^(?:a rule changed since it was written down cannot be signed; taken off, it stops)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-rule.test.ts",
+          "name": "a rule changed since it was written down cannot be signed; taken off, it stops",
+          "expected": "a rule that changed since it was read"
+        }
+      ]
+    },
+    {
+      "name": "erasing-wider-waits",
+      "claim": "A design that gives fewer days than were signed waits for a new yes.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "greatest((signed->>'days')::integer, (today->>'days')::integer)",
+      "replacement": "(today->>'days')::integer",
+      "test": {
+        "files": ["test/postgres/erasing-rule.test.ts"],
+        "namePattern": "^(?:a later design: less holds at once, more waits, another field stops the rule)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-rule.test.ts",
+          "name": "a later design: less holds at once, more waits, another field stops the rule",
+          "expected": "fewer days than were signed"
+        }
+      ]
+    },
+    {
+      "name": "erasing-closed",
+      "claim": "Without the installer’s word no rule is written down.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "  IF NOT north_star_internal.erasing_word(t, e) THEN RAISE EXCEPTION 'erasing.notOpenedHere'; END IF;\n  SELECT * INTO s",
+      "replacement": "  SELECT * INTO s",
+      "test": {
+        "files": ["test/postgres/erasing-rule.test.ts"],
+        "namePattern": "^(?:closed: without the installer’s word, and without his two settings, no rule is written down)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-rule.test.ts",
+          "name": "closed: without the installer’s word, and without his two settings, no rule is written down",
+          "expected": "without the installer’s word"
+        }
+      ]
+    },
+    {
+      "name": "erasing-hold-after-the-backup",
+      "claim": "A hold pressed after the backup is there after the restore.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "    IF l->>'what' = 'hold' THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/erasing-copy.test.ts"],
+        "namePattern": "^(?:after a backup is put back: holds and stops later than it are there, and every rule stands still)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-copy.test.ts",
+          "name": "after a backup is put back: holds and stops later than it are there, and every rule stands still",
+          "expected": "the hold after the backup is gone"
+        }
+      ]
+    },
+    {
+      "name": "erasing-stopped-after-the-backup",
+      "claim": "A rule that was stopped after the backup stays stopped after the restore.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "DECLARE r uuid; many integer := 0; at timestamptz := clock_timestamp(); BEGIN\n  -- Nothing is written",
+      "replacement": "DECLARE r uuid; many integer := 0; at timestamptz := clock_timestamp(); BEGIN RETURN 0;\n  -- Nothing is written",
+      "test": {
+        "files": ["test/postgres/erasing-copy.test.ts"],
+        "namePattern": "^(?:after a backup is put back: holds and stops later than it are there, and every rule stands still)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-copy.test.ts",
+          "name": "after a backup is put back: holds and stops later than it are there, and every rule stands still",
+          "expected": "a rule that was stopped after the backup"
+        }
+      ]
+    },
+    {
+      "name": "erasing-restore-number",
+      "claim": "A new restore number stops every rule.",
+      "file": "db/migrations/0413_erasing_rules.sql",
+      "original": "AND x.restore_generation IS DISTINCT FROM generation ORDER BY",
+      "replacement": "AND false ORDER BY",
+      "test": {
+        "files": ["test/postgres/erasing-copy.test.ts"],
+        "namePattern": "^(?:a new restore number alone stops every rule, live or half signed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-copy.test.ts",
+          "name": "a new restore number alone stops every rule, live or half signed",
+          "expected": "erasing"
+        }
+      ]
+    }
+  ]
+}
