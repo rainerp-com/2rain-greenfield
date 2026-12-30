@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
+  EngineAnswer,
   EngineOnly,
   EngineSourceDeclaration,
   ProvidedFigure,
@@ -237,6 +238,23 @@ export interface EngineTold {
   /** Since when, ISO. */
   readonly since: string;
 }
+/** OUTSIDE-1-B1: what a question is asked about, by the names of its asks. A
+ * minute is its instant, in the company's zone; a record is one this person may
+ * open in this company, and no two lines differ in how many alone. How many of
+ * several lines together is written with the places of the finest of them:
+ * two halves are 1.0, so that nobody takes them for one whole. */
+export interface EngineAsked {
+  readonly once: Readonly<Record<string, string>>;
+  readonly lines: readonly Readonly<Record<string, string>>[];
+}
+export type EngineAnswered =
+  /** Yes or no for each line, in their order; null: it cannot be said. Why not
+   * is told to nobody, so an engine keeps it to itself. */
+  | { readonly lines: readonly (EngineAnswer | null)[] }
+  /** What was typed cannot be asked: at which box of those said once, and no
+   * more. The sentence is that ask's own, `refused` in the catalogue. */
+  | { readonly problem: { readonly ask: string } };
+
 export interface EngineSourceReader {
   readonly provider: string;
   /** The sources `record` answers for. */
@@ -301,6 +319,13 @@ export interface EngineSourceReader {
     at: EngineShownAt,
     sourceId: string,
   ): Promise<readonly EngineTold[] | null>;
+  /** OUTSIDE-1-B1: the answer to one of its questions. It reads as this person
+   * and writes nothing; only `engine-questions.ts` asks it. */
+  answer?(
+    at: EngineShownAt,
+    questionId: string,
+    asked: EngineAsked,
+  ): Promise<EngineAnswered>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -321,6 +346,7 @@ const HALVES = [
   'tells',
   'shown',
   'record',
+  'answer',
 ] as const;
 
 /** One registration for each provider and half; the halves may be registered

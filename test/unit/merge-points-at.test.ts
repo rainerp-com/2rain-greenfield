@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'what an app did to a record, once: it keeps the name it had, and Undo leaves a record that somebody worked on since, as a merge does':
+    words('connection_acts'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -169,7 +171,7 @@ const GAPS: Answers = {
     words(`
     workflow_condition_gaps workflow_condition_states
     workflow_date_registrations workflow_instances`),
-  'what a workflow asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
+  'what a workflow or an app asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
     words(`
     workflow_proposals workflow_record_waits`),
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
@@ -237,7 +239,9 @@ const NO_RECORD = [
     booking_receipts boundary_lock_events business_calendar_versions
     business_calendars capability_engine_grants card_delivery_attempts
     card_inbox card_merchants card_reviews card_settlements
-    communication_participant_channels connection_inbox
+    communication_participant_channels connection_act_days connection_calls
+    connection_inbox connection_keys connection_program_rights
+    connection_programs connection_refusals
     connection_inbox_conflicts connection_mapping_confirmations
     connection_mappings connection_runs connection_secret_slots
     connections connections_history cost_ways consent_text_revisions

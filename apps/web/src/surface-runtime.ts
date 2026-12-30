@@ -334,6 +334,12 @@ import {
   whyBarsStandApart,
   type OwnPart,
 } from './own-page.js';
+import {
+  questionTyped,
+  tryItPart,
+  typedState,
+  type EngineQuestionsGateway,
+} from './try-it.js';
 import { OWN_PAGE_SCRIPT } from './own-page-client.js';
 import {
   menuCountKey,
@@ -1977,6 +1983,8 @@ export interface SurfaceRuntimeGateways {
   readonly stepButtons?: StepButtonGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord?: FiguresOfRecord;
+  /** OUTSIDE-1-B1: a question on a page of the company's own. */
+  readonly engineQuestions?: EngineQuestionsGateway;
   /** The rows of an engine's list that are about one record. */
   readonly rowsOfRecord?: SourceRowsOfRecord;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -23127,7 +23135,8 @@ async function renderSideParts(
   const parts: FirstPageShown[] = [];
   const line = (words: string) => `<p role="status">${words}</p>`;
   for (const part of page.parts) {
-    if (part.kind === 'known') continue;
+    // A panel asks no question (`applyOwnPage` refuses one).
+    if (part.kind === 'known' || part.kind === 'try') continue;
     const key = sidePartKey(part);
     if (part.kind === 'words') {
       shown.push({
@@ -23495,6 +23504,14 @@ async function renderOwnPage(
   for (const { part, state } of lists)
     if (state.size)
       address.set(PLACE_STATE + pagePartKey(part), state.toString());
+  // OUTSIDE-1-B1: what was typed into a question; the page is read with it again.
+  for (const part of page.parts)
+    if (part.kind === 'try')
+      for (const [name, value] of typedState(
+        placeOnPage(pagePartKey(part)),
+        url.searchParams,
+      ))
+        address.append(name, value);
   if (beside) address.set(SHOWN_RECORD, beside.slice('/?'.length));
   const mark = (key: string) =>
     `data-own-place="${placeOnPage(key)}" data-first-page-part="${escapeHtml(key)}"`;
@@ -23552,6 +23569,32 @@ async function renderOwnPage(
       continue;
     }
     try {
+      if (part.kind === 'try') {
+        // Without a company there is nobody whose things it could be about.
+        if (!company) {
+          noCompany = true;
+          continue;
+        }
+        const place = placeOnPage(key);
+        const asked = await gateways.engineQuestions?.(
+          view,
+          part,
+          company,
+          questionTyped(place, url.searchParams),
+        );
+        if (asked)
+          shown.push({
+            key,
+            group: 'panel',
+            html: tryItPart(part, asked, {
+              place,
+              key,
+              address,
+              find: questionTyped(place, url.searchParams).find,
+            }),
+          });
+        continue;
+      }
       const one =
         part.kind === 'list'
           ? await listPiece(
@@ -23583,7 +23626,12 @@ async function renderOwnPage(
     } catch (error) {
       // Its kind alone: a message could hold something of a record.
       console.error('OWN_PAGE_PART_UNREAD', {
-        surfaceId: 'surface' in part ? part.surface : part.source,
+        surfaceId:
+          part.kind === 'try'
+            ? part.question
+            : 'surface' in part
+              ? part.surface
+              : part.source,
         error: error instanceof Error ? error.name : 'unknown',
       });
       // It never takes the page with it. Which one it is is not said to

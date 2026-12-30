@@ -21,6 +21,7 @@
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
  */
+import type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
 import {
   DOCUMENT_SEND_REASON_MAXIMUM,
   DOCUMENT_SEND_TO_MAXIMUM,
@@ -344,6 +345,8 @@ export interface StepRow {
   readonly asks: readonly StepAsk[];
 }
 
+export type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
+
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
  * list, or one row of a source an engine declares (`engine-sources.ts`), by the
@@ -352,64 +355,6 @@ export interface StepRow {
  */
 export type StepOn =
   'record' | 'line' | 'list' | 'page' | { readonly row: string };
-
-export type StepAskType =
-  /** One of what the engine offers. */
-  | 'choice'
-  /** A record, looked for by its name. */
-  | 'record'
-  /** A company this person works in. */
-  | 'company'
-  /** An exact decimal above nothing. */
-  | 'quantity'
-  | 'amount'
-  /** `YYYY-MM-DD`. */
-  | 'day'
-  /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
-  | 'minute'
-  | 'yesNo'
-  | 'text'
-  /** MAIL-1: a password or a key. It is sealed when it arrives (`StepEngine.seal`):
-   * what a page carries after that is only the sealed text, no page draws it, and a
-   * company can fill none in on a button. */
-  | 'secret'
-  /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
-   * thread and its rows are held for a while; the answer is the ID they are held
-   * under and the file's name, never the file. */
-  | 'file'
-  /** Ticks on some of what the engine offers: their IDs, by commas. None is an
-   * answer too. */
-  | 'several';
-export interface StepAsk {
-  readonly id: string;
-  /** Our words; a company may put its own on the button. */
-  readonly label: string;
-  readonly type: StepAskType;
-  readonly required: boolean;
-  /** `now`: it starts with what the thing has. */
-  readonly starts: 'now' | 'empty';
-  readonly maximumLength?: number;
-  /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
-  readonly takes?: 'code';
-  /** SCAN-1: a scanned record may answer it, where a company says so. */
-  readonly scanned?: true;
-  /** What it offers depends on the answer to this one, asked before it: beside
-   * that one stands a button that brings what is offered up to date. */
-  readonly after?: string;
-  /** BUTTON-FORMS-1: what is typed here never stands in an address. */
-  readonly private?: true;
-}
-/** A group of asks that repeats: the lines of a transfer. */
-export interface StepAskLines {
-  readonly id: string;
-  readonly label: string;
-  readonly type: 'lines';
-  /** More is a refusal in words, never a cut. */
-  readonly most: number;
-  /** It may be left empty; without this one line at least is filled in. */
-  readonly optional?: true;
-  readonly asks: readonly StepAsk[];
-}
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,

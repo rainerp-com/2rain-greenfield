@@ -1,0 +1,7 @@
+{
+  "packet": "OUTSIDE-1-B1",
+  "rationale": {
+    "unobserved": "The heading of a question on a company's own page (“Try it”, a part of ownPages). No first-party package declares such a page, so the coverage packages do not observe it. ownPageProblem is the one check, called by Customize apply and the compiler; test/unit/try-it.test.ts takes the part with and without a heading through apply, normalization, compilation, the refusals and the words, and test/postgres/try-it.test.ts, try-it-count.test.ts and try-it-clicks.test.ts what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": ["authoredLanguage:$.ownPages[].parts[].title.$presence"]
+}

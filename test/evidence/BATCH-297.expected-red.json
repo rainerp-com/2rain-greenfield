@@ -86,6 +86,23 @@
           "expected": "agent with connection_id of app"
         }
       ]
+    },
+    {
+      "name": "b297-a-password-in-a-question",
+      "claim": "What a page asks stands in its address: a new kind of ask, such as a password or a file, is refused until somebody rules on it; the mutant lets all but the older ones through.",
+      "file": "packages/canonical-model/src/engine-sources.ts",
+      "original": "    if (hidden || !ON_A_PAGE.has(type))",
+      "replacement": "    if (hidden || type === 'choice' || type === 'company')",
+      "test": {
+        "files": ["test/unit/try-it.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/try-it.test.ts",
+          "name": "a question asks for no password, no file and no ticks on a list",
+          "expected": "what a page cannot ask"
+        }
+      ]
     }
   ]
 }

@@ -96,6 +96,9 @@ import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
+import './booking-free-read.js';
+import './outside-doors-read.js';
+import { engineQuestionsGateway } from './engine-questions.js';
 import './find-read.js';
 import './notice-read.js';
 import './files-source-read.js';
@@ -1167,6 +1170,13 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // OUTSIDE-1-B1: “Try it”, on a page of the company's own.
+  const engineQuestions = engineQuestionsGateway({
+    pool: runtimePool,
+    queryGateway,
+    mayDo,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+  });
   // FIRST-PAGE-1: which roles a person holds.
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
@@ -1538,6 +1548,7 @@ export function composeServingGateways(
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
     figuresOfRecord: figuresRead,
+    engineQuestions,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
     queryGateway,

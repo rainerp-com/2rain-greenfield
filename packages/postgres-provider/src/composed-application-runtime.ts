@@ -1,5 +1,6 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { ListFilesGateway } from './list-files.js';
+import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
@@ -421,6 +422,8 @@ export interface ComposedApplicationRuntime {
   readonly matchItself: MatchItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
+  /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
+  readonly engineQuestions: EngineQuestionsGateway;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
@@ -786,6 +789,7 @@ export async function createComposedApplicationRuntime(
       stepButtons,
       matchItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
@@ -912,6 +916,7 @@ export async function createComposedApplicationRuntime(
       stepButtons,
       matchItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
       taskInputReview: composedTaskInputReview(

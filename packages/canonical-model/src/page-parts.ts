@@ -18,6 +18,10 @@ export const MAX_PAGE_WORDS = 4_000;
 export const RECORD_LAYOUTS = ['cards', 'table'] as const;
 export type RecordLayout = (typeof RECORD_LAYOUTS)[number];
 
+/** One answer of a question, and the highest number a company may let be asked. */
+export const MAX_ANSWER_WORDS = 120;
+export const MOST_TO_ASK = 999;
+
 const OUTSIDE = ['everyone', 'customer'] as const;
 export const PAGE_PART_READERS = Object.freeze({
   words: PAGE_READERS,
@@ -27,6 +31,8 @@ export const PAGE_PART_READERS = Object.freeze({
   report: ['staff'],
   create: ['staff'],
   known: ['staff'],
+  /** OUTSIDE-1-B1: for people outside only through a door of its own. */
+  try: ['staff'],
   /** Stored only: see its schema. */
   late: ['staff'],
   records: OUTSIDE,
@@ -69,6 +75,23 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
     source: id,
     show: z.enum(SOURCE_FORMS),
   }),
+  /**
+   * OUTSIDE-1-B1, “Try it”: a question of the catalogue (`engineQuestions`)
+   * about what nobody saved, answered in three sentences of the company. `most`
+   * is the highest number that may be asked of one thing: above it nobody is
+   * told more than `unsure`.
+   */
+  try: z.strictObject({
+    kind: z.literal('try'),
+    question: id,
+    title: z.string().trim().min(1).max(80).optional(),
+    says: z.strictObject({
+      yes: z.string().trim().min(1).max(MAX_ANSWER_WORDS),
+      no: z.string().trim().min(1).max(MAX_ANSWER_WORDS),
+      unsure: z.string().trim().min(1).max(MAX_ANSWER_WORDS),
+    }),
+    most: z.int().min(1).max(MOST_TO_ASK),
+  }),
   /** The older spelling of a card of the list “Late”, kept on first pages as
    * companies stored it. It is offered to nobody and stands on no other page. */
   late: z.strictObject({ kind: z.literal('late') }),
@@ -82,8 +105,16 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
 
 /** What may stand on a page of our own people. */
 export const staffPartSchema = (id: z.ZodType<string>) => {
-  const { words, page, card, list, report, create, known } =
-    pagePartSchemas(id);
+  const {
+    words,
+    page,
+    card,
+    list,
+    report,
+    create,
+    known,
+    try: asks,
+  } = pagePartSchemas(id);
   return z.discriminatedUnion('kind', [
     words,
     page,
@@ -92,6 +123,7 @@ export const staffPartSchema = (id: z.ZodType<string>) => {
     report,
     create,
     known,
+    asks,
   ]);
 };
 /** What may stand on a page for people outside the company. */
@@ -100,15 +132,19 @@ export const outsidePartSchema = (id: z.ZodType<string>) => {
   return z.discriminatedUnion('kind', [words, records, page]);
 };
 export type StaffPagePart = z.infer<ReturnType<typeof staffPartSchema>>;
+/** The part “Try it”. */
+export type TryPart = Extract<StaffPagePart, { kind: 'try' }>;
 export type OutsidePagePart = z.infer<ReturnType<typeof outsidePartSchema>>;
 export type PagePart =
   StaffPagePart | OutsidePagePart | { readonly kind: 'late' };
-/** A part that is chosen from a list; words are written. */
-export type ListedPagePart = Exclude<PagePart, { kind: 'words' }>;
+/** A part that is chosen from a list; words are written, and so is what a
+ * question is answered with. */
+export type ListedPagePart = Exclude<PagePart, { kind: 'words' | 'try' }>;
 
 /** One spelling of a part: what a form and the assistant choose it by, and
  * what the outside door signs. It never changes. */
-export function pagePartKey(one: ListedPagePart): string {
+export function pagePartKey(one: ListedPagePart | TryPart): string {
+  if (one.kind === 'try') return `try ${one.question}`;
   if (one.kind === 'late') return one.kind;
   if (one.kind === 'page') return `page ${one.pageId}`;
   if (one.kind === 'known') return `known ${one.source} as ${one.show}`;

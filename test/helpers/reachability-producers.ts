@@ -301,6 +301,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-there.test.ts',
     'test/unit/find-parts.test.ts',
     'test/unit/pay-file-customize.test.ts',
+    'test/unit/try-it.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
