@@ -52,6 +52,9 @@ export const RUN_ENDS: Readonly<Record<string, RunEnd>> = Object.freeze({
   'company-query-gave-no-rows': again(
     'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.',
   ),
+  'no-reader-of-papers': again(
+    'Papers are not read here yet: nobody has set up a reader of files.',
+  ),
   'approval-no-longer-stands': again(
     'The yes it had for this step no longer stands.',
   ),

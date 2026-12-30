@@ -108,6 +108,113 @@
           "expected": "My own name"
         }
       ]
+    },
+    {
+      "name": "paper-for-somebody-else",
+      "claim": "A paper that is made out to another company makes no draft here.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "else if (!names.some((name) => bare(name) && bare(to).includes(bare(name))))",
+      "replacement": "else if (!names.length)",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a paper for somebody else is no draft here, and one from a strange address is marked",
+          "expected": "addressed to|must be of type string|input"
+        }
+      ]
+    },
+    {
+      "name": "paper-asked-once",
+      "claim": "The same bytes are asked once in a company.",
+      "file": "db/migrations/0413_file_readings.sql",
+      "original": "= (t, e, own.company_id, typ, hash, own.question)",
+      "replacement": "= (t, e, own.company_id, typ, hash, own.question || 'x')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the same bytes are read once, however often they come",
+          "expected": "the reader was asked again for the same bytes"
+        }
+      ]
+    },
+    {
+      "name": "paper-another-account",
+      "claim": "Another account number than ours is always a doubt.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (!ours || !bare(ours) || bare(ours) !== bare(asked))",
+      "replacement": "if (ours === '')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "twenty emails give seventeen drafts; the double, the advert and the false demand none, each with its reason",
+          "expected": "another bank account"
+        }
+      ]
+    },
+    {
+      "name": "paper-twice",
+      "claim": "A paper whose number and sender are there already makes no second draft.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (said === 'yes')",
+      "replacement": "if (said === 'never')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "twenty emails give seventeen drafts; the double, the advert and the false demand none, each with its reason",
+          "expected": "18|17"
+        },
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the paper itself stands on its draft",
+          "expected": "one for each draft"
+        }
+      ]
+    },
+    {
+      "name": "paper-asks-what-was-ticked",
+      "claim": "A field that whoever approved did not tick is not asked of a paper.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "one.compared || ticked.has(one.fieldId)",
+      "replacement": "one.compared || one.fieldId !== ''",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the reader is told that a paper is data, and no ID or record of ours",
+          "expected": "Remark"
+        }
+      ]
+    },
+    {
+      "name": "paper-share-of-the-limit",
+      "claim": "Papers cannot use up more than their share of the monthly limit.",
+      "file": "db/migrations/0413_file_readings.sql",
+      "original": " OR papers + most > allowed * (c#>>'{fill,sharePercent}')::integer / 100",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "over the limit a paper waits and says so; nobody is asked, nothing is lost",
+          "expected": "limitReached"
+        }
+      ]
     }
   ]
 }

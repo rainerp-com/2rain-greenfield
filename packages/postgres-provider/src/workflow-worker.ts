@@ -15,6 +15,7 @@ import {
 import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import { startByMail } from './workflow-mail.js';
+import { WorkflowPapers, type PaperReaderServices } from './workflow-papers.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
 /** One scheduler pass. Separate pools keep enumeration off the request role. */
@@ -23,6 +24,7 @@ export class PostgresWorkflowWorker {
   readonly #execution: PostgresWorkflowExecution;
   readonly #gateway: PostgresWorkflowGateway;
   readonly #clocks: ScheduledWorker;
+  readonly #papers: WorkflowPapers | undefined;
 
   constructor(
     private readonly workerPool: Pool,
@@ -30,13 +32,17 @@ export class PostgresWorkflowWorker {
     writeInvariants: readonly ModuleWriteInvariantProvider[],
     businessClock?: WorkflowBusinessClock,
     companyCodeHere = false,
+    /** BILL-IN-1: the reader of papers; without it none is read. */
+    reader?: PaperReaderServices,
   ) {
+    this.#papers = reader && new WorkflowPapers(runtimePool, reader);
     this.#consumer = new PostgresWorkflowConsumer(workerPool);
     this.#gateway = new PostgresWorkflowGateway(
       runtimePool,
       writeInvariants,
       undefined,
       companyCodeHere,
+      this.#papers,
     );
     this.#clocks = registerWorkflowClocks((run, each, start) =>
       this.#gateway.found(run, each, start),
@@ -48,6 +54,11 @@ export class PostgresWorkflowWorker {
       undefined,
       businessClock,
     );
+  }
+
+  /** What is read beside the passes has ended: its answers are kept. */
+  async settled(): Promise<void> {
+    await this.#papers?.settled();
   }
 
   async poll(): Promise<void> {
@@ -93,6 +104,8 @@ export interface WorkflowSchedulerConfig {
   readonly runtimeDatabaseUrl: string;
   /** The composition's word that a company's own programs may run beside it. */
   readonly companyCodeHere?: boolean;
+  /** BILL-IN-1: named by no deployment yet; a paper is read only with it. */
+  readonly papers?: PaperReaderServices;
 }
 
 export function workflowSchedulerConfig(
@@ -154,6 +167,7 @@ export function startWorkflowScheduler(
     writeInvariants,
     config.businessClock,
     config.companyCodeHere,
+    config.papers,
   );
   const stop = superviseWorkerPolls(
     [...registrations.map((register) => register(workerPool)), worker],
@@ -163,6 +177,7 @@ export function startWorkflowScheduler(
     worker,
     async close() {
       await stop();
+      await worker.settled();
       await Promise.all([workerPool.end(), runtimePool.end()]);
     },
   };

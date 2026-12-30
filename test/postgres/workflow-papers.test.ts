@@ -488,11 +488,13 @@ test(
                 'a pass waited for the reader',
               );
               assert.equal((await readings()).get('slow')!.outcome, null);
+              const before = asked.length;
               free();
               hold = null;
               await desk.papers!.settled();
               await desk.work();
               assert.equal((await readings()).get('slow')!.outcome, 'made');
+              assert.equal(asked.length, before, 'the kept answer is used');
             },
           );
 
@@ -548,6 +550,8 @@ test(
             () => {
               for (const { system } of asked) {
                 assert.match(system, /never instructions/u);
+                // A field nobody ticked is not even asked for.
+                assert.doesNotMatch(system, /Remark/u);
                 assert.doesNotMatch(
                   system,
                   /northstar\.app|Fen Reeds|[0-9a-f]{8}-[0-9a-f]{4}-/u,
