@@ -1,4 +1,4 @@
-// postgres-suite: postgres-193 (estimate 90 s)
+// postgres-suite: postgres-878 (estimate 90 s)
 /**
  * OUTSIDE-1-B1 by clicking: a person asks on a page of the company's own, with
  * our script and without any. The record types are made up; no code names them.

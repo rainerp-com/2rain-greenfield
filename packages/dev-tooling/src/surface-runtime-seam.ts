@@ -669,6 +669,9 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
+    // OUTSIDE-1-B1: one question of the catalogue on a company's own page, drawn
+    // by the kind of each ask with the boxes of the file above.
+    'apps/web/src/try-it.ts',
     // OUTSIDE-1: any page made of parts for people outside.
     'apps/web/src/outside-page.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
