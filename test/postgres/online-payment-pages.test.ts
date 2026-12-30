@@ -45,6 +45,7 @@ import {
   SOUTH_MONEY,
   StandInService,
 } from '../helpers/payment-stand-ins.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { MOORING } from '../helpers/write-off-designs.js';
 
@@ -439,6 +440,32 @@ test(
             assert.equal(
               String(mine!.values[PAY.paidOut]).slice(0, 10),
               new Date().toISOString().slice(0, 10),
+            );
+          },
+        );
+
+        await t.test(
+          'read without one list, each in turn, nothing is told that is not so',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run({ headers: cookie }, (view) =>
+                  work(view as never),
+                ),
+              company: COMPANY,
+            });
+            assert.deepEqual(
+              asked
+                .filter((one) => one.startsWith('northstar.payonline'))
+                .sort(),
+              [
+                payCameFigure(PAPER),
+                payLinkFigure(PAPER),
+                'northstar.payonline:source.payments',
+                'northstar.payonline:source.payouts',
+              ],
             );
           },
         );
