@@ -20,6 +20,7 @@ import {
   BANK_LINES_SOURCE,
   BANK_PAPERS,
   BANK_PAPERS_SOURCE,
+  BANK_STATEMENTS,
   BANK_STATEMENTS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -96,19 +97,28 @@ export const cardDesign = () => {
     BANK_STATEMENTS_SOURCE,
     BANK_LINES_SOURCE,
   ].map((source) => readyList(source)(booksAuthored(types) as never));
-  const option = allPopupOptions(
-    booksAuthored([...types, ...lists]) as never,
-  ).find((one) => one.surface === LINES && one.engine?.kind === 'matchLine');
-  assert.ok(option);
-  const match = popupCommand([option], {
-    option: popupOptionId(option),
-    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
-    label: 'Match',
-    yes: 'Yes',
-  });
-  return { types, buttons, lists, match };
+  const options = allPopupOptions(booksAuthored([...types, ...lists]) as never);
+  /** A button on the rows of a list. */
+  const onRow = (surface: string, kind: string) => {
+    const option = options.find(
+      (one) => one.surface === surface && one.engine?.kind === kind,
+    );
+    assert.ok(option, `${kind} is not offered on ${surface}`);
+    return popupCommand([option], {
+      option: popupOptionId(option),
+      inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+      label: 'Press',
+      yes: 'Yes',
+    });
+  };
+  const rows = {
+    match: onRow(LINES, 'matchLine'),
+    back: onRow(STATEMENTS, 'takeStatementBack'),
+  };
+  return { types, buttons, lists, rows };
 };
 export const LINES = `${NS}:surface.custom_bank_lines_list`;
+const STATEMENTS = `${NS}:surface.custom_statements_and_balances_list`;
 export const PAPERS = `${NS}:surface.custom_lines_and_their_papers_list`;
 
 export async function withCards(
@@ -116,16 +126,16 @@ export async function withCards(
   run: (w: Awaited<ReturnType<typeof cards>>) => Promise<void>,
   more: Parameters<typeof withMonthlyBooks>[3] = {},
 ) {
-  const { buttons, lists, match } = cardDesign();
+  const { buttons, lists, rows } = cardDesign();
   await withMonthlyBooks(
     slug,
     [
       ...types,
       ...Object.values(buttons).map(({ button }) => button),
       ...lists,
-      match as unknown as Json,
+      ...(Object.values(rows) as unknown as Json[]),
     ],
-    async (w) => run(await cards(w, buttons, match.actionId)),
+    async (w) => run(await cards(w, buttons, rows)),
     { documentDemoScanner: true, ...more },
   );
 }
@@ -133,7 +143,7 @@ export async function withCards(
 async function cards(
   w: MonthlyBooksWorld,
   buttons: ReturnType<typeof cardDesign>['buttons'],
-  matching: string,
+  rows: ReturnType<typeof cardDesign>['rows'],
 ) {
   const g = booksGaps(w);
   const f = await ledgerFileWorld(w);
@@ -349,8 +359,10 @@ async function cards(
           .join(' | '),
       )
       .sort();
-  /** Matches a line with the entries of these amounts, on its own page. */
-  const match = async (line: string, amounts: readonly string[]) => {
+  const http = engineHttp(w.app.baseUrl, {
+    cookie: 'northstar-demo-actor=manager',
+  });
+  const pathOf = async (surface: string) => {
     const scope = await w.app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
       (view) =>
@@ -358,16 +370,19 @@ async function cards(
           readCompiledSurfaceDataBinding(
             view as never,
             readCompiledSurfaceManifest(view as never).surfaces.find(
-              ({ surfaceId }) => surfaceId === LINES,
+              ({ surfaceId }) => surfaceId === surface,
             )!,
           ).query.legalEntityScope!.operand.parameterId,
         ),
     );
-    const at = `/?${new URLSearchParams({ surface: LINES, [scope]: COMPANY }).toString()}`;
-    const http = engineHttp(w.app.baseUrl, {
-      cookie: 'northstar-demo-actor=manager',
-    });
-    const open = await http.open(at, matching, line);
+    return `/?${new URLSearchParams({ surface, [scope]: COMPANY }).toString()}`;
+  };
+  const mainOf = (html: string) =>
+    visibleText(/<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html);
+  /** Reads the match of a line with the entries of these amounts. */
+  const toMatch = async (line: string, amounts: readonly string[]) => {
+    const [at, { actionId }] = [await pathOf(LINES), rows.match];
+    const open = await http.open(at, actionId, line);
     const boxes = [
       ...open.html.matchAll(
         /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
@@ -379,21 +394,82 @@ async function cards(
       );
       assert.ok(
         box,
-        `${amount} is not offered: ${visibleText(/<main[\s\S]*<\/main>/u.exec(open.html)?.[0] ?? '').slice(0, 1500)}`,
+        `${amount} is not offered: ${mainOf(open.html).slice(0, 900)}`,
       );
       return [box[1]!, '1'];
     });
     const review = await http.post(at, {
-      stepButton: matching,
+      stepButton: actionId,
       stepRow: line,
       stepStage: 'review',
       stepSeveral: 'entries',
       ...Object.fromEntries(ticks),
     });
     const form = engineForm(review.html, 'review');
-    return visibleText(
-      (form.stepDigest ? await http.post(at, form) : review).html,
+    return {
+      text: mainOf(review.html),
+      yes: async () =>
+        mainOf((form.stepDigest ? await http.post(at, form) : review).html),
+    };
+  };
+  const match = async (line: string, amounts: readonly string[]) =>
+    (await toMatch(line, amounts)).yes();
+  /** Takes back the statement whose lines are of this account. */
+  const takeBack = async (code: string) => {
+    const at = await pathOf(STATEMENTS);
+    const found = (
+      await w.app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        (view) =>
+          readSourceView(
+            w.app.runtime.queryGateway,
+            view as never,
+            STATEMENTS,
+            'All',
+            COMPANY,
+          ),
+      )
+    ).rows.find(({ text }) =>
+      text[BANK_STATEMENTS.account]?.startsWith(`${code} `),
     );
+    assert.ok(found);
+    const review = await http.review(
+      at,
+      rows.back.actionId,
+      { reason: 'wrong' },
+      found.rowId,
+    );
+    return {
+      text: mainOf(review.html),
+      checked: found.text[BANK_STATEMENTS.checked],
+      yes: async () =>
+        mainOf((await http.post(at, engineForm(review.html, 'review'))).html),
+    };
+  };
+  /** One question or act of the ledger, as this person at the program's own login. */
+  const asked = async <T extends object>(
+    actor: string,
+    sql: string,
+    values: readonly unknown[],
+  ): Promise<T[]> => {
+    const principal = await principalOf(actor);
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE north_star_runtime');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [w.tenantId, w.environmentId, principal],
+      );
+      const { rows: found } = await client.query<T>(sql, [...values]);
+      await client.query('COMMIT');
+      return found;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   };
   /** The key of a line, by its words. */
   const lineOf = async (words: string) => {
@@ -406,6 +482,9 @@ async function cards(
   return {
     ...w,
     match,
+    toMatch,
+    takeBack,
+    asked,
     lineOf,
     g,
     f,

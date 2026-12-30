@@ -193,7 +193,7 @@ DECLARE me uuid; BEGIN
 -- file changed the one the paper was put on. A removed record is no paper.
 CREATE FUNCTION north_star_internal.bank_papers(released uuid, company uuid)
 RETURNS TABLE (line_id uuid, paper_id uuid, entity_id text, record_id uuid, way text, file boolean)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY
@@ -454,7 +454,7 @@ DECLARE c record; plan jsonb; made uuid; BEGIN
 -- The list "Lines and their papers": what this person may see, by the rows of bank_lines_seen.
 CREATE FUNCTION north_star_internal.bank_source_papers(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, account text, day date, words text, amount numeric, currency text, person uuid, named_other boolean, paper text, record text, papers numeric)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); sees jsonb; BEGIN
   SELECT jsonb_agg(to_jsonb(s)) INTO sees FROM north_star_internal.bank_lines_seen(company, released, pinned_fence) s;
@@ -504,7 +504,7 @@ $$;
 --   did     what a form of theirs did already
 --   importId  how many papers the lines of a statement have
 CREATE FUNCTION platform.bank_paper_lookup(company uuid, released uuid, pinned_fence bigint, arguments jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   sees jsonb; kind text; record uuid; one jsonb; BEGIN
   IF jsonb_typeof(arguments) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
