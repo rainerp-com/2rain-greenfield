@@ -8,12 +8,29 @@
       "file": "packages/postgres-provider/src/ready-before.ts",
       "original": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'notAll' };",
       "replacement": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'empty' };",
-      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ready-before.test.ts",
           "name": "who may not see all of the list is told only that",
-          "expected": "you may not see all of it"
+          "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "one closes while another posts",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "going past needs a reason, and it is kept",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -23,7 +40,9 @@
       "file": "packages/postgres-provider/src/ready-before.ts",
       "original": "providerMetadata?.sqlstate === '57014')\n      return { state: 'tooMany' };",
       "replacement": "providerMetadata?.sqlstate === '57014')\n      return { state: 'empty' };",
-      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ready-before.test.ts",
@@ -38,12 +57,24 @@
       "file": "packages/postgres-provider/src/ready-before.ts",
       "original": "if (past.seen !== standing.seen) {",
       "replacement": "if (past.seen === '') {",
-      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ready-before.test.ts",
           "name": "one closes while another posts",
           "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "going past needs a reason, and it is kept",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "One paper is late"
         }
       ]
     },
@@ -53,12 +84,14 @@
       "file": "db/migrations/0408_ready_before.sql",
       "original": "i.action_id, c->>'key', NEW.scope_id, NEW.transaction_id)",
       "replacement": "i.action_id, c->>'key', NEW.scope_id, a.transaction_id)",
-      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ready-before.test.ts",
           "name": "a close that nobody asked for its lists is refused",
-          "expected": "Missing expected rejection|did not match"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -68,12 +101,31 @@
       "file": "db/migrations/0408_ready_before.sql",
       "original": "north_star_internal.trusted_environment_id(), company)\n    AND a.reason IS NOT NULL",
       "replacement": "north_star_internal.trusted_environment_id(), a.company_id)\n    AND a.reason IS NOT NULL",
-      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ready-before.test.ts",
           "name": "the reasons are a list a company places",
           "expected": "The rope maker sends it next week"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-reason-in-the-key",
+      "claim": "The reason is part of the yes and of the form's key: the same form with another reason is not the same press.",
+      "file": "packages/runtime/src/ready-before-press.ts",
+      "original": "  return press?.operationId === operationId && press.past.length\n",
+      "replacement": "  return press?.operationId === operationId && press.past.length > 99\n",
+      "test": {
+        "files": ["test/unit/declare-ready-before-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ready-before-customize.test.ts",
+          "name": "a reason belongs to the yes and to the key of the form",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

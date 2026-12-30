@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import {
   BANK_LEFT_SOURCE,
   UNPOSTED,
@@ -19,6 +21,8 @@ import {
   GONE_PAST,
   GONE_PAST_SOURCE,
 } from '../../packages/canonical-model/src/ready-before-source.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import type { ReadyStanding } from '../../packages/runtime/src/ready-before-press.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
@@ -389,21 +393,54 @@ test(
           ],
         );
         assert.deepEqual((await read('manager', shed)).rows, []);
+        // The function by itself keeps the companies apart, whoever asks it.
+        const runtime = new pg.Pool({
+          ...w.pool.options,
+          user: 'north_star_runtime',
+          max: 1,
+        });
+        const reasons = (company: string) =>
+          k.as('manager', (view) =>
+            withTrustedRequestTransaction(
+              runtime,
+              trustedContextForRequestRuntimeView(view),
+              async (client) =>
+                (
+                  await client.query<{ reason: string }>(
+                    'SELECT reason FROM platform.ready_before_past($1, $2)',
+                    [company, [`${NS}:entity.legal_entity`]],
+                  )
+                ).rows.map(({ reason }) => reason),
+            ),
+          );
+        try {
+          assert.deepEqual(await reasons(COMPANY), [
+            'The rope maker sends it next week',
+          ]);
+          assert.deepEqual(await reasons(shed), []);
+        } finally {
+          await runtime.end();
+        }
       });
 
       await t.test(
         'a close that nobody asked for its lists is refused',
         async () => {
-          const event = (boundary: string) =>
+          // The same day again: the answers of the real close do not count for it.
+          const event = (boundary: string, days = 0) =>
             w.asOwner(
               `INSERT INTO platform.boundary_lock_events (tenant_id, environment_id, owner_engine, boundary, scope_id, event_number, action, span,
                 prior_through, new_through, reason, snapshot_counter, exception_count, principal_id, invocation_id)
              SELECT tenant_id, environment_id, owner_engine, $1, scope_id, event_number + 1, 'close', 'period',
-                    new_through, new_through + 1, NULL, 0, 0, principal_id, invocation_id
+                    CASE WHEN $3::int = 0 THEN prior_through ELSE new_through END, new_through + $3::int, NULL, 0, 0, principal_id, invocation_id
                FROM platform.boundary_lock_events WHERE scope_id = $2 AND action = 'close'`,
-              [boundary, COMPANY],
+              [boundary, COMPANY, days],
             );
           await assert.rejects(event('closedThrough'), /readyBefore\.unasked/u);
+          await assert.rejects(
+            event('closedThrough', 1),
+            /readyBefore\.unasked/u,
+          );
           await assert.rejects(
             event('somethingNew'),
             /readyBefore\.boundaryUnnamed/u,
