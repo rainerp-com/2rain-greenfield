@@ -97,6 +97,24 @@ const links = { typeName: () => 'Invoice', link: () => '/?bill' };
 const at = (address: string) =>
   readTaxReportAsk(new URL(address, 'http://localhost'));
 
+test('a second currency stands apart and says so; one currency hears nothing of it', () => {
+  const csv = (one: TaxReport) =>
+    taxReportCsv(one, 'Quayside', () => 'Invoice', null);
+  const said =
+    /What sales in another currency are worth on the return\. Here CAD and USD stand apart/u;
+  const one = report();
+  assert.doesNotMatch(csv(one), /another currency/u);
+  assert.match(
+    csv(
+      report({
+        currencies: { CAD: 2, USD: 2 },
+        sales: [...one.sales, { ...one.sales[0]!, currency: 'USD' }],
+      }),
+    ),
+    said,
+  );
+});
+
 test('the address holds one company, period and figure, and reads back the same', () => {
   const ask = {
     company: COMPANY,

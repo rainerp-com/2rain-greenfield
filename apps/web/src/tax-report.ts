@@ -71,6 +71,22 @@ export const TAX_COUNTING = {
     'Whether tax to claim back that was entered by hand, without a bill, belongs in the difference. Here it stands beside it.',
   ],
 } as const;
+/** CURRENCY-1: one more question, only where the report holds a second currency. */
+export const countingPoints = (
+  report: Pick<TaxReport, 'sales' | 'taxes'>,
+): readonly string[] => {
+  const held = [
+    ...new Set(
+      [...report.sales, ...report.taxes].map(({ currency }) => currency),
+    ),
+  ].sort();
+  return held.length > 1
+    ? [
+        ...TAX_COUNTING.points,
+        `What sales in another currency are worth on the return. Here ${held.join(' and ')} stand apart, each in its own money, and are never added up.`,
+      ]
+    : TAX_COUNTING.points;
+};
 export const TAX_HAND_NOTE =
   'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account. Only tax to claim back that was entered by hand has a column here, beside the difference.';
 export const bareNote = (count: number) =>
@@ -286,7 +302,7 @@ export function taxReportCsv(
     [],
     [TAX_COUNTING.title],
     [TAX_COUNTING.lead],
-    ...TAX_COUNTING.points.map((point) => [point]),
+    ...countingPoints(report).map((point) => [point]),
     ['Nothing is filed from here.'],
   ];
   const { unposted } = report;
