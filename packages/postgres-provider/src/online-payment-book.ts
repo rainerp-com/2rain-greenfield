@@ -554,6 +554,8 @@ export function onlinePaymentBooking(options: {
     readonly refused: string | null;
     readonly back: string;
     readonly rest: string;
+    /** What went back besides, each taken back by a press of its own. */
+    readonly more: string;
     readonly currency: string;
     readonly places: number;
     readonly reference: string;
@@ -746,6 +748,11 @@ export function onlinePaymentBooking(options: {
             ...(papers.length
               ? ['What the customer owes again stands open on the paper.']
               : []),
+            ...(back.more === '0'
+              ? []
+              : [
+                  `${said(BigInt(back.more))} more went back in another return. It is taken back next, by another press.`,
+                ]),
             'The service gave the money back already: nothing is sent from here. It comes off with the payout that holds it.',
           ],
         },

@@ -134,10 +134,12 @@ CREATE TABLE platform.pay_payments (
   -- again, after which it waits once more.
   booked_entity text, booked_record uuid, booked_by uuid, booked_at timestamptz,
   voided_records uuid[] NOT NULL DEFAULT '{}',
-  -- What the service says went back to the payer until now; what of that is taken back in the
-  -- books; and each time apart: how much, the payment that was made void, and the one that was
-  -- made for what stayed.
-  returned bigint NOT NULL DEFAULT 0, gone bigint NOT NULL DEFAULT 0, taken_back jsonb NOT NULL DEFAULT '[]',
+  -- What the service says went back to the payer until now: each return by its reference, and
+  -- all of it. What of that is taken back in the books: the first so many of them, and each
+  -- time the payment that was made void and the one that was made for what stayed.
+  returns jsonb NOT NULL DEFAULT '[]', returned bigint NOT NULL DEFAULT 0,
+  gone bigint NOT NULL DEFAULT 0, taken_back jsonb NOT NULL DEFAULT '[]',
+  CHECK (jsonb_array_length(taken_back) <= jsonb_array_length(returns)),
   CHECK (gone >= 0 AND gone <= returned AND returned <= coalesce(amount, 0)),
   CHECK (booked_record IS NULL OR gone < amount),
   CHECK ((booked_record IS NULL) = (booked_entity IS NULL) AND (booked_record IS NULL) = (booked_by IS NULL) AND (booked_record IS NULL) = (booked_at IS NULL)),
@@ -235,12 +237,13 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
        OR (OLD.state = 'sent' AND (NEW.state, NEW.net, NEW.currency, NEW.sent_at, NEW.trial, NEW.digest)
          IS DISTINCT FROM (OLD.state, OLD.net, OLD.currency, OLD.sent_at, OLD.trial, OLD.digest))
        OR (OLD.differs IS NOT NULL AND NEW.differs IS DISTINCT FROM OLD.differs) THEN RAISE EXCEPTION 'pay.rowsStand'; END IF;
-  ELSIF (to_jsonb(NEW) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returned','gone','taken_back'])
-       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returned','gone','taken_back'])
+  ELSIF (to_jsonb(NEW) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returns','returned','gone','taken_back'])
+       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until','booked_entity','booked_record','booked_by','booked_at','voided_records','returns','returned','gone','taken_back'])
      OR (OLD.link_id IS NOT NULL AND NEW.link_id IS DISTINCT FROM OLD.link_id)
      OR (OLD.booked_record IS NOT NULL AND NEW.booked_record IS NOT NULL AND NEW.booked_record <> OLD.booked_record)
      OR NEW.returned < OLD.returned OR NEW.gone < OLD.gone OR NOT (NEW.voided_records @> OLD.voided_records)
      OR EXISTS (SELECT FROM jsonb_array_elements(OLD.taken_back) WITH ORDINALITY o(one, n) WHERE NEW.taken_back->(n::integer - 1) IS DISTINCT FROM o.one)
+     OR EXISTS (SELECT FROM jsonb_array_elements(OLD.returns) WITH ORDINALITY o(one, n) WHERE NEW.returns->(n::integer - 1) IS DISTINCT FROM o.one)
      OR (OLD.state = 'confirmed' AND (NEW.state, NEW.confirmed_at, NEW.amount, NEW.currency, NEW.paid_at, NEW.trial)
        IS DISTINCT FROM (OLD.state, OLD.confirmed_at, OLD.amount, OLD.currency, OLD.paid_at, OLD.trial)) THEN
     RAISE EXCEPTION 'pay.rowsStand'; END IF;
@@ -815,6 +818,8 @@ DECLARE stand jsonb; k platform.pay_links; who uuid := north_star_internal.pay_p
 -- the books: the payment comes off its papers and is made void, and what stayed is booked anew
 -- on the same papers. All of the day of the press.
 -- ---------------------------------------------------------------------------
+CREATE FUNCTION north_star_internal.pay_next_back(y platform.pay_payments) RETURNS bigint
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT coalesce((($1).returns->jsonb_array_length(($1).taken_back)->>'amount')::bigint, 0) $$;
 CREATE FUNCTION north_star_internal.pay_return_stand(company uuid, payment uuid, locking boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_variable
@@ -828,7 +833,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('refused', CASE WHEN north_star_internal.ledger_company_live(company, false) IS NULL THEN 'pay.unavailable'
         WHEN y.state <> 'confirmed' THEN 'pay.notConfirmed' WHEN y.returned = y.gone THEN 'pay.nothingBack' WHEN y.booked_record IS NULL THEN 'pay.bookFirst' END,
-    'back', (y.returned - y.gone)::text, 'rest', (y.amount - y.returned)::text, 'currency', y.currency,
+    -- One return at a time, the oldest first: a payout names each by itself.
+    'back', north_star_internal.pay_next_back(y)::text, 'rest', (y.amount - y.gone - north_star_internal.pay_next_back(y))::text,
+    'more', (y.returned - y.gone - north_star_internal.pay_next_back(y))::text, 'currency', y.currency,
     'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = y.currency),
     'reference', y.reference, 'entity', y.booked_entity, 'record', y.booked_record, 'own', k.record_id, 'last', y.taken_back->-1->>'voided',
     'day', north_star_internal.pay_book_day(company, clock_timestamp())); END $$;
@@ -874,7 +881,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         AND x.entry_id = (($1).mirrors)[1] AND x.record_id = y.voided_records[cardinality(y.voided_records)]
       WHERE (y.tenant_id, y.environment_id, y.company_id) = (($1).tenant_id, ($1).environment_id, ($1).company_id) AND y.booked_record IS NULL
         AND NOT EXISTS (SELECT FROM jsonb_array_elements($3) l WHERE (l->>'roleId', l->>'side', (l->>'amount')::bigint)
-          NOT IN (('northstar.ledger:role.undeposited_funds', 'D', y.amount - y.returned), ('northstar.ledger:role.receivable', 'C', y.amount - y.returned)))), false) $$;
+          NOT IN (('northstar.ledger:role.undeposited_funds', 'D', y.amount - y.gone - north_star_internal.pay_next_back(y)),
+            ('northstar.ledger:role.receivable', 'C', y.amount - y.gone - north_star_internal.pay_next_back(y))))), false) $$;
 -- 0414's text and one more kind: what stayed of a payment, beside the opposite of the first.
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -948,11 +956,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM north_star_internal.ledger_require_writer();
   SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.company_id, x.payment_id) = (t, e, company, payment) FOR UPDATE;
   voided := y.voided_records[cardinality(y.voided_records)];
-  -- The payment that stood for it was made void in this very press, and all that went back is taken back.
-  IF NOT FOUND OR y.state <> 'confirmed' OR y.booked_record IS NOT NULL OR back <> y.returned - y.gone OR back < 1 OR voided IS NULL
+  -- The payment that stood for it was made void in this very press, for the oldest return.
+  IF NOT FOUND OR y.state <> 'confirmed' OR y.booked_record IS NOT NULL OR back <> north_star_internal.pay_next_back(y) OR back < 1 OR voided IS NULL
      OR NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.company_id, d.record_id, d.reason_code)
        = (t, e, company, voided, 'openItem.void') AND d.xmin = pg_current_xact_id()::xid)
-     OR (rest IS NULL) <> (y.amount = y.returned) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+     OR (rest IS NULL) <> (y.amount = y.gone + back) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
   IF rest IS NOT NULL THEN
     SELECT p.release_id INTO STRICT released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
     ops := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations';
@@ -969,9 +977,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND u#>>'{openItem,item,entityId}' = entity;
     IF one.sql IS NULL THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
     EXECUTE one.sql INTO parties USING t, e, voided;
-    PERFORM north_star_internal.pay_booked_right(company, entity, rest, y.amount - y.returned, y.currency, north_star_internal.ledger_business_day(company, clock_timestamp()),
+    PERFORM north_star_internal.pay_booked_right(company, entity, rest, y.amount - y.gone - back, y.currency, north_star_internal.ledger_business_day(company, clock_timestamp()),
       coalesce(parties, '{}'), papers); END IF;
-  UPDATE platform.pay_payments x SET gone = x.returned, taken_back = x.taken_back || jsonb_build_object('amount', back, 'voided', voided, 'rest', rest, 'by', who, 'at', clock_timestamp()),
+  UPDATE platform.pay_payments x SET gone = x.gone + back, taken_back = x.taken_back || jsonb_build_object('amount', back, 'voided', voided, 'rest', rest, 'by', who, 'at', clock_timestamp()),
       booked_entity = CASE WHEN rest IS NOT NULL THEN entity END, booked_record = rest, booked_by = CASE WHEN rest IS NOT NULL THEN who END,
       booked_at = CASE WHEN rest IS NOT NULL THEN clock_timestamp() END WHERE x.payment_id = payment; END $$;
 
@@ -1187,11 +1195,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'since', to_char((coalesce(n.payouts_from, c.created_at) - interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'places', north_star_internal.pay_places()); END $$;
 
+CREATE FUNCTION north_star_internal.pay_sum(returns jsonb) RETURNS bigint
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT coalesce(sum((q->>'amount')::bigint), 0)::bigint FROM jsonb_array_elements($1) q $$;
 -- One payment as the service itself says it. The first word it confirms stands; another word
 -- later is shown to a person and changes nothing.
 CREATE FUNCTION north_star_internal.pay_payment_put(c platform.connections, link platform.pay_links, said jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; BEGIN
+DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; back jsonb := coalesce(said->'returns', '[]'); new_back jsonb; BEGIN
   IF of_link IS NULL AND said->>'page' IS NOT NULL THEN
     SELECT x.link_id INTO of_link FROM platform.pay_links x WHERE (x.connection_id, x.reference) = (c.connection_id, said->>'page'); END IF;
   INSERT INTO platform.pay_payments (tenant_id, environment_id, company_id, connection_id, link_id, about, reference)
@@ -1207,17 +1217,21 @@ DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; BEGIN
       AND x.link_id = (SELECT o.link_id FROM platform.pay_links o WHERE o.link_id = of_link FOR UPDATE SKIP LOCKED); END IF;
   wrong := CASE WHEN said->>'account' IS DISTINCT FROM c.account_ref THEN 'account'
     WHEN y.said_amount IS NOT NULL AND (y.said_amount, y.said_currency) IS DISTINCT FROM ((said->>'amount')::bigint, said->>'currency') THEN 'message' END;
+  IF y.state = 'confirmed' AND (y.amount, y.currency) = ((said->>'amount')::bigint, said->>'currency') AND wrong IS DISTINCT FROM 'account' AND back @> y.returns THEN
+    SELECT jsonb_agg(q.one ORDER BY q.n) INTO new_back FROM jsonb_array_elements(back) WITH ORDINALITY q(one, n)
+      WHERE NOT y.returns @> jsonb_build_array(q.one); END IF;
   IF y.state = 'confirmed' THEN
     UPDATE platform.pay_payments x SET fee = coalesce(x.fee, (said->>'fee')::bigint), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL,
         differs = coalesce(x.differs, CASE WHEN said->>'state' <> 'taken' OR (x.amount, x.currency, x.trial)
-          IS DISTINCT FROM ((said->>'amount')::bigint, said->>'currency', (said->>'trial')::boolean) OR (said->>'back')::bigint < x.returned THEN 'later' END, wrong),
-        returned = CASE WHEN (x.amount, x.currency) = ((said->>'amount')::bigint, said->>'currency') AND said->>'account' = c.account_ref
-          THEN greatest(x.returned, (said->>'back')::bigint) ELSE x.returned END
+          IS DISTINCT FROM ((said->>'amount')::bigint, said->>'currency', (said->>'trial')::boolean) OR NOT back @> x.returns THEN 'later' END, wrong),
+        -- What was heard before stands, in its order; what is new comes behind it.
+        returns = CASE WHEN new_back IS NULL THEN x.returns ELSE x.returns || new_back END,
+        returned = x.returned + coalesce(north_star_internal.pay_sum(new_back), 0)
       WHERE x.payment_id = y.payment_id;
   ELSIF said->>'state' = 'taken' THEN
     UPDATE platform.pay_payments x SET state = 'confirmed', confirmed_at = clock_timestamp(), amount = (said->>'amount')::bigint, currency = said->>'currency',
         paid_at = (said->>'at')::timestamptz, fee = (said->>'fee')::bigint, trial = (said->>'trial')::boolean,
-        returned = coalesce((said->>'back')::bigint, 0), differs = coalesce(x.differs, wrong), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL WHERE x.payment_id = y.payment_id;
+        returns = back, returned = north_star_internal.pay_sum(back), differs = coalesce(x.differs, wrong), trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL WHERE x.payment_id = y.payment_id;
   ELSE
     -- On its way: asked again. Not taken: it never was money.
     UPDATE platform.pay_payments x SET state = CASE said->>'state' WHEN 'failed' THEN 'none' ELSE 'heard' END, trouble = NULL,

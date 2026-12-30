@@ -477,8 +477,21 @@ test(
               assert.deepEqual(await stands(payment), ['Booked', null]);
               // What went back can be asked for again, and only that.
               assert.equal((await w.review(invoice))?.free, 20000);
+              // Two more returns before anybody looked: each is taken back by itself.
+              there.there.giveBack(paid, 10000n);
               there.there.giveBack(paid);
               await heard();
+              const next = await http.review(path, back.actionId, {}, payment);
+              assert.match(
+                text(next.html),
+                /What stayed, 200\.00 CAD.*200\.00 CAD more went back in another return/u,
+              );
+              await http.post(path, engineForm(next.html, 'review'));
+              assert.deepEqual(await paper(invoice), [30000, true]);
+              assert.deepEqual(await stands(payment), [
+                'Went back, waits to be taken back here',
+                null,
+              ]);
               const last = engineForm(
                 (await http.review(path, back.actionId, {}, payment)).html,
                 'review',

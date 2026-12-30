@@ -117,8 +117,13 @@ export interface PaymentServiceDeclaration {
     readonly account: Place;
     readonly trial: PaymentFlag;
     readonly fee?: Place;
-    /** How much of it went back to the payer until now, all told; not there: nothing. */
-    readonly back: Place;
+    /** What went back to the payer until now: each return by its reference, before what the
+     * service keeps for it, the oldest first. Not there: nothing. */
+    readonly returns: {
+      readonly listed: Place;
+      readonly reference: Place;
+      readonly amount: Place;
+    };
     /** The page it was paid on, where a payment says it. */
     readonly page?: Place;
   };
@@ -459,8 +464,11 @@ export interface PaymentTaken {
   readonly account: string;
   readonly trial: boolean;
   readonly fee: string | null;
-  /** What of it went back until now. */
-  readonly back: string;
+  /** What of it went back until now, each time apart. */
+  readonly returns: readonly {
+    readonly reference: string;
+    readonly amount: string;
+  }[];
   readonly page: string | null;
 }
 export interface PaymentPage {
@@ -605,13 +613,26 @@ export function paymentService(options: {
       service.amount,
       places(currency),
     );
-    const back = minorOf(
-      at(document, payment.back) ?? 0,
-      service.amount,
-      places(currency),
-    );
-    // Nothing is no payment, and no more goes back than came.
-    if (amount === 0n || back > amount) return refuse('pay.answer');
+    const returns = listOf(at(document, payment.returns.listed)).map((one) => ({
+      reference: referenceOf(
+        service,
+        at(one, payment.returns.reference),
+        'pay.answer',
+      ),
+      amount: minorOf(
+        at(one, payment.returns.amount),
+        service.amount,
+        places(currency),
+      ),
+    }));
+    // Nothing is no payment and no return; no more goes back than came, and each once.
+    if (
+      amount === 0n ||
+      returns.some((one) => one.amount === 0n) ||
+      returns.reduce((sum, one) => sum + one.amount, 0n) > amount ||
+      new Set(returns.map(({ reference }) => reference)).size !== returns.length
+    )
+      return refuse('pay.answer');
     return {
       reference: referenceOf(
         service,
@@ -635,7 +656,10 @@ export function paymentService(options: {
         fee === undefined || fee === null
           ? null
           : minorOf(fee, service.amount, places(currency)).toString(),
-      back: back.toString(),
+      returns: returns.map((one) => ({
+        reference: one.reference,
+        amount: one.amount.toString(),
+      })),
       page:
         page === undefined || page === null
           ? null

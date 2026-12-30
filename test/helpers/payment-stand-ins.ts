@@ -125,7 +125,7 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
     account: 'account',
     trial: { place: 'livemode', trial: false, real: true },
     fee: 'fee',
-    back: 'refunded',
+    returns: { listed: 'refunds.data', reference: 'id', amount: 'amount' },
   },
   payout: {
     listed: 'data',
@@ -236,7 +236,7 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
     account: 'shop',
     trial: { place: 'world', trial: 'practice', real: 'real' },
     fee: 'kept',
-    back: 'gaveBack',
+    returns: { listed: 'gaveBack', reference: 'no', amount: 'sum' },
     page: 'linkNo',
   },
   payout: {
@@ -268,7 +268,7 @@ export interface StandInPayment {
   currency: string;
   fee: bigint | null;
   /** What of it was given back until now. */
-  back: bigint;
+  readonly back: { readonly id: string; readonly amount: bigint }[];
   at: Date;
   state: 'taken' | 'pending' | 'failed';
 }
@@ -350,7 +350,12 @@ export class StandInService implements ConnectorTransport {
           account: this.account,
           livemode: !this.trial,
           fee: one.fee === null ? null : Number(one.fee),
-          refunded: Number(one.back),
+          refunds: {
+            data: one.back.map(({ id, amount }) => ({
+              id,
+              amount: Number(amount),
+            })),
+          },
           payer: { name: 'Ada Moss', last4: '4242' },
         }
       : {
@@ -365,7 +370,12 @@ export class StandInService implements ConnectorTransport {
           shop: this.account,
           world: this.trial ? 'practice' : 'real',
           kept: one.fee === null ? null : amountFor(one.fee, 'decimal', places),
-          gaveBack: one.back ? amountFor(one.back, 'decimal', places) : null,
+          gaveBack: one.back.length
+            ? one.back.map(({ id, amount }) => ({
+                no: id,
+                sum: amountFor(amount, 'decimal', places),
+              }))
+            : null,
         };
   }
   #pageAs(one: StandInPage): object {
@@ -583,7 +593,7 @@ export class StandInService implements ConnectorTransport {
       amount: options.amount ?? page.amount,
       currency: options.currency ?? page.currency,
       fee: options.fee ?? null,
-      back: 0n,
+      back: [],
       at: options.at ?? new Date(this.now()),
       state: options.state ?? 'taken',
     };
@@ -599,7 +609,7 @@ export class StandInService implements ConnectorTransport {
       amount,
       currency,
       fee: null,
-      back: 0n,
+      back: [],
       at: new Date(this.now()),
       state: 'taken',
     };
@@ -607,15 +617,23 @@ export class StandInService implements ConnectorTransport {
     return made;
   }
   /** Gives money back there, all of it or a part, and says what a payout holds of it. */
-  giveBack(one: StandInPayment, amount = one.amount - one.back) {
-    one.back += amount;
-    return { kind: 'return' as const, of: one.id, gross: -amount };
+  giveBack(one: StandInPayment, amount?: bigint) {
+    const gone = one.back.reduce((sum, { amount: of }) => sum + of, 0n);
+    const made = { id: this.#newId('rf'), amount: amount ?? one.amount - gone };
+    one.back.push(made);
+    return {
+      kind: 'return' as const,
+      id: made.id,
+      of: one.id,
+      gross: -made.amount,
+    };
   }
   /** Pays out these payments, less their fees, and whatever else it says. */
   payOut(
     payments: readonly StandInPayment[],
     more: readonly {
       readonly kind: 'return' | 'charge' | 'held' | 'other';
+      readonly id?: string;
       readonly of?: string;
       readonly gross: bigint;
       readonly fee?: bigint;
@@ -630,9 +648,9 @@ export class StandInService implements ConnectorTransport {
         gross: one.amount,
         fee: one.fee ?? 0n,
       })),
-      ...more.map(({ kind, of = null, gross, fee = 0n }) => ({
+      ...more.map(({ kind, id, of = null, gross, fee = 0n }) => ({
         kind,
-        id: this.#newId('rf'),
+        id: id ?? this.#newId('rf'),
         of,
         gross,
         fee,
