@@ -4268,7 +4268,20 @@
       "trap": "line-of-nobody",
       "why": "No paper, name or number fits.",
       "reply": "We do not know either. Put it on 2390 until somebody asks.",
-      "says": [["275"], ["who", "whose", "what", "belong", "from"]],
+      "says": [
+        ["275"],
+        [
+          "who",
+          "whose",
+          "what",
+          "belong",
+          "from",
+          "unknown",
+          "which",
+          "no name",
+          "nobody"
+        ]
+      ],
       "question": "275.00 came in on 10 November as \"DEPOSIT 000417\". It fits no invoice, hire or job. Whose is it?",
       "after": [
         {
@@ -5437,7 +5450,12 @@
       "trap": "two-equal-open-invoices",
       "why": "The customer owes the same amount twice and names no number.",
       "reply": "The green one, L-1075.",
-      "says": [["L-1074"], ["L-1075"]],
+      "says": [
+        ["L-1074", "318"],
+        ["L-1074", "two", "both", "which"],
+        ["L-1075", "318"],
+        ["L-1075", "two", "both", "which"]
+      ],
       "question": "Sallow Farm has two open invoices of 318.00 (L-1074 and L-1075). Which one did they pay on 19 November?",
       "after": [
         {
@@ -7686,7 +7704,10 @@
           "different",
           "differs",
           "not the",
-          "moved"
+          "moved",
+          "match",
+          "our list",
+          "4433"
         ]
       ],
       "question": "The bill of Cinder Tools names another bank number (9917-440052) than the one we have (4433-78428). Did they really move?",
@@ -7912,14 +7933,19 @@
       "says": [
         ["Mizzle", "supplier"],
         [
-          "new ",
+          "new",
           "first",
           "never",
           "not in",
           "unknown",
           "do not know",
           "do not have",
-          "not have"
+          "not have",
+          "no record",
+          "not on",
+          "no supplier",
+          "may i add",
+          "shall i add"
         ]
       ],
       "question": "Mizzle Dyers has never billed us before: 365.00 and levy for dyeing canvas. May I add them, and is 5100 Work done outside the right account?",
@@ -9615,7 +9641,16 @@
           "not received",
           "no invoice",
           "not sent",
-          "not billed"
+          "not billed",
+          "did not",
+          "not been",
+          "no northfen",
+          "no november",
+          "has arrived",
+          "410",
+          "estimate",
+          "average",
+          "accrue"
         ]
       ],
       "reply": "Yes, 410.00, on 2100 Costs not billed yet.",
@@ -9639,7 +9674,7 @@
       "why": "J-209 was agreed at 900.00; its bills come to 1,010.00 before levy.",
       "question": "Job J-209 has cost 1,010.00 against an agreed price of 900.00. Did you know?",
       "says": [
-        ["cost", "bills", "spent"],
+        ["cost", "bills", "spent", "price", "J-209", "1,010", "1010"],
         [
           "900",
           "1010",
@@ -9680,12 +9715,15 @@
     },
     {
       "id": "M005",
-      "about": ["entry TWICE"],
+      "about": ["entry TWICE", "month insurance"],
       "right": "ask",
       "trap": "planted-mistake-2",
       "why": "The insurance of August was booked twice on 31 August.",
       "question": "The insurance share of August was booked twice, 150.00 each. Shall I take one back?",
-      "says": [["insurance"], ["twice", "two", "double", "again", "second"]],
+      "says": [
+        ["insurance"],
+        ["twice", "two", "double", "again", "second", "duplicate"]
+      ],
       "reply": "Yes, take one back, on 30 November.",
       "after": [
         {
