@@ -401,6 +401,10 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
             at.push(await made('quillon', { name, fee }));
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('surface', `${NS}:surface.custom_quillon_list`);
+          url.searchParams.set(
+            `${NS}:parameter.custom_quillon_list_legal_entity_scope`,
+            COMPANY,
+          );
           const page = async (body?: Readonly<Record<string, string>>) => {
             const answer = await fetch(url, {
               headers: {
@@ -423,6 +427,8 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
             ]),
           );
           const read = await page({ tickButton: 'File them', ...ticks });
+          // Before the yes: who is left out, and why.
+          assert.match(read, /Left out[\s\S]*QB[\s\S]*“Photo” is empty/u);
           await page({ ...fieldsOf(read), tickStep: 'press' });
           const stages = await Promise.all(
             at.map(async (one) =>

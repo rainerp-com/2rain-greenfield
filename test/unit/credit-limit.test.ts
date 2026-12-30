@@ -230,13 +230,19 @@ test('the form, the assistant and the approver say the same', async () => {
       applied({
         ...creditRule(),
         askedWhen: {
-          kind: 'filled',
+          kind: 'comparison',
           schemaVersion: 'v6',
-          operand: {
+          operator: 'notEqual',
+          left: {
             kind: 'field',
             schemaVersion: 'v6',
             fieldId: `${NS}field.${ORDER}_name`,
             select: 'value',
+          },
+          right: {
+            kind: 'literal',
+            schemaVersion: 'v6',
+            scalar: { kind: 'text', value: 'Friend' },
           },
         },
       }) as never,
