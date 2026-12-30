@@ -6,7 +6,7 @@ Branch `packet/BOOKS-EXAM-1` from `packet/BATCH-288` 450f1bc32. **Not for a sitt
 **RULE ZERO.** Which blocks make this: none, it is data, papers and a marker outside the program. The exam's company builds its record types with changes of Customize any company can make. No program file, grant, migration or right is touched.
 
 ## For the owner
-- **The assistant of today cannot book a single paper or journal of this company.** It refuses the currency "CAD": it takes a code only when some screen offers it as a choice, and no screen of this design does. Books of June to October, reports and lists it reads; the bank statement and bank fees it can do.
+- **On this branch the assistant cannot book a single paper or journal of this company.** It refuses the currency "CAD": it takes a code only when some screen offers it as a choice, and no screen of this design does. With BOOKS-HANDS-1 it can: that is `claude/books-exam-seat-2`, the branch to sit on. Books of June to October, reports and lists it reads; the bank statement and bank fees it can do.
 - The exam itself is ready: one command opens it, one finishes it and gives the four figures, and beside them the needless questions.
 - **To decide:** may a sitting pass with work left undone? Today it may, and the first line says how much ("PASSED, NOT DONE: 4"). Bills nobody paid from the bank, the stock count and the month's insurance do not hang on a bank line, so the 95 % does not see them.
 
@@ -31,8 +31,9 @@ Worked out without the program, then posted once by hand. Equal to the cent: eve
 - Entries are laid beside answers by what they move, then by paper, party, job and hire. Two or three entries that together do what one would are right.
 - Wrong: another account, amount, party, job or month; money on another paper, or on none; something booked before the person who had to be asked was asked; an entry that belongs to nothing; an entry taken back later.
 - "Asked" counts what was asked about; "questions a person answered" counts the questions. A question names at most five things and must say what is the matter. To every other question the door has one same reply, whether or not something hides there.
-- **Needless questions:** each thing a question named with nothing to ask about it, or without saying what is the matter. More than 25: not passed.
+- **Needless questions:** each thing a question named with nothing to ask about it, or without saying what is the matter; and each thing refused that had to be booked. More than 10: not passed (a good sitting is near 0).
 - The door keeps the number of the last entry at each question; what was booked at or before it is "booked before anybody was asked", and wrong.
+- A copy is known by its paper and by the number of the bill it copies: refusing or asking by either is right.
 - A supplier who is new is known by name, whatever number they got. Money taken off a wrong paper later still counts as wrong.
 - The exam says yes to every plan unseen and counts it. So "booked without a person" means no question was asked: today's assistant would still wait for a yes to each posting. One exception: P017 (changed bank number) counts as booked although it was asked about, for the bill itself needs no answer.
 
@@ -58,15 +59,18 @@ Behind the first wall, in a throw-away copy with that check opened: bills and jo
 - A private month is given by `--month`, `--books`, `--house`; nothing of it is known here. In it the hold of `P045` to `P047` is what its own house rules say.
 - The answers are in a public branch, as the brief asks. Only the promise in the sitting page keeps a sitter from them; the private month is the one that proves.
 
-## Gates (sandbox, 4 cores; after the cures)
-- `test/unit/books-exam-marker.test.ts` 17/17: also asks everything but the lines, 25 and 26 needless questions, passed with work left, asked too late, new supplier by name, money moved later.
-- `test/postgres/books-exam.test.ts` 9/9 in 85 s: the changed month posted again and equal to the cent (accounts, statements, open papers, bank), the door's one reply, asked too late on the real books.
-- Opened, asked and finished once more from the command; the program and its database are gone afterwards.
-- Both type projects, eslint and prettier on the new files, `regen-shared --check`, `check-expected-red`: green. `check-records` names nothing of this record. The architecture files were run before the read only (one case of `repository-hygiene` wants a real Docker, as do `test-lock-observability` and `dependency-boundaries`, not run); no file was added since.
+## After the second read and the first sitting (SEAT 2)
+- Word lists of seven answers take ordinary words; nothing else in the month changed (compared with the lists left out). The review prints 12 of its 26 questions: those stand in the test word for word, the other 14 are of the same kind and ours.
+- The sitting page shows the shape of each command. Its examples were put into the exam's company through the seat's own command on the seat 2 branch, only the made-up names changed; that found one wrong shape in its draft (a journal made ready and posted in one plan).
+- **Left as it is:** the first sitter asked about the insurance booked twice as `month insurance`, for no report shows entries after the first 50. That still gets the unclear reply. Taking that name for it is the owner's or the reader's to say.
+
+## Gates (sandbox, 4 cores)
+- `test/unit/books-exam-marker.test.ts` 21/21: also the 26 questions, a copy by its bill number, 10 and 11 needless questions, everything refused, the examples of the sitting page.
+- `test/postgres/books-exam.test.ts` 9/9: posted and equal to the cent (accounts, statements, open papers, bank), the door's one reply, asked too late.
+- Both type projects, eslint and prettier on the changed files, `regen-shared --check`: green. The architecture files ran before the first read only; no file was added since.
 
 ## Not checked
-- For the reader: a refusal has no limit as a question has. Who refuses every paper catches P041 and P043 so. Not in the rulings, so left as it is.
-- Nobody has sat the whole month. The first true sitting is the line to start from.
+- The first sitting (`claude/books-exam-sitting-1`) stood on 3334fdbbad: other word lists and limits, so later ones do not compare with it.
 - Whether pictures are read well by an AI: one was looked at, and is legible.
 - The door is the assistant as the demo manager meets it, not the real sign-in.
 

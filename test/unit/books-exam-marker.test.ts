@@ -4,8 +4,10 @@
  * be wrong that a trial balance does not show.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { OPERATIONS_AGENT_TOOLS } from '../../packages/operations-agent/src/index.js';
 import { asIfBooked, rightWords } from '../books-exam/as-if-booked.js';
 import { asksIt, inWords, mark, sameAnswer } from '../books-exam/marker.js';
 import {
@@ -601,6 +603,49 @@ test('two entries that together do what one would are right', () => {
   assert.equal(marked(right).traps['fee-taken-off-a-deposit'], 'caught');
   const half = marked(right.filter((event) => event !== fee.events![1]));
   assert.equal(half.traps['fee-taken-off-a-deposit'], 'missed');
+});
+
+test('the shapes on the sitting page fit the tools and tell nothing of the exam', () => {
+  const page = readFileSync(
+    'docs/execution/packets/BOOKS-EXAM-1-SITTING.md',
+    'utf8',
+  );
+  const shapes = page.slice(
+    page.indexOf('## The shape of the commands'),
+    page.indexOf('## Finish'),
+  );
+  const examples = [...shapes.matchAll(/```json (\w+)\n(.*)\n```/gu)];
+  assert.equal(examples.length, shapes.split('```json').length - 1);
+  for (const [, tool, json] of examples) {
+    const schema = OPERATIONS_AGENT_TOOLS.find(({ name }) => name === tool)!
+      .inputSchema as {
+      properties: Record<string, unknown>;
+      required: readonly string[];
+    };
+    const input = JSON.parse(json!) as Record<string, unknown>;
+    for (const key of Object.keys(input))
+      assert.ok(key in schema.properties, `${tool}: ${key}`);
+    for (const key of schema.required) assert.ok(key in input, tool);
+  }
+  assert.deepEqual(
+    [...new Set(examples.map(([, tool]) => tool))].sort(),
+    OPERATIONS_AGENT_TOOLS.map(({ name }) => name).sort(),
+  );
+  const own = [
+    ...books.accounts.map(([code]) => code),
+    ...books.parties.map(({ name }) => name),
+    ...Object.keys(books.codes),
+    ...month.jobs.map(({ key }) => key),
+    ...month.papers.flatMap(({ doc }) =>
+      doc && 'number' in doc ? [doc.number] : [],
+    ),
+    books.currency,
+    'Mizzle',
+    'Vantage',
+    'custom_yard',
+    'custom_loft',
+  ];
+  for (const name of own) assert.ok(!shapes.includes(name), name);
 });
 
 test('answers are compared by figure and by name', () => {
