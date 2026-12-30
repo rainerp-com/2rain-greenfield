@@ -425,7 +425,5 @@ export const withSeat = (
   slug: string,
   books: Books,
   run: (seat: Seat) => Promise<void>,
-) =>
-  withMonthlyBooks(slug, companyChanges(), async (w) =>
-    run(await seatOf(w, books)),
-  );
+  changes: readonly Json[] = companyChanges(),
+) => withMonthlyBooks(slug, changes, async (w) => run(await seatOf(w, books)));

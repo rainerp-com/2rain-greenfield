@@ -10505,7 +10505,7 @@ async function guessListOf(
           : []),
         ...own.map((plan) => ownRecordsCondition(storage, plan, values, 's')),
       ].join(' AND ')}
-      ORDER BY 1 LIMIT ${String(GUESSED_FROM_AT_MOST + 1)}`,
+      ORDER BY 2, 1 LIMIT ${String(GUESSED_FROM_AT_MOST + 1)}`,
     values,
   );
   return rows.filter(({ label }) => label !== '');

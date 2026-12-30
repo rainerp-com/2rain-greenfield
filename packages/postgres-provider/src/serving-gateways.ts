@@ -142,7 +142,12 @@ import {
 import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
 import { forgetChoiceEngine } from './choice-forget.js';
-import { firstGuess, type FirstGuess, type GuessModel } from './first-guess.js';
+import {
+  firstGuess,
+  LONGEST_WAIT_MS,
+  type FirstGuess,
+  type GuessModel,
+} from './first-guess.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
@@ -1875,8 +1880,8 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     this.#guesses = guesses;
   }
   /** The model of this server, each call counted by whoever hands it in. */
-  guessWith(model: GuessModel | null): void {
-    this.#guesses!.model = model;
+  guessWith(model: GuessModel | null, waitMs = LONGEST_WAIT_MS): void {
+    Object.assign(this.#guesses!, { model, waitMs });
   }
 
   override async guessAsks(

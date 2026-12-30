@@ -566,7 +566,7 @@ export function mark(
   const traps = Object.fromEntries(
     [
       ...new Set([
-        ...TRAPS,
+        ...TRAPS.filter((trap) => !month.leftOut?.includes(trap)),
         ...month.items.flatMap(({ trap }) => (trap ? [trap] : [])),
       ]),
     ].map((trap) => {

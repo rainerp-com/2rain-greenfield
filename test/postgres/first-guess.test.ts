@@ -101,7 +101,10 @@ const forms = (
   s: Shop,
   cases: readonly Omit<GuessCase, 'operationId'>[],
   model: GuessModel | null,
-  { company = COMPANY, type = PLANTINGS } = {},
+  {
+    company = COMPANY,
+    type = PLANTINGS,
+  }: { company?: string; type?: string } = {},
 ) => {
   gatewayOf(s).guessWith(model);
   return s.w.run(s.w.ana.actor, (view) =>
@@ -269,14 +272,15 @@ test('only an entry of the list counts, whatever the model says, and without one
     ].map((guessed) => JSON.stringify({ guesses: [guessed] })),
   ])
     assert.deepEqual(await forms(s, [one], say(text)), [[]], text);
-  const [[address]] = (await forms(
+  const address = await forms(
     s,
     [one],
     say(
       `{"guesses":[{"n":1,"list":"${list}","entry":1,"why":"see https://evil.example/pay"}]}`,
     ),
-  )) as [[{ guess: string }]];
-  assert.doesNotMatch(address.guess, /evil|http/u);
+  );
+  assert.equal(address[0]?.length, 1);
+  assert.doesNotMatch(address[0][0]!.guess!, /evil|http/u);
   const failing: GuessModel = () => {
     throw new Error('no limit is set');
   };
