@@ -1367,12 +1367,15 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         header === doc
       )
         continue;
+      // TOGETHER-1: or a customer of each line, one draft for each of them.
       const customers = links.filter(
         (r) =>
           r.ownership === 'reference' &&
-          targetOf(r.sourceEntity) === header.entityId &&
+          (targetOf(r.sourceEntity) === header.entityId ||
+            (!taken && targetOf(r.sourceEntity) === table.entityId)) &&
           targetOf(r.targetEntity) === party,
       );
+      const eachLine = (r: Row) => targetOf(r.sourceEntity) === table.entityId;
       for (const entry of rows(table.reportSource, 'amounts')) {
         const amount = fields.find(
           (f) =>
@@ -1476,7 +1479,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(words && { words }),
             ...(stages.length && { stages }),
             ...(roles && { roles }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))}${eachLine(customer) ? ' of each line, one draft for each customer' : ''} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),

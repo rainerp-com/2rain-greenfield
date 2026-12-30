@@ -105,6 +105,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
       readonly item: string;
       readonly amount: string;
       readonly of?: string;
+      /** Links a company added to its lines, by their IDs. */
+      readonly links?: Readonly<Record<string, string>>;
     }[],
     { issue = true, currency = 'CAD', date = today() } = {},
   ) => {
@@ -139,6 +141,7 @@ async function ownWorld(w: MonthlyBooksWorld) {
           ...(line.of && {
             [id('relation', `${local}_lines_invoice_line`)]: line.of,
           }),
+          ...line.links,
         },
       });
     if (issue) await w.issue(local, recordId, undefined, at);

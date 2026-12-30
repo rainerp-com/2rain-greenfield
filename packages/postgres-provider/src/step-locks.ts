@@ -346,8 +346,11 @@ async function sharePlaceOf(
   const entity = storage.entities.find(
     ({ entityId }) => entityId === generation!.sourceEntityId,
   );
+  // TOGETHER-1: where each line says its customer, no draft is shared.
   const customer = storage.relations.find(
-    ({ relationId }) => relationId === target.counterpartyRelationId,
+    ({ relationId, sourceEntityId }) =>
+      relationId === target.counterpartyRelationId &&
+      sourceEntityId === generation!.sourceEntityId,
   )?.relationColumn.physicalName;
   const { currency } = target;
   const stored =
