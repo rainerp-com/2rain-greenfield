@@ -229,6 +229,239 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             /tax\.appendOnly/u,
           );
         });
+        const entryOf = async (record: string, reason = 'openItem.issue') =>
+          (
+            await pool.query<{ n: string }>(
+              'SELECT entry_number::text AS n FROM platform.ledger_entries WHERE record_id = $1 AND reason_code = $2',
+              [record, reason],
+            )
+          ).rows[0]!.n;
+        await t.test(
+          'a sale in another currency without tax stops nothing: named, and in no box',
+          async () => {
+            const shop = await w.company('Sells abroad');
+            await w.owedAccount(shop.id);
+            const at = { company: shop.id };
+            await w.issue(
+              'fee_note',
+              '2026-04-10',
+              [{ amount: '1000', code: 'ONLY-A' }],
+              at,
+            );
+            const abroad = { ...at, currency: 'USD' };
+            await w.issue(
+              'fee_note',
+              '2026-04-11',
+              [{ amount: '200', code: 'NONE' }],
+              abroad,
+            );
+            await w.issue(
+              'fee_note',
+              '2026-04-12',
+              [{ amount: '30', code: 'ZERO' }],
+              abroad,
+            );
+            const review = await file(shop.id, Q2);
+            assert.match(
+              review.text,
+              /In another currency, and in no box.*yourself: 2/u,
+            );
+            assert.match(review.text, /200\.00 USD/u);
+            assert.match(review.text, /30\.00 USD/u);
+            const kept = Object.fromEntries(
+              w.cellsOf(review.html).map(([name, amount]) => [name!, amount!]),
+            );
+            assert.equal(kept[OWED], '100.00');
+            assert.match(kept['Sales with this tax']!, /^1,?000\.00$/u);
+            // Tax B is not on the 1,000.00; no dollar of the others is here.
+            assert.match(kept['Sales without this tax']!, /^1,?000\.00$/u);
+            assert.equal((await w.books(shop.id))['2300'], '-10000');
+            // The next quarter has sales abroad alone: still filed in CAD, at nothing.
+            await w.issue(
+              'fee_note',
+              '2026-07-11',
+              [{ amount: '70', code: 'NONE' }],
+              abroad,
+            );
+            const next = await file(shop.id, ['2026-07-01', '2026-09-30']);
+            assert.match(next.text, /Owed CAD\s*0\.00/u);
+            assert.match(
+              next.text,
+              /In another currency, and in no box.*yourself: 1/u,
+            );
+            assert.doesNotMatch(next.text, /Late, of days/u);
+            assert.equal((await w.returns(shop.id)).length, 2);
+          },
+        );
+        await t.test(
+          'tax in another currency is refused by name, and stops nothing once it is taken back',
+          async () => {
+            const shop = await w.company('Tax abroad');
+            await w.owedAccount(shop.id);
+            const at = { company: shop.id };
+            await w.issue('fee_note', '2026-04-10', [{ amount: '100' }], at);
+            const abroad = await w.issue(
+              'fee_note',
+              '2026-04-11',
+              [{ amount: '50' }],
+              { ...at, currency: 'USD' },
+            );
+            const held = await w.filing().review(asked(shop.id, Q2));
+            assert.match(
+              held.text,
+              new RegExp(
+                `This return is in CAD, .*: entry ${await entryOf(abroad)} of 2026-04-11 in USD\\.`,
+                'u',
+              ),
+              'tax in another currency is left out and nobody is told',
+            );
+            assert.match(held.text, /Void each of these papers/u);
+            assert.deepEqual(await w.returns(shop.id), []);
+            await w.voided('fee_note', abroad);
+            const review = await file(shop.id, Q2);
+            assert.match(
+              review.text,
+              /In another currency, and in no box.*yourself: 1/u,
+            );
+            assert.equal((await w.books(shop.id))['2300'], '-1400');
+            // The void, on a day of a later return, stops that one no more than this.
+            await w.planted(
+              "UPDATE platform.ledger_entries SET accounting_date = '2026-07-05' WHERE record_id = $1 AND reason_code = 'openItem.void'",
+              [abroad],
+            );
+            const next = await file(shop.id, ['2026-07-01', '2026-09-30']);
+            assert.match(next.text, /-7\.00 USD/u);
+            assert.match(next.text, /Owed CAD\s*0\.00/u);
+          },
+        );
+        await t.test(
+          'a purchase on a paper without tax settings is counted, and late as any other',
+          async () => {
+            const shop = await w.company('Rents');
+            await w.owedAccount(shop.id);
+            const at = { company: shop.id };
+            await w.issue('rent_note', '2026-04-01', [{ amount: '1000' }], at);
+            // Once for each of the two taxes it does not bear.
+            assert.match(
+              (await w.boxes(shop.id, ...Q2))['Purchases without this tax']!,
+              /^2,?000\.00$/u,
+            );
+            await file(shop.id, Q2);
+            const late = await w.issue(
+              'rent_note',
+              '2026-05-01',
+              [{ amount: '10' }],
+              at,
+            );
+            const next = ['2026-07-01', '2026-09-30'] as const;
+            assert.equal(
+              (await w.boxes(shop.id, ...next))['Purchases without this tax'],
+              '20.00',
+            );
+            const review = await w.filing().review(asked(shop.id, next));
+            assert.match(review.text, /Late, of days that were filed: 1/u);
+            await w.voided('rent_note', late);
+            const all = await w.boxes(shop.id, '2026-07-01', '2026-12-31');
+            assert.equal(all['Purchases without this tax'], '0.00');
+          },
+        );
+        await t.test(
+          'a paper whose tax is not what its entry holds: refused by its entry, with the page that shows it',
+          async () => {
+            const shop = await w.company('Not tied');
+            await w.owedAccount(shop.id);
+            const record = await w.issue(
+              'fee_note',
+              '2026-04-10',
+              [{ amount: '100' }],
+              { company: shop.id },
+            );
+            const by = (cents: string) =>
+              w.planted(
+                `UPDATE platform.document_tax_component_totals k SET tax = k.tax + ${cents} FROM platform.document_tax_assessments a
+                  WHERE a.assessment_id = k.assessment_id AND a.record_id = $1 AND k.component_id = 'tax-a'`,
+                [record],
+              );
+            await by('0.01');
+            const held = await w.filing().review(asked(shop.id, Q2));
+            assert.match(
+              held.text,
+              new RegExp(
+                `The tax of entry ${await entryOf(record)} is not what the books hold`,
+                'u',
+              ),
+            );
+            assert.match(held.text, /Open “Trial balance”/u);
+            assert.doesNotMatch(held.text, /Tax report/u);
+            await by('-0.01');
+            await file(shop.id, Q2);
+          },
+        );
+        await t.test(
+          'sent again after the first answer was lost: the same answer; taken back by two at once: once; by another door: never',
+          async () => {
+            const shop = await w.company('Again');
+            await w.owedAccount(shop.id);
+            await w.issue('fee_note', '2026-04-10', [{ amount: '100' }], {
+              company: shop.id,
+            });
+            const review = await w.filing().review(asked(shop.id, Q2));
+            const key = randomUUID();
+            for (const time of ['first', 'again']) {
+              const done = await w.filing().yes(review, key);
+              assert.match(done.text, /is filed and kept/u, time);
+            }
+            assert.equal((await w.returns(shop.id)).length, 1);
+            assert.equal((await w.books(shop.id))['2300'], '-1400');
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [...w.scope],
+              );
+              await client.query(
+                `INSERT INTO platform.ledger_scheduled_reversals (tenant_id,environment_id,company_id,original_entry_id,currency_code,reverse_on,state)
+                 SELECT tenant_id,environment_id,company_id,entry_id,currency_code,'2026-07-01','due' FROM platform.tax_returns WHERE company_id = $1`,
+                [shop.id],
+              );
+              await client.query(
+                `SELECT north_star_internal.ledger_write_entry(p.release_id,r.company_id,'reversal','{"civil":"2026-07-01"}',r.currency_code,NULL,
+                     jsonb_build_object('reversesEntryId',r.entry_id),r.entry_id)
+                   FROM platform.tax_returns r JOIN platform.active_release_pointers p USING (tenant_id,environment_id) WHERE r.company_id = $1`,
+                [shop.id],
+              );
+              await assert.rejects(
+                client.query('SET CONSTRAINTS ALL IMMEDIATE'),
+                /taxReturn\.filedEntry/u,
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+            const last = await w.lastReturn(shop.id);
+            const [one, two] = await Promise.all([
+              w.undoing(shop.id, last).review('2026-07-02'),
+              w.undoing(shop.id, last).review('2026-07-02'),
+            ]);
+            const answers = await Promise.all([
+              w.undoing(shop.id, last).yes(one, randomUUID()),
+              w.undoing(shop.id, last).yes(two, randomUUID()),
+            ]);
+            assert.equal(
+              answers.filter(({ text }) => /is taken back\./u.test(text))
+                .length,
+              1,
+              answers.map(({ text }) => text.slice(0, 400)).join('\n'),
+            );
+            assert.deepEqual(await w.returns(shop.id), [
+              '2026-04-01 2026-06-30 1400 undone 0',
+            ]);
+            const books = await w.books(shop.id);
+            assert.equal(books['2300'], undefined);
+            assert.equal(books['2100'], '-1000');
+          },
+        );
         await t.test(
           'under the lock the rows are worked out again: another answer files nothing',
           async () => {

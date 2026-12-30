@@ -157,6 +157,40 @@
           "expected": "Total CAD 52\\.50"
         }
       ]
+    },
+    {
+      "name": "tb-other-currency-tax-lost",
+      "claim": "Tax in another currency than the return stops the filing by name. The mutant files without it, and nothing says that its tax is in no return.",
+      "file": "db/migrations/0408_tax_boxes.sql",
+      "original": "IF held.named IS NOT NULL THEN RAISE",
+      "replacement": "IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "tax in another currency is refused by name, and stops nothing once it is taken back",
+          "expected": "tax in another currency is left out and nobody is told"
+        }
+      ]
+    },
+    {
+      "name": "tb-bare-purchase-lost",
+      "claim": "A purchase on a paper without tax settings is counted. The mutant leaves it out, and no box and no name says so.",
+      "file": "db/migrations/0408_tax_boxes.sql",
+      "original": "AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),",
+      "replacement": "AND false GROUP BY 1),",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "a purchase on a paper without tax settings is counted, and late as any other",
+          "expected": "did not match the regular expression"
+        }
+      ]
     }
   ]
 }

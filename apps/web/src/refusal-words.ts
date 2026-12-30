@@ -1529,7 +1529,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'taxReturn.closed':
     'The books are closed for that day. Name a later day for the entry, or ask who may to open that month again.',
   'taxReturn.currencies':
-    'These days hold tax in more than one currency, which one form cannot add up. Nothing was filed.',
+    'These days hold tax in another currency than the return, for which the books hold no rate. Void those papers, or turn the entry back if it was made by hand, and ask your accountant how to enter it. Nothing was filed.',
   'taxReturn.days':
     'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
   'taxReturn.entryDay':
@@ -1543,7 +1543,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'taxReturn.notOver':
     'A return is filed when its last day is over. Nothing was filed.',
   'taxReturn.notTied':
-    'The tax of a paper is not what the books hold for it. The page “Tax report” names each one. Put it right first. Nothing was filed.',
+    'The tax of a paper is not what the books hold for it. Open “Trial balance” on the page of the company, press the tax account and find the entry by its number. Put it right first. Nothing was filed.',
   'taxReturn.officeUnknown':
     'Choose a tax office from the list. Nothing was filed.',
   'taxReturn.undoDay':

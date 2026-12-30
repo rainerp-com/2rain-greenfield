@@ -31,7 +31,7 @@ import { cellsOf, LOG, logType, type Answered } from './books-gaps-world.js';
 import { engineForm, engineHttp } from './engine-press.js';
 import { NS } from './open-item-fixture.js';
 import { reportRows, sourceReportPatch } from './source-report-designs.js';
-import { TAX_A, taxReportWorld } from './tax-report-world.js';
+import { supplierPaper, TAX_A, taxReportWorld } from './tax-report-world.js';
 import { visibleText } from './visible-text.js';
 
 type Json = Record<string, unknown>;
@@ -95,6 +95,7 @@ const MORE_FORMS = {
 export function taxParts(added: Added) {
   return [
     () => [logType],
+    () => supplierPaper('custom_rent_note', 'Rent note', false),
     (authored: Json) => {
       added.report = sourceReportPatch(authored, JOURNALS, {
         ready: 'tax_form',

@@ -14,6 +14,7 @@ import {
   supplierTaxShop,
   TAX_A,
   TAX_S,
+  TAX_SN,
 } from '../helpers/supplier-tax-world.js';
 
 test(
@@ -92,6 +93,96 @@ test(
             }
           },
         );
+        await t.test(
+          'claimed by 100: the goods cost 100.00; a void takes all back',
+          async () => {
+            await taxes.code(
+              'OWED-ALL',
+              [TAX_S],
+              '2020-01-01',
+              {},
+              { [TAX_S]: '100' },
+            );
+            const bill = await draft(
+              await bought('10', '10'),
+              '10',
+              '10',
+              '100',
+              'OWED-ALL',
+            );
+            const legs = {
+              accrued_liability: 10000,
+              payable: -10000,
+              tax_payable: -500,
+              tax_recoverable: 500,
+            };
+            assert.deepEqual(
+              await moved(() => w.confirm(bill, op.issueBill)),
+              legs,
+            );
+            assert.deepEqual(
+              await moved(() => w.voidIt(T.bill, bill)),
+              turned(legs),
+            );
+            await w.agree('claimed by 100');
+          },
+        );
+        for (const [name, code, legs, half] of [
+          [
+            'beside a tax that is charged, and claimed by 0: 105.00, with its credit',
+            'A-AND-OWED-0',
+            {
+              accrued_liability: 10000,
+              inventory_asset: 500,
+              payable: -11000,
+              tax_payable: -500,
+              tax_recoverable: 1000,
+            },
+            {
+              accrued_liability: -5250,
+              payable: 5500,
+              tax_payable: 250,
+              tax_recoverable: -500,
+            },
+          ],
+          [
+            'without a number there nothing is claimed: 105.00, with its credit',
+            'OWED-NO-NUMBER',
+            {
+              accrued_liability: 10000,
+              inventory_asset: 500,
+              payable: -10000,
+              tax_payable: -500,
+            },
+            { accrued_liability: -5250, payable: 5000, tax_payable: 250 },
+          ],
+        ] as const)
+          await t.test(name, async () => {
+            if (code === 'A-AND-OWED-0')
+              await taxes.code(
+                code,
+                [TAX_A, TAX_S],
+                '2020-01-01',
+                {},
+                { [TAX_S]: '0' },
+              );
+            else {
+              await taxes.code(code, [TAX_SN]);
+              await taxes.account('2320', [TAX_SN], 'tax_payable');
+            }
+            const lot = await bought('10', '10');
+            const bill = await draft(lot, '10', '10', '100', code);
+            assert.deepEqual(
+              await moved(() => w.confirm(bill, op.issueBill)),
+              legs,
+            );
+            const id = await credit(await back(lot, '5'), '5', '50');
+            assert.deepEqual(
+              await moved(() => w.confirm(id, op.issueCredit)),
+              half,
+            );
+            await w.agree(name);
+          });
         await t.test(
           'beside a tax the supplier printed: that one is paid, the other is owed',
           async () => {

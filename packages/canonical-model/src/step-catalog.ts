@@ -3373,7 +3373,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         account:
           'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
         currencies:
-          'These days hold tax in more than one currency, which one form cannot add up. Nothing was filed.',
+          'These days hold tax in another currency than the return. Take it back first, by a void or by turning the entry back. Nothing was filed.',
         notTied:
           'The tax of a paper is not what the books hold for it. Put it right first. Nothing was filed.',
         box: 'That box is not what the tax accounts say, so nothing was filed.',

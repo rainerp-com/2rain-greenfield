@@ -35,18 +35,23 @@ export const READS_REPORTS = [
   'northstar.app:permission.bookkeeping_report_read',
   'northstar.app:entity.legal_entity',
 ] as const;
-export type Kind = 'fee_note' | 'credit_note' | 'supplier_bill';
+export type Kind = 'fee_note' | 'credit_note' | 'supplier_bill' | 'rent_note';
 const role = (name: string) => `northstar.ledger:role.${name}`;
-const BILL = 'custom_supplier_bill';
 const money = {
   type: 'money',
   currency: { kind: 'stored', fieldLabel: 'Currency' },
 };
 
-const supplierBill = (): readonly unknown[] => [
+/** The change of a design that brings a supplier's paper; without `taxed` it is
+ * one that has no tax settings. */
+export const supplierPaper = (
+  BILL: string,
+  label: string,
+  taxed: boolean,
+): readonly unknown[] => [
   {
     kind: 'addRecordType',
-    label: 'Supplier bill',
+    label,
     companyOwnership: 'entityOwned',
     fields: [
       { label: 'Name', type: 'text', required: true },
@@ -113,13 +118,17 @@ const supplierBill = (): readonly unknown[] => [
     },
     issue: `${NS}:transition.${BILL}_issue`,
     void: `${NS}:transition.${BILL}_void`,
-    numbering: { prefix: 'SB' },
+    numbering: { prefix: taxed ? 'SB' : 'RN' },
   },
-  {
-    kind: 'declareDocumentTax',
-    schemaVersion: 'v6',
-    entity: `${NS}:entity.${BILL}`,
-  },
+  ...(taxed
+    ? [
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: `${NS}:entity.${BILL}`,
+        },
+      ]
+    : []),
   {
     kind: 'declareOpenItemPosting',
     entity: `${NS}:entity.${BILL}`,
@@ -138,7 +147,7 @@ export function taxReportApplication(
   });
   const done = customization.applyCustomizationPatches(
     authored,
-    supplierBill().map((patch) =>
+    supplierPaper('custom_supplier_bill', 'Supplier bill', true).map((patch) =>
       customization.CustomizationPatchSchema.parse(patch),
     ),
   );
@@ -339,7 +348,7 @@ export async function taxReportWorld(
         values: {
           [field('lines_line_number')]: String(ids.length + 1),
           [field('lines_amount')]: amount,
-          [field('lines_tax_code')]: code,
+          ...(kind !== 'rent_note' && { [field('lines_tax_code')]: code }),
           ...(kind === 'fee_note' && {
             [field('lines_item')]: role('revenue'),
             ...(exempt && {

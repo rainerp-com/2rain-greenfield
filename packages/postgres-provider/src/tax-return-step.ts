@@ -88,7 +88,8 @@ interface Plan {
   readonly revision: number;
   /** Money of these days that was paid by hand on the tax accounts. */
   readonly handMinor: string;
-  /** Whether the books hold anything of this office in these days. */
+  /** Whether the books hold anything of this office in these days, in the
+   * currency of the return. */
   readonly holds: boolean;
   readonly stands: readonly {
     readonly account: string;
@@ -98,6 +99,8 @@ interface Plan {
   }[];
   readonly late: Named;
   readonly byHand: Named;
+  /** In another currency than the return: held, and in no box. */
+  readonly apart: Named;
   readonly before: Named;
 }
 /** Entries by name: at most fifty of them, and how many there are. */
@@ -109,6 +112,8 @@ interface Named {
     readonly of: string | null;
     readonly taxMinor: string;
     readonly baseMinor: string;
+    readonly currency: string;
+    readonly minorUnit: number;
     /** Null where this person may not open the paper. */
     readonly type: string | null;
     readonly record: string | null;
@@ -193,12 +198,17 @@ function reasonOf(error: unknown, words: 'filed' | 'taken back'): StepRefused {
     case 'account':
     case 'accountInactive':
       return refused('account');
-    case 'currencies':
-      return refused('currencies');
+    case 'currencies': {
+      const own = detail.slice(0, 3);
+      return refused(
+        'currencies',
+        `This return is in ${own}, and tax in another currency can be in none of its boxes: ${detail.slice(4)}. The books hold no rate for it. Void each of these papers, or turn the entry back if it was made by hand, and ask your accountant how to enter it in ${own}. What was taken back no longer stops a return. ${nothing}`,
+      );
+    }
     case 'notTied':
       return refused(
         'notTied',
-        `The tax of ${detail} is not what the books hold for it. The page “Tax report” names each one. Put it right first. ${nothing}`,
+        `The tax of ${detail} is not what the books hold for it. Open “Trial balance” on the page of this company, press the tax account and find the entry by its number. Put it right first. ${nothing}`,
       );
     case 'boxDiffers':
       return refused('box');
@@ -348,7 +358,8 @@ export function taxReturnEngines({
   const namesOf = async (
     view: RequestRuntimeView,
     company: string,
-    minorText: (minor: string) => string,
+    /** The currency of the return: an amount in another one says so. */
+    currency: string,
     all: readonly Named[],
   ) => {
     const ids = new Map<string, string[]>();
@@ -378,21 +389,25 @@ export function taxReturnEngines({
                 { label: 'Sold or bought', figures: true as const },
                 { label: 'Tax to pay', figures: true as const },
               ],
-              rows: rows.map((one) => [
-                one.type && one.record
-                  ? {
-                      entityId: one.type,
-                      recordId: one.record,
-                      company,
-                      label: labels.get(`${one.type} ${one.record}`)!,
-                    }
-                  : 'Not shown to you, or written by hand',
-                one.entry,
-                one.day,
-                ...(late ? [one.of ?? ''] : []),
-                one.baseMinor === '0' ? '' : minorText(one.baseMinor),
-                minorText(one.taxMinor),
-              ]),
+              rows: rows.map((one) => {
+                const text = (minor: string) =>
+                  `${formatMinor(minor, one.minorUnit)}${one.currency === currency ? '' : ` ${one.currency}`}`;
+                return [
+                  one.type && one.record
+                    ? {
+                        entityId: one.type,
+                        recordId: one.record,
+                        company,
+                        label: labels.get(`${one.type} ${one.record}`)!,
+                      }
+                    : 'Not shown to you, or written by hand',
+                  one.entry,
+                  one.day,
+                  ...(late ? [one.of ?? ''] : []),
+                  one.baseMinor === '0' ? '' : text(one.baseMinor),
+                  text(one.taxMinor),
+                ];
+              }),
             },
           ]
         : [];
@@ -404,11 +419,8 @@ export function taxReturnEngines({
     company: string,
     from: string,
     through: string,
-    { officeLabel, holds }: Plan,
-  ): Promise<
-    | { readonly boxes: readonly Box[]; readonly currency: string | null }
-    | StepRefused
-  > => {
+    { officeLabel, holds, currency }: Plan,
+  ): Promise<{ readonly boxes: readonly Box[] } | StepRefused> => {
     const answer = await queryGateway.invokeGrouped(view as never, {
       queryId: form.queryId,
       company,
@@ -426,16 +438,16 @@ export function taxReturnEngines({
       );
     const [time] = answer.times;
     if (time?.from !== from || time.through !== through) return refused('form');
-    if (answer.parts.length > 1) return refused('currencies');
+    // The part of the return's own currency; what is in another is named beside it.
     // No row at all: the page still shows its boxes, at nothing.
-    if (holds && !answer.parts[0]?.per)
+    const part = answer.parts.find(({ per }) => per === currency);
+    if (holds && !part)
       return refused(
         'form',
         `This form shows nothing of “${officeLabel}”, and the books hold something for it in these days. Choose the form of this tax office. Nothing was filed.`,
       );
     const { rows } = sourceChoicesOf(form)!;
     if (rows.kind !== 'lines') return refused('form');
-    const [part] = answer.parts;
     const shown = (part?.rows ?? []).filter(({ kind }) => kind !== 'total');
     const amount = (row: (typeof shown)[number] | undefined) => {
       const cell = row?.cells[0]?.[0];
@@ -463,9 +475,7 @@ export function taxReturnEngines({
     const boxes = all.flatMap((box) =>
       box.amount === null ? [] : [{ ...box, amount: box.amount }],
     );
-    return boxes.length === all.length
-      ? { boxes, currency: part?.per ?? null }
-      : refused('form');
+    return boxes.length === all.length ? { boxes } : refused('form');
   };
   const done = (told: Told, undo: boolean): StepDone => ({
     kind: 'done',
@@ -595,8 +605,6 @@ export function taxReturnEngines({
       const { currency, minorUnit } = bare;
       const owedBox = boxes.find(({ id }) => id === box);
       if (!owedBox) return refused('box', 'Choose a box of this form.');
-      if (read.currency !== null && read.currency !== currency)
-        return refused('currencies');
       const amount = (minor: string | number | bigint) =>
         formatMinor(String(minor), minorUnit);
       // Money paid by hand belongs to it only where the box counts it. The box
@@ -612,7 +620,7 @@ export function taxReturnEngines({
       const plan = await planned(hand);
       if ('kind' in plan) return plan;
       if (plan.rows !== bare.rows) return refused('changed');
-      const { legs, late, byHand, before } = plan;
+      const { legs, late, byHand, apart, before } = plan;
       const owed = amount(plan.owedMinor);
       const said = {
         act: 'file',
@@ -629,9 +637,10 @@ export function taxReturnEngines({
         boxes,
         owedBox: box,
       };
-      const named = await namesOf(view, company, amount, [
+      const named = await namesOf(view, company, currency, [
         late,
         byHand,
+        apart,
         before,
       ]);
       const parts: StepPart[] = [
@@ -656,6 +665,10 @@ export function taxReturnEngines({
         ...named(
           hand ? 'Paid by hand' : 'Paid by hand: it stays on the tax account',
           byHand,
+        ),
+        ...named(
+          'In another currency, and in no box; if your form asks for them, add them yourself',
+          apart,
         ),
         ...named(
           'Older than the first return kept here, or brought over, and in none: was this reported before? Ask your accountant',
