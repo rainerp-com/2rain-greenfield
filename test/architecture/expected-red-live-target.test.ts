@@ -864,6 +864,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
+  'wa-closed-in-a-set-sql', // DO block (it adds the words a person agrees to to staff_part_waits; nothing later rewrites it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)

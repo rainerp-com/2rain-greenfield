@@ -178,10 +178,13 @@ test('words agreed to, by clicking', { timeout: 900_000 }, async (t) => {
               .getByRole('checkbox', { name: new RegExp(` ${name}$`, 'u') })
               .check();
           await goOn('Send them');
-          assert.match(
-            await said(),
-            /Left out Many a: .*Nobody has agreed to “Terms” for Many a yet/u,
-          );
+          const left = await said();
+          assert.match(left, /Left out Many [ab]: /u);
+          for (const name of ['Many a', 'Many b'])
+            assert.match(
+              left,
+              new RegExp(`Nobody has agreed to “Terms” for ${name} yet`, 'u'),
+            );
           for (const id of ids) assert.ok(!(await sent(id)));
         });
 
