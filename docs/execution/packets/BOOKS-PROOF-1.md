@@ -1,9 +1,9 @@
 # BOOKS-PROOF-1: every answer and act of the assistant shows how
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at d9fea245bf, on BOOKS-ASK-1. The design read and its five musts are on `claude/review-BOOKS-ASK-1-design`; each is built.
+Base: packet/AI-JOIN-1 at c6267798e0, on BOOKS-ASK-1. The design read and its five musts are on `claude/review-BOOKS-ASK-1-design`; each is built.
 
 **A company adds this by** placing "What the assistant did and answered" or "What the assistant read, then and now" in Customize: a list, or a part of any record's page. **It sees then** each act and answer with its proof, and one press that takes an act back where its step can be. **Without it** there is no list, part or button; the proof is kept all the same.
 
@@ -31,7 +31,7 @@ Base: packet/AI-JOIN-1 at d9fea245bf, on BOOKS-ASK-1. The design read and its fi
 ## What was built, by must
 - **M1.** The proof is written first, under the key of the act; the guard ties the two. The session, the only door of the assistant, refuses to act when it cannot write. An act that comes to the gateway in the assistant's name by another way, and names no proof, gets a row that says "Its proof was not written down". One job has one proof; its records stand in the job's own list.
 - **M2.** The values are kept as given, records with their version beside them. A value the list of changes blacks out reads "Not kept". No design may hold such a field yet, so that has a test without a database only.
-- **M3.** An act shows only where its very record opens today; an answer only to who asked. A figure is told to who may read all it rests on, a value to who reads it on that record. The rest says "Not shown to you".
+- **M3.** An act shows only where its very record opens today; an answer only to who asked. A figure is told to who may read all it rests on, a value to who reads it on that record. Of the rest one column says "Not shown to you", its other places are empty, and the list says that it is a part.
 - **M4.** `takes-back.ts` says for each step what takes it back:
   - an edit: the old values are written again; archive, restore, a stage with a way back: that step;
   - a journal: turned back on a day, by the form there is; a paper that was issued or carried in: its Void; a payment put on a paper: the step that takes it off; what a posting rule posted: the opposite that rule names. The last three are done on the record's page, where their own review is;
@@ -43,6 +43,7 @@ Base: packet/AI-JOIN-1 at d9fea245bf, on BOOKS-ASK-1. The design read and its fi
 ## Done when, and where it is proven
 - **A figure from last month beside what changed since:** `test/postgres/books-proof.test.ts`: 3,460.74 then, 3,560.75 now, changed by 100.01. A record: version 1 and its values, version 2 and what differs.
 - Act and proof together, nobody can change it, no act without it, taken back once, another person, another company: the same file.
+- Each right to a list taken away in turn, over both lists: less, never another value (`oneListAway`, in the same file).
 - Who is kept to their own records: `books-proof-own.test.ts`. Placed and taken off in Customize, a chat erased, what takes each step back: `books-proof-back.test.ts`. A journal turned back from its proof: `books-gaps-money.test.ts`. One proof for a job: `bulk-agent.test.ts`.
 - Controls: `bp1-figure-for-all`, `bp1-any-record`, `bp1-any-value`, `bp1-answer-for-all`, `bp1-other-company`, `bp1-act-without`, `bp1-changed-after`.
 
@@ -51,14 +52,14 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - `books-proof`, `books-proof-back`, `books-proof-own`, `books-gaps-money`, `books-ask-rights` green; all seven controls red as declared, one kill each.
 - Neighbours green: `bulk-jobs`, `person-ask`, `ai-five-together`, `agent-limits-amount`, `agent-run-store`, `ai-employee`, `trust-substrate`, `source-rights-everywhere`, `role-choices-source-report`, `open-documents`, `ai-limits-button`, `source-list-clicks`; without a database the lists that ask for every new step, table, source or offer, and the drafter; the architecture tests, less those of GitHub and Docker; `regen-shared --check`; `check-expected-red`; the schema snapshot.
 - Pins taken again for the new offers in Customize: `company-rule-pins.json` (`targets`, `prompt`); the drafter keeps its size.
-- Types: none from this piece; the one of the base stands on the page of BOOKS-ASK-1.
+- Types: no error in the whole tree.
 - Not run: the full run, which is GitHub's, and the matrix tests that need Docker.
 
 ## Found in the base, not changed here
 - **"Turn back" on a journal is refused at its yes where journals carry a job or shop mark** (`journal-turn-back.ts`: `issueConfirmationGrant` wants a review of the gateway for those). Not a figure is wrong; the press fails. The trail's button meets the same there.
 - `standing-authority`: `person_works_in` of migration 0410 (ASK-PERSON-1) has no test with a robot yet.
-- `agent-run-worker`, "Undo, after a restart too", is red on the base alone as well: the party was named anew by an earlier case, and the lookup by its old name finds nothing.
-- `bulk-agent`, "a status with money", is red between midnight UTC and midnight in the company's zone: it dates its bills by UTC, and the books refuse tomorrow.
+- `agent-run-worker`, "Undo, after a restart too", is red on the base alone as well: an earlier case gives the party another name, and its lookup by the first name seems to find nothing then.
+- `bulk-agent`, "a status with money", failed here after midnight UTC with `openItemPost.forwardDate`: it seems to date its bills by UTC, a day ahead of the company.
 
 ## Decisions, one line each
 - Migration 0413, provisional, after the four of AI-JOIN-1 and 0412.

@@ -3,7 +3,7 @@
 Status: CODE FINAL
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f and d9fea245bf. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
+Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f and, for the second piece, up to c6267798e0. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
 
 **A company adds this by** adding a report, or a list or part over what an engine lists, in Customize. **It sees then** answers of its assistant with figures and the way down to the entries. **Without it** the assistant has nothing about that source: not its name, not its columns. Taken off, it is gone from the assistant too.
 
@@ -49,7 +49,7 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - On the merged tree: `books-ask` 33 of 33, `books-ask-rights` 11 of 11, `source-ask` and `source-report` 26 of 26, `cash-flow`, `source-report-books` and `ai-five-together` green; the architecture tests, less those of GitHub and Docker; `regen-shared --check`; `check-expected-red`.
 - Before the merge, on the same code of this piece: the four controls red as declared; `source-report-sql`, `-clicks`, `-stock`, `source-rights-everywhere`, `books-gaps-money`, `when-paid-real`, `person-ask`, `agent-limits-amount`, `role-choices-source-report`, `monthly-books-clicks`, the governed read of a Today card and `notice-to-a-person` green.
 - The control `br1-void-counts-as-in` now points at migration 0412, where the function is live; red as declared.
-- Types: none from this piece. One is in the base: `test/helpers/compiled-by-tsx.ts` line 21, `import.meta` (TS1470). It came with main b4d5630f7b; this lane did not touch it.
+- Types: none from this piece. The base had one (`test/helpers/compiled-by-tsx.ts`), cured there since.
 - `agent-run-worker` was red on the base alone at e9552dd16f; the page of BOOKS-PROOF-1 says what is left of that on the newer base.
 - Not run: four tests of the matrix script that need Docker, and the full run, which is GitHub's.
 
