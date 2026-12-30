@@ -18,7 +18,7 @@ import {
   CASK_RULES,
   oddList,
   withCasks,
-} from '../helpers/odd-entries-world.js';
+} from '../helpers/odd-entries-design.js';
 import {
   readStepSubmission,
   stepPage,

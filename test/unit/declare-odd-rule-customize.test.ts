@@ -39,7 +39,7 @@ import {
   GROWER_NAME,
   oddList,
   withCasks,
-} from '../helpers/odd-entries-world.js';
+} from '../helpers/odd-entries-design.js';
 import { markedDesign } from '../helpers/result-marks-design.js';
 
 const base = withCasks(markedDesign('bill', false).authored as Json);

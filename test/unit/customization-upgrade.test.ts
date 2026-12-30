@@ -80,7 +80,7 @@ import {
   CASK_RULES,
   CASKS,
   withCasks,
-} from '../helpers/odd-entries-world.js';
+} from '../helpers/odd-entries-design.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
