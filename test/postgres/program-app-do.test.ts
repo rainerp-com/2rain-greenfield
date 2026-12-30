@@ -427,7 +427,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           said?: string;
           changes?: unknown[];
           record?: string;
-          twice?: true;
+          twice?: 'before' | 'after';
         } = {},
       ) =>
         past(async (client) => {
@@ -457,11 +457,14 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
                 released[0]!.hash,
                 ...(wrong.outcome
                   ? [null, null, null]
-                  : [document, event, outbox]),
+                  : id === invocation
+                    ? [document, event, outbox]
+                    : [randomUUID(), randomUUID(), randomUUID()]),
               ],
             );
+          if (wrong.twice === 'before') await row(randomUUID());
           await row(invocation);
-          if (wrong.twice) await row(randomUUID());
+          if (wrong.twice === 'after') await row(randomUUID());
           await client.query('SELECT platform.program_act_close($1)', [
             JSON.stringify({
               invocationId: invocation,
@@ -500,7 +503,8 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       await assert.rejects(told({ changes: [honest, honest] }), falsely);
       await assert.rejects(told({ record: made }), falsely);
       await assert.rejects(told({ outcome: 'DENIED' }), falsely);
-      await assert.rejects(told({ twice: true }), falsely, 'told twice');
+      for (const twice of ['before', 'after'] as const)
+        await assert.rejects(told({ twice }), falsely, `told twice, ${twice}`);
       assert.equal(await count(), before);
       assert.deepEqual(
         (
