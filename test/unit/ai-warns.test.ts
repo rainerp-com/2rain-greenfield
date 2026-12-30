@@ -23,7 +23,12 @@ import {
   withWarnings,
 } from '../../packages/runtime/src/review-warnings.js';
 
-const review = { input: {}, summary: 'It books 12.00.', columns: [], rows: [] };
+const review: Parameters<typeof pairedReview>[2][number]['review'] = {
+  input: {},
+  summary: 'It books 12.00.',
+  columns: [],
+  rows: [],
+};
 const FACT = '“Meadow” of Reed dues was changed on Monday.';
 const SAID = MOVE_CONDITION_SENTENCES.warned(FACT);
 const sources = globSync('{packages,apps}/*/src/**/*.ts').map((file) => ({
