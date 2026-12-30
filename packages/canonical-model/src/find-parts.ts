@@ -15,6 +15,8 @@
  * It is not exact either where the text or something open points elsewhere: the
  * text names the number of an open amount that is not in the answer; an equal
  * answer lies outside the days; or a name is only a piece of a longer known one.
+ * What proves is read strictly, whole numbers and whole names; what raises a
+ * doubt is read as widely as people write: "INVOICE 1001" for INV-1001.
  */
 export interface Wanted {
   /** Whole cents, with its sign. */
@@ -50,8 +52,8 @@ export interface FindOptions {
     readonly amount: number;
     readonly day: string;
   }[];
-  /** Names that are known beside those of what is open. A longer one of them in
-   * the text takes a shorter one its proof. */
+  /** Names that are known beside those of what is open. A longer one of them that
+   * the text begins to say takes a shorter one its proof. */
   readonly knownNames?: readonly string[];
   /** Something open was not given (kept from the person, or too many). */
   readonly notAllGiven?: boolean;
@@ -137,18 +139,115 @@ const cents = (amount: number): number => {
   return amount;
 };
 
+/** Its words, with letters and digits apart: INV001001 is INV and 001001. */
+const piecesOf = (text: string): readonly string[] =>
+  words(text)
+    .replace(/(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/gu, ' ')
+    .split(' ')
+    .filter(Boolean);
+const bare = (piece: string): string => piece.replace(/^0+(?=\p{N})/u, '');
+/** How a number may be written, without the zeros in front: behind its own
+ * letters, and as digits alone, which takes at least three of them. */
+const formsOf = (
+  number: string,
+): {
+  readonly lettered: readonly string[];
+  readonly plain: readonly string[];
+} => {
+  const pieces = piecesOf(number);
+  const groups = pieces.filter((piece) => /^\p{N}/u.test(piece));
+  if (groups.length === 0) return { lettered: [], plain: [] };
+  const letters = pieces.slice(0, pieces.indexOf(groups[0]!));
+  const last = bare(groups.at(-1)!);
+  // The year in front of a number says the year.
+  const own = groups.filter(
+    (group) => groups.length === 1 || !/^(?:19|20)\d\d$/.test(group),
+  );
+  return {
+    lettered: letters.length
+      ? [pieces.map(bare).join(' '), [...letters, last].join(' ')]
+      : [],
+    plain: [
+      groups.map(bare).join(' '),
+      bare(groups.join('')),
+      ...own.map(bare),
+    ].filter((one) => one.replace(/ /g, '').length >= 3),
+  };
+};
+
 /** What the text says: whole numbers of papers, and whole names. */
 function reader(wanted: Wanted): {
   /** The first of these numbers that stands in the text. */
   readonly numberIn: (numbers: readonly string[]) => string | undefined;
   /** Those of these names that stand in the text, the longest first. */
   readonly namesIn: (names: readonly string[]) => readonly string[];
+  /** The first of `numbers` that the text may mean, however it is written, and
+   * that is not as well one of `answer`. It proves nothing. */
+  readonly numberMeant: (
+    numbers: readonly string[],
+    answer: readonly string[],
+  ) => string | undefined;
+  /** Whether the text says `name` together with the word that stands next to it
+   * in `longer`, before or after it. */
+  readonly saysMore: (name: string, longer: string) => boolean;
 } {
   const text = ` ${words(wanted.text)} `;
   const digits = String(Math.abs(wanted.amount));
   // "TRANSFER 500" says the amount, not paper 500.
   const said = new Set([digits, digits.replace(/00$/, '')]);
+  const spoken = piecesOf(wanted.text);
+  const spelled = ` ${spoken.map(bare).join(' ')} `;
+  // Without the amount itself, also as "1,200.00".
+  const counted: string[] = [];
+  for (let at = 0; at < spoken.length;) {
+    let run = 0;
+    for (
+      let to = at, all = '';
+      to < spoken.length && /^\p{N}/u.test(spoken[to]!);
+      to += 1
+    ) {
+      all += spoken[to]!;
+      if (said.has(all)) run = to + 1 - at;
+    }
+    counted.push(run ? '-' : bare(spoken[at]!));
+    at += run || 1;
+  }
+  const figures = ` ${counted.join(' ')} `;
   return {
+    numberMeant: (numbers, answer) => {
+      const own = answer.map(formsOf);
+      const beside = (kind: 'lettered' | 'plain', form: string) =>
+        own.some((one) => one[kind].includes(form));
+      return numbers.find((number) => {
+        const { lettered, plain } = formsOf(number);
+        return (
+          lettered.some(
+            (one) => spelled.includes(` ${one} `) && !beside('lettered', one),
+          ) ||
+          plain.some(
+            (one) => figures.includes(` ${one} `) && !beside('plain', one),
+          )
+        );
+      });
+    },
+    saysMore: (name, longer) => {
+      const own = ` ${words(name)} `;
+      const whole = ` ${words(longer)} `;
+      for (
+        let at = whole.indexOf(own);
+        at >= 0;
+        at = whole.indexOf(own, at + 1)
+      ) {
+        const before = whole.slice(0, at).split(' ').at(-1);
+        const after = whole.slice(at + own.length).split(' ')[0];
+        if (
+          (before && text.includes(` ${before}${own}`)) ||
+          (after && text.includes(`${own}${after} `))
+        )
+          return true;
+      }
+      return false;
+    },
     numberIn: (numbers) =>
       numbers.find((number) => {
         const one = words(number);
@@ -305,7 +404,7 @@ export function findParts(
     );
   if (new Set(open.map(({ id }) => id)).size !== open.length)
     throw new RangeError('One open amount was given twice.');
-  const { numberIn, namesIn } = reader(wanted);
+  const { numberIn, namesIn, numberMeant, saysMore } = reader(wanted);
   const before = new Map(open.map((one) => [one.id, one.before ?? 0]));
   // By their key, so that the order they come in changes nothing.
   const inOrder = [...open].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -441,20 +540,27 @@ export function findParts(
   const inBest = new Set(best.parts.map(({ id }) => id));
   // What the text itself says against it comes first: then nothing of it is a
   // good guess either. A rule of the company does not get past it.
+  const ownNumbers = best.parts.flatMap(
+    ({ id }) => daysOf.get(id)!.open.numbers ?? [],
+  );
   for (const one of inOrder) {
-    const number = inBest.has(one.id) ? undefined : numberIn(one.numbers ?? []);
+    const numbers = inBest.has(one.id) ? [] : (one.numbers ?? []);
+    const number = numberIn(numbers) ?? numberMeant(numbers, ownNumbers);
     if (number !== undefined) return ask({ why: 'namesAnother', number });
   }
-  const said = namesIn([
-    ...(options.knownNames ?? []),
-    ...inOrder.flatMap(({ names }) => names ?? []),
-  ]);
+  const known = [
+    ...new Set([
+      ...(options.knownNames ?? []),
+      ...inOrder.flatMap(({ names }) => names ?? []),
+    ]),
+  ];
   for (const { id, namedBy } of best.parts) {
     if (namedBy !== 'name') continue;
-    const name = namesIn(daysOf.get(id)!.open.names!)[0]!;
-    const own = words(name);
-    const longer = said.find(
-      (one) => words(one) !== own && ` ${words(one)} `.includes(` ${own} `),
+    const names = daysOf.get(id)!.open.names!;
+    const name = namesIn(names)[0]!;
+    const own = new Set(names.map(words));
+    const longer = known.find(
+      (one) => saysMore(name, one) && !own.has(words(one)),
     );
     if (longer !== undefined) return ask({ why: 'longerName', name, longer });
   }
@@ -516,7 +622,8 @@ export function findParts(
   const maybe = rows.filter((row) => row.namedBy !== null || ours(row));
   const sets = maybe.every(({ inDays }) => inDays)
     ? { sets: [], all: true }
-    : smallSets(maybe, total, allowed);
+    : // Of many old ones some always come near by chance: a set only to the cent.
+      smallSets(maybe, total, 0);
   const outside = [
     ...maybe.filter((row) => fits([row])).map((row) => [row]),
     ...sets.sets,
