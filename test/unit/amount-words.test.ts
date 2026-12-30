@@ -151,12 +151,12 @@ test('the form offers each amount in words and no other field, and the assistant
     },
   });
   assert.deepEqual(said.layout, made.layout);
-  const {
-    kind: _k,
-    retireCustomerLinks: _r,
-    previousRevisionId: _p,
-    ...paper
-  } = made as typeof made & { retireCustomerLinks?: unknown };
+  const paper = Object.fromEntries(
+    Object.entries(made).filter(
+      ([key]) =>
+        !['kind', 'retireCustomerLinks', 'previousRevisionId'].includes(key),
+    ),
+  );
   const revision = { ...paper, schemaVersion: 'v6' as const };
   assert.ok(DocumentTemplateRevisionSchema.safeParse(revision).success);
   assert.ok(printsAmountInWords(revision as never));

@@ -14,6 +14,7 @@ import { PARTY_ACCOUNT, PAYMENT_TYPE } from '../helpers/bank-file-designs.js';
 import { field, role } from '../helpers/bill-control-designs.js';
 import { formWith, withBillControl } from '../helpers/bill-control-world.js';
 import { today } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   COPIED_VIEW,
   fileControl,
@@ -358,6 +359,23 @@ test(
                 .reduce((sum, row) => sum + Number(row.split('\t')[1]), 0),
               Number(rows.at(-1)!.split('\t')[1]),
             );
+          },
+        );
+
+        await t.test(
+          'without one list, each in turn, no other value',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view as never),
+                ),
+              company: COMPANY,
+            });
+            assert.ok(asked.includes('northstar.files:source.made'));
           },
         );
 

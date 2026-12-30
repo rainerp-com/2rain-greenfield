@@ -1078,6 +1078,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
+    // PAY-FILE-1: who changed a field lately, and when; see below.
+    'packages/postgres-provider/src/field-changed.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
     // MONEY-ASKS-1: which action issued a hold; see below.
@@ -1177,6 +1179,33 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     bought,
     /`SELECT a\.line, a\.bill\n\s+FROM jsonb_to_recordset/u,
     'what a bill cost returns something of a change document',
+  );
+  // PAY-FILE-1: it asks whether one field, chosen by a parameter, was changed,
+  // and answers with the change's ID, its instant and its person, no value.
+  const lately = source('field-changed');
+  assert.deepEqual(
+    [
+      lately.match(/\bd\.changes\b[^\n]*/gu),
+      lately.match(/\bc->[^\n]*/gu),
+      lately.match(/SELECT d\.[\s\S]*?FROM platform\.trust_business[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c', 'd.changes) c'],
+      [
+        "c->>'fieldId' = $3",
+        "c->'oldState' IS DISTINCT FROM c->'newState'",
+        "c->'newState'->>'representation' = 'REDACTED'))",
+        "c->>'fieldId' = 'recordLifecycle')",
+      ],
+      [
+        `SELECT d.change_document_id::text AS id, d.recorded_at AS at,
+              coalesce(d.initiating_human_id, CASE WHEN d.execution_principal_kind = 'HUMAN'
+                THEN d.execution_principal_id END)::text AS person,
+              d.execution_principal_kind = 'AGENT' AS agent, count(*) OVER ()::int AS many
+         FROM platform.trust_business_change_documents d`,
+      ],
+    ],
+    'who changed a field lately is told with something of its value',
   );
   // SHOP-PLAN-2: it compares the last value of a date with the one the person's
   // own plan read, and answers with the revision and the ID of that change.
