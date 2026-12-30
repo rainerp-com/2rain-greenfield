@@ -149,7 +149,7 @@ export const DOCGEN_OWN_LINE_SURFACE_READER = 202;
  * several lists, chosen lines, choices, addresses, or a date with a time beside
  * lines; a lower runtime refuses the unknown keys. Provisional.
  */
-export const DOCGEN_LISTS_SURFACE_READER = 314;
+export const DOCGEN_LISTS_SURFACE_READER = 319;
 
 export function declaresGenerationLineLink(
   generations: readonly DocumentGenerationDeclaration[],

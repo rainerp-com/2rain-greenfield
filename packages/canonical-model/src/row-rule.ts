@@ -20,7 +20,7 @@ import { stepsOfMove } from './merged-steps.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 /** An older runtime would drop a rule and say nothing (provisional number). */
-export const ROW_RULE_OPERATION_READER = 317;
+export const ROW_RULE_OPERATION_READER = 320;
 export const ROW_RULES_MOST = 200;
 export const ROW_RULE_PARTS = 20;
 export const ROW_RULE_AMOUNT = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,6})?$/u;

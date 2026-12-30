@@ -47,7 +47,7 @@ import {
 } from './formula-validation-schema.js';
 
 /** An older runtime does not know the two leaves of BANK-RULES-1 (provisional). */
-export const CONDITION_WORDS_OPERATION_READER = 318;
+export const CONDITION_WORDS_OPERATION_READER = 321;
 /** Whether a page of a design asks for words or for days of the month. A key in
  * quotes stands nowhere in a text somebody typed: there each quote is escaped. */
 export const declaresConditionWords = (revision: unknown): boolean =>

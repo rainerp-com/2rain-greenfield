@@ -634,8 +634,6 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // CHOICE-MEMORY-1, in the family of operations.
     CHOICE_MEMORY_OPERATION_READER,
     BANK_MATCHED_OPERATION_READER,
-    // CHOICE-MEMORY-1, in the family of operations.
-    CHOICE_MEMORY_OPERATION_READER,
     // PAY-FILE-1: one in the family of operations, two in that of pages.
     FIELD_CHANGED_OPERATION_READER,
     AMOUNT_WORDS_SURFACE_READER,
