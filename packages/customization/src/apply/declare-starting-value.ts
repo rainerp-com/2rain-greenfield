@@ -5,6 +5,7 @@ import type { StartingValueDeclaration } from '../../../canonical-model/src/star
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { everyPlaceField, NAME_ROOM } from '../price-list-source.js';
 import {
+  CHOSEN_BEFORE,
   linkNames,
   pricedKindOf,
   startingKindOf,
@@ -137,6 +138,28 @@ export function applyStartingValue(
     ...(through === undefined ? {} : { through }),
     fieldId,
   });
+  const remembers = patch.from === CHOSEN_BEFORE;
+  if (remembers) {
+    if (!patch.same?.length)
+      return fail(
+        `Choose what has to be the same, so that “${label}” starts as what was chosen before.`,
+      );
+    if (
+      [
+        patch.markUp,
+        patch.percent,
+        patch.atLeast,
+        patch.otherwiseAmount,
+        patch.places,
+      ].some((one) => one !== undefined)
+    )
+      return fail(
+        'What was chosen before is taken as it is: leave the mark-up, the lowest value and the set amount empty.',
+      );
+  } else if (patch.same?.length || patch.notIn?.length)
+    return fail(
+      'What has to be the same, and the stages that do not count, belong to “what was chosen before”. Choose that, or leave them empty.',
+    );
   const priced = startsFromPrice(patch.from);
   if (priced && !field)
     return fail('Only an amount starts from a price; a link does not.');
@@ -170,9 +193,15 @@ export function applyStartingValue(
     return fail(
       'The quantity, whose price it is, the day and the last price paid belong to a price. Choose the price lists or the supplier prices to start from, or leave them empty.',
     );
-  const from: ReturnType<typeof pair> = price
-    ? { relationId: '', fieldId: '', name: '' }
-    : pair(patch.from);
+  const from: ReturnType<typeof pair> = remembers
+    ? {
+        relationId: THIS_RECORD,
+        fieldId: patch.fieldId,
+        name: 'What was chosen before',
+      }
+    : price
+      ? { relationId: '', fieldId: '', name: '' }
+      : pair(patch.from);
   const atLeast = patch.atLeast === undefined ? null : pair(patch.atLeast);
   if (atLeast && atLeast.relationId !== from.relationId)
     return fail(
@@ -215,7 +244,25 @@ export function applyStartingValue(
     if (told) tells(authored, wanted, told);
     return wanted;
   };
-  const added = price ? pricedKindOf(authored, field!) : kind.added;
+  const added = remembers
+    ? null
+    : price
+      ? pricedKindOf(authored, field!)
+      : kind.added;
+  /** "field", or "link field" of the record a line stands on. */
+  const same = (patch.same ?? []).map((value) => {
+    const parts = value.split(' ');
+    const id = parts.at(-1)!;
+    const isField = list(authored, 'fields').some((row) => row.fieldId === id);
+    const above =
+      parts.length > 1 &&
+      list(authored, 'relations').find((row) => row.relationId === parts[0]);
+    return {
+      via: parts.slice(0, -1),
+      fieldId: id,
+      name: `${isField ? labelOf('fields', id) : nameOfLink(id)}${above ? ` of ${labelOf('entities', targetOf(above.targetEntity))}` : ''}`,
+    };
+  });
   const kept = added ? evidence('looked up', added as Json) : null;
   if (kept !== null && typeof kept !== 'string') return kept;
   const basis = evidence('comes from', { type: 'text' });
@@ -229,6 +276,14 @@ export function applyStartingValue(
     ...(from.relationId === THIS_RECORD ? {} : { relationId: from.relationId }),
     ...(from.through === undefined ? {} : { through: from.through }),
     sourceFieldId: from.fieldId,
+    ...(remembers
+      ? {
+          remembers: {
+            same: same.map(({ via, fieldId }) => ({ via, fieldId })),
+            ...(patch.notIn?.length ? { notIn: [...patch.notIn].sort() } : {}),
+          },
+        }
+      : {}),
     ...(next.length ? { next: next.map(placed) } : {}),
     ...(otherwise
       ? { otherwise: { kind: 'linked', ...placed(otherwise) } }
@@ -251,6 +306,7 @@ export function applyStartingValue(
     ...(kept === null ? {} : { referenceValueFieldId: kept }),
     names: {
       source: from.name,
+      ...(remembers ? { same: same.map(({ name }) => name) } : {}),
       ...(next.length ? { next: next.map(({ name }) => name) } : {}),
       ...(otherwise
         ? { otherwise: otherwise.name }

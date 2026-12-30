@@ -1,0 +1,11 @@
+{
+  "packet": "CHOICE-MEMORY-1",
+  "rationale": {
+    "unobserved": "CHOICE-MEMORY-1 adds the optional member `remembers` to a value that starts, with `notIn` in it, and `names.same`. They are written only by declareStartingValue for a field or link an owner added; no coverage sample binds one. test/unit/choice-memory.test.ts covers the members, their refusals and the binder; test/postgres/choice-memory.test.ts, choice-memory-rights, choice-memory-file and choice-memory-clicks run them on PostgreSQL on a record type made in the test."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].names.same.$presence",
+    "authoredLanguage:$.resolvedValues[].remembers.$presence",
+    "authoredLanguage:$.resolvedValues[].remembers.notIn.$presence"
+  ]
+}

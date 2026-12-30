@@ -563,6 +563,7 @@ export const reachabilityProducers = [
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
     'test/unit/report-two.test.ts',
+    'test/unit/choice-memory.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

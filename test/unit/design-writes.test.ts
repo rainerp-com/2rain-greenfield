@@ -107,6 +107,8 @@ const STEP_EXEMPT: Exempt = {
   'it posts what is written already': 'issueBill settle',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock',
+  'the engine’s own note that a choice is not proposed any more: it changes no record':
+    'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',

@@ -255,6 +255,34 @@ const DESIGNS = [
     ...BEFORE_OWN_BILLS,
     { name: 'Bills between own companies', draft: () => becomesBill() },
   ]).authored as Row,
+  design([
+    ...firings,
+    {
+      kind: 'addField',
+      entity: `${N}entity.${KILN}`,
+      field: { label: 'Glaze', type: 'text' },
+    },
+    // CHOICE-MEMORY-1: a field that remembers what was chosen before.
+    {
+      kind: 'declareStartingValue',
+      entity: `${N}entity.${KILN}`,
+      fieldId: `${N}field.${KILN}_glaze`,
+      from: 'chosenBefore',
+      same: [`${N}field.${KILN}_kiln`],
+    },
+    {
+      kind: 'saveListView',
+      surface: 'northstar.choices:source.remembered',
+      listLabel: 'Chosen before',
+      label: 'All',
+      columns: [
+        'northstar.choices:column.same',
+        'northstar.choices:column.choice',
+      ],
+      sort: [],
+      filters: [],
+    },
+  ]),
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),

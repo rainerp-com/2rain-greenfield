@@ -1,3 +1,4 @@
+import { inOneChoicePress } from './choice-memory.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -136,7 +137,14 @@ export async function rehearseScalarRecordRows(
   return { rows, commitInput };
 }
 
-export async function evaluateScalarRecordRows(
+/** CHOICE-MEMORY-1: the rows of a file are one press; what was chosen before is
+ * asked for all of them in one read. */
+export const evaluateScalarRecordRows = (
+  ...given: Parameters<typeof evaluateRows>
+): ReturnType<typeof evaluateRows> =>
+  inOneChoicePress(() => evaluateRows(...given));
+
+async function evaluateRows(
   client: PoolClient,
   mode: RecordWriterMode,
   gateway: SemanticOperationGateway,
@@ -200,6 +208,28 @@ export async function evaluateScalarRecordRows(
     invocationId: string;
     requestKey: string;
   }[] = [];
+  await gateway.askChoicesTogether(
+    view,
+    job.operationId,
+    job.recordIds.flatMap((_id, index) => {
+      const row = job.firstRow + index;
+      try {
+        return [
+          {
+            values: {
+              ...importRecordValues(columns, csv.rows[row - 1]!, row, company),
+              ...job.more,
+            },
+            links: job.links?.(row) ?? {},
+          },
+        ];
+      } catch {
+        // Its own turn refuses it, by name.
+        return [];
+      }
+    }),
+    company,
+  );
   for (const [index, recordId] of job.recordIds.entries()) {
     const row = job.firstRow + index;
     const remaining = requestDeadline.getStore();

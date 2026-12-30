@@ -93,6 +93,15 @@ const DESIGN = [
   total('part', 'Used', 'call_lines_part', 'call_lines_quantity'),
   limit('frame', 'called', 'agreed'),
   limit('part', 'used', 'quantity'),
+  // CHOICE-MEMORY-1: a call without a frame is of the one that was chosen last
+  // for a call of that name.
+  {
+    kind: 'declareStartingValue',
+    entity: entity('call'),
+    fieldId: relation('call_frame'),
+    from: 'chosenBefore',
+    same: [field('call_name')],
+  },
   {
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -260,6 +269,37 @@ test(
                 JSON.stringify(both),
               );
               assert.equal(await shown('frame', right, 'called'), '500.00');
+            },
+          );
+
+          await t.test(
+            'a frame filled in by what was chosen before is held like a typed one, also for two at once',
+            async () => {
+              for (const name of ['Harbour', 'Quay', 'Jetty']) {
+                const frame = await framed('100', '1');
+                await made('call', { name, quantity: '80' }, { frame });
+                const call = () =>
+                  tried('custom_call_create', {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [field('call_name')]: name,
+                      [field('call_quantity')]: '15',
+                    },
+                    relations: {},
+                  });
+                const both = await Promise.all([call(), call()]);
+                assert.deepEqual(
+                  both
+                    .map((said) =>
+                      said === 'done' ? said : said.split('.')[0],
+                    )
+                    .sort(),
+                  ['The frame has no more', 'done'],
+                  `two calls of one remembered frame: ${JSON.stringify(both)}`,
+                );
+                assert.equal(await shown('frame', frame, 'called'), '95.00');
+              }
             },
           );
 

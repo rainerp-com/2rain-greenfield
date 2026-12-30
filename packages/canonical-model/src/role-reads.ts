@@ -986,6 +986,14 @@ function ownRecordsProblem(
     // Written on the person's own record, whatever it starts from; a value
     // that starts from a record of this type may take over somebody else's.
     if (isStart(mention) && !STARTS_FROM.test(path)) continue;
+    // CHOICE-MEMORY-1: what was chosen before counts only the records that the
+    // one who asks may open, in the statement itself (`choice-memory.ts`).
+    if (
+      isStart(mention) &&
+      row.remembers !== undefined &&
+      path === 'resolvedValues[].sourceFieldId'
+    )
+      continue;
     if (section === 'workflows' && !path.includes('.grants.operations'))
       return ownRefusal(definition, mention, type, role);
     const mine = types.has(homeOf(definition, section, row) ?? '');
