@@ -50,5 +50,9 @@ The number: reached, one more, sent again, fewer, more, none. The list and Undo 
 - **What to know:** of a day with more than 50,000 changes of all apps, the older ones are not on the list; each stands on the page of its record, with its history, and can be put away there. Not touched: shoulds 2 to 6 of the read.
 - **Run on the files with slice 4 merged in:** `program-app-told` 5 steps (new: 60,000 changes; the list opens, says what it leaves out, and Undo works on a row of it and on one it no longer shows), `program-app-do` 13, `program-app-ask` 14, `program-app-acts` 4, `program-apps` 10 (with the 1,000 in the form, and empty once emptied). Units: `app-alone`, `company-rule`, `program-door`. Before that merge, and not again: `step-buttons` 80, `step-catalog`, `source-lists`, `engine-sources`, `ticked-button-customize`, `general-blocks`, `expected-red-live-target`. Types, eslint, prettier, `regen-shared --check`: green; the schema snapshot is written anew.
 - **Controls:** `door-2-an-app-ticks-the-box` and `door-2-a-new-record-was-something`: red and restored. `door-2-the-list-shuts`: its step turned red, but the runner did not accept it, because the 60,000 rows stayed behind and a later step (the burst) failed too. The test now takes them away however the step goes (14fde7141a).
-- **Not finished, stopped by the owner's order of 30 December:** the run of that control, and of `program-app-told`, after this last change of the test.
-- **Next step for whoever takes over:** `bash scripts/check-expected-red.sh --run door-2-the-list-shuts`, which runs both. Then the reader reads the difference from 2870fe2b82; slice 4 is in it.
+- **Run since:** that control, red and restored (30 December, on f2427d5b1d).
+
+## 7. After the read of bccdf71e3a
+- **A colleague's line.** The read says "adding a line is not checking", so "Nobody has checked it" stays on the draft. What the first read asked for is kept as well: a part of the draft is the colleague's now, so Undo leaves it and says that somebody worked on it. d679ffb9f0 took the word away too; that half is not taken over. `program_unchecked` gives both answers (`untouched` is new).
+- **The owner's yes** says: "What it writes in a draft can decide who has to approve it later, where a field of the draft decides that."
+- **An index** finds an act by its line in the trail (`connection_acts_told`).

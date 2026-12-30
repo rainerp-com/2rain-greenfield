@@ -63,3 +63,8 @@ One function of the database instead of rights to write, on these conditions, wo
 ## 6. The cure of the second read
 - **S1-1.** `gateIds` takes the fields that a rule on saving reads through a link, also where the rule looks at a value of its own record that is worked out from them, and what they are worked out from. Example: "A delivery is saved only when 'Checked' on its order is Yes": an app never writes "Checked" alone. A line that reads its own order is left out.
 - Test in `app-alone` (11 now), with a rule as a company writes it ("When ..., then ..."): the yes-or-no field is gone from the new record, the others stay. Control `door-2-an-app-ticks-the-box`: red and restored. What comes out on the application as we ship it (section 2) did not change.
+
+## After the read of bccdf71e3a: S1-1b
+- **Customize allows it:** "An order is saved only when its floor is no more than the total of its deposits" is an ordinary rule there, over a sum and over a count. So it is cured.
+- **What is kept back now** from a new record of the linked type: what the total adds up, the fields it counts by, its period, and the link itself; of a count the link alone. A period has to be filled in, so there an app makes none and asks. A total over a record's own lines keeps nothing back, nor does one that no rule reads.
+- Test in `app-alone` (12 now), on two made-up types through Customize; control `door-2-a-total-lets-it-through`.

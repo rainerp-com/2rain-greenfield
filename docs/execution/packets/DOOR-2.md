@@ -1,16 +1,21 @@
 # DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
 
-## Handover, 30 December 2026: PAUSED at the owner's order
-1. **Two sessions built the cures of the read at the same time.** What stands here is the other one's (05ccc88aab, 36d35e3ad8): S1-1, S3-1, the first should, 1,000 a day. Mine is d679ffb9f0. It is merged into the history **without its content**; nothing of it is in the files.
-2. **Tested on slice 4 as closed (e2bd301397):** everything in its section "Gates", eleven controls red and restored.
-3. **Not tested by me:** the files as they stand now, that is slice 4 together with these cures. I know of nothing red.
-4. **Only in d679ffb9f0, and tested there:** a colleague's line takes the word "Nobody has checked it" away and stops Undo (should 2); the sentence for a change where somebody changed the same field (4); 50 at a time is said in the list (5); the yes says that a draft can decide who approves (6); an index for looking up an act by its trail row, which every record page asks. Undo by the very act the app used (3) is written there and not tried on a type with two.
-5. There `program-app-told`, `-do`, `-acts`, `-ask`, `program-door` and `program-apps` passed, and five controls were red and restored. Stopped in the middle: `door-2-a-line-under-anyones` and `door-2-undo-over-a-person`.
-6. **Next:** run `program-app-ask`, `-told`, `-do`, `program-apps` and the types on the files as they are; take point 4 over from d679ffb9f0 (`git show d679ffb9f0`); then CODE FINAL DOOR-2 AGAIN. The read of slice 4 is still to come; its section 4 names three things to look at.
-   **Since then, by the other session:** the four tests of point 6 and `program-app-acts` passed on these files, the types too. Still to run: the control `door-2-the-list-shuts` (`DOOR-2-SLICE-3.md`, section 6). Point 4 is open: the note asked for the first should only.
-7. After that: slice 3 of `DOOR-1.md` ("It is told"), which wants a design read first. DOOR-LOCKS-1 before the door faces the internet.
+## Where this stands: the third round, 30 December 2026
+The read of bccdf71e3a (`claude/review-DOOR-2-code-r2`) asked for two musts and six small things. They are built, here in short, each at length in the record of its slice.
+1. **S4-1, the yes shows what a new record is linked to** (`DOOR-2-SLICE-4.md`, section 7).
+2. **S1-1b, a total or a count over linked records** (`DOOR-2-SLICE-1.md`, at its end). Customize allows such a rule, so the must stands.
+3. **With them:** a key ended at once takes its asks along; an ID in a field is looked up when asked; a move that got an approval later; closed asks and shared records (all slice 4). A colleague's line, the sentence in the yes and the index (`DOOR-2-SLICE-3.md`).
+4. **Written down, not built:** an ask that nobody can answer any more is not told to the owner; the order of locks in `program_ask_open` (at worst one of two tries again); Undo of a change takes the first change action of a type that has two; "50 at a time" is not said in the list; the sentence where somebody changed the same field.
+5. **After that:** slice 3 of `DOOR-1.md` ("It is told"), which wants a design read first. DOOR-LOCKS-1 before the door faces the internet.
 
-Status: CODE FINAL in four slices, each with its own record; slices 1 to 3 are read and cured again (CODE FINAL DOOR-2 AGAIN), the difference and slice 4 are still to be read. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
+**Run for this round** (Node 22.22.2, PostgreSQL 16 in the sandbox), on the files as they are:
+- PostgreSQL, steps passed: `program-app-ask` 16 (two new), `-do` 13, `-told` 5, `-acts` 4, `-rights` 8, `program-apps` 10, `program-door` 24, `connection-core` 58 tests; `workflow-proposals` 10, `-told` 10, `-kept` 4, `-clicks` 4, `workflow-told-doors` 6, `workflow-words-kept` 3, `role-reads-approvals` 11 tests, `role-shared-parties` 13, `role-shared-form` 12.
+- Units: `app-alone` 12, `named-records` 1, `program-door`, `link-set-later`, `company-rule`, `company-rule-press`. The architecture tests, but for the two that need Docker and `test-lock-observability`.
+- Types, eslint, prettier, `regen-shared --check`: green; the schema snapshot is written anew.
+- Controls, each red and restored: `door-2-` `the-list-shuts` (owed from before), new `a-link-that-is-not-told`, `a-total-lets-it-through`, `a-stolen-key-goes-on-asking`, `an-id-that-nobody-looks-up`, and again, because their lines moved, `an-app-ticks-the-box`, `undo-over-a-person`, `a-line-under-anyones`, `an-ask-outlives-its-app`, `a-yes-to-what-was-not-read`.
+- **Under load, and green alone:** `workflow-proposals-kept`, `-clicks` and `company-rule-press` ran out of time once while five others ran on the same four cores.
+
+Status: CODE FINAL in four slices, each with its own record; all four are read twice; the difference from bccdf71e3a (CODE FINAL DOOR-2 THIRD) is still to be read. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
 In slices, each closed and read by itself: **1 what an app may do alone, and the yes to it** (`DOOR-2-SLICE-1.md`); **2 Do** (`DOOR-2-SLICE-2.md`); **3 the stop, what this app did, the word on a draft** (`DOOR-2-SLICE-3.md`); **4 Ask** (`DOOR-2-SLICE-4.md`).
 
 ## For the owner: what would be new (nothing lands before your yes)
