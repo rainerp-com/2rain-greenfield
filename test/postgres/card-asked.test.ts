@@ -225,24 +225,6 @@ test(
         );
 
         await t.test(
-          'asked for and booked by hand at the same moment: one of the two',
-          async () => {
-            const at = await line(-7700, 'Same moment');
-            const hand = await cost(7700);
-            const [ask, match] = [
-              await a.receipt(at, { day: day(6) }),
-              await w.toMatch(at, [hand], 'number'),
-            ];
-            const [made, matched] = await Promise.all([ask.yes(), match.yes()]);
-            assert.equal(
-              Number(/It is made/u.test(made)) + Number(MATCHED.test(matched)),
-              1,
-              `${made}\n${matched}`.slice(-2500),
-            );
-          },
-        );
-
-        await t.test(
           'an asked receipt that is posted is the booking of its line, and is undone step by step',
           async () => {
             const at = await line(-3150, 'Is the booking');
@@ -264,10 +246,9 @@ test(
             assert.equal(early.offered, false);
             assert.match(
               early.text,
-              /Nothing was done/u,
+              /What was made is in the books\. If its entry is matched, undo that match/u,
               early.text.slice(-900),
             );
-            t.diagnostic(early.text.slice(-400));
             assert.equal((await a.makes(at)).length, 1);
             await w.unmatch(at);
             await step(RECEIPT, record, 'turn_back');

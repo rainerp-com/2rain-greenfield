@@ -72,8 +72,8 @@
       "name": "card-right-to-the-record",
       "claim": "Wider grant: only who may change a record puts it on a line; without the check anybody who sees the line does.",
       "file": "db/migrations/0415_account_holders.sql",
-      "original": "     OR NOT north_star_internal.file_import_reader(op->>'permissionId', kind, company)\n",
-      "replacement": "",
+      "original": "  IF kind IS NULL OR NOT north_star_internal.file_import_reader(op->>'permissionId', kind, company)\n",
+      "replacement": "  IF kind IS NULL\n",
       "test": {
         "files": ["test/postgres/card-rights.test.ts"]
       },
@@ -267,6 +267,84 @@
           "file": "test/postgres/card-rights.test.ts",
           "name": "who left the company, and whose login is closed, sees nothing",
           "expected": "who works here no more was told lines"
+        }
+      ]
+    },
+    {
+      "name": "card-asked-counts-once",
+      "claim": "Wrong amount: a line whose paper was asked for, and goes into the books itself, is booked by nothing else; without the makes among its papers one purchase is a cost twice.",
+      "file": "db/migrations/0415_account_holders.sql",
+      "original": "north_star_internal.bank_papers(released, c.company_id, c.lines, NULL) p),",
+      "replacement": "north_star_internal.bank_papers(released, c.company_id, c.lines, NULL) p WHERE p.way = 'tied'),",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an asked receipt goes into the books beside no other booking of its line",
+          "expected": "booked by something else"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an asked receipt that is posted is the booking of its line, and is undone step by step",
+          "expected": "there twice"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "a rule does not book a line whose paper posts, and says why before the yes",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "card-asked-posts-once",
+      "claim": "Repeated posting: an asked record on a line that something else booked is not posted beside it; without the question an asked slip becomes a cost twice.",
+      "file": "db/migrations/0415_account_holders.sql",
+      "original": "x.record_id) AND m.live AND NOT m.books));",
+      "replacement": "x.record_id) AND m.live AND NOT m.books AND false));",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an asked receipt goes into the books beside no other booking of its line",
+          "expected": "an asked receipt was posted beside a booked line"
+        }
+      ]
+    },
+    {
+      "name": "card-asked-one-undo",
+      "claim": "Two truths: what was asked for is taken off its line only by the undo of what was made; without the word the form says it is off, and the line keeps it.",
+      "file": "db/migrations/0415_account_holders.sql",
+      "original": "IF found_way = 'asked' THEN RAISE",
+      "replacement": "IF false AND found_way = 'asked' THEN RAISE",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "it is asked of whoever holds the account, once, and one press takes it back",
+          "expected": "bank.paperAsked"
+        }
+      ]
+    },
+    {
+      "name": "card-asked-other-currency",
+      "claim": "Wrong amount: 96.40 in dollars is not written into a field that is always in another currency.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "if (value.currency !== undefined && value.currency !== row.currency)",
+      "replacement": "if (value.currency === null)",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an amount in another currency is not written into a field that is always in one",
+          "expected": "true !== false"
         }
       ]
     }

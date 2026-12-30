@@ -174,6 +174,14 @@ export function rowRefusal(error: unknown): StepRefused | null {
           'refused',
           'Something hangs on what was made, such as lines that were typed on it. Remove that first, on its own page, then undo it here. Nothing was done.',
         );
+      // Its type posts by a rule of the company, which says why it refuses.
+      case 'MODULE_POSTING_RULE_REFUSED':
+        return refused(
+          'refused',
+          at.message.startsWith('This record is posted.')
+            ? 'What was made is in the books. If its entry is matched, undo that match, then turn the record back on its own page, then undo it here. Nothing was done.'
+            : `${at.message} Nothing was done.`,
+        );
       case 'MODULE_OPERATION_PRECONDITION_REFUSED':
         return refused(
           'refused',

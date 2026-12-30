@@ -342,6 +342,31 @@ test(
         );
 
         await t.test(
+          'asked for and booked by hand at the same moment: one of the two',
+          async () => {
+            await w.bringIn(on, '2150', [`${day(23)},Same moment,63.00,`], {
+              opening: 'none',
+            });
+            await w.f.write(COMPANY, day(23), [
+              ['6000', 'D', 6300],
+              ['2150', 'C', 6300],
+            ]);
+            const line = await w.lineOf('Same moment');
+            const [ask, match] = [
+              await a.receipt(line, { day: day(23) }),
+              await w.toMatch(line, ['-63.00']),
+            ];
+            const [made, matched] = await Promise.all([ask.yes(), match.yes()]);
+            assert.equal(
+              Number(/It is made/u.test(made)) +
+                Number(/The line is matched/u.test(matched)),
+              1,
+              `${made}\n${matched}`.slice(-2500),
+            );
+          },
+        );
+
+        await t.test(
           'a file is taken back and the right one comes in: the papers go along',
           async () => {
             await w.account('2180', 'other_current_liability', 'Second card');
