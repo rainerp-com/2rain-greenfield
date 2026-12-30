@@ -65,6 +65,8 @@ export interface ExpectedTake {
   readonly state: 'draft' | 'posted';
   /** What it posted, or what was drafted. */
   readonly amount: bigint;
+  /** What it was drafted for, whatever a person made of it. */
+  readonly drafted?: bigint;
   /** The opposite entry of the same day, which leaves nothing of it standing. */
   readonly opposite?: { readonly draftId: string; readonly posted: boolean };
   /** The way back of its last day is in the books. */
@@ -263,11 +265,13 @@ export interface ExpectedRow {
   readonly hand?: readonly HandEntry[];
 }
 
-export interface ExpectedAsk {
-  readonly numbers: ExpectedNumbers;
+interface OpenMonths {
   readonly today: string;
   readonly closedThrough: string | null;
   readonly booksStart: string | null;
+}
+export interface ExpectedAsk extends OpenMonths {
+  readonly numbers: ExpectedNumbers;
   readonly papers: readonly CamePaper[];
   /** The newest take of each month and month-end whose draft is not archived. */
   readonly takes?: readonly ExpectedTake[];
@@ -294,16 +298,7 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
     byMonth.set(month, [...(byMonth.get(month) ?? []), paper]);
   }
   const now = monthOf(today);
-  const firstOpen = [
-    ask.closedThrough === null ? null : monthOf(dayAfter(ask.closedThrough)),
-    ask.booksStart === null ? null : monthOf(ask.booksStart),
-  ]
-    .filter((one) => one !== null)
-    .sort()
-    .at(-1);
-  const oldest = monthsOn(now, -MOST_MONTHS_LOOKED_AT);
-  const begin =
-    firstOpen !== undefined && firstOpen > oldest ? firstOpen : oldest;
+  const begin = firstOpenMonth(ask);
   const rows: ExpectedRow[] = [];
   // Owed at every month-end that is still open, and in the month that runs.
   for (let end = begin; end <= now; end = monthsOn(end, 1)) {
@@ -329,10 +324,11 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
       const booked = inTime.find(({ posted }) => posted);
       const later = all.find(({ day }) => day > lastDay);
       if (take && !take.opposite?.posted) {
-        const paper = booked ?? later;
+        // One that is here as a draft would stand in this month as well.
+        const paper = booked ?? inTime[0] ?? later;
         row(
           take.state === 'draft'
-            ? booked
+            ? inTime[0]
               ? 'overtaken'
               : 'drafted'
             : booked
@@ -371,6 +367,16 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
   }
   return rows;
 }
+/** The first month whose books are open, as far back as anything is looked at. */
+function firstOpenMonth({ today, closedThrough, booksStart }: OpenMonths) {
+  return [
+    monthsOn(monthOf(today), -MOST_MONTHS_LOOKED_AT),
+    ...(closedThrough === null ? [] : [monthOf(dayAfter(closedThrough))]),
+    ...(booksStart === null ? [] : [monthOf(booksStart)]),
+  ]
+    .sort()
+    .at(-1)!;
+}
 const dayAfter = (day: string) =>
   new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
 
@@ -387,4 +393,151 @@ function usualDayPassed(
     .sort()
     .at(-1);
   return latest !== undefined && today.slice(8) > latest;
+}
+
+// ---- What the company did, and what a paper says of its period --------------
+
+/** What is owed for one thing at the last day of a month, by what stands in the
+ * books by then; null: nothing any more. */
+export interface OwedThing extends OpenMonths {
+  readonly from: bigint;
+  /** The month it is owed for, at a month-end; null: not yet at that one. */
+  readonly monthAt: (end: string) => string | null;
+  readonly owedAt: (lastDay: string) => bigint;
+  /** Its papers, for what a row says of one. */
+  readonly papers: readonly CamePaper[];
+  readonly takes: readonly ExpectedTake[];
+  readonly dismissed: ReadonlySet<string>;
+  readonly never?: string;
+}
+const NO_MONTHS: ExpectedWhy = {
+  came: [],
+  looked: 0,
+  average: null,
+  lowest: null,
+  highest: null,
+};
+/** The same principle for a thing whose amount is known and not guessed. */
+export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
+  const rows: ExpectedRow[] = [];
+  for (
+    let end = firstOpenMonth(ask);
+    endOfMonth(end) < ask.today;
+    end = monthsOn(end, 1)
+  ) {
+    const month = ask.monthAt(end);
+    if (month === null) continue;
+    const lastDay = endOfMonth(end);
+    const owed = ask.owedAt(lastDay);
+    const take = ask.takes.find(
+      (one) => one.month === month && one.end === end,
+    );
+    const inTime = ask.papers.filter(({ day }) => day <= lastDay).sort(byDay);
+    const later = ask.papers.filter(({ day }) => day > lastDay).sort(byDay)[0];
+    const add = (
+      state: ExpectedState,
+      amount: bigint,
+      more: Partial<ExpectedRow> = {},
+    ) => {
+      rows.push({ month, end, state, amount, why: NO_MONTHS, ...more });
+    };
+    if (take && !take.opposite?.posted) {
+      const paper =
+        inTime.findLast(({ posted }) => posted) ?? inTime[0] ?? later;
+      const less = owed < (take.drafted ?? take.amount);
+      add(
+        take.state === 'draft'
+          ? less || inTime.some(({ posted }) => !posted)
+            ? 'overtaken'
+            : 'drafted'
+          : less
+            ? 'both'
+            : 'stands',
+        take.amount,
+        { take, ...(paper && { paper }) },
+      );
+      continue;
+    }
+    if (owed <= 0n || owed < ask.from) continue;
+    if (
+      ask.dismissed.has(month) ||
+      (ask.never !== undefined && month >= ask.never)
+    ) {
+      add('dismissed', owed);
+      continue;
+    }
+    const waiting = inTime.find(({ posted }) => !posted);
+    if (waiting) add('here', owed, { paper: waiting });
+    else add('missing', owed, later && { paper: later });
+  }
+  return rows;
+}
+
+/** An exact decimal, as units and how many places they have. */
+const decimal = (text: string) => {
+  const [, sign = '', whole = '0', part = ''] =
+    /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text) ?? [];
+  const units = BigInt(whole + part);
+  return { units: sign ? -units : units, places: part.length };
+};
+/** A quantity at a price in minor units, rounded half up once. */
+export function atPrice(
+  quantity: string,
+  price: string,
+  minorUnit: number,
+): bigint {
+  const [a, b] = [decimal(quantity), decimal(price)];
+  const places = a.places + b.places;
+  const units = a.units * b.units;
+  return places <= minorUnit
+    ? units * 10n ** BigInt(minorUnit - places)
+    : divided(units, 10n ** BigInt(places - minorUnit));
+}
+/** One quantity less others, exact. */
+export function lessQuantities(from: string, less: readonly string[]): string {
+  const all = [from, ...less].map(decimal);
+  const places = Math.max(...all.map((one) => one.places));
+  const [first = 0n, ...rest] = all.map(
+    (one) => one.units * 10n ** BigInt(places - one.places),
+  );
+  const left = rest.reduce((sum, one) => sum - one, first);
+  const digits = String(left < 0n ? -left : left).padStart(places + 1, '0');
+  const at = digits.length - places;
+  return `${left < 0n ? '-' : ''}${digits.slice(0, at)}${places ? `.${digits.slice(at)}` : ''}`;
+}
+
+/** A paper that names finished work: how much of it, and for how much. */
+export interface WorkBill extends CamePaper {
+  readonly amount: bigint;
+  readonly quantity?: string;
+}
+/** What is left of finished work after these papers: the quantity that is left
+ * at its price where every paper says one, else its amount less theirs. */
+export function leftOfWork(
+  work: {
+    readonly amount: bigint;
+    readonly priced?: { readonly quantity: string; readonly price: string };
+  },
+  bills: readonly WorkBill[],
+  minorUnit: number,
+): bigint {
+  const { priced } = work;
+  const quantities = bills.flatMap(({ quantity }) => quantity ?? []);
+  if (priced && quantities.length === bills.length) {
+    const left = lessQuantities(priced.quantity, quantities);
+    return left.startsWith('-') ? 0n : atPrice(left, priced.price, minorUnit);
+  }
+  const left = bills.reduce((sum, { amount }) => sum - amount, work.amount);
+  return left > 0n ? left : 0n;
+}
+
+/** What of a paper's cost belongs to the days up to one, by all its days: the
+ * floor of the running total, as costs are spread over months (0294). */
+export function earnedThrough(
+  { from, to, amount }: { from: string; to: string; amount: bigint },
+  lastDay: string,
+): bigint {
+  if (lastDay < from) return 0n;
+  if (lastDay >= to) return amount;
+  return (amount * BigInt(days(from, lastDay))) / BigInt(days(from, to));
 }

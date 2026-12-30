@@ -12,7 +12,7 @@ CREATE TABLE platform.expected_words (
   rule_id text NOT NULL CHECK (length(rule_id) BETWEEN 3 AND 180),
   -- What it is about: a party with an account and a currency, or a type, as its engine writes it. Empty: all of the rule.
   thing text NOT NULL CHECK (length(thing) <= 400),
-  kind text NOT NULL CHECK (kind IN ('numbers', 'account', 'month', 'good', 'paper', 'hand')),
+  kind text NOT NULL CHECK (kind IN ('numbers', 'account', 'cost', 'month', 'good', 'paper', 'hand')),
   words jsonb NOT NULL CHECK (jsonb_typeof(words) = 'object' AND pg_column_size(words) <= 4096),
   principal_id uuid NOT NULL,
   said_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -162,6 +162,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, said_words->>'code') AND a.active
             AND NOT EXISTS (SELECT FROM platform.ledger_origin_accounts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.account_id) =
               (t, e, company, a.account_id)))
+      -- The account a cost goes to that names none itself.
+      WHEN 'cost' THEN said_words - 'code' = '{}' AND EXISTS (SELECT FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k
+          ON k.role_id = a.kind_role_id WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, said_words->>'code')
+            AND a.active AND k.role_class = 'expense')
       -- `is`: false takes the word before it back.
       WHEN 'month' THEN about <> '' AND said_words - ARRAY['month', 'is', 'reason'] = '{}' AND (said_words->>'month') ~ '^\d{4}-\d{2}-01$'
         AND jsonb_typeof(said_words->'is') = 'boolean' AND length(btrim(said_words->>'reason')) BETWEEN 1 AND 500

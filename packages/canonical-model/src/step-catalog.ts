@@ -3501,6 +3501,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: true,
           starts: 'now',
         },
+        {
+          id: 'cost',
+          label: 'Account of the cost',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
       ],
       rightsByRow: true,
       offered: { byDesign: () => [answers(EXPECTED_ROWS)] },

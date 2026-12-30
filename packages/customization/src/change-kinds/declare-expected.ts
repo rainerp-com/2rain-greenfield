@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
+  billLinksTo,
   boundExpected,
   expectedRulesOf,
+  papersWithParty,
   type ExpectedRule,
 } from '../../../canonical-model/src/expected.js';
 import { EXPECTED_START } from '../../../canonical-model/src/expected-work.js';
@@ -26,6 +28,13 @@ export interface ExpectedOffer {
   readonly days: readonly Choice[];
   readonly parties: readonly Choice[];
   readonly amounts: readonly Choice[];
+  /** For finished work: how much of it, the stages, and what bills it. */
+  readonly quantities: readonly Choice[];
+  readonly stages: readonly Choice[];
+  readonly bills: readonly Choice[];
+  readonly billedQuantities: readonly Choice[];
+  /** For a paper of a supplier that says its days. */
+  readonly periods: readonly Choice[];
   /** Rules it already has, by name. */
   readonly rules: readonly string[];
 }
@@ -41,6 +50,15 @@ export const ExpectedPatch = z.strictObject({
   day: draftId.optional(),
   party: draftId.optional(),
   amount: draftId.optional(),
+  /** Finished work without a bill: how a bill names it, and what it comes to. */
+  billed: draftId.optional(),
+  stages: z.array(draftId).min(1).max(12).optional(),
+  quantity: draftId.optional(),
+  price: draftId.optional(),
+  billedQuantity: draftId.optional(),
+  /** A paper that says which days it is for. */
+  firstDay: draftId.optional(),
+  lastDay: draftId.optional(),
   months: whole.optional(),
   least: whole.optional(),
   stopAfter: whole.optional(),
@@ -66,7 +84,9 @@ export function expectedOffers(definition: Row): ExpectedOffer[] {
     }) !== 'string';
   const named = (entityId: string | undefined) =>
     rules
-      .filter(({ records }) => records?.entityId === entityId)
+      .filter(
+        ({ records, period }) => (records ?? period)?.entityId === entityId,
+      )
       .map(({ label }) => label);
   const offers: ExpectedOffer[] = fits(undefined)
     ? [
@@ -76,6 +96,11 @@ export function expectedOffers(definition: Row): ExpectedOffer[] {
           days: [],
           parties: [],
           amounts: [],
+          quantities: [],
+          stages: [],
+          bills: [],
+          billedQuantities: [],
+          periods: [],
           rules: named(undefined),
         },
       ]
@@ -87,6 +112,11 @@ export function expectedOffers(definition: Row): ExpectedOffer[] {
       byType.set(id, [...(byType.get(id) ?? []), field]);
     }
   const types: ExpectedOffer[] = [];
+  const suppliers = new Set(
+    papersWithParty(definition).flatMap(({ entityId, side, credit }) =>
+      side === 'cost' && !credit ? [entityId] : [],
+    ),
+  );
   for (const entity of rows(definition, 'entities')) {
     const entityId = String(entity.entityId);
     if (!active(entity)) continue;
@@ -133,6 +163,13 @@ export function expectedOffers(definition: Row): ExpectedOffer[] {
         ),
         'fieldId',
       ),
+      ...workOffers(definition, entityId, chosen, (id) => byType.get(id) ?? []),
+      periods: suppliers.has(entityId)
+        ? chosen(
+            days.filter((field) => kind(field) === 'dateFieldType'),
+            'fieldId',
+          )
+        : [],
       rules: named(entityId),
     });
   }
@@ -144,10 +181,47 @@ export function expectedOffers(definition: Row): ExpectedOffer[] {
   ];
 }
 
+const MEASURES = ['quantityFieldType', 'exactDecimalFieldType'];
+/** What finished work of a type can go by; nothing where no bill names it. */
+function workOffers(
+  definition: Row,
+  entityId: string,
+  chosen: (all: readonly Row[], id: string) => Choice[],
+  fieldsOf: (entityId: string) => readonly Row[],
+): Pick<ExpectedOffer, 'quantities' | 'stages' | 'bills' | 'billedQuantities'> {
+  const links = billLinksTo(definition, entityId);
+  const measures = (id: string) =>
+    chosen(
+      fieldsOf(id).filter((field) =>
+        MEASURES.includes(
+          String((field.fieldType as { kind?: unknown } | undefined)?.kind),
+        ),
+      ),
+      'fieldId',
+    );
+  if (!links.length)
+    return { quantities: [], stages: [], bills: [], billedQuantities: [] };
+  const type = (id: string) => label(definition, 'entities', 'entityId', id);
+  return {
+    quantities: measures(entityId),
+    stages: rows(definition, 'stateMachines')
+      .filter((one) => active(one) && target(one.entity) === entityId)
+      .flatMap((one) => chosen(rows(one, 'states'), 'stateId')),
+    bills: links.map((link) => ({
+      value: String(link.relationId),
+      label: `${type(target(link.sourceEntity))}: ${String(link.label ?? 'its link')}`,
+    })),
+    billedQuantities: links.flatMap((link) =>
+      measures(target(link.sourceEntity)),
+    ),
+  };
+}
 const label = (def: Row, key: string, id: string, of: string) =>
   String(
     rows(def, key).find((one) => one[id] === of)?.label ?? 'something gone',
   );
+const PRESSED =
+  'The list “Expected and not here” shows it to whoever may read all of that. One press drafts a journal that takes itself back; a person posts it. Nothing is posted by itself, and no permission is added.';
 /** What the approver reads for each rule that comes, changes or goes. */
 export function expectedSentences(from: Row, to: Row): string[] {
   const before = expectedRulesOf(from);
@@ -160,7 +234,11 @@ export function expectedSentences(from: Row, to: Row): string[] {
           JSON.stringify(before.find(({ id }) => id === rule.id)),
       )
       .map((rule) => {
-        const { records } = rule;
+        const { records, period } = rule;
+        if (records?.done)
+          return `“${rule.label}” says which finished work has no bill yet. It looks at a “${label(to, 'entities', 'entityId', records.entityId)}” that has “${label(to, 'fields', 'fieldId', records.dayFieldId)}”, less what bills that name it say. What names an item of stock is left out: goods count when they are received. ${PRESSED}`;
+        if (period)
+          return `“${rule.label}” says which part of a “${label(to, 'entities', 'entityId', period.entityId)}” belongs to the months before it, by its days from “${label(to, 'fields', 'fieldId', period.fromFieldId)}” to “${label(to, 'fields', 'fieldId', period.toFieldId)}”. ${PRESSED}`;
         const what = records
           ? `a “${label(to, 'entities', 'entityId', records.entityId)}” by “${label(to, 'fields', 'fieldId', records.dayFieldId)}”${records.partyRelationId ? `, for each “${label(to, 'relations', 'relationId', records.partyRelationId)}” apart` : ''}`
           : 'the papers in the books, for each customer or supplier and account apart';
@@ -175,8 +253,20 @@ export function expectedSentences(from: Row, to: Row): string[] {
   ];
 }
 
-const pick = (key: 'days' | 'parties' | 'amounts') => (offer: unknown) =>
-  (offer as ExpectedOffer)[key];
+const pick =
+  (
+    key:
+      | 'days'
+      | 'parties'
+      | 'amounts'
+      | 'quantities'
+      | 'stages'
+      | 'bills'
+      | 'billedQuantities'
+      | 'periods',
+  ) =>
+  (offer: unknown) =>
+    (offer as ExpectedOffer)[key];
 
 /** ACCRUE-1 descriptor: one schema for the form and the drafter. */
 export const expectedKind = defineChangeKind({
@@ -186,7 +276,7 @@ export const expectedKind = defineChangeKind({
     code: 'CUSTOMIZE_EXPECTED_INVALID',
     repairable: true,
     rules: [
-      'declareExpected without entity looks at the books, and only one rule may; with entity it needs one of its listed dates (day), and may name a listed link (party) and amount. least and stopAfter are not above months. A name that stands keeps its entity and party.',
+      'declareExpected without entity looks at the books, and only one rule may; with entity it needs one of its listed dates (day), and may name a listed link (party) and amount. least and stopAfter are not above months. Finished work without a bill needs entity, day, party, billed and either amount or quantity with price. A paper that says its days needs only entity, firstDay and lastDay. A name that stands keeps what it looks at.',
     ],
   },
   replayEntity: (patch) => patch.entity ?? patch.label,
@@ -195,7 +285,7 @@ export const expectedKind = defineChangeKind({
   drafter: {
     input: ExpectedPatch,
     guidance:
-      'Use declareExpected when an owner wants to see what comes every month and did not come this time: a bill, an invoice, a report. Leave out entity for what stands in the books by supplier or customer and account; name a listed entity with its day for any other record type, with party to keep each customer or supplier apart and amount for its money. months, least, stopAfter and from are what counts as regular; leave them out for 6, 5, 2 and 0. Publishing it posts nothing. To see it, save the list “Expected and not here”. remove yes takes one off by its name.',
+      'Use declareExpected when an owner wants to see what comes every month and did not come this time: a bill, an invoice, a report. Leave out entity for what stands in the books by supplier or customer and account; name a listed entity with its day for any other record type, with party to keep each customer or supplier apart and amount for its money. months, least, stopAfter and from are what counts as regular; leave them out for 6, 5, 2 and 0. Publishing it posts nothing. For finished work whose bill has not come name the type of the work with its day, party (the supplier), amount or quantity with price, and billed (the link of a bill or its lines to it); stages narrows it. For a bill that says which days it is for name its type with firstDay and lastDay. To see it, save the list “Expected and not here”. remove yes takes one off by its name.',
     examples: [
       {
         kind: 'declareExpected',
@@ -233,6 +323,49 @@ export const expectedKind = defineChangeKind({
         label: 'Its amount',
         control: 'select',
         options: pick('amounts'),
+      },
+      {
+        name: 'billed',
+        label: 'Finished work: a bill names it by',
+        control: 'select',
+        options: pick('bills'),
+      },
+      {
+        name: 'stages',
+        label:
+          'Finished work: it counts when it is (none: once it has its date)',
+        control: 'checkboxes',
+        options: pick('stages'),
+      },
+      {
+        name: 'quantity',
+        label: 'Finished work: how much of it',
+        control: 'select',
+        options: pick('quantities'),
+      },
+      {
+        name: 'price',
+        label: 'Finished work: the price of one',
+        control: 'select',
+        options: pick('amounts'),
+      },
+      {
+        name: 'billedQuantity',
+        label: 'Finished work: how much of it a bill says',
+        control: 'select',
+        options: pick('billedQuantities'),
+      },
+      {
+        name: 'firstDay',
+        label: 'A bill that says its days: the first day',
+        control: 'select',
+        options: pick('periods'),
+      },
+      {
+        name: 'lastDay',
+        label: 'A bill that says its days: the last day',
+        control: 'select',
+        options: pick('periods'),
       },
       {
         name: 'months',

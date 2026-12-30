@@ -53,7 +53,9 @@ import {
   readExpected,
   scopesOf,
   whyWords,
+  costAccountOf,
   type Expected,
+  type ExpectedAccount,
   type ExpectedReach,
   type ExpectedThing,
   type FoundRow,
@@ -122,6 +124,7 @@ function draftOf(
   found: FoundRow,
   { kept }: Expected,
   account: string,
+  cost: ExpectedAccount | null,
 ): Draft {
   const { thing, row, take } = found;
   const opposite = row.state === 'both';
@@ -142,7 +145,8 @@ function draftOf(
         .map((one) => one.number),
     );
   const amount = fromMinor(row.amount!, minorUnitOf(thing.currency!));
-  const about = `${thing.account!.code} ${thing.account!.label}, ${monthWords(row.month)}`;
+  // Finished work is no secret of who bills it: it names its own record.
+  const about = `${cost?.code ?? ''} ${cost?.label ?? ''}, ${monthWords(row.month)}`;
   return {
     // The same thing has the same draft, whoever presses first.
     draftId: openedRecordKey(
@@ -174,7 +178,7 @@ function draftOf(
           side: line.side === 'D' ? 'C' : 'D',
         }))
       : [
-          { account: thing.account!.code, side: 'D', amount },
+          { account: cost?.code ?? '', side: 'D', amount },
           { account, side: 'C', amount },
         ],
   };
@@ -457,15 +461,36 @@ export function expectedEngines({
             : '';
         const opposite = row.state === 'both';
         const account = opposite ? start : answers.account;
+        // What names no account itself is asked once, and then remembered.
+        const known = costAccountOf(found.thing, all.kept);
+        const costs = all.kept.accounts.filter(
+          (one) =>
+            one.active &&
+            one.class === 'expense' &&
+            !all.kept.ofGoods.includes(one.code),
+        );
+        const cost = found.thing.account
+          ? found.thing.account
+          : (costs.find(({ code }) => code === (answers.cost || known?.code)) ??
+            null);
         if (
           !opposite &&
-          (!filled || !owed.some(({ code }) => code === account))
+          (!filled || !cost || !owed.some(({ code }) => code === account))
         )
           return {
             kind: 'ask',
             parts: [facts(found)],
-            starts: { account: start },
+            starts: { account: start, cost: known?.code ?? '' },
+            ...(found.thing.account && {
+              closed: {
+                cost: `${found.thing.account.code} ${found.thing.account.label}`,
+              },
+            }),
             choices: {
+              cost: costs.map(({ code, label }) => ({
+                id: code,
+                label: `${code} ${label}`,
+              })),
               account: owed.map(({ code, label }) => ({
                 id: code,
                 label: `${code} ${label}`,
@@ -476,17 +501,21 @@ export function expectedEngines({
               : [
                   'There is no account for costs that are owed. Open one of that kind in the chart of accounts first.',
                 ],
-            problem: filled ? 'Choose the account on the other side.' : null,
+            problem: !filled
+              ? null
+              : cost
+                ? 'Choose the account on the other side.'
+                : 'Choose the account of the cost.',
           };
         if (opposite && !filled)
           return {
             kind: 'ask',
             parts: [facts(found)],
             starts: {},
-            closed: { account: '' },
+            closed: { account: '', cost: '' },
             problem: null,
           };
-        const draft = draftOf(thing.company!, found, all, account ?? '');
+        const draft = draftOf(thing.company!, found, all, account ?? '', cost);
         const named = new Map(
           all.kept.accounts.map(({ code, label }) => [code, label]),
         );
@@ -556,6 +585,7 @@ export function expectedEngines({
                               again.found,
                               again.all,
                               account ?? '',
+                              cost,
                             ),
                           ),
                         )
@@ -594,6 +624,22 @@ export function expectedEngines({
                           '',
                           'account',
                           { code: account },
+                        );
+                      if (
+                        rows[0]!.earlier === null &&
+                        !opposite &&
+                        !found.thing.account &&
+                        cost?.code !== known?.code
+                      )
+                        await say(
+                          client,
+                          view,
+                          company,
+                          openedRecordKey(draft.draftId, 'cost'),
+                          found.thing.rule.id,
+                          '',
+                          'cost',
+                          { code: cost!.code },
                         );
                       return rows[0]!.earlier;
                     },
@@ -637,6 +683,7 @@ export function expectedEngines({
         const month = monthWords(row.month);
         const near = [...papers.values()].filter(
           ({ id, day }) =>
+            !found.thing.one &&
             day >= row.month &&
             !row.why.came.some(({ paperIds }) => paperIds.includes(id)),
         );
@@ -750,6 +797,11 @@ export function expectedEngines({
         if (!now) return refused('notFound');
         const { all, found } = now;
         const about = found.thing;
+        if (about.one)
+          return {
+            kind: 'nothing',
+            says: 'What is regular is asked only of what comes every month. This is known, and not guessed.',
+          };
         const scopes = scopesChoices(about);
         const counts = (scope: string) => numbersFor(all, about, scope);
         const from = counts(about.key);

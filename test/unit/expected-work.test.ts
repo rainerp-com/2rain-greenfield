@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  atPrice,
+  earnedThrough,
   EXPECTED_START,
   expectedNumbersProblem,
   expectedRows,
+  leftOfWork,
   monthOfPeriod,
   monthsOfPapers,
+  owedRows,
   type CamePaper,
   type ExpectedAsk,
   type ExpectedTake,
+  type WorkBill,
 } from '../../packages/canonical-model/src/expected-work.js';
 
 const paper = (
@@ -277,5 +282,134 @@ void test('a type without money, the smallest amount, a closed month, and what a
   assert.match(
     expectedNumbersProblem({ ...EXPECTED_START, least: 7 })!,
     /more months than are looked at/u,
+  );
+});
+
+const WORK = {
+  amount: 114_000n,
+  priced: { quantity: '12', price: '95.00' },
+};
+const workBill = (
+  day: string,
+  amount: number,
+  quantity?: string,
+  posted = true,
+): WorkBill => ({
+  id: day,
+  day,
+  amount: BigInt(Math.round(amount * 100)),
+  posted,
+  ...(quantity !== undefined && { quantity }),
+});
+/** Finished on 12 December, with its papers. */
+const work = (
+  today: string,
+  bills: readonly WorkBill[] = [],
+  takes: readonly ExpectedTake[] = [],
+) =>
+  owedRows({
+    today,
+    closedThrough: '2026-11-30',
+    booksStart: null,
+    from: 0n,
+    monthAt: (end) => (end >= '2026-12-01' ? '2026-12-01' : null),
+    owedAt: (lastDay) =>
+      leftOfWork(
+        WORK,
+        bills.filter(({ posted, day }) => posted && day <= lastDay),
+        2,
+      ),
+    papers: bills,
+    takes,
+    dismissed: new Set(),
+  }).map(
+    ({ end, state, amount }) =>
+      `${end.slice(0, 7)} ${state} ${(Number(amount) / 100).toFixed(2)}`,
+  );
+
+void test('12 hours of finished work without a bill: 1,140.00, and what is left of a bill in part', () => {
+  assert.equal(atPrice('12', '95.00', 2), 114_000n);
+  assert.equal(atPrice('0.333', '10.01', 2), 333n);
+  assert.equal(atPrice('0.5', '0.01', 2), 1n);
+  assert.deepEqual(work('2026-12-31'), [], 'the month has not ended');
+  assert.deepEqual(work('2027-01-03'), ['2026-12 missing 1140.00']);
+  // Five hours billed at another price: seven are left at their own.
+  const five = [workBill('2026-12-20', 400, '5')];
+  assert.deepEqual(work('2027-01-03', five), ['2026-12 missing 665.00']);
+  // A bill that says no quantity takes off its amount.
+  assert.deepEqual(work('2027-01-03', [workBill('2026-12-20', 400)]), [
+    '2026-12 missing 740.00',
+  ]);
+  assert.deepEqual(
+    work('2027-01-03', [workBill('2026-12-20', 1200, '12')]),
+    [],
+  );
+  assert.deepEqual(
+    work('2027-01-03', [workBill('2026-12-20', 1200, '12', false)]),
+    ['2026-12 here 1140.00'],
+  );
+});
+
+void test('work whose bill comes in March: January carries it too, and shows 0.00', () => {
+  const march = [workBill('2027-03-10', 1140, '12')];
+  assert.deepEqual(work('2027-04-02', march), [
+    '2026-12 missing 1140.00',
+    '2027-01 missing 1140.00',
+    '2027-02 missing 1140.00',
+  ]);
+  const of = (end: string) =>
+    take('2026-12', end, { amount: 114_000n, drafted: 114_000n });
+  const all = [of('2026-12'), of('2027-01'), of('2027-02')];
+  const papers = march.map((one) => ({ ...one }));
+  assert.deepEqual(
+    ['2026-12', '2027-01', '2027-02', '2027-03'].map((month) =>
+      inMonth(month, papers, all),
+    ),
+    [1140, 0, 0, 0],
+  );
+  // A bill in part after our entry, in the same month: the entry is too much.
+  assert.deepEqual(
+    work('2027-01-03', [workBill('2026-12-30', 475, '5')], [of('2026-12')]),
+    ['2026-12 both 1140.00'],
+  );
+});
+
+void test('a paper of three months dated in the last of them: each month carries its 100.00', () => {
+  const period = { from: '2026-12-01', to: '2027-02-28', amount: 30_000n };
+  // By days: 31, 31 and 28 of 90.
+  assert.deepEqual(
+    ['2026-11-30', '2026-12-31', '2027-01-31', '2027-02-28'].map((day) =>
+      earnedThrough(period, day),
+    ),
+    [0n, 10_333n, 20_666n, 30_000n],
+  );
+  const bill = paper('2027-02-10', 300);
+  const rows = owedRows({
+    today: '2027-03-05',
+    closedThrough: '2026-11-30',
+    booksStart: null,
+    from: 0n,
+    monthAt: (end) => (end >= '2026-12-01' ? end : null),
+    owedAt: (lastDay) =>
+      bill.day <= lastDay ? 0n : earnedThrough(period, lastDay),
+    papers: [bill],
+    takes: [],
+    dismissed: new Set(),
+  });
+  assert.deepEqual(
+    rows.map(({ end, amount }) => [end, amount]),
+    [
+      ['2026-12-01', 10_333n],
+      ['2027-01-01', 20_666n],
+    ],
+  );
+  const takes = rows.map(({ end, amount }) =>
+    take(end.slice(0, 7), end.slice(0, 7), { amount: amount! }),
+  );
+  assert.deepEqual(
+    ['2026-12', '2027-01', '2027-02'].map((month) =>
+      inMonth(month, [bill], takes),
+    ),
+    [103.33, 103.33, 93.34],
   );
 });

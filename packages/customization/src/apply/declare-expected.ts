@@ -28,16 +28,38 @@ export function applyExpected(
     else delete authored.expectedRules;
     return null;
   }
-  if (patch.entity === undefined && (patch.day ?? patch.party ?? patch.amount))
+  const work = [
+    patch.billed,
+    patch.quantity,
+    patch.price,
+    patch.billedQuantity,
+    patch.stages,
+  ].some((one) => one !== undefined);
+  const days = patch.firstDay !== undefined || patch.lastDay !== undefined;
+  if (
+    patch.entity === undefined &&
+    (work || days || (patch.day ?? patch.party ?? patch.amount))
+  )
     return fail('A date, a link or an amount goes with a record type.');
-  if (patch.entity !== undefined && patch.day === undefined)
+  if (days) {
+    if (patch.firstDay === undefined || patch.lastDay === undefined)
+      return fail('Choose both the first and the last day the paper is for.');
+    if (work || (patch.day ?? patch.party ?? patch.amount))
+      return fail(
+        'A paper that says its days has its own date, party and amount. Choose only its first and its last day.',
+      );
+  } else if (patch.entity !== undefined && patch.day === undefined)
     return fail('Choose the date that says when one came.');
+  if (work && patch.billed === undefined)
+    return fail('Choose the link by which a bill names the work.');
   const old = rules[known];
   // What a name looks at stays: words and drafts of the company hang on it.
   if (
     old &&
-    (old.records?.entityId !== patch.entity ||
-      old.records?.partyRelationId !== patch.party)
+    ((old.records ?? old.period)?.entityId !== patch.entity ||
+      old.records?.partyRelationId !== patch.party ||
+      old.records?.done?.billedRelationId !== patch.billed ||
+      (old.period !== undefined) !== days)
   )
     return fail(
       `“${old.label}” looks at something else. Give this one a name of its own, or take that one off first.`,
@@ -54,14 +76,35 @@ export function applyExpected(
       old?.stopAfter ?? EXPECTED_START.stopAfter,
     ),
     from: patch.from ?? old?.from ?? '0',
-    ...(patch.entity !== undefined && {
-      records: {
-        entityId: patch.entity,
-        dayFieldId: patch.day!,
-        ...(patch.party !== undefined && { partyRelationId: patch.party }),
-        ...(patch.amount !== undefined && { amountFieldId: patch.amount }),
+    ...(days && {
+      period: {
+        entityId: patch.entity!,
+        fromFieldId: patch.firstDay!,
+        toFieldId: patch.lastDay!,
       },
     }),
+    ...(patch.entity !== undefined &&
+      !days && {
+        records: {
+          entityId: patch.entity,
+          dayFieldId: patch.day!,
+          ...(patch.party !== undefined && { partyRelationId: patch.party }),
+          ...(patch.amount !== undefined && { amountFieldId: patch.amount }),
+          ...(patch.billed !== undefined && {
+            done: {
+              ...(patch.stages && { stateIds: [...patch.stages] }),
+              ...(patch.quantity !== undefined && {
+                quantityFieldId: patch.quantity,
+              }),
+              ...(patch.price !== undefined && { priceFieldId: patch.price }),
+              billedRelationId: patch.billed,
+              ...(patch.billedQuantity !== undefined && {
+                billedQuantityFieldId: patch.billedQuantity,
+              }),
+            },
+          }),
+        },
+      }),
   };
   if (known < 0) rules.push(rule);
   else rules[known] = rule;

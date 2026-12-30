@@ -12,6 +12,7 @@ import {
   expectedNumbersProblem,
   type ExpectedNumbers,
 } from './expected-work.js';
+import { isItemEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
@@ -36,7 +37,24 @@ export const expectedSchemas = (id: z.ZodType<string>) => ({
             dayFieldId: id,
             partyRelationId: id.optional(),
             amountFieldId: id.optional(),
+            /** Finished work that waits for a paper which names it. */
+            done: z
+              .strictObject({
+                /** It counts in these stages alone; absent: once it has its
+                 * day. */
+                stateIds: z.array(id).min(1).max(12).optional(),
+                quantityFieldId: id.optional(),
+                priceFieldId: id.optional(),
+                /** The link of a paper, or of its lines, to the work. */
+                billedRelationId: id,
+                billedQuantityFieldId: id.optional(),
+              })
+              .optional(),
           })
+          .optional(),
+        /** A paper that says of which days it is. */
+        period: z
+          .strictObject({ entityId: id, fromFieldId: id, toFieldId: id })
           .optional(),
       }),
     )
@@ -72,9 +90,36 @@ export interface ExpectedPapers {
   readonly side?: 'cost' | 'income';
   /** Its own credit: it lowers what came and is no paper that came. */
   readonly credit?: true;
-  readonly amount?: {
-    readonly fieldId: string;
-    readonly currency: { readonly code: string } | { readonly fieldId: string };
+  readonly amount?: ExpectedAmount;
+  /** Its party and its stage stand on the record it is a line of. */
+  readonly parent?: {
+    readonly relationId: string;
+    readonly entityId: string;
+    readonly listQueryId: string;
+  };
+}
+interface ExpectedAmount {
+  readonly fieldId: string;
+  readonly currency: { readonly code: string } | { readonly fieldId: string };
+}
+/** Finished work, and the papers that name it. */
+export interface ExpectedDone {
+  readonly stateIds?: readonly string[];
+  readonly quantityFieldId?: string;
+  /** What names goods: the receipt counts those, so such a row is left out. */
+  readonly itemRelationIds: readonly string[];
+  readonly bill: {
+    readonly relationId: string;
+    readonly entityId: string;
+    readonly listQueryId: string;
+    /** The paper itself, where a line of it names the work. */
+    readonly parent?: {
+      readonly relationId: string;
+      readonly entityId: string;
+    };
+    readonly dayFieldId: string;
+    readonly amountFieldId: string;
+    readonly quantityFieldId?: string;
   };
 }
 export interface BoundExpected {
@@ -87,6 +132,13 @@ export interface BoundExpected {
     readonly from: string;
   };
   readonly papers: readonly ExpectedPapers[];
+  readonly done?: ExpectedDone;
+  readonly period?: {
+    readonly fromFieldId: string;
+    readonly toFieldId: string;
+  };
+  /** Lists beyond those of the papers. */
+  readonly alsoListIds?: readonly string[];
   /** What stands in the books: the right to it, and to the journals a draft and
    * an entry by hand are. */
   readonly books?: {
@@ -163,7 +215,8 @@ export function papersWithParty(def: unknown): readonly ExpectedPapers[] {
         dayFieldId: String(item.documentDateFieldId),
         party,
         side: cost ? 'cost' : 'income',
-        ...(item.side !== (cost ? 'credit' : 'debit') && { credit: true }),
+        // Of a supplier too a charge is a debit, and what settles it a credit.
+        ...(item.side !== 'debit' && { credit: true }),
       },
     ];
   });
@@ -198,6 +251,10 @@ export function boundExpected(
   const problem = expectedNumbersProblem({ ...numbers, from: 0n });
   if (problem) return problem;
   const common = { id: rule.id, label: rule.label, numbers };
+  if (rule.records && rule.period)
+    return 'Look at one thing: records, or a paper that says its days.';
+  if (rule.period) return boundPeriod(def, rule.period, common);
+  if (rule.records?.done) return boundDone(def, rule.records, common);
   if (!rule.records) {
     const statementQueryId = statementOf(def);
     const papers = papersWithParty(def);
@@ -243,6 +300,252 @@ export function boundExpected(
   };
 }
 
+type Common = Pick<BoundExpected, 'id' | 'label' | 'numbers'>;
+/** What the books are asked by, or why they cannot be. */
+const booksOf = (def: unknown): BoundExpected['books'] | string => {
+  const statementQueryId = statementOf(def);
+  const journalListIds = journalLists(def);
+  return statementQueryId && journalListIds.length === 2
+    ? { statementQueryId, journalListIds }
+    : 'The books can be looked at once the design has an income statement and a journal.';
+};
+function boundPeriod(
+  def: unknown,
+  { entityId, fromFieldId, toFieldId }: NonNullable<ExpectedRule['period']>,
+  common: Common,
+): BoundExpected | string {
+  const books = booksOf(def);
+  if (typeof books === 'string') return books;
+  const paper = papersWithParty(def).find(
+    (one) => one.entityId === entityId && one.side === 'cost' && !one.credit,
+  );
+  if (!paper)
+    return 'Choose a paper of a supplier that posts to the books and has a day.';
+  for (const fieldId of [fromFieldId, toFieldId])
+    if (kindOf(fieldOf(def, entityId, fieldId)) !== 'dateFieldType')
+      return `Choose the first and the last day on “${paper.label}”.`;
+  return fromFieldId === toFieldId
+    ? `Choose two dates of “${paper.label}”, the first day and the last.`
+    : {
+        ...common,
+        papers: [paper],
+        period: { fromFieldId, toFieldId },
+        books: books!,
+      };
+}
+/** A line, by the record it stands on. */
+const parentOf = (def: unknown, entityId: string) => {
+  const link = rows(def, 'relations').find(
+    (r) =>
+      active(r) &&
+      r.ownership === 'parentScopedChild' &&
+      target(r.sourceEntity) === entityId,
+  );
+  const parentId = link && target(link.targetEntity);
+  const listQueryId = parentId && listsOf(def, [parentId])[0];
+  return parentId && listQueryId
+    ? { relationId: String(link.relationId), entityId: parentId, listQueryId }
+    : undefined;
+};
+/** The types whose papers move stock, and their lines. */
+const stockPapers = (def: unknown) =>
+  new Set(
+    rows(def, 'operations').flatMap((op) => {
+      const posting = op.documentPosting as Json | undefined;
+      if (!active(op) || !posting?.effect) return [];
+      const header = String((posting.header as Json | undefined)?.entity);
+      return [
+        header,
+        ...rows(def, 'relations').flatMap((r) =>
+          r.ownership === 'parentScopedChild' &&
+          target(r.targetEntity) === header
+            ? [target(r.sourceEntity)]
+            : [],
+        ),
+      ];
+    }),
+  );
+const NUMBERS = ['quantityFieldType', 'exactDecimalFieldType'];
+function boundDone(
+  def: unknown,
+  records: NonNullable<ExpectedRule['records']>,
+  common: Common,
+): BoundExpected | string {
+  const books = booksOf(def);
+  if (typeof books === 'string') return books;
+  const { entityId, dayFieldId, partyRelationId, amountFieldId } = records;
+  const done = records.done!;
+  const type = typeOf(def, entityId);
+  const label = String(type?.label);
+  const listQueryId = type && companyList(def, entityId);
+  if (!type || !listQueryId)
+    return 'Choose a record type that belongs to a company and has a list.';
+  if (stockPapers(def).has(entityId))
+    return `“${label}” moves stock. Goods that came without a bill are in the books already.`;
+  const parent = parentOf(def, entityId);
+  const at = (fieldId: string | undefined) =>
+    fieldOf(def, entityId, fieldId) ??
+    (parent && fieldOf(def, parent.entityId, fieldId));
+  if (!DAYS.includes(kindOf(at(dayFieldId))))
+    return `Choose the date of “${label}” that says when it was finished.`;
+  const link = rows(def, 'relations').find(
+    (r) => active(r) && r.relationId === partyRelationId,
+  );
+  const party = linkOf(def, partyRelationId);
+  if (
+    !party ||
+    !link ||
+    ![entityId, parent?.entityId].includes(target(link.sourceEntity))
+  )
+    return `Choose the link of “${label}” to the supplier who did it.`;
+  const priced =
+    done.quantityFieldId !== undefined && done.priceFieldId !== undefined;
+  const moneyId = priced ? done.priceFieldId : amountFieldId;
+  const amount =
+    moneyId && amountWithin(def, entityId, moneyId, parent?.entityId);
+  if (!amount || (priced && amountFieldId !== undefined))
+    return `Choose an amount of “${label}”, or a quantity and the price of one, in a currency that its record says.`;
+  if (
+    priced &&
+    !NUMBERS.includes(kindOf(fieldOf(def, entityId, done.quantityFieldId)))
+  )
+    return `Choose how much of it “${label}” says.`;
+  const stages = new Set(
+    rows(def, 'stateMachines').flatMap((machine) =>
+      active(machine) &&
+      [entityId, parent?.entityId].includes(target(machine.entity))
+        ? rows(machine, 'states').map((state) => String(state.stateId))
+        : [],
+    ),
+  );
+  if (done.stateIds?.some((stateId) => !stages.has(stateId)))
+    return `Choose stages of “${label}”.`;
+  const bill = billOf(def, entityId, done);
+  if (typeof bill === 'string') return bill;
+  const paper = papersWithParty(def).find(
+    (one) => one.entityId === (bill.parent?.entityId ?? bill.entityId),
+  )!;
+  return {
+    ...common,
+    papers: [
+      {
+        entityId,
+        label,
+        listQueryId,
+        dayFieldId,
+        party,
+        amount,
+        ...(parent && { parent }),
+      },
+    ],
+    done: {
+      ...(done.stateIds && { stateIds: done.stateIds }),
+      ...(priced && { quantityFieldId: done.quantityFieldId! }),
+      itemRelationIds: rows(def, 'relations').flatMap((r) =>
+        active(r) &&
+        target(r.sourceEntity) === entityId &&
+        isItemEntity(target(r.targetEntity))
+          ? [String(r.relationId)]
+          : [],
+      ),
+      bill,
+    },
+    alsoListIds: [
+      paper.listQueryId,
+      bill.listQueryId,
+      ...(parent ? [parent.listQueryId] : []),
+    ],
+    books: books!,
+  };
+}
+/** The amount of a type whose currency stands on it, or on what it is a line of. */
+function amountWithin(
+  def: unknown,
+  entityId: string,
+  fieldId: string,
+  parentId: string | undefined,
+): ExpectedAmount | undefined {
+  const own = amountOf(def, entityId, fieldId);
+  if (own) return own;
+  const stated = rows(typeOf(def, entityId)?.reportSource, 'amounts').find(
+    (one) => one.fieldId === fieldId,
+  )?.currency as Json | undefined;
+  return parentId !== undefined &&
+    stated?.fieldId &&
+    fieldOf(def, parentId, String(stated.fieldId))
+    ? { fieldId, currency: { fieldId: String(stated.fieldId) } }
+    : undefined;
+}
+/** The papers that name the work: by a link of their own, or of their lines. */
+function billOf(
+  def: unknown,
+  workId: string,
+  done: NonNullable<NonNullable<ExpectedRule['records']>['done']>,
+): ExpectedDone['bill'] | string {
+  const wrong =
+    'Choose the link by which a supplier’s bill, or a line of one, names this work.';
+  const link = rows(def, 'relations').find(
+    (r) => active(r) && r.relationId === done.billedRelationId,
+  );
+  if (!link || target(link.targetEntity) !== workId) return wrong;
+  const from = target(link.sourceEntity);
+  const item = rows(def, 'openItems').find((one) => {
+    const lines = one.lines as { relationId: string } | undefined;
+    return (
+      one.direction === 'payable' &&
+      one.side === 'debit' &&
+      one.documentDateFieldId &&
+      (one.entityId === from ||
+        rows(def, 'relations').some(
+          (r) =>
+            r.relationId === lines?.relationId &&
+            target(r.sourceEntity) === from,
+        ))
+    );
+  });
+  const listQueryId = listsOf(def, [from])[0];
+  const paperId = item && String(item.entityId);
+  if (
+    !item ||
+    !listQueryId ||
+    !papersWithParty(def).some((one) => one.entityId === paperId)
+  )
+    return wrong;
+  if (
+    done.billedQuantityFieldId !== undefined &&
+    !NUMBERS.includes(kindOf(fieldOf(def, from, done.billedQuantityFieldId)))
+  )
+    return 'Choose how much of the work the bill says.';
+  const lines = item.lines as
+    { relationId: string; amountFieldId: string } | undefined;
+  return {
+    relationId: done.billedRelationId,
+    entityId: from,
+    listQueryId,
+    ...(from !== paperId && {
+      parent: { relationId: lines!.relationId, entityId: paperId! },
+    }),
+    dayFieldId: String(item.documentDateFieldId),
+    amountFieldId: String(
+      from === paperId ? item.subtotalFieldId : lines!.amountFieldId,
+    ),
+    ...(done.billedQuantityFieldId !== undefined && {
+      quantityFieldId: done.billedQuantityFieldId,
+    }),
+  };
+}
+
+/** The links by which a supplier's bill, or a line of one, names a type. */
+export const billLinksTo = (def: unknown, entityId: string): readonly Json[] =>
+  rows(def, 'relations').filter(
+    (r) =>
+      active(r) &&
+      target(r.targetEntity) === entityId &&
+      typeof billOf(def, entityId, {
+        billedRelationId: String(r.relationId),
+      }) !== 'string',
+  );
+
 /** What does not hold together, in words, or null. */
 export function expectedProblem(
   def: unknown,
@@ -253,7 +556,7 @@ export function expectedProblem(
     if (typeof bound === 'string') return { subject: rule.id, message: bound };
   }
   // Two would each expect the same bill.
-  const ofBooks = rules.filter(({ records }) => !records);
+  const ofBooks = rules.filter(({ records, period }) => !records && !period);
   if (ofBooks[1])
     return {
       subject: ofBooks[1].id,

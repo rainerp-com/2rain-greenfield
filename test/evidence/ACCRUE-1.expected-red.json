@@ -128,8 +128,8 @@
       "name": "ac1-closed-month",
       "claim": "Nothing is offered for a month whose books are closed.",
       "file": "packages/canonical-model/src/expected-work.ts",
-      "original": "ask.closedThrough === null",
-      "replacement": "ask.booksStart !== null",
+      "original": "...(closedThrough === null ? [] : [monthOf(dayAfter(closedThrough))]),",
+      "replacement": "",
       "test": {
         "files": ["test/unit/expected-work.test.ts"]
       },
@@ -201,6 +201,34 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "ac1-known-in-two-ways",
+      "claim": "One thing that is known in two ways, finished work of a supplier who also bills every month, is asked for once.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "  const once = onlyOnce(rows, kept);",
+      "replacement": "  const once = rows;",
+      "test": {
+        "files": ["test/postgres/expected-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "the same supplier bills every month and finished work too: one row, and one draft",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-billed-part-again",
+      "claim": "What a bill took of finished work is not owed any more: the hours that are left count, not all of them.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "    const left = lessQuantities(priced.quantity, quantities);",
+      "replacement": "    const left = lessQuantities(priced.quantity, quantities.map(() => '0'));",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

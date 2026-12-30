@@ -139,6 +139,33 @@ test(
         );
 
         await t.test(
+          'the bill is here and not posted: nothing is drafted beside it, and a draft made before is not posted',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await drafted(company);
+            const waiting = await w.document('fee_note', company, dayIn(-1), [
+              { amount: '432' },
+            ]);
+            assert.match(
+              await x.post(draft, company),
+              /“Paper[^”]*” of 28 .* came in this month/u,
+            );
+            await x.archive(draft);
+            assert.deepEqual(await states(company), [
+              'Here, not posted 410.00',
+            ]);
+            const { rowId } = await x.rowAt(company, 'here');
+            const no = await x
+              .press(company, rowId, 'draftExpected')
+              .read({ account: '2300' });
+            assert.equal(no.kind, 'refused', JSON.stringify(no));
+            await waiting.issue('432');
+            assert.deepEqual(await states(company), []);
+          },
+        );
+
+        await t.test(
           'an entry by hand is looked at first; a person says what it is',
           async () => {
             const company = await w.company();

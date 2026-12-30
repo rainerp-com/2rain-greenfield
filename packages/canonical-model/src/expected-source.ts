@@ -77,19 +77,35 @@ export const expectedRuleOption = (ruleId: string) =>
 export function restsOfExpected({
   papers,
   books,
-}: Pick<BoundExpected, 'papers' | 'books'>): EngineRests {
+  done,
+  period,
+  alsoListIds = [],
+}: Omit<BoundExpected, 'id' | 'label' | 'numbers'>): EngineRests {
   const queryIds = [
     ...new Set([
       ...(books ? [books.statementQueryId, ...books.journalListIds] : []),
+      ...alsoListIds,
       ...papers.flatMap(({ listQueryId, party }) => [
         listQueryId,
         ...(party ? [party.listQueryId] : []),
       ]),
     ]),
   ].sort();
-  const links = papers.flatMap(({ listQueryId, party }) =>
-    party ? [{ queryId: listQueryId, relationId: party.relationId }] : [],
-  );
+  const links = [
+    ...papers.flatMap(({ listQueryId, party, parent }) =>
+      party && !parent
+        ? [{ queryId: listQueryId, relationId: party.relationId }]
+        : [],
+    ),
+    ...(done
+      ? [
+          {
+            queryId: done.bill.listQueryId,
+            relationId: done.bill.relationId,
+          },
+        ]
+      : []),
+  ];
   return {
     queryIds,
     wholeQueryIds: queryIds,
@@ -97,6 +113,17 @@ export function restsOfExpected({
       ...new Set(
         papers.flatMap(({ dayFieldId, amount }) => [
           dayFieldId,
+          ...(period ? [period.fromFieldId, period.toFieldId] : []),
+          ...(done
+            ? [
+                ...(done.quantityFieldId ? [done.quantityFieldId] : []),
+                done.bill.dayFieldId,
+                done.bill.amountFieldId,
+                ...(done.bill.quantityFieldId
+                  ? [done.bill.quantityFieldId]
+                  : []),
+              ]
+            : []),
           ...(amount
             ? [
                 amount.fieldId,

@@ -290,6 +290,8 @@ async function build(
     invoice?: string,
     printed?: string,
     links: Readonly<Record<string, string>> = {},
+    /** Fields a test added to the paper, by their IDs. */
+    values: Readonly<Record<string, string>> = {},
   ) => {
     const field = type === 'fee_note' ? note : credit;
     const recordId = randomUUID();
@@ -302,6 +304,7 @@ async function build(
           [field('currency')]: 'CAD',
           [field('document_date')]: day,
           ...(printed && { [field('tax_as_printed')]: printed }),
+          ...values,
         },
         relations: {
           [`${NS}relation.custom_${type}_account`]: party,

@@ -139,6 +139,114 @@ void test('without a rule no list is offered; with one it rests on everything it
   );
 });
 
+const WORK = `${NS}:entity.custom_glaze_job`;
+const glaze = (local: string) => `${NS}:field.custom_glaze_job_${local}`;
+/** Work that is done outside, and a bill whose lines name it. */
+const withWork = (): Json =>
+  applied(base() as never, [
+    {
+      kind: 'addRecordType',
+      label: 'Glaze job',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { type: 'text', label: 'Name' },
+        { type: 'date', label: 'Finished on' },
+        { type: 'decimal', label: 'Hours', scale: 2 },
+        {
+          type: 'money',
+          label: 'Rate',
+          currency: { kind: 'fixed', code: 'CAD' },
+        },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: WORK,
+      label: 'Done by',
+      target: `${NS}:entity.custom_account`,
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.custom_fee_note_lines`,
+      label: 'Glaze job',
+      target: WORK,
+    },
+    {
+      kind: 'addField',
+      entity: `${NS}:entity.custom_fee_note`,
+      field: { type: 'date', label: 'From day' },
+    },
+    {
+      kind: 'addField',
+      entity: `${NS}:entity.custom_fee_note`,
+      field: { type: 'date', label: 'To day' },
+    },
+  ]) as Json;
+const OUTSIDE = {
+  kind: 'declareExpected',
+  label: 'Outside work',
+  entity: WORK,
+  day: glaze('finished_on'),
+  party: `${NS}:relation.custom_glaze_job_done_by`,
+  quantity: glaze('hours'),
+  price: glaze('rate'),
+  billed: `${NS}:relation.custom_fee_note_lines_glaze_job`,
+};
+const PERIOD = {
+  kind: 'declareExpected',
+  label: 'Bills by their days',
+  entity: `${NS}:entity.custom_fee_note`,
+  firstDay: `${NS}:field.custom_fee_note_from_day`,
+  lastDay: `${NS}:field.custom_fee_note_to_day`,
+};
+
+void test('finished work and a paper that says its days stand under the same kind', () => {
+  const offer = expectedOffers(withWork()).find(
+    ({ entityId }) => entityId === WORK,
+  )!;
+  assert.deepEqual(
+    offer.bills.map(({ value }) => value),
+    [OUTSIDE.billed],
+  );
+  assert.ok(offer.quantities.some(({ value }) => value === OUTSIDE.quantity));
+  const on = applied(withWork() as never, [OUTSIDE, PERIOD]) as Json;
+  const source = offersList(on)!;
+  assert.equal(source.parts.length, 2);
+  const work = source.parts.find(({ label }) => label === 'Outside work')!;
+  for (const local of [
+    'custom_glaze_job_list',
+    'custom_fee_note_list',
+    'custom_account_list',
+  ])
+    assert.ok(work.rests.queryIds.includes(`${NS}:query.${local}`), local);
+  assert.ok(work.rests.fieldIds.includes(glaze('rate')));
+  const [first, second] = expectedSentences(withWork(), on);
+  assert.match(
+    `${first!} ${second!}`,
+    /which finished work has no bill yet.*goods count when they are received.*by its days from “From day” to “To day”/su,
+  );
+  const wrong = (patch: Json) => {
+    const done = applyCustomizationPatches(withWork() as never, [
+      CustomizationPatchSchema.parse(patch),
+    ]);
+    assert.equal(done.status, 'refused');
+    return (done as { message: string }).message;
+  };
+  assert.match(wrong({ ...OUTSIDE, party: undefined }), /supplier who did it/u);
+  assert.match(
+    wrong({ ...OUTSIDE, billed: undefined }),
+    /link by which a bill/u,
+  );
+  assert.match(
+    wrong({ ...PERIOD, lastDay: undefined }),
+    /first and the last day/u,
+  );
+  assert.match(
+    wrong({ ...OUTSIDE, price: undefined, amount: undefined }),
+    /quantity and the price of one/u,
+  );
+});
+
 void test('what does not hold together is refused in words', () => {
   assert.match(
     refused({ ...BOOKS, months: '3', least: '5' }),
