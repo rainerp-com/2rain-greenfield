@@ -313,6 +313,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     what: keyof typeof STEPS,
     args: Record<string, unknown>,
     who: string = reconciler,
+    channel = 'UI',
   ): Promise<Outcome> => {
     const { release, fence, policy } = await pointer();
     const [grant, key] = [randomUUID(), randomUUID()];
@@ -356,7 +357,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
       operation,
       key,
       input,
-      'UI',
+      channel,
     ]);
     await client.query(
       "SELECT set_config('north_star.principal_id',$1,true), set_config('north_star.ledger_entry_written','',true)",
@@ -368,7 +369,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
         result: { changes: { new: string }[] };
       }>(
         `SELECT platform.bank_apply_${what}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
-        [grant, release, fence, operation, key, 'UI', policy, input],
+        [grant, release, fence, operation, key, channel, policy, input],
       );
       // What is held at commit is asked now: the transaction is rolled back.
       await client.query(

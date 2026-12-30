@@ -978,7 +978,12 @@ test(
           );
           await w.flow(async (client) => {
             const run = await w.run(a);
-            const press = (sure: string, inRun: string = run, who?: string) =>
+            const press = (
+              sure: string,
+              inRun: string | null = run,
+              who?: string,
+              channel?: string,
+            ) =>
               w.step(
                 client,
                 a,
@@ -988,9 +993,10 @@ test(
                   parts: [
                     { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
                   ],
-                  proof: { sure, run: inRun },
+                  proof: { sure, ...(inRun && { run: inRun }) },
                 },
                 who,
+                channel,
               );
             const asks = async (said: object, sure: string, why: string) => {
               await w.rule(client, { ...FEE, ...said });
@@ -1034,7 +1040,18 @@ test(
                 /bank\.asksAPerson/u,
                 why,
               );
-            const done = await press('exactWithDifference');
+            assert.match(
+              (await press('exactWithDifference', null, undefined, 'AGENT'))
+                .outcome,
+              /bank\.asksAPerson/u,
+              'the assistant that names no run passed as a press',
+            );
+            const done = await press(
+              'exactWithDifference',
+              run,
+              undefined,
+              'AGENT',
+            );
             assert.equal(done.outcome, 'admitted');
             const { rows } = await client.query<{ alone: boolean }>(
               'SELECT by_itself AS alone FROM platform.bank_match_proofs WHERE match_set=$1',

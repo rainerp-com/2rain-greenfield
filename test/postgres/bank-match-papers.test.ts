@@ -1,4 +1,4 @@
-// postgres-suite: postgres-867 (estimate 110 s)
+// postgres-suite: postgres-867 (estimate 135 s)
 /**
  * BANK-MATCH-1, slice 2, on real pages: a line of a statement finds what it stands for among
  * invoices and bills nobody booked a payment for. One press makes the payment, uses it, books
@@ -15,6 +15,10 @@ import {
   BANK_MATCHES,
   BANK_MATCHES_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  draftSettlement,
+  openDocument,
+} from '../../packages/customization/src/linked-document-draft.js';
 import {
   popupCommand,
   popupOptionId,
@@ -44,6 +48,8 @@ import {
   PAID,
 } from '../helpers/write-off-designs.js';
 
+const SLIP = 'custom_slipway_invoice';
+const UNAPPLY = 'custom_payment_use_archive';
 const LINES = `${NS}:surface.custom_bank_lines_list`;
 const MATCHES = `${NS}:surface.custom_matches_with_the_bank_list`;
 const before = (days: number) =>
@@ -66,6 +72,36 @@ test(
     chain.push(mooringPayment(chain));
     // A credit that writes off is used on invoices too, and is no payment.
     chain.push(neverPaid(chain), supplierTypes());
+    // Invoices whose payment has to say one thing more than a press can fill in.
+    chain.push({
+      kind: 'changeSet',
+      patches: openDocument(
+        `${NS}:entity.${SLIP}`,
+        'Slipway invoice',
+        `${NS}:entity.party`,
+        'SI',
+      ),
+    });
+    const slipPayment = draftSettlement(booksAuthored(chain), 'Slip payment', {
+      target: `${NS}:entity.${SLIP}`,
+      applicationLabel: 'Slip use',
+      prefix: 'SP',
+      goesTo: 'bank',
+    }) as unknown as { patches: Json[] };
+    chain.push({
+      kind: 'changeSet',
+      patches: slipPayment.patches.map((patch) =>
+        patch.kind === 'addRecordType' && patch.label === 'Slip payment'
+          ? {
+              ...patch,
+              fields: [
+                ...(patch.fields as Json[]),
+                { label: 'How it was paid', type: 'text', required: true },
+              ],
+            }
+          : patch,
+      ),
+    });
     const lists = [BANK_LINES_SOURCE, BANK_MATCHES_SOURCE].map((source) =>
       readyList(source)(booksAuthored([]) as never),
     );
@@ -118,10 +154,11 @@ test(
           customer: string,
           amount: string,
           day = before(50),
+          type = MOORING,
         ) => {
           const recordId = randomUUID();
-          const own = (local: string) => `${NS}:field.${MOORING}_${local}`;
-          await g.done(`${MOORING}_create`, {
+          const own = (local: string) => `${NS}:field.${type}_${local}`;
+          await g.done(`${type}_create`, {
             recordId,
             legalEntityId: COMPANY,
             values: {
@@ -129,9 +166,9 @@ test(
               [own('currency')]: 'CAD',
               [own('document_date')]: day,
             },
-            relations: { [`${NS}:relation.${MOORING}_customer`]: customer },
+            relations: { [`${NS}:relation.${type}_customer`]: customer },
           });
-          await g.done(`${MOORING}_lines_create`, {
+          await g.done(`${type}_lines_create`, {
             recordId: randomUUID(),
             legalEntityId: COMPANY,
             values: {
@@ -139,9 +176,9 @@ test(
               [own('lines_item')]: 'Berth',
               [own('lines_amount')]: amount,
             },
-            relations: { [`${NS}:relation.${MOORING}_lines_parent`]: recordId },
+            relations: { [`${NS}:relation.${type}_lines_parent`]: recordId },
           });
-          await w.issue(MOORING, recordId);
+          await w.issue(type, recordId);
           return recordId;
         };
         const standing = async (type: string, id: string) => {
@@ -251,6 +288,37 @@ test(
           return { asked: text(asked.html), html: asked.html };
         };
 
+        const deeds: unknown[] = [];
+        const alone = (
+          id: string,
+          no: string | null = null,
+          /** What somebody does after it was read, and before the locks. */
+          meanwhile?: () => Promise<unknown>,
+        ) =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => {
+              const [run] = await w.asOwner<{ id: string }>(
+                `INSERT INTO platform.agent_runs(tenant_id,environment_id,run_id,company_id,owner_principal_id,seq,last_at,status,standing)
+                   VALUES ($1,$2,gen_random_uuid(),$3,$4,0,0,'open','{}') RETURNING run_id AS id`,
+                [view.tenantId, view.environmentId, COMPANY, view.principalId],
+              );
+              return w.app.runtime.matchItself(
+                view as never,
+                COMPANY,
+                id,
+                randomUUID(),
+                {
+                  runId: run!.id,
+                  may: async (deed) => {
+                    deeds.push(deed);
+                    await meanwhile?.();
+                    return no;
+                  },
+                },
+              );
+            },
+          );
         const miller = await party('Miller Boats');
 
         await t.test(
@@ -364,6 +432,117 @@ test(
         });
 
         await t.test(
+          'the text names another open invoice, or a longer name of somebody who owes nothing: it says so and ticks nothing',
+          async () => {
+            const own = await party('Long Quay');
+            await party('Long Quay Marina');
+            await invoice(own, '1200');
+            await invoice(own, '330');
+            const says = async (words: string) => {
+              const { boxes, text: form } = await open(
+                await line(33000, words),
+              );
+              return {
+                form,
+                ticked: boxes.filter(({ ticked }) => ticked).length,
+                other: /Long Quay, (MI-\d+), not paid yet · 1,200\.00/u.exec(
+                  boxes.map(({ says: one }) => one).join('\n'),
+                )?.[1],
+              };
+            };
+            const plain = await says('LONG QUAY');
+            assert.equal(plain.ticked, 1, plain.form.slice(-1500));
+            assert.ok(plain.other, plain.form.slice(-1500));
+            const number = await says(`LONG QUAY ${plain.other}`);
+            assert.match(
+              number.form,
+              new RegExp(
+                `The text names ${plain.other}, which is open too`,
+                'u',
+              ),
+            );
+            assert.equal(number.ticked, 0);
+            const longer = await says('LONG QUAY MARINA');
+            assert.match(
+              longer.form,
+              /The text says Long Quay Marina, and what fits is of Long Quay\./u,
+            );
+            assert.equal(longer.ticked, 0);
+          },
+        );
+
+        await t.test(
+          'what the company allows as a difference is never more than the line itself',
+          async () => {
+            await invoice(await party('Penny Punt'), '3');
+            const id = await line(50, 'PENNY PUNT');
+            const { boxes } = await open(id);
+            const right = await review(id, [
+              boxes.find(({ says }) => /Penny Punt/u.test(says))!.name,
+            ]);
+            // A part of the invoice, not 3.00 with 2.50 given away.
+            assert.match(right.text, /0\.50 2\.50/u, right.text.slice(-1200));
+            assert.doesNotMatch(right.text, /The difference of/u);
+          },
+        );
+
+        await t.test(
+          'one line pays forty of forty-two equal invoices: what is kept of the reading fits',
+          async () => {
+            const own = await party('Daily Ferry');
+            for (let n = 0; n < 42; n += 1) await invoice(own, '10');
+            const id = await line(40000, 'DAILY FERRY');
+            const { review: right, done } = await press(id);
+            assert.match(right.text, /A payment of 400\.00 from Daily Ferry/u);
+            assert.match(done, /The line is matched/u, done.slice(-1500));
+            const [kept] = await w.asOwner<{ first: number; others: string }>(
+              `SELECT jsonb_array_length(f.proof#>'{answers,0,parts}') AS first, f.proof#>>'{answers,1}' AS others FROM platform.bank_match_proofs f
+                 JOIN platform.bank_reconciliation_matches m USING (tenant_id, environment_id, match_set) WHERE m.line_id=$1`,
+              [id],
+            );
+            assert.equal(kept!.first, 40);
+            assert.deepEqual(JSON.parse(kept!.others), {
+              count: 40,
+              sum: 40000,
+              difference: 0,
+            });
+          },
+        );
+
+        await t.test(
+          'the use of the payment is refused after it was made: nothing of the press stays',
+          async () => {
+            const paper = await invoice(await party('Broken Oar'), '610');
+            const id = await line(61000, 'BROKEN OAR');
+            const { name } = w.table(`${NS}:entity.custom_payment_use`);
+            await w.asOwner(
+              `CREATE FUNCTION public.no_use() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'openItem.recordChanged'; END $$`,
+            );
+            await w.asOwner(
+              `CREATE TRIGGER no_use BEFORE INSERT ON ${name} FOR EACH ROW EXECUTE FUNCTION public.no_use()`,
+            );
+            const [entries, books, made] = [
+              await w.entries(),
+              await w.books(),
+              await payments(),
+            ];
+            const refused = await press(id);
+            assert.match(
+              refused.done,
+              /Something changed since you looked/u,
+              refused.done.slice(-1500),
+            );
+            assert.equal(await w.entries(), entries);
+            assert.deepEqual(await w.books(), books);
+            assert.deepEqual(await payments(), made);
+            assert.equal(await mooring(paper), 'open 610');
+            await w.asOwner(`DROP TRIGGER no_use ON ${name}`);
+            assert.match((await press(id)).done, /The line is matched/u);
+            assert.equal(await mooring(paper), 'settled 0');
+          },
+        );
+
+        await t.test(
           'money out pays a bill, and one line pays two customers with a difference: three entries in one press',
           async () => {
             const supplier = await party('Rope Works');
@@ -472,38 +651,91 @@ test(
         );
 
         await t.test(
+          'beside a press somebody makes its invoice void, or takes an older payment of that customer off: one after the other, never half',
+          async () => {
+            const own = await party('Side Channel');
+            /** Pressed by somebody else, as it stands now; whether it was done. */
+            const other = async (
+              type: string,
+              recordId: string,
+              step: string,
+              args: Json = {},
+            ) => {
+              const { rows } = await w.pool.query<{ revision: number }>(
+                `SELECT revision::int AS revision FROM ${w.table(`${NS}:entity.${type}`).name} WHERE record_id=$1`,
+                [recordId],
+              );
+              return () =>
+                w.world
+                  .invoke(step, {
+                    recordId,
+                    expectedRevision: rows[0]!.revision,
+                    arguments: args,
+                  } as never)
+                  .then(
+                    ({ outcome }) => outcome === 'succeeded',
+                    () => false,
+                  );
+            };
+            for (let round = 0; round < 4; round += 1) {
+              const paper = await invoice(own, String(510 + round));
+              const id = await line(51000 + round * 100, 'SIDE CHANNEL');
+              const { boxes } = await open(id);
+              const right = await review(
+                id,
+                boxes.filter(({ ticked }) => ticked).map(({ name }) => name),
+              );
+              const gone = await other(
+                MOORING,
+                paper,
+                `${MOORING}_action_void`,
+              );
+              const at = await w.entries();
+              const [done, voided] = await Promise.all([
+                yes(linesAt, right.html),
+                gone(),
+              ]);
+              const matched = /The line is matched/u.test(done);
+              assert.notEqual(matched, voided, done.slice(-1500));
+              assert.equal(await w.entries(), at + 1);
+              assert.equal(
+                (await mooring(paper)).split(' ')[0],
+                matched ? 'settled' : 'void',
+              );
+            }
+            const [first] = [await invoice(own, '720')];
+            const { done } = await press(await line(72000, 'SIDE CHANNEL'));
+            assert.match(done, /The line is matched/u, done.slice(-1500));
+            const use = w.table(`${NS}:entity.custom_payment_use`);
+            const { rows } = await w.pool.query<{ id: string; paid: string }>(
+              `SELECT record_id AS id, ${use.column(`${NS}:relation.custom_payment_use_receipt`)} AS paid FROM ${use.name}
+                WHERE ${use.column(`${NS}:relation.custom_payment_use_invoice`)}=$1 AND archived_at IS NULL`,
+              [first],
+            );
+            const second = await invoice(own, '730');
+            const id = await line(73000, 'SIDE CHANNEL');
+            const { boxes } = await open(id);
+            const right = await review(
+              id,
+              boxes.filter(({ ticked }) => ticked).map(({ name }) => name),
+            );
+            const off = await other(PAID, rows[0]!.paid, UNAPPLY, {
+              applicationIds: [rows[0]!.id],
+            });
+            const [matched, taken] = await Promise.all([
+              yes(linesAt, right.html),
+              off(),
+            ]);
+            assert.match(matched, /The line is matched/u, matched.slice(-1500));
+            assert.equal(taken, true);
+            assert.equal(await mooring(first), 'open 720');
+            assert.equal(await mooring(second), 'settled 0');
+          },
+        );
+
+        await t.test(
           'by itself only what fits exactly; anything else waits with its reason',
           async () => {
-            const deeds: unknown[] = [];
-            const alone = (id: string, no: string | null = null) =>
-              w.app.runtime.entry.run(
-                { headers: { cookie: 'northstar-demo-actor=manager' } },
-                async (view) => {
-                  const [run] = await w.asOwner<{ id: string }>(
-                    `INSERT INTO platform.agent_runs(tenant_id,environment_id,run_id,company_id,owner_principal_id,seq,last_at,status,standing)
-                       VALUES ($1,$2,gen_random_uuid(),$3,$4,0,0,'open','{}') RETURNING run_id AS id`,
-                    [
-                      view.tenantId,
-                      view.environmentId,
-                      COMPANY,
-                      view.principalId,
-                    ],
-                  );
-                  return w.app.runtime.matchItself(
-                    view as never,
-                    COMPANY,
-                    id,
-                    randomUUID(),
-                    {
-                      runId: run!.id,
-                      may: (deed) => {
-                        deeds.push(deed);
-                        return Promise.resolve(no);
-                      },
-                    },
-                  );
-                },
-              );
             const own = await party('Harbour Cafe');
             const paper = await invoice(own, '77.7');
             assert.match(
@@ -572,6 +804,44 @@ test(
             assert.match(
               (await alone(await line(8900, 'SMALL CRAFT')))!,
               /fits but for the difference/u,
+            );
+          },
+        );
+
+        await t.test(
+          'by itself the answer is found again behind the locks: a second one that came meanwhile is asked about',
+          async () => {
+            const own = await party('Second Thought');
+            const paper = await invoice(own, '388');
+            const id = await line(38800, 'SECOND THOUGHT');
+            const at = await w.entries();
+            const answer = await alone(id, null, () => invoice(own, '388'));
+            assert.equal(
+              answer,
+              'Something changed since it was looked at.',
+              'it was booked though a second answer had come',
+            );
+            // Only the other invoice.
+            assert.equal(await w.entries(), at + 1);
+            assert.equal(await mooring(paper), 'open 388');
+          },
+        );
+
+        await t.test(
+          'an open invoice whose payment needs more than a press can fill in is told, and nothing beside it is exact',
+          async () => {
+            const own = await party('Dry Dock');
+            await invoice(own, '905');
+            const id = await line(90500, 'DRY DOCK');
+            assert.match((await open(id)).text, /It fits/u);
+            await invoice(own, '905', before(50), SLIP);
+            assert.match(
+              (await open(id)).text,
+              /their payment needs more than a match can fill in/u,
+            );
+            assert.match(
+              (await alone(id))!,
+              /You do not see everything that is open/u,
             );
           },
         );

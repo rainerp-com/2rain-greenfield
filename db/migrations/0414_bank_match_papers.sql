@@ -242,7 +242,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- By itself: only in an open run of this very person in this company, by their own right and
   -- not by a tick, only where the company says so, only up to its limit, and with a difference
   -- only where it said that too. What it is sure of, the engine worked out and says.
-  itself := coalesce(args->'proof' ? 'run', false) OR north_star_internal.is_not_a_person(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid);
+  -- What did not come from a press is told by the channel of its yes, whatever the proof leaves out.
+  itself := coalesce(args->'proof' ? 'run', false) OR NOT EXISTS (SELECT FROM platform.ledger_approval_grants g
+      WHERE (g.tenant_id, g.environment_id, g.invocation_id, g.capability_id, g.channel) = (t, e, invocation, 'northstar.ledger:capability.bank_match', 'UI'))
+    OR north_star_internal.is_not_a_person(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid);
   IF itself THEN
     rule := north_star_internal.bank_match_rule(released, company, l.account_id)->'itself';
     IF ticked OR NOT EXISTS (SELECT FROM platform.agent_runs r WHERE (r.tenant_id, r.environment_id, r.company_id, r.run_id::text, r.status) = (t, e, company, args#>>'{proof,run}', 'open')

@@ -115,15 +115,30 @@ function asksMore(
   );
 }
 
+/** A type of papers that is paid, but by no payment that a press can fill in whole. */
+interface NotOffered {
+  readonly item: OpenItemTypeBinding;
+  readonly partyEntityId: string;
+}
+
 /**
  * The payments a press can fill in whole, for money that comes in or goes out. A paper that
  * two kinds of payment settle belongs to the first by name, so it is offered once.
  */
-export function payingShapes(
+export const payingShapes = (
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
   into: boolean,
-): readonly PayingShape[] {
+): readonly PayingShape[] => payingOf(view, target, into).shapes;
+
+function payingOf(
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  into: boolean,
+): {
+  readonly shapes: readonly PayingShape[];
+  readonly notOffered: readonly NotOffered[];
+} {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).filter((op) => op.lifecycle === 'active');
@@ -143,8 +158,18 @@ export function payingShapes(
       ? [{ operationId, binding }]
       : [],
   );
+  // As its own Issue has it: with the field of its day.
+  const issued = (paper: OpenItemTypeBinding): OpenItemTypeBinding => {
+    const own = items.find(
+      ({ binding }) =>
+        isOpenItemIssue(binding) && binding.item.entityId === paper.entityId,
+    );
+    return own && isOpenItemIssue(own.binding) ? own.binding.item : paper;
+  };
   const taken = new Set<string>();
-  return [...new Set(applies.map(({ binding }) => binding.source.entityId))]
+  const shapes = [
+    ...new Set(applies.map(({ binding }) => binding.source.entityId)),
+  ]
     .sort()
     .flatMap((entityId): PayingShape[] => {
       const issue = items.find(
@@ -182,16 +207,9 @@ export function payingShapes(
           return [];
         taken.add(paper.entityId);
         const { application } = binding;
-        // As its own Issue has it: with the field of its day.
-        const own = items.find(
-          (one) =>
-            isOpenItemIssue(one.binding) &&
-            one.binding.item.entityId === paper.entityId,
-        );
         return [
           {
-            item:
-              own && isOpenItemIssue(own.binding) ? own.binding.item : paper,
+            item: issued(paper),
             apply: operationId,
             unapply:
               items.find(
@@ -225,6 +243,19 @@ export function payingShapes(
           ]
         : [];
     });
+  const notOffered = [
+    ...new Map(
+      applies.map(({ binding: { target: paper } }) => [paper.entityId, paper]),
+    ).values(),
+  ].flatMap((paper): NotOffered[] => {
+    const party = target.relations.find(
+      (r) => r.relationId === paper.counterpartyRelationId,
+    );
+    return party && !taken.has(paper.entityId)
+      ? [{ item: issued(paper), partyEntityId: party.targetEntityId }]
+      : [];
+  });
+  return { shapes, notOffered };
 }
 
 /** Whether this person reads all papers of these types, whose they are, and the names. */
@@ -255,6 +286,8 @@ export async function readsPapers(
         item.numberFieldId,
         item.balanceFieldId,
         item.stateFieldId,
+        // The form shows it, and the days are counted from it.
+        ...(item.posting ? [item.posting.documentDateFieldId] : []),
       ]),
     ],
     [company],
@@ -344,6 +377,29 @@ export async function readPapers(
   return found;
 }
 
+/** Every name of these parties that a text could say, also of who owes nothing. Under the
+ * module's role. */
+async function namesOf(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  partyEntityId: string,
+  nameFieldId: string,
+  company: string,
+): Promise<readonly string[]> {
+  const party = target.entities.find((one) => one.entityId === partyEntityId)!;
+  const name = `p."${party.columns.find(({ canonicalFieldId }) => canonicalFieldId === nameFieldId)!.physicalName}"::text`;
+  const own = party.legalEntity
+    ? `AND p."${party.legalEntity.column}" = $1::uuid`
+    : 'AND $1::uuid IS NOT NULL';
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT DISTINCT ${name} AS name FROM north_star_module."${party.physicalTableName}" p
+      WHERE p.tenant_id = north_star_internal.trusted_tenant_id() AND p.environment_id = north_star_internal.trusted_environment_id()
+        ${own} AND ${name} IS NOT NULL`,
+    [company],
+  );
+  return rows.map((row) => row.name);
+}
+
 /** What the design of the company says of this account, in the finder's own words. */
 export interface SaidOfAccount {
   readonly before?: number;
@@ -407,6 +463,8 @@ export interface Answered {
   readonly notAll: boolean;
   /** Papers of a type that this person may not read or pay. */
   readonly kept: boolean;
+  /** Open papers whose payment a press here cannot make. */
+  readonly notOffered: boolean;
   /** Whose an entry is, by its key, where this person may read that. */
   readonly whose: ReadonlyMap<string, OpenPaper>;
   readonly found: Found;
@@ -436,13 +494,15 @@ export async function answersFor(
 ): Promise<Answered> {
   const target = await storageOf(pool, view);
   const amount = BigInt(line.left);
-  const both = [true, false].map((into) => payingShapes(view, target, into));
-  const shapes = line.cash ? both[amount > 0n ? 0 : 1]! : [];
+  const both = [true, false].map((into) => payingOf(view, target, into));
+  const own = line.cash ? both[amount > 0n ? 0 : 1] : undefined;
+  const shapes = own?.shapes ?? [];
   let kept = false;
+  let notOffered = false;
   const may: PayingShape[] = [];
   const known: { shape: PayingShape; items: readonly OpenItemTypeBinding[] }[] =
     [];
-  for (const shape of both.flat()) {
+  for (const shape of both.flatMap((one) => one.shapes)) {
     const items = [shape.pays, ...shape.opens.map(({ item }) => item)];
     const reads = await readsPapers(
       policy,
@@ -457,6 +517,20 @@ export async function answersFor(
     if (reads && (await mayPay(shape))) may.push(shape);
     else kept = true;
   }
+  const others: NotOffered[] = [];
+  for (const one of own?.notOffered ?? [])
+    if (
+      await readsPapers(
+        policy,
+        queryGateway,
+        view,
+        company,
+        [one.item],
+        one.partyEntityId,
+      )
+    )
+      others.push(one);
+    else kept = true;
   const read = (work: (client: PoolClient) => Promise<void>) =>
     client
       ? withModuleRuntimeRole(client, () => work(client))
@@ -472,7 +546,40 @@ export async function answersFor(
     ...line.before.map(({ recordId }) => recordId),
   ];
   const records = new Map<string, OpenPaper>();
+  const knownNames: string[] = [];
+  const near = {
+    currency: line.currency,
+    minorUnit: line.minorUnit,
+    near: line.day,
+  };
   await read(async (at) => {
+    for (const partyEntityId of new Set(
+      known.map(({ shape }) => shape.partyEntityId),
+    ))
+      knownNames.push(
+        ...(await namesOf(
+          at,
+          target,
+          partyEntityId,
+          recordLabelFields(view, partyEntityId).title!,
+          company,
+        )),
+      );
+    for (const { item, partyEntityId } of others)
+      notOffered ||=
+        (
+          await readPapers(
+            at,
+            target,
+            {
+              items: [item],
+              partyEntityId,
+              nameFieldId: recordLabelFields(view, partyEntityId).title!,
+            },
+            company,
+            near,
+          )
+        ).length > 0;
     for (const { shape, items } of known) {
       const how = {
         items,
@@ -486,11 +593,7 @@ export async function answersFor(
             target,
             { ...how, items: shape.opens.map(({ item }) => item) },
             company,
-            {
-              currency: line.currency,
-              minorUnit: line.minorUnit,
-              near: line.day,
-            },
+            near,
           )),
         );
       if (named.length)
@@ -543,12 +646,13 @@ export async function answersFor(
       ...of(paper),
     })),
   ];
-  const notAll = kept || many || line.open > line.entries.length;
+  const notAll = kept || notOffered || many || line.open > line.entries.length;
   return {
     shapes: may,
     papers,
     notAll,
     kept,
+    notOffered,
     whose,
     found: findParts(
       { amount: Number(amount), day: line.day, text: line.words },
@@ -559,6 +663,7 @@ export async function answersFor(
           amount: Number(one.amount),
           day: one.day,
         })),
+        knownNames,
         notAllGiven: notAll,
       },
     ),

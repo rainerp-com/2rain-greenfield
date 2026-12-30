@@ -268,6 +268,51 @@ const booksWords = (error: unknown) =>
   booksRefused(error) ??
   'Something else happened with the payment since. Look at it first. Nothing was changed.';
 
+/** So many parts of an answer are kept beside a match: as many papers as one payment is used
+ * on. The books take no longer proof than they can keep (0414). */
+const PARTS_KEPT = 100;
+/** What is kept of the reading beside the match: the best answer with its parts, and of each
+ * other one only how many they are and what they come to. */
+export const proofOf = (
+  line: Pick<Line, 'day' | 'words' | 'left' | 'rule'> & {
+    readonly entries: readonly unknown[];
+  },
+  {
+    found,
+    notAll,
+    papers,
+  }: Pick<Answered, 'found' | 'notAll'> & {
+    readonly papers: readonly unknown[];
+  },
+  release: string,
+) => ({
+  line: { day: line.day, words: line.words, amount: line.left },
+  sure: found.sure,
+  ...(found.unsure && { asked: found.unsure }),
+  looked: {
+    entries: line.entries.length,
+    papers: papers.length,
+    all: !notAll,
+  },
+  answers: found.answers.map(({ parts, difference }, at) => ({
+    count: parts.length,
+    sum: parts.reduce((all, { amount }) => all + amount, 0),
+    difference,
+    ...(at === 0 && {
+      parts: parts
+        .slice(0, PARTS_KEPT)
+        .map(({ id, amount, namedBy, apart }) => ({
+          id,
+          amount,
+          namedBy,
+          apart,
+        })),
+    }),
+  })),
+  rule: line.rule,
+  release,
+});
+
 /** Null: the line is matched. Else, in a sentence, why it waits for a person. */
 export type MatchItself = (
   view: RequestRuntimeView,
@@ -469,9 +514,16 @@ export function bankMatching(options: {
         return false;
     return true;
   };
+  /** What the company allows as a difference on this line: never more than the line itself. */
+  const allowedOn = ({ most, left }: Line): bigint => {
+    const [said, all] = [BigInt(most), size(BigInt(left))];
+    return said < all ? said : all;
+  };
   /** What may be booked as a difference by this person's press. */
   const mostOf = (line: Line) =>
-    line.mayDiffer && !line.most.startsWith('-') ? line.most : '0';
+    line.mayDiffer && !line.most.startsWith('-')
+      ? allowedOn(line).toString()
+      : '0';
   const answered = (
     view: RequestRuntimeView,
     company: string,
@@ -532,7 +584,7 @@ export function bankMatching(options: {
       sum > 0n === amount > 0n &&
       size(sum) > size(amount) &&
       // What the company allows as a difference is one, also where this person books none.
-      (size(apart) > BigInt(line.most) || partly);
+      (size(apart) > allowedOn(line) || partly);
     return {
       entries: entries.map(({ entryId, lineNumber, left }) => ({
         entryId,
@@ -767,32 +819,6 @@ export function bankMatching(options: {
       );
     });
   };
-  /** What is kept of the reading beside the match. */
-  const proofOf = (
-    line: Line,
-    { found, notAll, papers }: Answered,
-    release: string,
-  ) => ({
-    line: { day: line.day, words: line.words, amount: line.left },
-    sure: found.sure,
-    ...(found.unsure && { asked: found.unsure }),
-    looked: {
-      entries: line.entries.length,
-      papers: papers.length,
-      all: !notAll,
-    },
-    answers: found.answers.map(({ parts, difference }) => ({
-      parts: parts.map(({ id, amount, namedBy, apart }) => ({
-        id,
-        amount,
-        namedBy,
-        apart,
-      })),
-      difference,
-    })),
-    rule: line.rule,
-    release,
-  });
   const DONE = {
     kind: 'done',
     says: ['The line is matched.'],
@@ -832,6 +858,9 @@ export function bankMatching(options: {
       parts.every(({ namedBy }) => namedBy !== null);
     const likely =
       best?.how === 'whole' &&
+      // The text itself says that it is another one.
+      found.unsure?.why !== 'namesAnother' &&
+      found.unsure?.why !== 'longerName' &&
       (found.unsure?.why !== 'several' || (named(best) && !others.some(named)));
     const waits = waitsFor(
       found,
@@ -875,6 +904,11 @@ export function bankMatching(options: {
               'Invoices or bills that you may not read or pay are not among these.',
             ]
           : []),
+        ...(read.notOffered
+          ? [
+              'Some open invoices or bills are not among these: their payment needs more than a match can fill in, or is not booked on a bank account. Pay them on their own page, then match the payment.',
+            ]
+          : []),
         ...(line.open === 0
           ? ['Nothing is open in the books of this account up to that day.']
           : []),
@@ -905,14 +939,14 @@ export function bankMatching(options: {
     if (!chosen) return refused('changed');
     const { apart, sum } = chosen;
     if (size(apart) > BigInt(most)) {
-      if (!line.mayDiffer && size(apart) <= BigInt(line.most))
+      if (!line.mayDiffer && size(apart) <= allowedOn(line))
         return {
           ...asking,
           problem: `What you ticked misses ${money(size(apart))}. That difference would be written into the books, and your role does not do that. Ask your bookkeeper.`,
         };
       return {
         ...asking,
-        problem: `What you ticked comes to ${money(sum)}, the line is ${money(line.left)}. ${money(size(apart))} is ${most === '0' ? 'missing between them' : `more than the ${money(most)} your company allows`}.`,
+        problem: `What you ticked comes to ${money(sum)}, the line is ${money(line.left)}. ${money(size(apart))} is ${most === '0' ? 'missing between them' : size(apart) <= BigInt(line.most) ? 'more than the line itself, so it is no small difference' : `more than the ${money(most)} your company allows`}.`,
       };
     }
     const expectedRevision = await revisionOf(view, operation, company);
@@ -1226,7 +1260,7 @@ export function bankMatching(options: {
       if (state === shape.pays.states.void)
         return refused(
           'refused',
-          `Payment ${number} was made void since. Undo this match from the books.`,
+          `Payment ${number} was made void since. Undo this match on the page of the company, with “Match statement lines”: give the number of the line under “Undo matches”.`,
         );
     }
     const expectedRevision = await revisionOf(view, operation, company);
