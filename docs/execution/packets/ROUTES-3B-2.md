@@ -1,6 +1,6 @@
 # ROUTES-3B-2: fit one stop into a trip, and book the new times
 
-Status: BUILT (gates green in the lane; one independent reader follows)
+Status: BUILT (final in the lane; one independent reader follows)
 CI tier: pull request
 
 **Which blocks make this, and can a company build the same without us?** Its two record types with a work plan at a place, a booking set, and two buttons that it adds, words, moves and takes off itself: “Fit in” on the piece of work, “Book the new times” on the trip. Yes, all in Customize, by hand or through the assistant.
