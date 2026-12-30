@@ -324,6 +324,8 @@ export interface ExpectedRow {
   readonly owed?: bigint | null;
   /** Drafted, and a person has said since that it does not come. */
   readonly unwanted?: true;
+  /** `dismissed` by nobody: what surely is the same left nothing of it. */
+  readonly takenOff?: true;
   /** `came`: the papers, each with the month it was taken for. */
   readonly placed?: readonly {
     readonly paper: CamePaper;
@@ -551,6 +553,9 @@ export interface OwedThing extends OpenMonths {
   readonly monthAt: (end: string) => string | null;
   /** Null: something was billed, and nobody can work out how much is left. */
   readonly owedAt: (lastDay: string) => bigint | null;
+  /** Where something that stood there is the same, or may be: what would be owed
+   * without it. Null: there is nothing of the kind. */
+  readonly without?: (lastDay: string) => bigint | null;
   /** Its papers, for what a row says of one. */
   readonly papers: readonly CamePaper[];
   /** By their month-end: an entry that stands keeps its row, whatever became of
@@ -575,6 +580,7 @@ const NO_MONTHS: ExpectedWhy = {
 /** The same principle for a thing whose amount is known and not guessed. */
 export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
   const rows: ExpectedRow[] = [];
+  let told = false;
   for (
     let end = firstOpenMonth(ask);
     endOfMonth(end) < ask.today;
@@ -600,11 +606,20 @@ export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
       rows.push({ month, end, state, amount, why: NO_MONTHS, ...more });
     };
     const unwanted = ask.dismissed(end);
+    const without = ask.without?.(lastDay) ?? null;
     for (const take of live) {
+      const drafted = take.drafted ?? take.amount;
+      // Posted, and nothing speaks against it but what nobody can know: it
+      // stands, and the row asks, until a person says that it is the same.
+      const asks =
+        take.state === 'posted' &&
+        owed === null &&
+        without !== null &&
+        without >= drafted &&
+        !unwanted;
       const less =
-        owed === null ||
         take.otherCurrency === true ||
-        owed < (take.drafted ?? take.amount);
+        (!asks && (owed === null || owed < drafted));
       const paper =
         inTime.findLast(({ posted }) => posted) ??
         inTime[0] ??
@@ -627,7 +642,14 @@ export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
       );
     }
     if (live.length) continue;
-    if (owed !== null && (owed <= 0n || owed < ask.from)) continue;
+    if (owed !== null && (owed <= 0n || owed < ask.from)) {
+      // Taken off whole it still says so, once: it may be something else.
+      if (!told && without !== null && without > 0n && without >= ask.from) {
+        told = true;
+        add('dismissed', owed, { takenOff: true });
+      }
+      continue;
+    }
     if (unwanted) {
       add('dismissed', owed);
       continue;
@@ -814,18 +836,26 @@ export interface WorkFacts {
 /**
  * Whether a record of work may be an old one that was entered again. It surely
  * is where both say the same day and the same name (without names: the same
- * amount). It may be where only one of the three is the same.
+ * amount). It may be where only one of the three is the same. Of one that was
+ * called off nobody knows when, so by its name or amount alone it is compared
+ * only with work of its own month or of one beside it.
  */
 export function likeWork(
   one: WorkFacts,
-  old: WorkFacts,
+  old: WorkFacts & { readonly calledOff?: boolean },
 ): 'same' | 'maybe' | null {
   const named = one.name !== null && old.name !== null;
   const day = one.day !== null && one.day === old.day;
   const name = named && one.name === old.name;
   const amount = one.amount > 0n && one.amount === old.amount;
   if (day && (named ? name : amount)) return 'same';
-  return day || name || amount ? 'maybe' : null;
+  if (day) return 'maybe';
+  if (old.calledOff && one.day !== null && old.day !== null) {
+    const month = monthOf(old.day);
+    const its = monthOf(one.day);
+    if (its < monthsOn(month, -1) || its > monthsOn(month, 1)) return null;
+  }
+  return name || amount ? 'maybe' : null;
 }
 /** What stood in the books at a month-end and may be for this very work. */
 export interface StoodBefore {
@@ -855,32 +885,40 @@ export interface PaidRecord {
   /** Archived on this day; null: called off, and nobody knows when. */
   readonly gone?: string | null;
 }
+/** One that said at a month-end that more was paid than those of today do. */
+export interface PaidOnce<T extends PaidRecord> {
+  readonly old: T;
+  /** What says the very same day today, and came into the books later. */
+  readonly again: readonly T[];
+}
 /**
  * The records that said at the last day of a month that more was paid than those
- * of today do. One that was archived later and entered again, up to the very
- * same day, surely is the same pay: it was in the books. Of any other nobody
- * knows whether it was paid.
+ * of today do, and were archived or called off later. Nobody can know by them
+ * whether it was in the books: a pay that was taken back and booked again looks
+ * the same as a wrong day that somebody set right. So nothing is taken off by
+ * itself, and nothing is offered: a person is asked.
  */
 export function paidBefore<T extends PaidRecord>(
   records: readonly T[],
   lastDay: string,
   /** Up to which day it is paid by what counts today. */
   through: string | undefined,
-): { readonly sure?: T; readonly unsure: readonly T[] } {
-  const old = records.filter(
-    ({ gone, on, through: until }) =>
-      gone !== undefined &&
-      on <= lastDay &&
-      (gone === null || gone > lastDay) &&
-      (through === undefined || until > through),
-  );
-  const [one, ...more] = old;
-  if (!one) return { unsure: [] };
-  const again = records.filter(
-    ({ gone, on, through: until }) =>
-      gone === undefined && until === one.through && on > lastDay,
-  );
-  return !more.length && again.length === 1 && one.gone !== null
-    ? { sure: one, unsure: [] }
-    : { unsure: old };
+): readonly PaidOnce<T>[] {
+  return records
+    .filter(
+      ({ gone, on, through: until }) =>
+        gone !== undefined &&
+        on <= lastDay &&
+        (gone === null || gone > lastDay) &&
+        (through === undefined || until > through),
+    )
+    .map((old) => ({
+      old,
+      again: records.filter(
+        (one) =>
+          one.gone === undefined &&
+          one.through === old.through &&
+          one.on > lastDay,
+      ),
+    }));
 }

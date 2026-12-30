@@ -47,6 +47,7 @@ import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import {
   alsoName,
+  answersOf,
   amountWords,
   canDraft,
   minorUnitOf,
@@ -56,7 +57,6 @@ import {
   readExpected,
   scopesOf,
   whyWords,
-  unsureOf,
   costAccountOf,
   type Expected,
   type ExpectedAccount,
@@ -941,12 +941,12 @@ export function expectedEngines({
             !row.why.came.some(({ paperIds }) => paperIds.includes(id)),
         );
         // Records that may be the very same cost: a person may know better.
-        const others = unsureOf(found)?.each ?? [];
+        const others = answersOf(found);
         // Taking back what is said here takes back what was said earlier, too.
         const earlier =
           row.state === 'dismissed' ? neverFrom(now.all, found.thing) : null;
         const options: readonly StepChoice[] = [
-          ...(row.state === 'came'
+          ...(row.state === 'came' || row.takenOff
             ? []
             : row.state === 'dismissed'
               ? [{ id: 'back', label: 'It is expected again' }]
@@ -1074,7 +1074,9 @@ export function expectedEngines({
                   ? [
                       row.take.state === 'draft'
                         ? 'The draft that was made for it cannot be posted any more. Archive it.'
-                        : 'What was posted for it stays as it is.',
+                        : row.state === 'stands' && row.owed === null
+                          ? 'Our entry is one too many then: the list offers its opposite.'
+                          : 'What was posted for it stays as it is.',
                     ]
                   : []),
               ],

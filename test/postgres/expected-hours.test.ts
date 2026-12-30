@@ -13,6 +13,7 @@ import {
   TIME,
   TIME_SOURCES,
 } from '../../packages/canonical-model/src/index.js';
+import { repeatDayWords } from '../../packages/canonical-model/src/monthly-books.js';
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { withoutRight } from '../helpers/books-ask-world.js';
@@ -211,81 +212,143 @@ test(
           },
         );
 
-        await t.test(
-          'the pay record is archived and entered again: last month is not offered 1,200.00 a second time; where nobody can know it, it is looked at first',
-          async () => {
-            const again = await w.company();
-            await w.pool.query(
-              `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-               VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
-              [...w.scope, again],
+        /** Forty hours of last month, 30.00 an hour, paid up to the 15th; the
+         * books are open since the month before the last so many. */
+        const fresh = async (since = -1) => {
+          const company = await w.company();
+          await w.pool.query(
+            `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+             VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
+            [...w.scope, company],
+          );
+          await setClosedThroughAsOwner(
+            w.pool,
+            'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+            [company, lastDayIn(since - 1)],
+          );
+          const clocked = await clockWorld(w, company);
+          for (const day of ['17', '18', '19', '20', '23'])
+            await clocked(dayIn(since, day), 8);
+          const pays = async (through: string, booked: string) => {
+            const recordId = randomUUID();
+            const made = await w.world.invoke('custom_pay_day_create', {
+              recordId,
+              legalEntityId: company,
+              values: {
+                [pay('name')]: 'All of it',
+                [pay('paid_through')]: through,
+                [pay('booked_on')]: booked,
+              },
+              relations: {},
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            return recordId;
+          };
+          const archive = async (recordId: string) => {
+            const done = await w.world.invoke('custom_pay_day_archive', {
+              recordId,
+              expectedRevision: 1,
+            });
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          };
+          /** “Paid up to”, said on the row of a month-end. */
+          const paidUpTo = async (end: string, through: string) => {
+            const row = (await x.list(company)).rows.find(
+              ({ values }) => values[EXPECTED.day] === end,
             );
-            await setClosedThroughAsOwner(
-              w.pool,
-              'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
-              [again, lastDayIn(-2)],
-            );
-            const clocked = await clockWorld(w, again);
-            for (const day of ['17', '18', '19', '20', '23'])
-              await clocked(dayIn(-1, day), 8);
-            const pays = async (through: string, booked: string) => {
-              const recordId = randomUUID();
-              const made = await w.world.invoke('custom_pay_day_create', {
-                recordId,
-                legalEntityId: again,
-                values: {
-                  [pay('name')]: 'All of it',
-                  [pay('paid_through')]: through,
-                  [pay('booked_on')]: booked,
-                },
-                relations: {},
-              });
-              assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-              return recordId;
-            };
-            const archive = async (recordId: string) => {
-              const done = await w.world.invoke('custom_pay_day_archive', {
-                recordId,
-                expectedRevision: 1,
-              });
-              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-            };
-            const { rowId } = (await x.list(again)).rows[0]!;
+            assert.ok(row, `no row at ${end}`);
             const said = await x
-              .press(again, rowId, 'sayExpected')
-              .done(numbers(dayIn(-1, '15')));
+              .press(company, row.rowId, 'sayExpected')
+              .done(numbers(through));
             assert.equal(said.kind, 'done', JSON.stringify(said));
-            assert.deepEqual(await x.at(again, -1), ['Not here 1200.00']);
+          };
+          for (let n = since; n < 0; n += 1)
+            await paidUpTo(lastDayIn(n), dayIn(since, '15'));
+          return { company, pays, archive, paidUpTo };
+        };
+        const words = (day: string) => repeatDayWords(day);
+
+        await t.test(
+          'the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is',
+          async () => {
+            const { company, pays, archive, paidUpTo } = await fresh();
+            assert.deepEqual(await x.at(company, -1), ['Not here 1200.00']);
             const old = await pays(lastDayIn(-1), lastDayIn(-1));
-            assert.deepEqual(await x.at(again, -1), []);
+            assert.deepEqual(await x.at(company, -1), []);
             await archive(old);
-            // Nobody knows whether it was paid.
-            assert.deepEqual(await x.at(again, -1), ['Look first -']);
-            assert.match(
-              await x.noteAt(again, 'look'),
-              /^“All of it” said that it was paid up to .*: CAD 1,200\.00 of this\. It was archived on /u,
-            );
+            assert.deepEqual(await x.at(company, -1), ['Look first -']);
             const no = await x
               .press(
-                again,
-                (await x.rowAt(again, 'look')).rowId,
+                company,
+                (await x.rowAt(company, 'look')).rowId,
                 'draftExpected',
               )
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
-            // Up to another day it is not surely the same.
-            const other = await pays(dayIn(-1, '18'), firstOf(0));
-            assert.deepEqual(await x.at(again, -1), ['Look first -']);
-            await archive(other);
-            const second = await pays(lastDayIn(-1), firstOf(0));
+            await pays(lastDayIn(-1), firstOf(0));
+            // Paid twice, or a wrong day set right: both look like this.
             assert.deepEqual(
-              await x.at(again, -1),
-              [],
-              'the hours that were paid are offered a second time',
+              await x.at(company, -1),
+              ['Look first -'],
+              'it is taken for known what nobody can know',
             );
-            await archive(second);
-            await x.say(again, 'look', /was never paid$/u);
-            assert.deepEqual(await x.at(again, -1), ['Not here 1200.00']);
+            const note = await x.noteAt(company, 'look');
+            for (const part of [
+              `“All of it” said that it was paid up to ${words(lastDayIn(-1))}, in the books since ${words(lastDayIn(-1))}: CAD 1,200.00 of this. It was archived on `,
+              `“All of it” says that same day now, in the books since ${words(firstOf(0))}.`,
+              `If that was not in the books on ${words(lastDayIn(-1))}, say so`,
+            ])
+              assert.ok(note.includes(part), `${part} is not in: ${note}`);
+            await x.say(company, 'look', /was not in the books on /u);
+            assert.deepEqual(await x.at(company, -1), ['Not here 1200.00']);
+            // The other way out: it was there.
+            await paidUpTo(lastDayIn(-1), lastDayIn(-1));
+            assert.deepEqual(await x.at(company, -1), []);
+          },
+        );
+
+        await t.test(
+          'our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks',
+          async () => {
+            const { company, pays, archive, paidUpTo } = await fresh();
+            const draft = await x.draft(company, 'missing', { cost: '6000' });
+            assert.equal(await x.post(draft, company), 'succeeded');
+            await archive(await pays(lastDayIn(-1), lastDayIn(-1)));
+            await pays(lastDayIn(-1), firstOf(0));
+            assert.deepEqual(await x.at(company, -1), [
+              'Posted for now 1200.00',
+            ]);
+            const note = await x.noteAt(company, 'stands');
+            assert.match(note, /say so with “Say what it is”/u);
+            assert.match(note, /“Paid up to”/u);
+            assert.doesNotMatch(note, /Draft the opposite/u);
+            await x.say(company, 'stands', /was not in the books on /u);
+            assert.deepEqual(await x.at(company, -1), [
+              'Posted for now 1200.00',
+            ]);
+            assert.doesNotMatch(await x.noteAt(company, 'stands'), /archived/u);
+            assert.equal((await x.costIn(company, '6000'))[key(-1)], 120_000);
+            // Had it been there, the entry would be one too many.
+            await paidUpTo(lastDayIn(-1), lastDayIn(-1));
+            assert.deepEqual(await x.at(company, -1), [
+              'Twice in this month 1200.00',
+            ]);
+          },
+        );
+
+        await t.test(
+          'that it was not in the books at one month-end says nothing of a later one',
+          async () => {
+            const { company, pays, archive } = await fresh(-2);
+            await archive(await pays(lastDayIn(-2), lastDayIn(-2)));
+            const look = ['Look first -'];
+            assert.deepEqual(await x.at(company, -2), look);
+            assert.deepEqual(await x.at(company, -1), look);
+            await x.say(company, 'look', /was not in the books on /u);
+            assert.deepEqual(await x.at(company, -2), ['Not here 1200.00']);
+            assert.deepEqual(await x.at(company, -1), look);
+            await x.say(company, 'look', /was not in the books on /u);
+            assert.deepEqual(await x.at(company, -1), ['Not here 1200.00']);
           },
         );
       },

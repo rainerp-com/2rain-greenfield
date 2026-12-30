@@ -185,6 +185,7 @@ test(
             );
           return (await x.costIn(company, '6000'))[key(-1)];
         };
+        const nothingLeft = ['Not expected 0.00'];
         const lookedAt = async (company: string, names: RegExp) => {
           assert.deepEqual(await x.at(company, -1), ['Look first -']);
           assert.match(await x.noteAt(company, 'look'), names);
@@ -205,7 +206,9 @@ test(
             assert.deepEqual(await rows(company), []);
             const again = await work(company, dayIn(-1, '12'));
             assert.equal(await withAllOffered(company), 114_000);
-            assert.deepEqual(await rows(company), []);
+            // Nothing is asked for, and “Everything” says why.
+            assert.deepEqual(await x.at(company, -1), nothingLeft);
+            assert.deepEqual(await x.told(company, 'To look at'), []);
             // With a bill of its own nothing is left either.
             await named(company, today(), '1140', again);
             assert.deepEqual(await rows(company), []);
@@ -238,7 +241,95 @@ test(
             await lookedAt(company, /CAD 1,140\.00, .* taken back since/u);
             await named(company, today(), '1140', job);
             assert.equal(await withAllOffered(company), 114_000);
-            assert.deepEqual(await rows(company), []);
+            assert.deepEqual(await x.at(company, -1), nothingLeft);
+          },
+        );
+
+        await t.test(
+          'two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else',
+          async () => {
+            const company = await open();
+            const billed = await work(company, dayIn(-1, '12'));
+            await named(company, dayIn(-1, '20'), '1140', billed);
+            await work(company, dayIn(-1, '12'));
+            assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+            await calledOff(billed);
+            assert.deepEqual(
+              await x.at(company, -1),
+              nothingLeft,
+              'what was taken off whole leaves no trace',
+            );
+            assert.match(
+              await x.noteAt(company, 'dismissed'),
+              /“Blue tiles” was called off, .*CAD 1,140\.00, .* so it is taken off\. If it is something else, say so/u,
+            );
+            const { rowId } = await x.rowAt(company, 'dismissed');
+            const no = await x
+              .press(company, rowId, 'draftExpected')
+              .read({ account: '2300', cost: '6000' });
+            assert.equal(no.kind, 'refused', JSON.stringify(no));
+            await x.say(company, 'dismissed', /is something else: both are/u);
+            assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+            assert.equal(await withAllOffered(company), 228_000);
+          },
+        );
+
+        await t.test(
+          'one small bill that names no work and was taken back: entries that are posted stand, and one answer about it counts for all work of the supplier',
+          async () => {
+            const company = await open();
+            const small = await bill.bill(company, dayIn(-1, '20'), '62');
+            for (const day of ['12', '13', '14'])
+              await work(company, dayIn(-1, day));
+            await drafted(company, { cost: '6000' });
+            const [draft] = (await x.list(company)).rows.flatMap(
+              ({ values }) => values[EXPECTED.draftRecord] ?? [],
+            );
+            assert.equal(
+              await x.post(String(draft).split(' ')[1]!, company),
+              'succeeded',
+            );
+            await small.void();
+            assert.deepEqual(await x.at(company, -1), [
+              'Look first -',
+              'Look first -',
+              'Posted for now 1140.00',
+            ]);
+            assert.match(
+              await x.noteAt(company, 'stands'),
+              /CAD 62\.00, names no work .*say there that it does not come for .*: then the opposite of our entry can be drafted/u,
+            );
+            await x.say(
+              company,
+              'stands',
+              /is for no work of .* in this list/u,
+            );
+            assert.deepEqual(await x.at(company, -1), [
+              'Not here 1140.00',
+              'Not here 1140.00',
+              'Posted for now 1140.00',
+            ]);
+            assert.doesNotMatch(await x.noteAt(company, 'stands'), /62\.00/u);
+          },
+        );
+
+        await t.test(
+          'the entry is posted and the old bill was for the same work: said so, the opposite is offered',
+          async () => {
+            const company = await open();
+            const small = await bill.bill(company, dayIn(-1, '20'), '62');
+            await work(company, dayIn(-1, '12'));
+            assert.equal(await withAllOffered(company), 6_200 + 114_000);
+            await small.void();
+            await x.say(company, 'stands', /^It does not come for /u);
+            assert.deepEqual(await x.at(company, -1), [
+              'Twice in this month 1140.00',
+            ]);
+            assert.equal(
+              await x.post(await x.draft(company, 'both'), company),
+              'succeeded',
+            );
+            assert.equal((await x.costIn(company, '6000'))[key(-1)], 6_200);
           },
         );
 

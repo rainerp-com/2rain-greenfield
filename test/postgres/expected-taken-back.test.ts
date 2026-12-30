@@ -18,7 +18,7 @@ import {
   sixBills,
   withExpected,
 } from '../helpers/expected-world.js';
-import { DESIGN, RULES, worksWorld } from '../helpers/expected-works.js';
+import { DESIGN, note, RULES, worksWorld } from '../helpers/expected-works.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
@@ -247,6 +247,41 @@ test(
             );
             assert.deepEqual(await x.at(company, -1), ['Not here 650.00']);
             assert.equal((await postAll(company))[0], 65_000);
+          },
+        );
+
+        await t.test(
+          'a bill on two cost accounts that was booked and taken back on one day: our entry for each account is found, and nothing is offered beside them',
+          async () => {
+            const company = await open();
+            const enter = async () => {
+              const one = await w.document(
+                'fee_note',
+                company,
+                today(),
+                [{ amount: '620' }, { amount: '100', role: 'bank_fees' }],
+                undefined,
+                undefined,
+                {},
+                { [note('from_day')]: whole[0], [note('to_day')]: whole[1] },
+              );
+              await one.issue('720');
+              return one;
+            };
+            const old = await enter();
+            await postAll(company);
+            await old.void();
+            await enter();
+            assert.deepEqual(
+              await x.at(company, -1),
+              [
+                'Look first -',
+                'Look first -',
+                'Twice in this month 100.00',
+                'Twice in this month 620.00',
+              ],
+              'the new bill is offered beside our entry on one of the accounts',
+            );
           },
         );
 
