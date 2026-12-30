@@ -59,3 +59,20 @@ Compared with batch 291 by the picture of the database, this is all: 11 tables, 
 - **Held goods.** Paint, lots L-1 and L-2 of 5 each, L-1 held. One yes to three slips of 1, 2 and 1: two leave, one stays with "Number L-1 is held since …"; 5 and 2 lie there. Let go, the same yes takes nothing twice. The slip of the held one is of a time before the others left, so it is refused in words, as by hand; a new slip takes the 1: 4 and 2.
 - **Yes in steps.** One yes to open two orders of 10.00 opens the one the yard agreed to. An order of 28.00 waits for the books, the second step, when one change to many lines makes it 56.00: the yes of the books no longer counts, one yes to many does not open it, and asked anew it begins with the yard.
 - **The clock.** While one job changes forty records a clock starts a workflow of the company: forty of forty, each once, one run, and the 6.00 it read is written once. On a quiet machine the job took 2.5 seconds beside it.
+
+## Checked in the lane (no GitHub run was started)
+- **PostgreSQL:** every file of the two pieces (51), the one company, and the neighbours: application grants, migrations, `trust-substrate`, records with lines, copies, approvals in steps, held goods, clocks, limits on what is taken, every import, `batch-291-one-company`, `source-rights-everywhere`. `own-pages-speed` holds its 158 and 286 statements. `workflow-proposals-clicks` 8 of 8: without the workflow its part is gone because no column of the source names a record of the page's type any more, and the list of questions stays (`engineRows`, the cure of AI-JOIN-1).
+- **`test/architecture`** whole and **`test/agent`** whole; both type projects, the build with its declarations, eslint, prettier, boundaries, names of new documents, regen, the controls' quoted lines (9,048), the picture of the database (made anew: the bytes git had put together).
+- **What the assistant and the builder are told** was compared as text with batch 291 and with AI-JOIN-1: no word of either is gone. Seven recorded pages differ in the address of the style sheet alone.
+- **Controls run red and restored:** `b293-limit-forgets-the-lines`, `b293-whose-numbers-in-a-workbook`, `given-record-bulk` (its line moved).
+- **Reds that were ours, cured:** two savepoints (above); a list of who reads a change document lacked `file-row-records.ts` (IDs alone); the wait for the first file after a release goes live (5 to 30 s in one test); the names of the old panel in a test and a control.
+- **Red by the crowd of this machine and green alone:** `bulk-jobs`, `first-page-clicks`, `own-pages-talk`, `proof3-hire-run`, `proof3-section-run`, `scan-camera-placed-clicks`, `scan-starts-clicks`, `side-page-clicks`, `step-buttons-clicks`: a click waits 15 to 30 seconds for a draft, a compile 90. Drafting was measured beside batch 291 and is not slower (10.6 s and 11.3 s of work for all offers of one design).
+- **Red here and on batch 291 alike, for want of a real Docker, of control groups, of a user who is not root or of a quiet machine:** `repository-hygiene`, `dependency-boundaries`, `test-lock-observability` (not run), `code-room`, one case of `workflow-host`, `performance-budget`.
+
+## To know
+- **The type check of the tests needs 5.08 GB** (4.93 on batch 291) and has 5.24 on GitHub (`--max-old-space-size=5120` in `ci.yml`). It passes; one or two more batches and it will not. Raising the number is the orchestrator's.
+- A slip drafted before its goods were held has the time of its draft. When they are let go after others of the item left, it is refused with why, and a new slip is made, by hand as by a job.
+- The records of the pieces name the numbers of their own time (migrations 0398 to 0411, readers 284 to 296).
+
+## Next
+One read of the join. For it: `named-link.ts` and `linksOf` in `file-import-jobs.ts`; `factsOf` and `fileActs` in `session.ts`; `workflowColumns` in `workflow-sources.ts`; `takenSavepoint` in `file-import-jobs.ts`; the table for the owner. It lands only after the owner's own yes.
