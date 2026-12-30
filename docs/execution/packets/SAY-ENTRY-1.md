@@ -1,8 +1,8 @@
 # SAY-ENTRY-1: say it, and it is booked
 
-Status: STOP (paused on the owner's order; the account changes)
+Status: BUILT
 CI tier: pull request
-Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (CODE FINAL AGAIN) is merged. Critical by content: money. **No migration, no grant, no new right.** 0432 is not used. Design read: `claude/review-SAY-ENTRY-1-design`, six musts and thirteen rulings, all built.
+Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its accepted head e012b682fb is merged. Critical by content: money. **No migration, no grant, no new right.** 0432 is not used. Design read: `claude/review-SAY-ENTRY-1-design`, six musts and thirteen rulings, all built.
 
 ## For the owner
 - One sentence is enough to divide an amount, to spread a cost over months, to take a journal back, or to repeat it every month. The entries equal a person's clicks to the cent.
@@ -26,7 +26,7 @@ Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (COD
 - **Limits:** an act tells every type it writes, its lines too, every operation it runs and its amount. "Never" and "ask first" are tried on the type, its lines, the step and the kind, in a kept chat and in the panel, also when they come between the card and the yes.
 - **History:** the turn back stands there as the assistant's (`AGENT`).
 - **Which one:** only the number, the amount or the whole memo decides. "Of that day" is dated or posted that day. Asked once in a chat, then their answer is taken, and the card names the others too.
-- **Marked on the card, also at the Post:** an amount that came from no words of the person, no record and no division; an account that nobody named. A record that the assistant wrote itself is no source.
+- **Marked on the card, also at the Post:** an amount that came from no words of the person, no record and no division; an account that nobody named. A record that the assistant wrote itself in this chat, also by a job over many records, is no source, however many it read since.
 - **Refused before anything is written:** shares that are not 100 %, amounts that are not the whole, unequal sides, an account that is not there (with the nearest), another currency. All that is missing is named at once.
 - The Post of a journal is a plan of its own. Its card names each account by number and name, the day with its weekday, and whether it is still to come; an account number that was given to another account since is refused.
 - A long plan is told to the assistant in short: before, more than about 15 steps cut its own number off.
@@ -36,11 +36,12 @@ Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (COD
 
 ## Changed in tests of others
 - `books-hands`: an uneven journal is refused when it is planned; the refusal of the books is now tried on one written by hand.
+- `design-writes`, `step-buttons`, `g16-linked-reads-s2`: three lists of every act and every reader of the history now name `repeat` and the search for journals posted on a day (it takes their IDs, no value; asserted).
 - `books-hands-answers` and its walk: 14 done, 15 a person's, 47 not yet, of 76 acts.
 - `company-rule-pins.json`: `targets` moved by the 19 bytes `"byAssistant":true,`. Both texts were printed; without the mark they are the same bytes. Prompt, schemas and words did not move.
 
 ## Controls (`test/evidence/SAY-ENTRY-1.expected-red.json`)
-`se1-cent-lost`, `se1-share-not-whole`, `se1-two-on-a-day`, `se1-word-is-proof`, `se1-act-not-listed`, `se1-other-reading`, `se1-limit-not-told`, `se1-cost-twice`, `se1-own-sum-unmarked`: each red for its declared reason and restored.
+`se1-cent-lost`, `se1-share-not-whole`, `se1-two-on-a-day`, `se1-word-is-proof`, `se1-act-not-listed`, `se1-other-reading`, `se1-limit-not-told`, `se1-cost-twice`, `se1-own-sum-unmarked`, `se1-own-word-forgotten`: each red for its declared reason and restored.
 
 ## Limits
 - Not by the assistant: changing or stopping a repeat (its page does it), another rhythm than the month, the other 47 acts.
@@ -48,16 +49,16 @@ Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (COD
 - Whether a journal rests on a bill is known where the bill is in the plan, was made in this chat, or is named (`paper`). Else the assistant has to look for it: it is told to.
 - After a restart in the middle of a group each step is told, but not summed up by month.
 - Of one day at most 50 journals are looked at.
+- The mark takes a bare account number on a linked record as named, where BOOKS-HANDS-1 asks. A mark only: the journal waits for a yes either way.
 
 ## Gates
-**PAUSED, 30 December 05:44 UTC, for whoever takes over.** All is written; nothing is half done. Main tree and branch are the same.
-- **Green on the merged tree** (database): `say-entry` 10, `say-entry-limits` 12, `say-entry-spread` 5, `staff-chat` 1, `books-hands` 1, `books-hands-choices` 11, `books-hands-walk` 44, `books-gaps-journals` 6, `books-gaps-money` 7, `repeating-journals` 15, `repeating-journals-run` 14, `ai-five-together` 7, `agent-limits-amount` 29, `agent-run-worker` 25.
-- **Green besides:** `divide-amount`, `said-entry`, `assistant-acts` 13; both type projects, eslint and `check-expected-red` before the last commit (tests, pin and record only); `regen-shared --check` on it. All nine controls red and restored, and `bh1-account-picked`.
-- **RED, mine, not cured:** `test/architecture/module-press-law` (2): `packages/operations-agent/src/divide.ts` imports `spreadEqualPeriods` from `packages/domain`, which generic code may not. Never raise the baseline.
-- **Red for want of history or setting here, not of the code:** `ci-checkout` 2 (shallow clone). `customization` 1 ran before commit 7900ebd04 was fetched; `change-kind-descriptors` and `customization-board` are green since it was. Two assistant files were red without the stand-in for Docker and are green with it.
-- **Not run:** about 155 of the 277 unit files that can reach the change (stopped on the order; 116 were green), `test/unit/customization` again, the three architecture files that want Docker, integration, `check-records.sh`. No model was asked.
-- **Next step:** in `divide.ts` take the months by the running total that `overParts` has already (shares of 1 each, the day by `dayInMonth(monthsOn(...))`) and drop the import; the figures of `divide-amount` stay. Run `divide-amount`, `module-press-law`, `say-entry`, `say-entry-spread`, `se1-cent-lost`, then the unit files left. Then `Status: BUILT` and `CODE FINAL SAY-ENTRY-1`.
-- **Setting:** `PATH=/tmp/fakebin:$PATH`, `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`, Node 22.22.2; `git fetch --depth=1 origin` 9853af4f7572fb457c98063e121c554686a9cd99 and 7900ebd0448cc81699dbb61e5060ee16d841d7e8.
+All on the tree with `packet/BOOKS-HANDS-1` e012b682fb merged, in the lane. No run on GitHub.
+- **Database, green:** `say-entry`, `say-entry-limits`, `say-entry-spread`, `staff-chat`, `books-hands`, `books-hands-choices`, `books-hands-walk`, `books-gaps-journals`, `books-gaps-money`, `repeating-journals`, `repeating-journals-run`, `ai-five-together`, `agent-limits-amount`, `agent-run-worker`, `workflow-proposals-clicks`, `bulk-agent`.
+- **Unit, architecture and integration, green:** 404 files (every one that reaches the assistant's code, or reaches the catalogue of acts and names acts, journals or the assistant; all of `test/architecture`). `module-press-law` is green: `divide.ts` takes the months by its own running total and imports nothing from the domain; the figures did not move. Four reds were this branch's own and are cured: the three lists above, and a stand-in in `agent-run-talk`.
+- **Red here for the machine, not the code:** `repository-hygiene` 1 and `dependency-boundaries` 3 want `docker ps`, which the stand-in has not; `test-lock-observability` 2 shut a folder to its user, and the user here is root. They need the full run on GitHub.
+- Both type projects, eslint and prettier on the touched files, `regen-shared --check`, `check-records.sh` (reports, none about this record).
+- **Controls:** all ten red for their declared reason and restored on this tree; `se1-own-word-forgotten` is new, and `se1-cent-lost` now turns the months red too.
+- **Not run:** the unit files that reach this change only through the wiring of the runtime and name nothing of it; the full run of the batch has them. No model was asked.
 
 ## Test it yourself
 In the demo, in a company with a bank account and accounts "Shop" and "Office", say: "Rent 850.00 from the bank, 60 % shop, 40 % office". Read 510.00 and 340.00 on the card, say yes, then "Post it". Post a second journal dated the same day and say "Take back the one from today": it names both. Say the amount of one, and read which one stays.
