@@ -22,6 +22,7 @@ import {
   withExpected,
 } from '../helpers/expected.js';
 import { enoughSteps } from '../helpers/enough-steps.js';
+import { MANAGER } from '../helpers/line-stock-world.js';
 import { SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
@@ -38,6 +39,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { readyList } from '../helpers/source-lists.js';
+import { holdsBy } from '../helpers/stock-hold-world.js';
 import { pageText } from '../helpers/visible-text.js';
 
 const ids = expectedSourceIds(entity(OUTLOOK));
@@ -194,6 +196,26 @@ test(
                 plan.row(await plan.open(), 'FRAME').Missing,
                 '5 EA',
               );
+            },
+          );
+
+          await t.test(
+            'what is held covers nothing that is expected: 40 less the 10 on the way, and 5 again once it is let go',
+            async () => {
+              const holds = await holdsBy(pool, {
+                tenant: w.scope[0]!,
+                environment: w.scope[1]!,
+                principal: await w.runtime.entry.run(
+                  MANAGER,
+                  async (view) => view.principalId,
+                ),
+              });
+              const missing = async () =>
+                plan.row(await plan.open(), 'FRAME').Missing;
+              await holds.hold({ place: w.main });
+              assert.equal(await missing(), '30 EA');
+              await holds.release();
+              assert.equal(await missing(), '5 EA');
             },
           );
 
