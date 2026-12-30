@@ -1,0 +1,1261 @@
+{
+ "lane": "STOCK",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "engines": [
+  "stock-posting"
+ ],
+ "kinds": [
+  "declareRecordCodes",
+  "declarePartnerCodes"
+ ],
+ "parts": [
+  {
+   "id": "stock.items",
+   "name": "Things you buy, keep or sell",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu, Catalog",
+     "words": "Items",
+     "at": "packages/domain/src/app/builder.ts:192",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Base unit (must be typed)",
+     "at": "packages/domain/src/catalog/definition.ts:375",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Inventory policy: Stocked, Non-stocked",
+     "at": "packages/domain/src/catalog/definition.ts:442",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Items",
+     "words": "Inventory policy",
+     "at": "packages/domain/src/app/list-declarations.ts:747",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "view",
+     "page": "Items",
+     "words": "Stocked, Non-stocked",
+     "at": "packages/domain/src/app/list-declarations.ts:760",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Role choices",
+     "words": "See the shared item list",
+     "at": "packages/canonical-model/src/role-choices.ts:31",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Nothing to convert: an item is an ordinary record.",
+   "takeOff": "Items are archived, never deleted; history keeps their names.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.core",
+   "name": "What I have",
+   "core": true,
+   "needs": [
+    "stock.items"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu, Stock",
+     "words": "Stock by item",
+     "at": "packages/domain/src/app/builder.ts:181",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu, Settings",
+     "words": "Stock movements",
+     "at": "packages/domain/src/app/builder.ts:185",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu, Settings",
+     "words": "Inventory transactions",
+     "at": "packages/domain/src/app/builder.ts:183",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "Item",
+     "words": "Stock by location, Recent movements",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:197",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "first page",
+     "page": "Today",
+     "words": "Find a stock document or item by its number or SKU",
+     "at": "packages/domain/src/app/today.ts:78",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Any posting",
+     "words": "There would be less than nothing left in stock",
+     "at": "apps/web/src/refusal-words.ts:1337",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "read, create, update, archive, restore and post rights of the stock types",
+     "at": "packages/domain/src/inventory/definition.ts:1030",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    },
+    {
+     "kind": "list source",
+     "page": "Customize, New list",
+     "words": "Movements of stock",
+     "at": "packages/canonical-model/src/stock-sources.ts:339",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Stock begins with a first count or an opening entry on the day it is added. Orders and jobs from before take nothing afterwards.",
+   "takeOff": "Refused while stock, kept goods, open slips or open counts exist; then the pages go and the history stays readable.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.papers",
+   "name": "Stock papers: written now, posted later",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "step",
+     "page": "Stock document",
+     "words": "Save draft, then Post",
+     "at": "packages/domain/src/inventory/workspace.ts:761",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock document",
+     "words": "Type, Effective date",
+     "at": "packages/domain/src/app/order-entry.ts:148",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "view",
+     "page": "Inventory transactions",
+     "words": "Drafts, Adjustments, Transfers",
+     "at": "packages/domain/src/app/list-declarations.ts:316",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Inventory transactions",
+     "words": "State",
+     "at": "packages/domain/src/app/list-declarations.ts:295",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to convert: the one-press change already writes the same paper underneath.",
+   "takeOff": "Refused while a paper is a draft; then the one-press form is the only way in.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.reasons",
+   "name": "Everybody says why, in writing",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Stock document",
+     "words": "Narrative (refused when empty)",
+     "at": "packages/domain/src/app/order-entry.ts:142",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "rule",
+     "page": "Posting",
+     "words": "adjustments, counts and corrections need a reason and a text",
+     "at": "apps/api/src/composition-root.ts:156",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Stock document",
+     "words": "Reason: Damaged, Found, Lost, Count error, Scrap, Opening stock, Relocation",
+     "at": "packages/domain/src/app/order-entry.ts:133",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the day it is added; older entries keep what they say.",
+   "takeOff": "The box becomes optional; texts stay.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.yes",
+   "name": "A large change waits for a second yes",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "rule",
+     "page": "Posting",
+     "words": "adjustment exceeds approval threshold: in the engine, and nobody can set it",
+     "at": "apps/api/src/composition-root.ts:155",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Counts from the day it is added.",
+   "takeOff": "Waiting requests are decided first.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.below-zero",
+   "name": "Sell first, enter the arrival later",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [
+    "stock in the books (lane COST)"
+   ],
+   "shows": [
+    {
+     "kind": "rule",
+     "page": "Posting",
+     "words": "negativeStock: reject, for everybody; no page can change it",
+     "at": "apps/api/src/composition-root.ts:167",
+     "keptAwayBy": "left out when we compile",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "never",
+   "E": "later",
+   "F": "later",
+   "G": "never",
+   "H": "later",
+   "addLater": "Counts from the day it is added. Never for numbered goods, never for a company that keeps stock in its books.",
+   "takeOff": "Refused while anything stands below zero.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.counts",
+   "name": "Counting with a list",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu, Stock",
+     "words": "Stock counts",
+     "at": "packages/domain/src/app/builder.ts:186",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock count",
+     "words": "Count type: Cycle count, Annual stocktake, Quick correction, Opening inventory",
+     "at": "packages/domain/src/app/order-entry.ts:288",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "step",
+     "page": "Stock count",
+     "words": "Start counting, Review, Post, Return to counting, Cancel count, Correct, Reverse",
+     "at": "packages/domain/src/inventory/workspace.ts:517",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to convert: a count reads what stands on the day.",
+   "takeOff": "Refused while a count is open; posted counts stay readable.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.counts.checked",
+   "name": "Counting by one, checking by another",
+   "core": false,
+   "needs": [
+    "stock.counts"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Stock count",
+     "words": "Counting mode: Open, Blind",
+     "at": "packages/domain/src/app/order-entry.ts:308",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "view",
+     "page": "Stock counts",
+     "words": "Reviewed",
+     "at": "packages/domain/src/app/list-declarations.ts:387",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the next count on.",
+   "takeOff": "Open counts finish as they began.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.places",
+   "name": "More than one place",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Locations",
+     "at": "packages/domain/src/app/builder.ts:195",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu, Stock",
+     "words": "Stock by location",
+     "at": "packages/domain/src/app/builder.ts:184",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu, Stock",
+     "words": "Warehouse",
+     "at": "packages/domain/src/app/builder.ts:180",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "tile",
+     "page": "Warehouse",
+     "words": "Put away",
+     "at": "packages/domain/src/inventory/warehouse-workspace.ts:70",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Preferred location",
+     "at": "packages/domain/src/catalog/definition.ts:396",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock document",
+     "words": "From location, To location",
+     "at": "packages/domain/src/app/order-entry.ts:195",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock count",
+     "words": "Location (must be chosen)",
+     "at": "packages/domain/src/app/order-entry.ts:259",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New location",
+     "words": "Location type: nine kinds",
+     "at": "packages/domain/src/location/definition.ts:153",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Stock document",
+     "words": "Type: Transfer; Reason: Relocation",
+     "at": "packages/domain/src/app/order-entry.ts:123",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "question",
+     "page": "Lines take stock",
+     "words": "Choose a link to a Location, for where stock comes from",
+     "at": "packages/customization/src/apply/line-stock.ts:97",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Role choices",
+     "words": "See the shared list of places",
+     "at": "packages/canonical-model/src/role-choices.ts:32",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "The one unseen place gets its name; everything from before stands there. Goods are moved with a transfer.",
+   "takeOff": "Only when all stock stands at one place; the others are archived, their history stays.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.bins",
+   "name": "Places inside places",
+   "core": false,
+   "needs": [
+    "stock.places"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New location",
+     "words": "Parent",
+     "at": "packages/domain/src/location/definition.ts:140",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "Location",
+     "words": "Locations inside",
+     "at": "packages/domain/src/location/workspace.ts:101",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Awkward today: a place gets its parent only when it is made. An existing place cannot be put inside another.",
+   "takeOff": "The link stays on the old records.",
+   "oneWay": true
+  },
+  {
+   "id": "stock.setaside",
+   "name": "Goods that may not be used",
+   "core": false,
+   "needs": [
+    "stock.places"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "Stock by item",
+     "words": "Usable",
+     "at": "packages/domain/src/app/list-declarations.ts:593",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Item, Stock by location",
+     "words": "Status",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:167",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Locations",
+     "words": "Inventory status, Status reason",
+     "at": "packages/domain/src/app/list-declarations.ts:695",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Location",
+     "words": "Change status",
+     "at": "packages/domain/src/location/workspace.ts:121",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Every place starts as usable; figures do not change.",
+   "takeOff": "Only when no goods lie in a place that is not usable.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.kept",
+   "name": "Keeping goods for somebody",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "Stock by item",
+     "words": "Reserved, Available, Projected",
+     "at": "packages/domain/src/app/list-declarations.ts:594",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Item, Stock by location",
+     "words": "Reserved, Available",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:176",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "help text",
+     "page": "Item",
+     "words": "On hand is the stock posted at the location and Reserved what reservations still hold there",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:153",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "By its address, with New",
+     "words": "Reservation",
+     "at": "packages/domain/src/inventory/holds.ts:67",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize",
+     "words": "Reservation and Reservation coverage in the lists of record types",
+     "at": "packages/domain/src/inventory/holds.ts:109",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "refusal",
+     "page": "Any posting",
+     "words": "There is not enough free stock at this place",
+     "at": "apps/web/src/refusal-words.ts:1292",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "only some people",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the day it is added. Open orders are asked once whether they should keep goods.",
+   "takeOff": "Refused while goods are kept; let go first.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.units",
+   "name": "Bought or sold by the box, kept by the piece",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "Every stock list and paper",
+     "words": "Unit",
+     "at": "packages/domain/src/inventory/workspace.ts:101",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "Customize result",
+     "words": "Unit, Unit conversion",
+     "at": "packages/customization/src/apply/entered-units.ts:68",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Item",
+     "words": "Stock of this item has moved, so its unit can no longer change. Make a new item with the other unit",
+     "at": "apps/web/src/refusal-words.ts:1298",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Conversions count from the day they are entered. The unit an item is KEPT in can never change after its first movement.",
+   "takeOff": "Lines from before keep the figures they were converted with.",
+   "oneWay": true
+  },
+  {
+   "id": "stock.lots",
+   "name": "Following a batch by its number",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Tracking: Not tracked, By batch, By unit (refused until a switch is on)",
+     "at": "packages/domain/src/catalog/definition.ts:456",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock document",
+     "words": "Lot or serial number",
+     "at": "packages/domain/src/app/order-entry.ts:206",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock count",
+     "words": "Lot or serial number",
+     "at": "packages/domain/src/app/order-entry.ts:359",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock document, Lines",
+     "words": "Lot or serial",
+     "at": "packages/domain/src/inventory/workspace.ts:87",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock document, Posted movements",
+     "words": "Lot or serial",
+     "at": "packages/domain/src/inventory/workspace.ts:149",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock count, Counted lines",
+     "words": "Lot or serial",
+     "at": "packages/domain/src/inventory/workspace.ts:222",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Slip that Lines take stock makes, on any record type",
+     "words": "Lot or serial",
+     "at": "packages/customization/src/apply/line-stock.ts:1444",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Receipt a company builds",
+     "words": "Lot or serial",
+     "at": "packages/customization/src/linked-document-draft.ts:830",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "field",
+     "page": "Reservation",
+     "words": "Lot or serial number",
+     "at": "packages/domain/src/inventory/holds.ts:101",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "question",
+     "page": "Button that moves goods between own companies",
+     "words": "Lot or serial number",
+     "at": "packages/canonical-model/src/step-catalog.ts:2416",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize, New list",
+     "words": "Stock there now, by lot or number",
+     "at": "packages/canonical-model/src/stock-sources.ts:434",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize, New list",
+     "words": "What came in, by lot or number",
+     "at": "packages/canonical-model/src/stock-sources.ts:374",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize, first page",
+     "words": "Link: Lot and serial numbers",
+     "at": "apps/web/src/component-registry.ts:5229",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "setting",
+     "page": "Lot and serial numbers",
+     "words": "Track lots and serial numbers, for each company, for good",
+     "at": "apps/web/src/customize-screen.ts:7930",
+     "keptAwayBy": "switch",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Role choices",
+     "words": "Items: the field Tracking",
+     "at": "packages/canonical-model/src/role-choices.ts:134",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    },
+    {
+     "kind": "note",
+     "page": "Item",
+     "words": "To follow this item by lot or serial number ... (on EVERY item, once one company has the switch)",
+     "at": "packages/postgres-provider/src/stock-tracking-screens.ts:50",
+     "keptAwayBy": "switch",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "Item",
+     "words": "Where did a number go",
+     "at": "packages/postgres-provider/src/stock-number-trace.ts:73",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "column",
+     "page": "Review of a stock paper",
+     "words": "Lot or serial",
+     "at": "packages/postgres-provider/src/document-stock-executor.ts:839",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused for any item that has ever moved: a new item must be made and the stock counted over, so the history is cut in two.",
+   "takeOff": "Impossible: the switch is for good and an item with numbers keeps them.",
+   "oneWay": true
+  },
+  {
+   "id": "stock.serials",
+   "name": "Following each piece by its number",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [
+    "stock.lots on the same item"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "New item",
+     "words": "Tracking: By unit",
+     "at": "packages/domain/src/catalog/definition.ts:461",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Stock count",
+     "words": "Several numbers: the first number and how many",
+     "at": "apps/web/src/document-editor.ts:5322",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "refusal",
+     "page": "Any posting",
+     "words": "That serial number is in stock already",
+     "at": "apps/web/src/refusal-words.ts:1349",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As for batches: refused for any item that has ever moved.",
+   "takeOff": "Impossible, as for batches.",
+   "oneWay": true
+  },
+  {
+   "id": "stock.expiry",
+   "name": "A last good day on a batch",
+   "core": false,
+   "needs": [
+    "stock.lots"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize offer",
+     "page": "Customize, Actions without a button, Item",
+     "words": "Date of a lot",
+     "at": "packages/canonical-model/src/step-catalog.ts:2073",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize, Actions without a button, Item",
+     "words": "Take an expired lot",
+     "at": "packages/canonical-model/src/step-catalog.ts:2118",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "List: Stock there now, by lot or number",
+     "words": "Last good day, Is it good",
+     "at": "packages/canonical-model/src/stock-sources.ts:319",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "menu",
+     "page": "Account menu",
+     "words": "Expiry dates of lots",
+     "at": "apps/web/src/surface-runtime.ts:23138",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "switch",
+     "page": "Installer, then owner item by item",
+     "words": "lotExpiry",
+     "at": "db/migrations/0306_shop_stock.sql:13",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Good: batches from before simply have no day. But the installer must open it first, so no owner can add it alone.",
+   "takeOff": "Good: it can be turned off, and the days stay in the history.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.other-numbers",
+   "name": "Other numbers of an item",
+   "core": false,
+   "needs": [
+    "stock.items"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "list",
+     "page": "Item",
+     "words": "Aliases",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:228",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Item",
+     "words": "Add alias, Remove alias",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:250",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Item",
+     "words": "Merge into another item",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:328",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to convert.",
+   "takeOff": "Numbers stay findable for as long as they stand.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.codes",
+   "name": "Codes to scan",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "kind of change",
+     "page": "Customize",
+     "words": "Codes to scan (declareRecordCodes)",
+     "at": "packages/customization/src/change-kinds/declare-record-codes.ts:128",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize offer",
+     "page": "Customize",
+     "words": "its records can have the codes they came with (two rows for each of ten record types)",
+     "at": "packages/customization/src/change-kinds/declare-record-codes.ts:73",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "scan box",
+     "page": "Warehouse",
+     "words": "Scan or type a SKU or document number",
+     "at": "packages/domain/src/inventory/warehouse-workspace.ts:78",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "A record",
+     "words": "Codes",
+     "at": "packages/canonical-model/src/record-codes.ts:21",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Good: codes are put on old records later. In the real sign-in this kind of change is still closed until a review of its own.",
+   "takeOff": "Good: codes stay stored and work again when it is added again.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.camera",
+   "name": "Scanning with the camera of a phone",
+   "core": false,
+   "needs": [
+    "stock.codes"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Every page",
+     "words": "Scan with the camera",
+     "at": "packages/customization/src/change-kinds/declare-record-codes.ts:103",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Nothing to convert.",
+   "takeOff": "The button goes.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.partner-codes",
+   "name": "What a supplier or customer calls it",
+   "core": false,
+   "needs": [
+    "stock.items"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "kind of change",
+     "page": "Customize",
+     "words": "Codes of a partner (declarePartnerCodes)",
+     "at": "packages/customization/src/change-kinds/declare-partner-codes.ts:30",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "rule",
+     "page": "Real sign-in",
+     "words": "stays closed until a review of its own",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:136",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    },
+    {
+     "kind": "choice",
+     "page": "Item, Add alias",
+     "words": "Kind: Supplier code",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:279",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Rows are ordinary records and can be entered or read in later.",
+   "takeOff": "The rows stay as records.",
+   "oneWay": false
+  },
+  {
+   "id": "stock.closed-days",
+   "name": "Days that are closed",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu, Settings",
+     "words": "Period locks",
+     "at": "packages/domain/src/app/builder.ts:187",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Period lock",
+     "words": "Close period through, Reopen to",
+     "at": "packages/domain/src/inventory/period-lock-workspace.ts:98",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "rule",
+     "page": "Posting",
+     "words": "at most 7 days back",
+     "at": "apps/api/src/composition-root.ts:166",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the day that is closed.",
+   "takeOff": "Reopen; nothing is lost.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 66,
+ "handedOver": [
+  {
+   "lane": "TRADE",
+   "what": "Buying worklist, the Today tile To reorder, the reorder boxes and Reorder rule on the item, lead time, preferred supplier, price lists, the pick list, and the slip and return types that Lines take stock makes"
+  },
+  {
+   "lane": "COST",
+   "what": "Inventory value in the menu, the three standard costs on the item"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "A company added on the page has no stock settings and refuses every movement; three currencies in the item prices; one business day and time zone for the whole business; Companies and Tax codes in the menu"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "Customize offers every record type and every act at once; one tick opens all listed fields of the item"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "Only item, location and party can be rearranged in Customize, never a stock document or a count; the menu cannot lose a list"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The assistant is given all writable fields of an act, Tracking among them"
+  }
+ ],
+ "notChecked": [
+  "Paper (PDF) of a built-in stock document",
+  "Whether the import page lists Tracking for items (the import takes its columns from the release; the page was not opened)",
+  "What the assistant really says: no model was called",
+  "The signed-in (staff) application; everything run was the shipped application with the local test sign-in",
+  "Speed with a long history of one item at one place"
+ ]
+}
