@@ -11,7 +11,10 @@ import test from 'node:test';
 import ts from 'typescript';
 
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
-import { outsideAnswerOf } from '../../apps/web/src/field-value-format.js';
+import {
+  displayFieldValue,
+  outsideAnswerOf,
+} from '../../apps/web/src/field-value-format.js';
 import {
   outsideDocument,
   type OutsidePreview,
@@ -44,6 +47,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { overCompiled } from '../helpers/compiled-view.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
 import {
+  jobStage,
   jobsView,
   machinesView,
   onTheSite,
@@ -677,6 +681,55 @@ test('every answer of the readers has its words, and what is not known has none'
       JSON.stringify(answer),
     );
   assert.equal(outsideText({ kind: 'enum', value: null }), null);
+});
+
+test('a date with a time that a company made is answered by its moment alone, and no view can show one today', async () => {
+  const DUE = `northstar.app:field.${JOB}_due_back`;
+  const own = {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: entity(JOB) },
+    fieldId: DUE,
+    label: 'Due back',
+    required: false,
+    zoneSource: { kind: 'perRecordIana', version: 'v1' },
+  };
+  const { compiled } = parseCompiledApplication(
+    roleReadsRelease(own),
+  ).application;
+  await overCompiled(compiled as never, (view) => {
+    const value = {
+      schemaVersion: 'northstar.date-time-value/v1',
+      instant: '2026-12-11T00:00:00.000Z',
+      civil: '2026-12-10T17:00:00.000',
+      offsetSeconds: -25_200,
+      zone: 'America/Edmonton',
+      tzdbVersion: '2026a',
+      zoneSource: { kind: 'perRecordIana' },
+    };
+    // Staff read their own hour elsewhere; the readers have only the moment.
+    const record = { values: { [DUE]: value } } as never;
+    assert.match(
+      displayFieldValue(view, record, DUE, value),
+      /December 10, 2026, 17:00/u,
+    );
+    assert.deepEqual(outsideAnswerOf(view, record, DUE, value), {
+      kind: 'dateTime',
+      value: value.instant,
+    });
+  });
+  // The day this is allowed, the readers must give its zone (OUTSIDE-1-C1).
+  const { authored } = shop(own, (now) => ({
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'everyone',
+    title: 'Due',
+    stages: [jobStage(now, 'Done')],
+    fields: [`northstar.app:field.${JOB}_name`, DUE],
+  }));
+  assert.throws(() => normalizeApplicationPackage(authored), {
+    message: /CANON_DATE_TIME_CONSUMER_UNSUPPORTED/u,
+  });
 });
 
 test('a choice, a stage and a unit that are not known are left out with their label wherever records stand', async () => {

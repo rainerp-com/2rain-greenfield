@@ -16,6 +16,7 @@ import {
   CURRENCY,
   JOB,
   JOB_NAME,
+  keptIn,
   KIND,
   MACHINE,
   NAME,
@@ -34,9 +35,7 @@ import {
   CHANGES_OF_PARTS,
   JOB_AT,
   MACHINE_AT,
-  partColumn as column,
   partShop,
-  partTable as table,
   RESULT,
 } from '../helpers/outside-parts-world.js';
 import {
@@ -47,60 +46,66 @@ import {
   previewWorld,
 } from '../helpers/outside-preview-world.js';
 import { putPicture } from '../helpers/outside-pictures-world.js';
-import { jobStage, SITE, viewIdOf } from '../helpers/outside-fixture.js';
+import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
 import { photo } from '../helpers/made-pictures.js';
 import { shopWith } from '../helpers/outside-visitor-world.js';
-import { entity, installed } from '../helpers/role-reads-fixture.js';
+import { entity, installed, VISIT } from '../helpers/role-reads-fixture.js';
 
-/** A date with a time that the company made itself, a built-in one that is only
- * a day, and a text that a form offers as a choice: what the reader gives of
- * them is less than what staff read elsewhere. */
-const DUE = `northstar.app:field.${JOB}_due_back`;
+/** A date with a time, one that is only a day, and a text that a form offers as
+ * a choice: what the reader gives of them is less than what staff read
+ * elsewhere. A date with a time that a company made itself cannot be in a view
+ * today (`outside-page.test.ts`). */
 const COUNT = 'stock_count';
-const OF_COUNT = `northstar.app:relation.${JOB}_count`;
+const SEEN = `northstar.app:field.${VISIT}_show_outside`;
+const OF_COUNT = `northstar.app:relation.${VISIT}_count`;
 const COUNTED = `northstar.app:field.${COUNT}_counted_at`;
+const RECORDED = `northstar.app:field.${COUNT}_recorded_at`;
 const REASON = `northstar.app:field.${COUNT}_reason_code`;
-const WHEN = 'When it is due';
+const WHEN = 'When it was counted';
 const CHANGES: Parameters<typeof shopWith> = [
   ...CHANGES_OF_PARTS,
   {
-    kind: 'addDateTimeField',
-    schemaVersion: 'northstar.date-time-field/v1',
-    target: { kind: 'tenantRecordType', recordTypeId: entity(JOB) },
-    fieldId: DUE,
-    label: 'Due back',
-    required: false,
-    zoneSource: { kind: 'perRecordIana', version: 'v1' },
+    kind: 'addField',
+    entity: entity(VISIT),
+    field: { label: 'Show outside', type: 'yesNo' },
   },
   {
     kind: 'addLink',
-    entity: entity(JOB),
+    entity: entity(VISIT),
     label: 'Count',
     target: entity(COUNT),
     required: false,
   },
-  (now: Json) => ({
+  {
     kind: 'declareOutsideView',
-    entity: entity(JOB),
+    entity: entity(VISIT),
     audience: 'everyone',
     title: WHEN,
-    stages: [jobStage(now, 'Done')],
-    fields: [JOB_NAME, DUE, `${OF_COUNT}>${COUNTED}`, `${OF_COUNT}>${REASON}`],
-  }),
+    onlyWhen: SEEN,
+    fields: [
+      `northstar.app:field.${VISIT}_name`,
+      ...[RECORDED, COUNTED, REASON].map((one) => `${OF_COUNT}>${one}`),
+    ],
+  },
   (now: Json) => ({
     kind: 'declareOutsidePage',
     audience: 'everyone',
-    title: 'What is due',
+    title: 'What was counted',
     parts: [`cards ${viewIdOf(now, WHEN)}`],
   }),
 ];
-const { design } = shopWith(...CHANGES);
+const made = shopWith(...CHANGES);
+const { design } = made;
+const { column, table } = keptIn(made);
 const release = installed((authored) => {
   // Its form keeps this one as a day alone, as an order keeps its date.
   const form = (authored.surfaces as Json[]).find(({ surfaceId }) =>
     String(surfaceId).endsWith(`${COUNT}_form`),
   )!;
-  const editor = form.documentEditor as { headerFields: Json[] };
+  const editor = form.documentEditor as Record<
+    'createValues' | 'headerFields',
+    Json[]
+  >;
   return {
     ...authored,
     surfaces: (authored.surfaces as Json[]).map((one) =>
@@ -109,6 +114,10 @@ const release = installed((authored) => {
             ...form,
             documentEditor: {
               ...editor,
+              // A person enters it now, and the save no more.
+              createValues: editor.createValues.filter(
+                ({ fieldId }) => fieldId !== COUNTED,
+              ),
               headerFields: [
                 ...editor.headerFields,
                 { fieldId: COUNTED, label: 'Counted on', dateOnly: true },
@@ -380,7 +389,10 @@ test('a choice or a currency that this release does not know is told to nobody, 
     const card = /<li>(?:(?!<\/li>).)*Mixer.*?<\/li>/su.exec(list)?.[0];
     assert.ok(card, view);
     assert.doesNotMatch(card, /Size/u);
-    assert.match(band(list)!, /^Not shown outside: .*Size” in “/u);
+    assert.match(
+      bandOf(list).find((one) => one.startsWith(LEFT_OUT)) ?? '',
+      /Size” in “/u,
+    );
   }
   // Where all of it is known nothing is said.
   const known = await w.made(JOB, { name: 'Known', value: '80' });
@@ -496,29 +508,32 @@ test('a picture, an address, lines and links of one view read the same for staff
 });
 
 test('a date with a time, one that is only a day and a text offered as a choice read as the reader gives them, and no better', async () => {
-  const count = await w.made(COUNT, {
-    number: 'COUNT-1',
-    kind: 'northstar.app:option.stock_count_kind_cycle',
-    state: 'northstar.app:option.stock_count_state_draft',
-    location_id: randomUUID(),
-    counted_at: '2026-12-10T00:00:00.000Z',
-    reason_code: 'DAMAGE',
-  });
-  const job = await w.made(JOB, {
-    name: 'Hire',
-    value: '80',
-    // Midnight of the next day in UTC.
-    due_back: {
-      schemaVersion: 'northstar.date-time-value/v1',
-      civil: '2026-12-10T17:00',
-      zone: 'America/Edmonton',
+  const place = randomUUID();
+  // All companies share the places.
+  const shared = await w.invokeAs(w.ana, 'location_create', {
+    recordId: place,
+    values: {
+      'northstar.app:field.location_code': 'YARD-1',
+      'northstar.app:field.location_name': 'Yard',
+      'northstar.app:field.location_type':
+        'northstar.app:option.location_type_yard',
     },
   });
-  await put(JOB, job, OF_COUNT, count);
-  await finish(job);
+  assert.equal(shared.outcome, 'succeeded', JSON.stringify(shared));
+  const count = await w.made(COUNT, {
+    kind: 'northstar.app:option.stock_count_kind_initial',
+    state: 'northstar.app:option.stock_count_state_draft',
+    location_id: place,
+    counted_at: '2026-12-10T00:00:00.000Z',
+  });
+  // 17:00 of 10 December in Edmonton is midnight of the next day in UTC.
+  await put(COUNT, count, REASON, 'DAMAGE');
+  await put(COUNT, count, RECORDED, '2026-12-10T17:00:00-07:00');
+  const visit = await w.made(VISIT, { name: 'Count day', show_outside: true });
+  await put(VISIT, visit, OF_COUNT, count);
   const view = viewIdOf(design, WHEN);
-  const { html, ...preview } = await previewed(job, view);
-  const seen = await visited(job, view);
+  const { html, ...preview } = await previewed(visit, view);
+  const seen = await visited(visit, view);
   assert.deepEqual(preview.values, seen.values);
   // In these words: UTC, and the value a choice is kept by.
   const plain = (values: readonly unknown[][]) =>
@@ -527,9 +542,9 @@ test('a date with a time, one that is only a day and a text offered as a choice 
       String(text).replaceAll('\u202f', ' '),
     ]);
   assert.deepEqual(plain(preview.values), [
-    ['Due back', 'Dec 11, 2026, 12:00 AM UTC'],
+    ['Count · Recorded at', 'Dec 11, 2026, 12:00 AM UTC'],
     ['Count · Counted at', 'Dec 10, 2026, 12:00 AM UTC'],
     ['Count · Reason code', 'DAMAGE'],
   ]);
-  assert.doesNotMatch(html, /Unrecorded damage|17:00|5:00/u);
+  assert.doesNotMatch(html, /Unrecorded damage/u);
 });
