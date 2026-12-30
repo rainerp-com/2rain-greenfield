@@ -42,7 +42,12 @@ Base: `packet/BOOKS-ASK-1` at 3c77403a71 (accepted). Critical: money, rights, co
 **Shoulds.** 1 "Reverse on" must be the day after. 2 "Does not come" stops its draft. 3 The opposite carries job and marks. 4 The row names what it hides, and a person keeps both. 5 A row "Came, look for which month". 6 The average of that month-end or before. 7 "CAD 90.00 more than the entry says". 8, 9 Said in the row. 10 Below. 11 True words at the Post. 12 The links to the order and its supplier are asked. 13 The currency the books are mostly kept in. 14 Above.
 
 ## Checks
-CHECKS
+- **PostgreSQL, on this code:** `expected` 5, `-carry` 6, `-twice` 8, `-done` 6, `-hours` 5, `-customize` 1, and the new `-taken-back` 9, `-corrected` 11, `-lists` 3, `-merged` 4 (each with its frame); `ledger-document-post` 24, `repeating-journals` 15, `books-gaps-journals` 6, `source-rights-everywhere` 2.
+- **No database:** both type projects, exit 0. 136 unit and compiler files the change can reach: all green but `link-set-later` (below).
+- **Architecture:** all 56 files. Red here and not by this piece: three "matrix pre-lock" and one "matrix lock" need real Docker; "cannot record its lease" is red at e5ab68382a too. Cured on the way: ten parts of a rule that slices 2 and 3 had added stood in no list of what the language covers (`preflight`). `record-names` admits one more read in `expected-read.ts`: the name of the supplier others were merged into, whose list is asked whole.
+- **Controls:** 21, each red as declared and restored: one for each must, and the 15 of before.
+- **Speed, 10,000 finished jobs,** 9,000 of them billed and posted, 970 rows: 1.0 to 1.1 s for a page. With 10,000 that wait for a bill the list says "too much" in 0.4 to 0.7 s. The books are read back to the oldest month still owed and no longer to the first draft ever made. **10,000 bills, 100,000 posted lines, 400 suppliers, 400 rows: 1.3 to 1.5 s,** slower than the 0.96 to 1.10 s of before, for the books are read day by day now. About 1.0 s of it is the one statement that reads the books, so the design's aim of under 1 second is missed.
+- **Not tested:** clicks in a browser; a merge through its own page (the test archives as the merge does, without its questions). Node 22.24.0 here, not 22.22.2.
 
 ## Known limits
 - Each row has its own buttons; none over ticked rows. No test clicks in a browser: the presses go through the gateway the pages use. Income has no database test.
