@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/row-papers-kept.test.ts",
           "name": "a record its list does not give back is unread, not empty",
-          "expected": "“Berit” could not be read"
+          "expected": "a paper was shown with a gap where a record was not read"
         }
       ]
     }

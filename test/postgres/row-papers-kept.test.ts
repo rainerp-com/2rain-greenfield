@@ -39,7 +39,7 @@ test(
       const warden = (name: string) =>
         w.add('custom_warden', { name, hut: `Hut of ${name}` });
       let ansel = await warden('Ansel');
-      const berit = await warden('Berit');
+      let berit = await warden('Berit');
       const round = (hours: string, of: string, steps?: string) =>
         w.add(
           'custom_round',
@@ -65,6 +65,9 @@ test(
         papersOf(w, design.report, YEAR, scope, papersWith(madeBy(w), between));
       const hut = async (words: string) => {
         ansel = await w.edit('custom_warden', ansel, { hut: words }, 'buyer');
+      };
+      const beritsHut = async (words: string) => {
+        berit = await w.edit('custom_warden', berit, { hut: words }, 'buyer');
       };
 
       await t.test('a figure nobody knows makes no paper', async () => {
@@ -118,13 +121,19 @@ test(
               await both;
             },
           };
+          await at.make(await at.look());
+          const kept = await sets();
+          await hut('For a moment');
           const before = await at.look();
           const first = by(between).make(before);
           // The first has read all it needs; then a word changes, and the
           // second person agrees to something else.
           while (!here) await new Promise((next) => setTimeout(next, 20));
-          await hut('New hut');
+          // One paper each, of another record: neither touches the other's.
+          await hut('Hut of Ansel');
+          await beritsHut('New hut');
           const other = await at.look('buyer');
+          assert.deepEqual([before.words, other.words], [1, 1]);
           assert.notEqual(other.digest, before.digest);
           const second = by(between).make(other, 'buyer');
           const done = await Promise.allSettled([first, second]);
@@ -138,7 +147,7 @@ test(
             String((no as PromiseRejectedResult).reason),
             /Somebody made papers of this meanwhile\. Nothing was made\. Look again/u,
           );
-          assert.equal(await sets(), 1);
+          assert.equal(await sets(), kept + 1);
         },
       );
 
