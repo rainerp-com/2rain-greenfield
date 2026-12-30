@@ -793,6 +793,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something was made of this line of the bank. Undo that first, on the list of what was made.',
   'rowMake.taken': 'Somebody did this just now. Look again.',
   'rowMake.undone': 'This was undone already.',
+  'rowMake.asksAPerson':
+    'A person is asked for this one: the rule may not go by itself here. Nothing was done.',
   'rowMake.refused':
     'You need the right to make what this makes, and to do each step of it here.',
   'rowMake.notTakenBack':
