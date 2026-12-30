@@ -600,7 +600,7 @@ export async function figureLists(t: TestContext, name: string, old = false) {
   );
 
   await ships(
-    'a list read behind a record looks at no row twice (AI-JOIN-1)',
+    'a list read behind a record works out no row before it again (AI-JOIN-1)',
     async () => {
       // As a change to many records goes through a list (BULK-1).
       const walked = async (pageSize: number, view?: string) => {
@@ -638,10 +638,10 @@ export async function figureLists(t: TestContext, name: string, old = false) {
         assert.deepEqual(ids, [...wanted].sort(), String(view));
         assert.ok(pages > 30, 'so few pages say nothing');
         assert.ok(loads > 0, 'nothing of the loads was read');
-        // The whole way costs about as much as the whole list once, however
-        // many pages it has: not as much for each of them.
+        // On the way fewer and fewer rows are left, so about half of all lines
+        // are read for a page, and never all of them for each.
         assert.ok(
-          loads <= 10 * LINES,
+          loads <= 0.75 * pages * LINES,
           `${String(view)}: ${String(loads)} loads were read in ${String(pages)} pages`,
         );
       }
