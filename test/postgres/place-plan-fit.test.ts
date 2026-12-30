@@ -12,6 +12,7 @@ import test, { before } from 'node:test';
 
 import {
   DRELL,
+  memberOp,
   NORP,
   QUAX,
   setTimesWorld,
@@ -243,6 +244,49 @@ test('what is booked is compared with the trip, in words', async () => {
   );
   await w.linkTo(id, other, thing);
   assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
+});
+
+test("a role's own Hold books another one, or one for an empty link: told as well", async () => {
+  // That Hold does not look at the link; every live booking is compared.
+  const [thing, other, third] = [
+    await quax('Quax alone'),
+    await quax('Quax beside'),
+    await quax('Quax of none'),
+  ];
+  const alone = async (name: string, books: string, links = {}) => {
+    const id = await w.make(
+      'Flims',
+      { name, leaves: at('19:00'), home_by: at('20:00'), base: pinned(0) },
+      links,
+    );
+    await w.invokeAs(w.ana, memberOp(QUAX, 'hold'), {
+      recordId: id,
+      expectedRevision: await w.revision(id),
+      arguments: {
+        resourceId: books,
+        quantity: '1',
+        interval: {
+          kind: 'time',
+          start: `${w.dayOf}T19:00`,
+          end: `${w.dayOf}T20:00`,
+        },
+      },
+    });
+    await zorb(`${name} 1`, 5, { trip: id, turn: 1 });
+    assert.deepEqual(
+      (await w.live(id)).map(({ unit, groupId }) => [unit, groupId]),
+      [[books, null]],
+    );
+    return (await rowOf(id)).why;
+  };
+  assert.equal(
+    await alone('Beside', other, { quax: thing }),
+    'Another “Quax” is booked than the one it names.',
+  );
+  assert.equal(
+    await alone('Nameless', third),
+    '“Quax” is empty, and something is booked for it.',
+  );
 });
 
 test('one more stop: the best place, one yes for its order and all that is booked', async () => {
