@@ -1437,8 +1437,8 @@
       "name": "door-2-an-ask-outlives-its-app",
       "claim": "What an app asked is over when it is turned off, also when it is on again.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "AND q.status = 'open' AND (off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
-      "replacement": "AND q.status = 'open' AND false AND (off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
+      "original": "AND q.status = 'open' AND (off.all_of_it OR",
+      "replacement": "AND q.status = 'open' AND false AND (off.all_of_it OR",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
@@ -1656,8 +1656,8 @@
       "name": "door-2-a-stolen-key-goes-on-asking",
       "claim": "What was asked with a key that is ended at once is over, also while another key of the app counts.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "(off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
-      "replacement": "(off.all_of_it OR false) $$;",
+      "original": "(off.all_of_it OR q.asked_with = ANY (now_over))",
+      "replacement": "(off.all_of_it OR false)",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
