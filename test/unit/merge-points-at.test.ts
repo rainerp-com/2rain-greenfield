@@ -214,7 +214,8 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    bank_deposit_items bank_deposits bank_line_posts
+    bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
+    bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants

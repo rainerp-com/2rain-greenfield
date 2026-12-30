@@ -64,4 +64,13 @@ Found 0.1 s, written 0.2 s, the same file found again 0.6 s, listed 0.1 s, a rec
 - The review of matches returns every line with its proposals: with 5,000 lines it is not measured. BANK-MATCH-1 replaces it.
 
 ## Checked, and not
-RESULTS
+**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 10; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler and unit tests, types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
+**Red, and not of this branch, for whoever joins:** `test-reachability` and `pack-postgres-shards` (shards 745 and 850 to 855 over their time: numbers of BATCH-288 and EXCEL-IN-1 meet; `node scripts/pack-postgres-shards.mjs`, then `regen-shared`, moves 9 files of others); four lists do not name parts of EXCEL-IN-1: `record-names` (`record-with-lines.ts`), `g16-linked-reads-s2` (`file-row-records.ts`), `staff-review-kinds` (four fields of the import), `role-shared-tables` (`bulk_job_records`). They guard who may read what, whether another company uses a record, and what opens in the real sign-in, so the maker of those parts gives the reason, not this lane.
+**Red here for want of a real Docker, the full history or a login other than root:** `dependency-boundaries` (3), `repository-hygiene` (1), `ci-checkout` (1), `test-lock-observability` (1).
+**Changed on purpose:** the pinned texts of `company-rule`: three acts, two sources and longer lists are offered; no design changed.
+**Not run:** the other database shards, the browser suites, GitHub's own run.
+
+## Test it yourself (demo)
+1. Customize: put the lists "Bank lines" and "Statements and balances" and the buttons for a bank account on a page; approve, activate.
+2. Name an account, bring in a CSV or Excel statement, say what each column is, read what is new, say yes. Bring the same file again: nothing is new.
+3. Start a reconciliation from those lines. Then take the statement back: it says what holds it.
