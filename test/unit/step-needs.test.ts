@@ -72,10 +72,12 @@ test('every kind an action can ask has its place in the reader, and is compared 
   const stored = CompiledMoveCondition.options.map(
     (one) => one.shape.kind.value,
   );
-  const said = GuardMovePatch.shape.requires.options.flatMap((one) => {
-    const kind = one.shape.kind.value;
-    return BECOMES[kind] ?? [kind];
-  });
+  const said = GuardMovePatch.shape.requires.options.flatMap(
+    (one): readonly string[] => {
+      const kind: string = one.shape.kind.value;
+      return BECOMES[kind] ?? [kind];
+    },
+  );
   assert.deepEqual(
     [...new Set<string>([...stored, ...said])].sort(),
     Object.keys(NEED_KINDS).sort(),
