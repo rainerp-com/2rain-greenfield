@@ -162,7 +162,7 @@ export const rowRuleKind = defineChangeKind({
     code: 'CUSTOMIZE_ROW_RULE_INVALID',
     repairable: true,
     rules: [
-      'declareRowRule takes source and make from rowRuleOffers, and a label no other rule has. With rule it changes that one; with rule and no label it is taken off. exactly or most, never both, needs currency and direction, and an amount in parts needs currency. alone needs direction, exactly or most, and words, days or when. parts has one account on each line, and exactly one of them takes what is left.',
+      'declareRowRule takes source and make from rowRuleOffers, and a label no other rule has. With rule it changes that one; with rule and no label it is taken off. exactly or most, never both, needs currency and direction, and an amount in parts needs currency. alone needs direction, exactly or most, and words, days or when, and a rule that is live already: with rule, in a change of its own. parts has one account on each line, and exactly one of them takes what is left.',
     ],
   },
   // A replay that is refused names the rule the destination does not take.
@@ -172,7 +172,7 @@ export const rowRuleKind = defineChangeKind({
   drafter: {
     input: RowRulePatch,
     guidance:
-      'What is made of a row of a list, such as a line of a bank statement. direction: out or in. words: words that stand in the text. exactly or most: the amount, or the most it may be. fromDay and toDay: days of its month, "first week" is 1 to 7. once: "month" where it comes once a month. alone "yes" only when the person asked for it to go by itself. parts, one account on each line: "6050" alone takes all or what is left, "5400 80%" a share, "6100 12.50" an amount, "5900 6% a year of 2500" a month of interest on what account 2500 owes. Without words, an amount and parts it is only offered to a person at a row, who says the parts. For a record type of the company: fields, one on each line, "Field = Column" or "Field = "words"", and then, the names of its actions. Examples: "book the rent", "fuel is 80 % shop, 20 % van", "split the loan payment". Never guess an account number or a percent: ask.',
+      'What is made of a row of a list, such as a line of a bank statement. direction: out or in. words: words that stand in the text. exactly or most: the amount, or the most it may be. fromDay and toDay: days of its month, "first week" is 1 to 7. once: "month" where it comes once a month. alone "yes" only for a rule that is there already (rule), and only when the person asked for it to go by itself. parts, one account on each line: "6050" alone takes all or what is left, "5400 80%" a share, "6100 12.50" an amount, "5900 6% a year of 2500" a month of interest on what account 2500 owes. Without words, an amount and parts it is only offered to a person at a row, who says the parts. For a record type of the company: fields, one on each line, "Field = Column" or "Field = "words"", and then, the names of its actions. Examples: "book the rent", "fuel is 80 % shop, 20 % van", "split the loan payment". Never guess an account number or a percent: ask.',
     examples: [
       {
         kind: 'declareRowRule',
@@ -307,7 +307,11 @@ export const rowRuleKind = defineChangeKind({
         control: 'select',
         options: () => [
           { value: '', label: 'A person is always asked' },
-          { value: 'yes', label: 'By itself, when nothing else is possible' },
+          {
+            value: 'yes',
+            label:
+              'By itself, when nothing else is possible (for a rule that is there already; nothing starts it before the owner opened it)',
+          },
         ],
         now: now('alone'),
       },

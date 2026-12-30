@@ -10,7 +10,7 @@
 --     record (asked at commit); and it is undone only when the record was taken back: archived, its entry turned
 --     back, or a bill or invoice that is voided. row_made_back alone says so, to the undo and at commit.
 --   * A line of the bank that something was made of is bound as a matched one is, and its match is not undone alone.
--- No role, permission or table grant. Four functions are new to a login (at the end). Stated again, with the same
+-- No role, permission or table grant. Eight functions are new to a login (at the end). Stated again, with the same
 -- callers: bank_line_bound, bank_match_undo, bank_lines_matched_stay and bank_lines_plan of 0413,
 -- bank_completion_review of 0412.
 --
@@ -116,11 +116,41 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
 CREATE CONSTRAINT TRIGGER row_make_whole AFTER UPDATE ON platform.row_makes DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.row_make_whole();
 
+-- That what a rule would have done with the last days was shown for this company: of which rule, word for word, to whom and
+-- when. It is no yes and books nothing. A rule goes by itself only in a company for which it stands here.
+CREATE TABLE platform.row_rule_looks (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  rule jsonb NOT NULL CHECK (jsonb_typeof(rule) = 'object' AND octet_length(rule::text) <= 65536),
+  principal_id uuid NOT NULL,
+  looked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id)
+);
+CREATE UNIQUE INDEX row_rule_looks_once ON platform.row_rule_looks (tenant_id, environment_id, company_id, md5(rule::text));
+ALTER TABLE platform.row_rule_looks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.row_rule_looks FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.row_rule_looks FROM PUBLIC, north_star_runtime, north_star_module_runtime, north_star_workflow_worker;
+CREATE TRIGGER row_rule_looks_stay BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.row_rule_looks FOR EACH STATEMENT
+  EXECUTE FUNCTION north_star_internal.row_makes_guard();
+CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.row_rule_looks
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+
+-- Whether this rule, as it is told, may go alone here: it stands so in the live design, and it was looked at so.
+CREATE FUNCTION north_star_internal.row_rule_alone(released uuid, company uuid, rule jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection($1,
+        'northstar.compiler:projection-family.query-catalog')->'rowRules', '[]')) r
+      WHERE r = $3 - 'digest' AND r->'alone' = 'true')
+    AND EXISTS (SELECT FROM platform.row_rule_looks l WHERE (l.tenant_id, l.environment_id, l.company_id, md5(l.rule::text), l.rule)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $2, md5(($3 - 'digest')::text), $3 - 'digest'))
+$$;
+
 -- Keeps one make. `made`: {makeId, thing, rowKey, sourceId, recordTypeId, recordId, books, ruleId, rule, proof, byItself}.
 CREATE FUNCTION platform.row_make_keep(released uuid, company uuid, made jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; r record; BEGIN
+  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; r record; itself boolean; BEGIN
   IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person)
      OR north_star_internal.ledger_company_live(company, false) IS NULL
      OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
@@ -135,10 +165,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
          AND (d.record_type, d.record_id, d.revision) = (made->>'recordTypeId', made->>'recordId', 1)
          AND d.recorded_at >= transaction_timestamp()) THEN
     RAISE EXCEPTION 'rowMake.refused' USING ERRCODE = '42501'; END IF;
+  -- By itself: whoever says so, and whatever did not come from a press, whatever is said. Then only in an open run of this
+  -- very person in this company, by a rule of the live design that says it may go alone, and only where what that very rule
+  -- would have done with the last days was shown for this company before (row_rule_looks).
+  itself := coalesce((made->>'byItself')::boolean, false) OR EXISTS (SELECT FROM platform.trust_business_change_documents d
+      JOIN platform.trust_action_invocations i ON (i.tenant_id, i.environment_id, i.invocation_id) = (d.tenant_id, d.environment_id, d.invocation_id)
+    WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id, d.revision) = (t, e, made->>'recordTypeId', made->>'recordId', 1)
+      AND i.channel <> 'UI');
+  IF itself AND NOT (north_star_internal.row_rule_alone(released, company, made->'rule')
+      AND EXISTS (SELECT FROM platform.agent_runs a WHERE (a.tenant_id, a.environment_id, a.company_id, a.run_id::text, a.status, a.owner_principal_id)
+        = (t, e, company, made#>>'{proof,run}', 'open', person))) THEN
+    RAISE EXCEPTION 'rowMake.asksAPerson'; END IF;
   INSERT INTO platform.row_makes (tenant_id, environment_id, company_id, make_id, thing, row_key, source_id, record_type_id, record_id,
       books, rule_id, rule, proof, by_itself, release_id, principal_id, request_id)
     VALUES (t, e, company, (made->>'makeId')::uuid, made->>'thing', made->>'rowKey', made->>'sourceId', made->>'recordTypeId',
-      (made->>'recordId')::uuid, (made->>'books')::boolean, made->>'ruleId', made->'rule', made->'proof', (made->>'byItself')::boolean,
+      (made->>'recordId')::uuid, (made->>'books')::boolean, made->>'ruleId', made->'rule', made->'proof', itself,
       released, person, current_setting('north_star.request_id', true)::uuid);
 EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'rowMake.taken'; END $$;
 
@@ -189,6 +230,36 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     LEFT JOIN platform.staff_accounts b ON (b.tenant_id, b.environment_id, b.principal_id) = (m.tenant_id, m.environment_id, m.undone_principal_id)
     WHERE m.record_type_id IN (SELECT s.record_type_id FROM seen s)
 $$;
+
+-- Which of these rows something stands made of, and of which types; without rows: what this person made in the last day, so
+-- that a form that comes twice is known again. A type this person may not read is told without its name.
+CREATE FUNCTION platform.row_makes_live(company uuid, released uuid, of_thing text, keys text[])
+RETURNS TABLE (make_id uuid, thing text, row_key text, record_type_id text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; BEGIN
+  IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person) THEN RETURN; END IF;
+  RETURN QUERY WITH found AS MATERIALIZED (SELECT m.make_id, m.thing, m.row_key, m.record_type_id FROM platform.row_makes m
+      WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, $1) AND m.live AND CASE WHEN $4 IS NULL
+        THEN m.principal_id = person AND m.made_at > clock_timestamp() - interval '1 day' ELSE m.thing = $3 AND m.row_key = ANY ($4) END),
+    types AS MATERIALIZED (SELECT DISTINCT f.record_type_id FROM found f),
+    seen AS MATERIALIZED (SELECT k.record_type_id FROM types k WHERE north_star_internal.row_make_reader($2, $1, k.record_type_id))
+    SELECT f.make_id, f.thing, f.row_key, s.record_type_id FROM found f LEFT JOIN seen s ON s.record_type_id = f.record_type_id
+      -- Who may read nothing of it here learns nothing of a row either.
+      WHERE EXISTS (SELECT FROM seen) OR $4 IS NULL; END $$;
+
+-- Notes that a rule was looked at for a company (above), only for who may read there what it makes.
+CREATE FUNCTION platform.row_rule_looked(company uuid, released uuid, rule jsonb) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; BEGIN
+  IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person) OR north_star_internal.ledger_company_live(company, false) IS NULL
+     OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released))
+     OR NOT north_star_internal.row_make_reader(released, company, rule#>>'{make,entityId}') THEN
+    RAISE EXCEPTION 'rowMake.refused' USING ERRCODE = '42501'; END IF;
+  INSERT INTO platform.row_rule_looks (tenant_id, environment_id, company_id, rule, principal_id) VALUES (t, e, company, rule, person)
+    ON CONFLICT DO NOTHING; END $$;
 
 -- THE BANK'S HALF. A line that something was made of is bound (from 0413).
 CREATE FUNCTION north_star_internal.bank_line_made(line uuid, booked boolean) RETURNS boolean
@@ -415,6 +486,57 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (m.tenant_id, m.environment_id, m.company_id, m.line_id) = (t, e, company, l.line_id) AND m.live
         AND (x.source_type_id, x.record_id) = (entity, record) LIMIT 1)); END $$;
 
+-- What stands open beside these lines, for a rule that would book them: every open entry of their accounts whatever its day,
+-- the same amount the other way round on another own account (of another own company only to who matches there and books
+-- between the two, as bank_match_lookup of 0415 has it), what the company said of each account, and its own accounts by name.
+-- It tells for many lines what bank_match_lookup tells for one. NULL for who may not match here by their own right.
+CREATE FUNCTION platform.bank_rows_open(company uuid, released uuid, pinned_fence bigint, lines text[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); partners uuid[]; BEGIN
+  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;
+  SELECT coalesce(array_agg(d.counterparty_company_id), '{}') INTO partners FROM platform.ledger_intercompany_accounts d
+    JOIN platform.ledger_intercompany_accounts b ON (b.tenant_id, b.environment_id, b.company_id, b.counterparty_company_id)
+      = (d.tenant_id, d.environment_id, d.counterparty_company_id, d.company_id)
+    WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
+      AND north_star_internal.ledger_may_intercompany(company) AND north_star_internal.ledger_may_intercompany(d.counterparty_company_id)
+      AND north_star_internal.bank_lines_may(d.counterparty_company_id, released, pinned_fence)
+      AND north_star_internal.ledger_company_live(d.counterparty_company_id, false) IS NOT NULL;
+  RETURN (WITH asked AS MATERIALIZED (SELECT l.line_id, l.account_id, l.currency_code, l.day, l.amount - coalesce(v.matched, 0) AS remains,
+        EXISTS (SELECT FROM platform.bank_statement_lines h JOIN platform.bank_reconciliations k
+            ON (k.tenant_id, k.environment_id, k.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)
+          WHERE (h.tenant_id, h.environment_id, h.line_id) = (t, e, l.line_id) AND h.held AND k.state = 'completed') AS finished
+      FROM platform.bank_lines l LEFT JOIN platform.bank_line_totals v ON (v.tenant_id, v.environment_id, v.line_id) = (l.tenant_id, l.environment_id, l.line_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live AND l.line_id = ANY (lines::uuid[])),
+    kinds AS MATERIALIZED (SELECT DISTINCT q.account_id, q.currency_code FROM asked q),
+    open AS MATERIALIZED (SELECT j.entry_id, j.line_number, x.entry_number, x.source_type_id, x.record_id, x.accounting_date, j.account_id, j.currency_code,
+        CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END - coalesce(m.matched, 0) AS remains
+      FROM kinds c JOIN platform.ledger_lines j ON (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code) = (t, e, company, c.account_id, c.currency_code)
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (j.tenant_id, j.environment_id, j.entry_id)
+      LEFT JOIN platform.bank_entry_totals m ON (m.tenant_id, m.environment_id, m.entry_id, m.entry_line) = (j.tenant_id, j.environment_id, j.entry_id, j.line_number)
+      WHERE CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END - coalesce(m.matched, 0) <> 0
+        AND j.entry_id NOT IN (SELECT north_star_internal.bank_netted(company, 'infinity'::date))
+      LIMIT 20001),
+    moves AS (SELECT DISTINCT ON (q.line_id) q.line_id, b.day, a.label, b.company_id <> company AS other
+      FROM asked q JOIN platform.bank_lines b ON (b.tenant_id, b.environment_id, b.currency_code, b.amount) = (t, e, q.currency_code, -q.remains) AND b.live
+        AND ((b.company_id = company AND b.account_id <> q.account_id) OR b.company_id = ANY (partners))
+      LEFT JOIN platform.bank_line_totals v ON (v.tenant_id, v.environment_id, v.line_id) = (b.tenant_id, b.environment_id, b.line_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (b.tenant_id, b.environment_id, b.company_id, b.account_id)
+      WHERE coalesce(v.matched, 0) = 0 ORDER BY q.line_id, abs(b.day - q.day), b.line_id)
+    SELECT jsonb_build_object(
+      'books', (SELECT jsonb_build_object('start', c.books_start, 'closed', c.closed_through) FROM platform.ledger_companies c
+        WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)),
+      'lines', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', q.line_id, 'accountId', q.account_id, 'finished', q.finished)), '[]') FROM asked q),
+      'accounts', (SELECT coalesce(jsonb_object_agg(k.account_id, north_star_internal.bank_match_rule(released, company, k.account_id)), '{}')
+        FROM (SELECT DISTINCT c.account_id FROM kinds c) k),
+      'own', (SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', a.account_id, 'code', a.account_code, 'label', a.label)), '[]') FROM platform.ledger_accounts a
+        WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
+          AND (a.kind_role_id = 'northstar.ledger:role.cash' OR north_star_internal.bank_has_lines(company, a.account_id))),
+      'moves', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', m.line_id, 'day', to_char(m.day, 'YYYY-MM-DD'), 'label', m.label, 'other', m.other)), '[]') FROM moves m),
+      'more', (SELECT count(*) > 20000 FROM open),
+      'entries', (SELECT coalesce(jsonb_agg(jsonb_build_object('entryId', o.entry_id, 'number', o.entry_number, 'accountId', o.account_id, 'currency', o.currency_code,
+        'day', to_char(o.accounting_date, 'YYYY-MM-DD'), 'left', o.remains::text, 'entityId', o.source_type_id, 'recordId', o.record_id)), '[]') FROM open o))); END $$;
+
 -- What a rule names, before anybody agrees to it and before it is booked: what the accounts of these numbers are called here,
 -- and whether an entry may be booked on them by hand. NULL for who posts no entry in this company.
 CREATE FUNCTION platform.row_rule_accounts(company uuid, released uuid, codes text[]) RETURNS jsonb
@@ -434,8 +556,196 @@ REVOKE ALL ON FUNCTION north_star_internal.row_makes_guard(), north_star_interna
   north_star_internal.row_make_whole(), north_star_internal.row_make_reader(uuid,uuid,text), north_star_internal.row_makes_source(uuid,uuid),
   north_star_internal.bank_line_made(uuid,boolean), north_star_internal.bank_line_told(uuid), north_star_internal.bank_make_tied(),
   platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
-  platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) FROM PUBLIC;
--- The four on the owner's list.
+  north_star_internal.row_rule_alone(uuid,uuid,jsonb), platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_live(uuid,uuid,text,text[]),
+  platform.bank_rows_open(uuid,uuid,bigint,text[]), platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) FROM PUBLIC;
+-- Those on the owner's list.
 GRANT EXECUTE ON FUNCTION platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
+  platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_live(uuid,uuid,text,text[]), platform.bank_rows_open(uuid,uuid,bigint,text[]),
   platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.row_makes_source(uuid,uuid) TO north_star_module_runtime;
+
+-- One text of 0415 with one thing changed, whatever else it says by then; another text stops here. bank_match_parts: a line
+-- that a rule of the company books by itself is matched with it, though nothing is said of the account. What is said of it
+-- holds, "always ask" too. The make is kept before the match, so it is asked here.
+CREATE FUNCTION north_star_internal.bank_line_by_rule(released uuid, company uuid, account uuid, line uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT '{}'::jsonb WHERE north_star_internal.bank_match_rule($1, $2, $3) IS NULL
+    AND EXISTS (SELECT FROM platform.row_makes m WHERE (m.tenant_id, m.environment_id, m.company_id, m.thing, m.row_key)
+        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $2, 'northstar.bank:thing.line', $4::text)
+      AND m.live AND m.books AND m.by_itself AND m.principal_id::text = current_setting('north_star.principal_id', true))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.bank_line_by_rule(uuid,uuid,uuid,uuid) FROM PUBLIC;
+DO $$ DECLARE said text; was text := $a$rule := north_star_internal.bank_match_rule(released, company, l.account_id)->'itself';$a$; BEGIN
+  said := pg_catalog.pg_get_functiondef('north_star_internal.bank_match_parts(uuid,uuid,jsonb,boolean,uuid)'::regprocedure);
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'BANK-RULES-1: bank_match_parts is not the text this change was written for'; END IF;
+  EXECUTE replace(said, was, $b$rule := coalesce(north_star_internal.bank_match_rule(released, company, l.account_id)->'itself',
+      north_star_internal.bank_line_by_rule(released, company, l.account_id, l.line_id));$b$); END $$;
+
+-- 0415's text: that a rule goes by itself stays closed to a member of staff who signs in, until the owner opens it.
+-- STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      -- BANK-MATCH-1: what is booked with nobody asked.
+      ('declareMatching','$.**.byItself'),
+      -- BANK-RULES-1: a rule that goes with nobody asked.
+      ('declareRowRule','$.**.alone'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      -- BUTTON-ACTS-1: a button that starts an engine's action.
+      ('addPopupActionRevision','$.**.kind ? (@ == "engineAction")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
+      ('declareDocumentGeneration','$.**.share'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
+      -- RECORD-FOLLOWS-2: two buttons told apart by a choice; dates copied with their time.
+      ('declareDocumentGeneration','$.**.mark'),
+      ('declareDocumentGeneration','$.**.moments'),
+      -- SMALL-GAPS-275: what is still to bill, on one list; a number an action gives.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "ready")'),
+      ('declareNumbering','$.**.onMoves'),
+      -- START-UNDO-1: one yes that calls off all that a press made.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "takeBack")'),
+      -- LINES-MOVE-1: lines with their hours and held stock on another record.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "moveLines")'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      -- WAITING-STOCK-1: lines that get free stock with nobody pressing.
+      ('extendLifecycle','$.**.waitsFrom'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval'),
+      ('declarePreparedBills','$.**.prepare'),
+      ('addRatePlanVersion','$.**.prepared'),
+      ('addRatePlanVersion','$.**.pricedBy'),
+      ('addRatePlanVersion','$.**.gaps'),
+      ('addRatePlanVersion','$.**.within'),
+      ('addRatePlanVersion','$.**.rhythm'),
+      ('addRatePlanVersion','$.**.closingDay'),
+      -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+      ('addRatePlanVersion','$.**.orWith'),
+      ('bindRatePlan','$.**.pricedBy'),
+      ('bindRatePlan','$.**.gaps'),
+      ('bindRatePlan','$.**.within'),
+      ('bindRatePlan','$.**.rhythm'),
+      ('guardMove','$.**.kind ? (@ == "creditLimit")'),
+      -- GOING-OUT-1: what goes out only when it is paid, and who lets it go; and after its booked end.
+      ('guardMove','$.**.kind ? (@ == "billsPaid")'),
+      ('addBookingSlotTasks','$.**.late'),
+      -- SMALL-GAPS-275: whom and what a record is agreed for.
+      ('guardMove','$.**.kind ? (@ == "linkedActive")'),
+      ('guardMove','$.**.kind ? (@ == "linksAgree")'),
+      -- BILL-FIRST-1: the same one is never dealt with twice.
+      ('guardMove','$.**.kind ? (@ == "noOther")'),
+      -- JOB-GAPS-276: what an action needs on the record, and the amounts a fill copies.
+      ('guardMove','$.**.kind ? (@ == "hasLine")'),
+      ('guardMove','$.**.kind ? (@ == "numberGiven")'),
+      ('guardMove','$.**.kind ? (@ == "filesGiven")'),
+      ('declareLineFill','$.**.amounts'),
+      -- SELL-HOME-1: what may be sold or written off, and how its stock leaves.
+      ('guardMove','$.**.nobodyHas'),
+      ('guardMove','$.**.stockLeaves'),
+      -- PAPERS-LINKED-1: what stands on linked records, printed.
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "linkedTable")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "worked")'),
+      -- PAPER-NAMES-1: a field of a linked record, printed.
+      ('addDocumentTemplateRevision','$.**.via'),
+      -- SCAN-1: the code of the record on a paper, and labels.
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "code")'),
+      ('addDocumentTemplateRevision','$.**.documentKind ? (@ == "label")'),
+      ('declareRecordCodes','$.**.camera'),
+      -- and a button that a scan starts.
+      ('addPopupActionRevision','$.**.scan'),
+      ('addReportRevision','$.**.kind ? (@ == "chart")'),
+      ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
+      -- REPORT-OPENS-1: grouped by the record a paper was raised from.
+      ('addReportRevision','$.**.raised'),
+      ('addReportRevision','$.**.booked'),
+      ('addMeasureRevision','$.**.raised'),
+      ('addMeasureRevision','$.**.booked'),
+      ('addBookingSlotTasks','$.**.corrections'),
+      ('addBookingSlotTasks','$.**.dates'),
+      -- EXCHANGE-ASKS-1: what an exchange asks, and the record it is written down as.
+      ('addBookingSlotTasks','$.**.asks'),
+      ('addBookingSlotTasks','$.**.placeChanges'),
+      -- KIND-COUNT-1: what is booked by its name is asked for by kind too.
+      ('addBookingSlotTasks','$.**.byKind'),
+      ('saveListView','$.**.link'),
+      ('addDerivedValue','$.**.kind ? (@ == "made")'),
+      -- BILL-PRICE-1: a bill at another price than its goods came in at.
+      ('declareStockCosts','$.**.billPrice'),
+      -- PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
+      ('addDerivedValue','$.**.savedRecords'),
+      -- BATCH-276: a credit that lowers the account each of its lines was billed to.
+      ('declareOpenItem','$.**.eachAccount'),
+      -- PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+      ('guardMove','$.**.throughLines'),
+      -- LOST-UNIT-2: a loss, and what an action does on the day, on another record and back.
+      ('addBookingSlotTasks','$.**.losses'),
+      ('extendLifecycle','$.**.asks'),
+      ('extendLifecycle','$.**.right'),
+      ('addLinkedStep','$.**.booked'),
+      ('addLinkedStep','$.**.onDay'),
+      ('addLinkedStep','$.**.addLine'),
+      ('addLinkedStep','$.**.whenNothing'),
+      ('addLinkedStep','$.**.undoes'),
+      ('addLinkedStep','$.**.above'),
+      -- BILL-FIRST-1: a step that posts a record which is there; a day copied into a new one.
+      ('addLinkedStep','$.**.posts'),
+      ('addLinkedStep','$.**.kind ? (@ == "field")'),
+      -- RENT-STOPS-1: that it was collected, both moments put right, and a record that follows the stop.
+      ('addBookingSlotTasks','$.**.moments'),
+      ('declareFollower','$.**.stopOf'),
+      -- FACTS-OF-DATES-1: months, weeks and days between two dates; a condition on a link.
+      ('addDerivedValue','$.**.kind ? (@ == "booking")'),
+      ('addDerivedValue','$.**.kind ? (@ == "calendarCount")'),
+      ('addValidation','$.**.whenThen'),
+      ('guardMove','$.**.kind ? (@ == "whenThen")'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "condition")'),
+      -- LINES-FOLLOW-1: held and taken stock that follows a changed line; an item chosen later.
+      ('extendLifecycle','$.**.linesFollow'),
+      ('extendLifecycle','$.**.itemLater'),
+      -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
+      -- SMART-LIST-1: a view that compares days, numbers and amounts, a list of its own over an
+      -- engine's rows, a changed or taken off view, what is added up, and what a change takes over.
+      ('saveListView','$.**.conditions'),
+      ('saveListView','$.**.listLabel'),
+      ('saveListView','$.**.view'),
+      ('saveListView','$.**.off'),
+      ('saveListView','$.**.totals'),
+      ('saveListView','$.**.written'),
+      ('arrangeLayout','$.**.written'),
+      -- BOOKS-REPORT-1: a report on what an engine lists.
+      ('addReportRevision','$.**.sourceId'),
+      -- TICK-ACT-1: a button over the ticked rows of a list.
+      ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
+      -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+      ('addLayoutRevision','$.**.kind ? (@ == "arrangeParts")'),
+      ('addLayoutRevision','$.**.kind ? (@ == "placePart")'),
+      ('addLayoutRevision','$.**.kind ? (@ == "removePart")'),
+      -- IMPORT-BOOKS-1: an import whose rows run a step.
+      ('declareFileImport','$.**.step'),
+      ('declareBudget','$.**.step'),
+      ('declareOpenItemCarryIn','$.**.step'),
+      -- BILL-FIRST-1: how many days back stock may be dated.
+      ('declareFarDates','$.**.of ? (@ == "stockBack")'),
+      -- BANK-MATCH-1: an action that waits until the bank shows the money of its record.
+      ('guardMove','$.**.kind ? (@ == "bankMatched")')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;

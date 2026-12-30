@@ -380,8 +380,42 @@ test('what a rule may not say is refused in words', () => {
     assert.match(JSON.stringify(refused), why);
   }
   assert.equal(
-    neverAlone(rowRulesIn(authored({ ...RENT, alone: 'yes' }))[0]!, true),
+    neverAlone(
+      rowRulesIn(authored(RENT, { ...RENT, rule: RENT_ID, alone: 'yes' }))[0]!,
+      true,
+    ),
     null,
+  );
+});
+
+test('a rule goes by itself only by a second change of a person', () => {
+  const second = { ...RENT, rule: RENT_ID, alone: 'yes' };
+  const why = /is a new rule, so a person is asked first/u;
+  for (const chain of [
+    [{ ...RENT, alone: 'yes' }],
+    // In one set with the rule it is no second change.
+    [{ kind: 'changeSet', patches: [RENT, second] }],
+    // Nor does another rule that is there make it one.
+    [
+      { ...RENT, label: 'Office' },
+      { ...RENT, alone: 'yes' },
+    ],
+  ] as const) {
+    const refused = apply(...chain);
+    assert.equal(refused.status, 'refused', JSON.stringify(chain));
+    assert.match(JSON.stringify(refused), why);
+  }
+  assert.equal(apply(RENT, second).status, 'applied');
+  // What a rule that goes by itself says later is a change like any other.
+  assert.equal(
+    apply(RENT, second, { ...second, exactly: '860.00' }).status,
+    'applied',
+  );
+  assert.match(
+    customization
+      .rowRuleSentences(authored(RENT), authored(RENT, second))
+      .join(' '),
+    /only in a company for which somebody looked/u,
   );
 });
 

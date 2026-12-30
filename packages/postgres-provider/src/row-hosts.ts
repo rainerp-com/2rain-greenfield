@@ -34,6 +34,26 @@ export class RowRefusal extends Error {
     super(sentence ?? reason);
   }
 }
+/** A row that a rule would book, and where the rule sends it. */
+export interface RowAsked {
+  readonly key: string;
+  readonly day: string | null;
+  readonly cents: bigint;
+  readonly currency: string;
+  readonly words: string;
+  /** The day what is made is of. */
+  readonly on: string | null;
+  /** Everything fixed that the rule puts into the lines, such as account numbers. */
+  readonly goesTo: readonly string[];
+}
+export interface RowsBeside {
+  /** By the key of the row, a sentence each. */
+  readonly asks: ReadonlyMap<string, string>;
+  /** The same, of those that may not go with nobody asked. */
+  readonly alone: ReadonlyMap<string, string>;
+  /** How much was looked at, for the proof. */
+  readonly seen: Readonly<Record<string, number>>;
+}
 export interface RowHost {
   readonly thing: string;
   /** Beside the rights of what is made: whether this person may do it here. */
@@ -53,7 +73,18 @@ export interface RowHost {
     key: string,
     made: RowMade,
     requestKey: string,
+    /** In a run of the AI, with nobody asked. */
+    run?: string,
   ): Promise<void>;
+  /** BANK-RULES-1, slice 3: what stands in the way of booking these rows with nobody
+   * looking at each: something open that could be the row instead, a day that is
+   * closed; and beside it what the company said of doing it with nobody at all. A
+   * row that is in neither is free. A thing without it has nothing of that kind. */
+  beside?(
+    view: RequestRuntimeView,
+    company: string,
+    rows: readonly RowAsked[],
+  ): Promise<RowsBeside>;
   /** Lets it go again, before what was made is taken back. */
   untie(
     view: RequestRuntimeView,
@@ -80,6 +111,8 @@ interface Held {
 
 /** A line of a statement: booked only as a part of its match (BANK-MATCH-1). */
 export function bankLineHost(options: {
+  /** `row-bank-beside.ts`; left out where nothing asks for it. */
+  readonly beside?: RowHost['beside'];
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -139,6 +172,7 @@ export function bankLineHost(options: {
     revision: number,
     args: Readonly<Record<string, unknown>>,
     requestKey: string,
+    channel: 'UI' | 'AGENT' = 'UI',
   ) => {
     const operationId = matchOf(view);
     if (!operationId) throw new RowRefusal('unavailable');
@@ -160,7 +194,7 @@ export function bankLineHost(options: {
           input,
         ),
       },
-      mediation.issueInvocation(view as Held_, 'UI', company),
+      mediation.issueInvocation(view as Held_, channel, company),
     );
     if (done.outcome !== 'succeeded') throw new RowRefusal('unavailable');
   };
@@ -185,7 +219,8 @@ export function bankLineHost(options: {
           'This line is matched already. Nothing was done.',
         );
     },
-    tie: async (view, company, key, made, requestKey) => {
+    ...(options.beside && { beside: options.beside }),
+    tie: async (view, company, key, made, requestKey, run) => {
       const {
         company: revision,
         left,
@@ -217,8 +252,13 @@ export function bankLineHost(options: {
               amount: Number(left),
             },
           ],
+          // A rule of the company says what it is, and all else was asked.
+          ...(run !== undefined && {
+            proof: { run, sure: 'exact', by: 'rule' },
+          }),
         },
         requestKey,
+        run === undefined ? 'UI' : 'AGENT',
       );
     },
     untie: async (view, company, key, made, requestKey) => {

@@ -155,7 +155,8 @@ import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
 import { bankLineHost } from './row-hosts.js';
-import { rowMakeEngines } from './row-make.js';
+import { bankBeside } from './row-bank-beside.js';
+import { rowMakeEngines, typeLabel } from './row-make.js';
 import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
@@ -1226,6 +1227,25 @@ export function composeServingGateways(
     queryGateway,
     policy,
   });
+  const rowMaking = rowMakeEngines({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    rowsOf: sourceLists.rowsOfRecord,
+    hosts: [
+      bankLineHost({
+        ...acting,
+        pool: runtimePool,
+        beside: bankBeside({
+          pool: runtimePool,
+          policy,
+          queryGateway,
+          typeLabel,
+        }),
+      }),
+    ],
+    reverses: () => engines.of('turnBack'),
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1365,14 +1385,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
-    ...rowMakeEngines({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      rowsOf: sourceLists.rowsOfRecord,
-      hosts: [bankLineHost({ ...acting, pool: runtimePool })],
-      reverses: () => engines.of('turnBack'),
-    }),
+    ...rowMaking.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1416,6 +1429,7 @@ export function composeServingGateways(
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     // BANK-RULES-1: what a rule would have done, before anybody agrees to it.

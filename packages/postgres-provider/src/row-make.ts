@@ -58,13 +58,14 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { type BookRowsItself, rowsAtOnce } from './row-make-all.js';
 import { bookedBefore, learntRules } from './row-rule-learnt.js';
 import { readsBalance, waitsOf, type RowWait } from './row-rule-waits.js';
 import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
 import {
   dayMoved,
+  fittingRow,
   judged,
-  missesOf,
   NOT_SPLIT,
   placesOf,
   readRow,
@@ -151,6 +152,12 @@ export function rowRefusal(error: unknown): StepRefused | null {
         return refused('taken');
       case 'rowMake.undone':
         return refused('refused', 'This was undone already.');
+      case 'rowMake.asksAPerson':
+      case 'bank.asksAPerson':
+        return refused(
+          'refused',
+          'A person is asked for this one here: the rule may not go alone in this company, or what it would have done was not looked at for it. Nothing was done.',
+        );
       case 'rowMake.refused':
       case 'ledger.unavailable':
         return refused('notAllowed');
@@ -194,9 +201,26 @@ export function rowRefusal(error: unknown): StepRefused | null {
   return books ? refused('refused', books) : null;
 }
 
-export interface RowMakeEngines {
-  readonly engines: readonly StepEngine[];
-}
+/** What a record type is called, for a person. */
+export const typeLabel = (
+  view: RequestRuntimeView,
+  entityId: string,
+): string => {
+  const found = (
+    view.projections.surface.payload as {
+      readonly surfaces?: readonly {
+        readonly surfaceId: string;
+        readonly label?: unknown;
+      }[];
+    }
+  ).surfaces?.find(
+    ({ surfaceId }) =>
+      surfaceId === `${entityId.replace(':entity.', ':surface.')}_detail`,
+  )?.label;
+  return typeof found === 'string'
+    ? found.replace(/\s+(?:detail|form|list)$/iu, '')
+    : entityId.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' ');
+};
 
 export function rowMakeEngines(options: {
   readonly pool: Pool;
@@ -214,7 +238,10 @@ export function rowMakeEngines(options: {
   readonly hosts: readonly RowHost[];
   /** The act that writes the opposite of a posted record. */
   readonly reverses: () => StepEngine | null;
-}): readonly StepEngine[] {
+}): {
+  readonly engines: readonly StepEngine[];
+  readonly itself: BookRowsItself;
+} {
   const { pool, operationGateway, mediation, queryGateway, rowsOf } = options;
   type View = Parameters<typeof operationGateway.invoke>[0];
   const hostOf = (thing: string) =>
@@ -405,28 +432,18 @@ export function rowMakeEngines(options: {
     row: RowRead,
     rule: RowRule,
   ) =>
-    waitsOf(rowsOf, view, company, row.source, rule, row, (rowId, values) => {
-      const one = readRow(row.source, rowId, values);
-      return missesOf(rule, one).length
-        ? null
-        : {
-            key: one.key,
-            day: one.day,
-            done: one.done,
-            shown: [
-              one.day,
-              one.cents === null
-                ? null
-                : `${shownCents(one.cents, placesOf(one.currency)!)} ${one.currency!}`,
-            ]
-              .filter(Boolean)
-              .join(', '),
-          };
-    });
+    waitsOf(rowsOf, view, company, row.source, rule, row, (rowId, values) =>
+      fittingRow(rule, readRow(row.source, rowId, values)),
+    );
 
   /** One operation under a request of its own; what it refuses ends all. */
   const stepOf =
-    (view: RequestRuntimeView, company: string, key: string) =>
+    (
+      view: RequestRuntimeView,
+      company: string,
+      key: string,
+      channel: 'UI' | 'AGENT' = 'UI',
+    ) =>
     async (
       part: string,
       operationId: string,
@@ -473,7 +490,7 @@ export function rowMakeEngines(options: {
                         input as never,
                       ),
             },
-            mediation.issueInvocation(child as View, 'UI', company),
+            mediation.issueInvocation(child as View, channel, company),
           );
           if (done.outcome !== 'succeeded') throw new RowRefusal('unavailable');
           return done.readBack?.revision ?? 0;
@@ -510,7 +527,10 @@ export function rowMakeEngines(options: {
     /** With a yes: whether all of it is still what was read, asked again when
      * nobody else can book these rows any more. Without: it is only tried. */
     stillSo: (() => Promise<boolean>) | null,
+    /** The run of the AI it is done in, with nobody asked. */
+    run?: string,
   ): Promise<{ readonly books: boolean }> => {
+    const channel = run === undefined ? 'UI' : 'AGENT';
     const how = stillSo ? 'yes' : 'try';
     const posts = plan.acts.some((one) => one.posts);
     const context = trustedContextForRequestRuntimeView(view);
@@ -520,7 +540,7 @@ export function rowMakeEngines(options: {
     const books = host !== null && posts;
     const { entityId, rule } = plan;
     const made: RowMade = { entityId, recordId: recordOf(key) };
-    const step = stepOf(view, company, key);
+    const step = stepOf(view, company, key, channel);
     const inputFor = (
       operationId: string,
       recordId: string,
@@ -606,19 +626,7 @@ export function rowMakeEngines(options: {
               ? made.recordId
               : null,
           );
-        if (host && posts)
-          await withConfirmedStepRequest(
-            view,
-            openedRecordKey(key, 'row tie request'),
-            (child) =>
-              host.tie(
-                child,
-                company,
-                row.key,
-                made,
-                openedRecordKey(key, 'row tie'),
-              ),
-          );
+        // Kept first: a match with nobody asked looks for it.
         await withRecordWrite(pool, context, (client) =>
           client.query('SELECT platform.row_make_keep($1,$2,$3)', [
             view.release.releaseId,
@@ -636,33 +644,31 @@ export function rowMakeEngines(options: {
                 ...rule,
                 digest: canonicalizeAndHash(rule as never).contentHash,
               },
-              proof,
-              byItself: false,
+              proof: { ...proof, ...(run !== undefined && { run }) },
+              byItself: run !== undefined,
             }),
           ]),
         );
+        if (host && posts)
+          await withConfirmedStepRequest(
+            view,
+            openedRecordKey(key, 'row tie request'),
+            (child) =>
+              host.tie(
+                child,
+                company,
+                row.key,
+                made,
+                openedRecordKey(key, 'row tie'),
+                run,
+              ),
+          );
       },
     );
     return { books };
   };
 
   // ---- What a person reads ------------------------------------------------------
-  const typeLabel = (view: RequestRuntimeView, entityId: string): string => {
-    const found = (
-      view.projections.surface.payload as {
-        readonly surfaces?: readonly {
-          readonly surfaceId: string;
-          readonly label?: unknown;
-        }[];
-      }
-    ).surfaces?.find(
-      ({ surfaceId }) =>
-        surfaceId === `${entityId.replace(':entity.', ':surface.')}_detail`,
-    )?.label;
-    return typeof found === 'string'
-      ? found.replace(/\s+(?:detail|form|list)$/iu, '')
-      : entityId.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' ');
-  };
   const partsOf = async (
     view: RequestRuntimeView,
     company: string,
@@ -1494,7 +1500,27 @@ export function rowMakeEngines(options: {
       }
     },
   };
-  return Object.freeze([Object.freeze(book), Object.freeze(undo)]);
+  const all = rowsAtOnce({
+    pool,
+    rowsOf,
+    rulesOf,
+    sourceOf,
+    hostOf,
+    mayRule,
+    mayThing,
+    planOf,
+    remembered,
+    waitsOne: besideOf,
+    digestOfPlan: (plan) => canonicalizeAndHash(plainPlan(plan)).contentHash,
+    make,
+    postsBy,
+  });
+  return Object.freeze({
+    engines: Object.freeze(
+      [book, undo, all.engine].map((one) => Object.freeze(one)),
+    ),
+    itself: all.itself,
+  });
 }
 
 const BACK_ALREADY = {

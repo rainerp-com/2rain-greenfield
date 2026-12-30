@@ -127,7 +127,7 @@ const STEP_EXEMPT: Exempt = {
   'a match is kept beside the line and the entry; no field of a record is written':
     'matchLine undoMatch',
   'every field it writes is named in the rule, and read before the yes; the undo writes none':
-    'makeFromRow undoMake',
+    'makeFromRow bookByRules undoMake',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };

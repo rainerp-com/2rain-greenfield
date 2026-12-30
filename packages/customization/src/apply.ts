@@ -1,5 +1,6 @@
 import { linkNames } from './starting-value-offers.js';
-import { rulesWithoutUndo } from './row-rule-words.js';
+import { rulesNotSeenBefore, rulesWithoutUndo } from './row-rule-words.js';
+import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
 import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
@@ -279,6 +280,8 @@ export function applyCustomizationPatches(
   let givenBefore: ReadonlySet<string> | undefined;
   /** BANK-RULES-1: rules for rows whose undo did not run before it already. */
   let strandedBefore: ReadonlySet<string> | undefined;
+  /** The rules for rows that were live before it. */
+  let rowRulesBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: the members of the last change, as they are recorded. */
   const settledMembers: SingleCustomizationPatch[] = [];
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
@@ -294,6 +297,9 @@ export function applyCustomizationPatches(
       givenBefore = givenSources(authored);
       strandedBefore = new Set(
         rulesWithoutUndo(authored).map(({ ruleId }) => ruleId),
+      );
+      rowRulesBefore = new Set(
+        rowRulesIn(authored).map(({ ruleId }) => ruleId),
       );
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
@@ -547,7 +553,13 @@ export function applyCustomizationPatches(
     // BANK-RULES-1: a rule for rows and what its undo needs: Remove in the stage
     // its last step leaves, whichever came last.
     const stranded = recorded ? [] : rulesWithoutUndo(authored);
-    if (stranded.length && !strandedBefore)
+    const alone = recorded
+      ? []
+      : rowRulesIn(authored).filter((one) => one.alone);
+    if (
+      (stranded.length && !strandedBefore) ||
+      (alone.length && !rowRulesBefore)
+    )
       return applyCustomizationPatches(
         base,
         patches,
@@ -559,7 +571,9 @@ export function applyCustomizationPatches(
         recorded,
         held,
       );
-    const without = stranded.find(({ ruleId }) => !strandedBefore?.has(ruleId));
+    const without =
+      stranded.find(({ ruleId }) => !strandedBefore?.has(ruleId)) ??
+      rulesNotSeenBefore(alone, rowRulesBefore);
     if (without)
       return Object.freeze({
         status: 'refused' as const,

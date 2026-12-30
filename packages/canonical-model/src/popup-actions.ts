@@ -441,10 +441,13 @@ export function stepOptions(
         entry.button.on === 'page' ||
         (entry.button.on === 'list') === (role === 'list'),
     ),
-    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row.
+    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row;
+    // BANK-RULES-1: and what acts on all of them.
     ...(role === 'list' && source?.sourceId
       ? (offers.get(source.sourceId) ?? []).filter(
-          ({ entry }) => placeOf(entry.button.on, role) === 'row',
+          ({ entry }) =>
+            entry.button.on === 'list' ||
+            placeOf(entry.button.on, role) === 'row',
         )
       : []),
   ];

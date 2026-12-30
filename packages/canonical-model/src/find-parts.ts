@@ -141,7 +141,8 @@ export const PROOF_PARTS = 4;
 /** Above this, sets of several parties are not tried: they are only a guess. */
 const SEVERAL_PARTIES_FROM = 300;
 
-const words = (text: string): string =>
+/** As the finder reads a text: capital letters, figures and single spaces. */
+export const spokenWords = (text: string): string =>
   text
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
@@ -162,7 +163,7 @@ const cents = (amount: number): number => {
 
 /** Its words, with letters and digits apart: INV001001 is INV and 001001. */
 const piecesOf = (text: string): readonly string[] =>
-  words(text)
+  spokenWords(text)
     .replace(/(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/gu, ' ')
     .split(' ')
     .filter(Boolean);
@@ -197,7 +198,7 @@ const formsOf = (
 };
 
 /** What the text says: whole numbers of papers, and whole names. */
-function reader(wanted: Wanted): {
+export function textReader(wanted: Pick<Wanted, 'amount' | 'text'>): {
   /** The first of these numbers that stands in the text. */
   readonly numberIn: (numbers: readonly string[]) => string | undefined;
   /** Those of these names that stand in the text, the longest first. */
@@ -212,7 +213,7 @@ function reader(wanted: Wanted): {
    * in `longer`, before or after it. */
   readonly saysMore: (name: string, longer: string) => boolean;
 } {
-  const text = ` ${words(wanted.text)} `;
+  const text = ` ${spokenWords(wanted.text)} `;
   const digits = String(Math.abs(wanted.amount));
   // "TRANSFER 500" says the amount, not paper 500.
   const said = new Set([digits, digits.replace(/00$/, '')]);
@@ -252,8 +253,8 @@ function reader(wanted: Wanted): {
       });
     },
     saysMore: (name, longer) => {
-      const own = ` ${words(name)} `;
-      const whole = ` ${words(longer)} `;
+      const own = ` ${spokenWords(name)} `;
+      const whole = ` ${spokenWords(longer)} `;
       for (
         let at = whole.indexOf(own);
         at >= 0;
@@ -271,7 +272,7 @@ function reader(wanted: Wanted): {
     },
     numberIn: (numbers) =>
       numbers.find((number) => {
-        const one = words(number);
+        const one = spokenWords(number);
         return (
           one.replace(/\D/g, '').length >= 3 &&
           !said.has(one) &&
@@ -282,10 +283,10 @@ function reader(wanted: Wanted): {
     namesIn: (names) =>
       names
         .filter((name) => {
-          const one = words(name);
+          const one = spokenWords(name);
           return one.replace(/ /g, '').length >= 4 && text.includes(` ${one} `);
         })
-        .sort((a, b) => words(b).length - words(a).length),
+        .sort((a, b) => spokenWords(b).length - spokenWords(a).length),
   };
 }
 
@@ -425,7 +426,7 @@ export function findParts(
     );
   if (new Set(open.map(({ id }) => id)).size !== open.length)
     throw new RangeError('One open amount was given twice.');
-  const { numberIn, namesIn, numberMeant, saysMore } = reader(wanted);
+  const { numberIn, namesIn, numberMeant, saysMore } = textReader(wanted);
   const before = new Map(open.map((one) => [one.id, one.before ?? 0]));
   // By their key, so that the order they come in changes nothing.
   const inOrder = [...open].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -436,8 +437,8 @@ export function findParts(
     const named =
       namesIn(one.names ?? []).length > 0 &&
       (!mirror ||
-        reader({ ...wanted, text: mirror.text }).namesIn(mirror.names).length >
-          0);
+        textReader({ ...wanted, text: mirror.text }).namesIn(mirror.names)
+          .length > 0);
     return [
       {
         open: one,
@@ -590,9 +591,9 @@ export function findParts(
     if (namedBy !== 'name') continue;
     const names = daysOf.get(id)!.open.names!;
     const name = namesIn(names)[0]!;
-    const own = new Set(names.map(words));
+    const own = new Set(names.map(spokenWords));
     const longer = known.find(
-      (one) => saysMore(name, one) && !own.has(words(one)),
+      (one) => saysMore(name, one) && !own.has(spokenWords(one)),
     );
     if (longer !== undefined) return ask({ why: 'longerName', name, longer });
   }

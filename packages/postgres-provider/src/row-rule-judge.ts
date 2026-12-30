@@ -32,6 +32,7 @@ import { sourceValues } from '../../canonical-model/src/source-condition.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { RowRefusal } from './row-hosts.js';
+import type { Fitting } from './row-rule-waits.js';
 
 /** One row of a source, as this person reads it. */
 export interface RowRead {
@@ -245,6 +246,24 @@ export const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
     );
   return misses;
 };
+
+/** A row as the other rows of its rule are told of it; null: the rule does not fit. */
+export const fittingRow = (rule: RowRule, row: RowRead): Fitting | null =>
+  missesOf(rule, row).length
+    ? null
+    : {
+        key: row.key,
+        day: row.day,
+        done: row.done,
+        shown: [
+          row.day,
+          row.cents === null
+            ? null
+            : `${shownCents(row.cents, placesOf(row.currency)!)} ${row.currency!}`,
+        ]
+          .filter(Boolean)
+          .join(', '),
+      };
 
 /** The rules that fit rows, each with what this row does not meet, and which of
  * them is meant. */

@@ -16,6 +16,7 @@ import {
   type RowFitsDetail,
 } from '../../canonical-model/src/row-make-source.js';
 import { fitsRows } from '../../canonical-model/src/row-rule.js';
+import { madeOfRows } from './row-makes-live.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import {
   type EnginePrepareAsk,
@@ -33,21 +34,6 @@ import {
 } from './row-rule-judge.js';
 import { dayIn, learntRules, rowRulesOf } from './row-rule-learnt.js';
 import { ROWS_LOOKED_THROUGH } from './row-rule-waits.js';
-import { moduleRead } from './stock-numbers-read.js';
-
-/** One of these per row at most: what was made of it already. */
-const madeOf = async ({ pool, view, company }: EnginePrepareAsk) =>
-  new Map(
-    (
-      await moduleRead(pool, view, (client) =>
-        client.query<{ row: string; types: string[] }>(
-          `SELECT thing || ' ' || row_key AS row, array_agg(DISTINCT record_type_id) AS types
-             FROM north_star_internal.row_makes_source($1,$2) WHERE stands='stands' GROUP BY 1`,
-          [company, view.release.releaseId],
-        ),
-      )
-    ).rows.map(({ row, types }) => [row, types] as const),
-  );
 
 /** So long a list waits for what is only a hint. */
 const HINT_TIME = 1_500;
@@ -66,10 +52,7 @@ async function rowsAndRules(ask: EnginePrepareAsk): Promise<EngineRelation> {
     (view.engines?.sources ?? []).find(({ sourceId }) => sourceId === id);
   const detail = declared(ROW_FITS_SOURCE)?.detail as RowFitsDetail | undefined;
   if (!rowsOf || !detail) return { kind: 'refused' };
-  const [today, made] = await Promise.all([
-    dayIn(pool, view, company),
-    madeOf(ask),
-  ]);
+  const today = await dayIn(pool, view, company);
   const rules = rowRulesOf(view).filter(fitsRows);
   const F = ROW_FITS;
   const rows: { rowId: string; values: EngineRow }[] = [];
@@ -147,9 +130,12 @@ async function rowsAndRules(ask: EnginePrepareAsk): Promise<EngineRelation> {
     const meant = rules.filter(
       (rule) => declared(rule.sourceId)?.carries?.thing === thing,
     );
+    const made = await madeOfRows(pool, view, company, thing, [
+      ...rowsHere.keys(),
+    ]);
     for (const [rowId, { of: reads, row }] of rowsHere) {
       const { source, values } = row;
-      const types = made.get(`${thing} ${rowId}`) ?? [];
+      const types = made.get(rowId) ?? [];
       const open = meant.filter(
         (rule) =>
           reads.has(rule.sourceId) && !types.includes(rule.make.entityId),

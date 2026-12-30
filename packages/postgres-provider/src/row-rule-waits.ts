@@ -24,7 +24,7 @@ export interface RowWait {
   readonly rows: readonly string[];
   readonly says: string;
 }
-interface Fitting {
+export interface Fitting {
   readonly key: string;
   readonly day: string | null;
   readonly done: boolean;
@@ -67,15 +67,9 @@ export async function waitsOf(
     values: Readonly<Record<string, string | null>>,
   ) => Fitting | null,
 ): Promise<readonly RowWait[]> {
-  const { day: dayColumn, done, called = 'row' } = source.carries ?? {};
-  const { day } = row;
-  if (!dayColumn || day === null) return [];
-  const others = async (
-    among: Pick<
-      NonNullable<Parameters<SourceRowsOfRecord>[1]['among']>,
-      'from' | 'to' | 'but'
-    >,
-  ): Promise<readonly Fitting[] | null> => {
+  const { day: dayColumn } = source.carries ?? {};
+  if (!dayColumn) return [];
+  return waitsAmong(source, rule, row, async (among) => {
     const found = await rowsOf(view, {
       sourceId: source.sourceId,
       company,
@@ -91,7 +85,24 @@ export async function waitsOf(
       .sort((a, b) =>
         `${a.day ?? ''} ${a.key}` < `${b.day ?? ''} ${b.key}` ? -1 : 1,
       );
-  };
+  });
+}
+
+/** The same, of the other rows wherever they were read: those that the rule fits in
+ * these days, the oldest first, without this one; null where not all were read. */
+export async function waitsAmong(
+  source: ProvidedSource,
+  rule: RowRule,
+  { day }: { readonly key: string; readonly day: string | null },
+  others: (
+    among: Pick<
+      NonNullable<Parameters<SourceRowsOfRecord>[1]['among']>,
+      'from' | 'to' | 'but'
+    >,
+  ) => Promise<readonly Fitting[] | null>,
+): Promise<readonly RowWait[]> {
+  const { done, called = 'row' } = source.carries ?? {};
+  if (!source.carries?.day || day === null) return [];
   const named = (all: readonly Fitting[]) =>
     `${all
       .slice(0, 3)

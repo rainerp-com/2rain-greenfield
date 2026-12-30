@@ -197,7 +197,7 @@ export function rowRuleWords(def: unknown, rule: RowRule): string {
         ]
       : []),
     rule.alone
-      ? 'It may do so without a person, when nothing else is possible, within the limits your company set.'
+      ? 'It may do so without a person, when nothing else is possible, within the limits your company set, and only in a company for which somebody looked at what this very rule would have done with the last 31 days.'
       : 'A person is always asked.',
     ...(lines
       ? ['It knows no tax: tax in the amount is booked as a cost with it.']
@@ -220,6 +220,20 @@ export const rulesWithoutUndo = (
         ]
       : [];
   });
+
+/** A rule that nobody agreed to yet does not go by itself: a person adds that word in
+ * a second change, whoever proposed the rule. In one set with it is no second one. */
+export const rulesNotSeenBefore = (
+  alone: readonly RowRule[],
+  before: ReadonlySet<string> | undefined,
+): { readonly says: string } | undefined => {
+  const fresh = alone.find(({ ruleId }) => !before?.has(ruleId));
+  return (
+    fresh && {
+      says: `“${fresh.label}” is a new rule, so a person is asked first. Agree to the rule, look at what it does, and then say in a second change that it goes by itself.`,
+    }
+  );
+};
 
 /** What the approver reads for every rule that is new, changed or gone. */
 export function rowRuleSentences(from: unknown, to: unknown): string[] {

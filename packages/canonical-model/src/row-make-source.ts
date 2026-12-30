@@ -117,7 +117,7 @@ function fitsOf(definition: unknown): EngineSourceDeclaration[] {
       sourceId: ROW_FITS_SOURCE,
       label: 'Rows and their rules',
       row: 'One row of a list your rules are for that is not done yet, and the rules that fit it.',
-      explains: `Rows with a day are those of the last ${String(ROW_FITS_DAYS)} days. A row that is done, or that something was made of already, is not here. Nothing is made by looking: a person presses “Book” at the row.`,
+      explains: `Rows with a day are those of the last ${String(ROW_FITS_DAYS)} days. A row that is done, or that something was made of already, is not here. Nothing is made by looking: a person presses “Book” at the row, or “Book what the rules know” for all of them.`,
       columns: [
         {
           columnId: F.day,
@@ -203,7 +203,10 @@ function fitsOf(definition: unknown): EngineSourceDeclaration[] {
               ],
             },
           ],
-          buttons: [{ label: 'Book', does: 'makeFromRow' }],
+          buttons: [
+            { label: 'Book', does: 'makeFromRow' },
+            { label: 'Book what the rules know', does: 'bookByRules' },
+          ],
         },
       ],
     },

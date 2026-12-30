@@ -1,13 +1,17 @@
 /**
  * BANK-RULES-1: what a new or changed rule would have done with the rows of the
- * last 31 days, for whoever is asked to agree to it. It reads as that person,
- * writes nothing and books nothing, and says what it could not look at.
+ * last 31 days, for whoever is asked to agree to it. It reads as that person and
+ * books nothing; that it was shown is noted for a rule that is to go by itself, and says what it could not look at.
  */
 import type { Pool } from 'pg';
 
 import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
 import { fitsRows, type RowRule } from '../../canonical-model/src/row-rule.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { withTrustedRequestTransaction } from './request-context.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { RowRefusal } from './row-hosts.js';
 import {
@@ -242,6 +246,11 @@ export const rowRuleTrial =
           would: words.join(' '),
         });
       }
+      // Seen whole, and every account can be booked on: only then may this very rule
+      // go by itself in this company, once it is agreed to.
+      const whole =
+        !seen.more && !seen.leftOut && !untold.length && !accounts.problem;
+      if (rule.alone && whole) await looked(pool, view, company, rule);
       const largest = fitting
         .filter((row) => rows.includes(row) && row.cents !== null)
         .sort((a, b) => (size(a) > size(b) ? -1 : 1))[0];
@@ -255,6 +264,13 @@ export const rowRuleTrial =
               ]
             : []),
           ...(accounts.problem ? [accounts.problem] : []),
+          ...(rule.alone
+            ? [
+                whole
+                  ? 'Once this is agreed to, the rule may go by itself in this company, for what is exact alone.'
+                  : 'In this company the rule does not go by itself, because not all of it could be looked at or booked. A person is asked.',
+              ]
+            : []),
           ...(untold.length
             ? [
                 `The rows of ${untold.map((one) => `“${one}”`).join(', ')} could not all be looked at, so a rule of that list may fit too.`,
@@ -279,6 +295,27 @@ export const rowRuleTrial =
   };
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+/** Notes that this was shown for this company; who may not read there what the rule
+ * makes leaves no note. */
+const looked = async (
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  rule: RowRule,
+): Promise<void> => {
+  await withTrustedRequestTransaction(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      client.query('SELECT platform.row_rule_looked($1,$2,$3)', [
+        company,
+        view.release.releaseId,
+        JSON.stringify(rule),
+      ]),
+    'read committed',
+  );
+};
+
 /** The accounts a rule names, by name, and what stands in the way of booking on
  * them here. */
 async function accountsOf(

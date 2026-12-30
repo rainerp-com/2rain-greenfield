@@ -250,6 +250,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareBudget: ['step'],
     // BANK-MATCH-1: what is booked with nobody asked.
     declareMatching: ['byItself'],
+    // BANK-RULES-1: a rule that goes with nobody asked.
+    declareRowRule: ['alone'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.

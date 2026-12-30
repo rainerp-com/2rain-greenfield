@@ -123,6 +123,7 @@ export type StepEngineKind =
   | 'matchLine'
   | 'undoMatch'
   | 'makeFromRow'
+  | 'bookByRules'
   | 'undoMake'
   | 'writeOff'
   | 'addAiLimit'
@@ -1590,6 +1591,36 @@ const ROW_ENTRIES = {
       ],
       refusals: ROW_REFUSALS,
       again: 'A row is booked once.',
+      undo: { entry: 'undoMake' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookByRules: engine('bookByRules', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep:
+      'a person reads every row that is booked and every one that is left',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Book what the rules know',
+      does: 'It goes over all rows that are not done, of this list or, on the list of all rows and their rules, of every list. Each row that exactly one of your rules fits, and that nothing else could be, is booked as that rule says, each by itself. The page shows before the yes what it books, and what it leaves and why.',
+      asks: [],
+      offered: {
+        // Where a rule fits rows by itself, and on the list of all of them.
+        byDesign: ({ part, operationsOf }) =>
+          rowRuleOffers(
+            (key) =>
+              key === 'rowRules' ? part(key).filter(rowRuleFits) : part(key),
+            operationsOf,
+          ),
+      },
+      reads: [
+        'every row that is not done, and which of your rules fit it',
+        'what is open and could be one of them: entries, bills and invoices, money between your own accounts',
+      ],
+      refusals: ROW_REFUSALS,
+      again: 'A row is booked once, whoever presses and however often.',
       undo: { entry: 'undoMake' },
       compared: 'underLocks',
       keys: 'derived',
@@ -4058,6 +4089,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
 };
 
+/** Whether a rule fits rows by itself (`fitsRows`), as a design holds it. */
+const rowRuleFits = ({ direction, amount, when }: Row): boolean =>
+  direction !== undefined || amount !== undefined || when !== undefined;
 /** BANK-RULES-1: each source, or type of record, that a rule is for. Its engine
  * asks every right a rule takes, so none is asked for all of them here. */
 function rowRuleOffers(
@@ -4084,10 +4118,7 @@ function rowRuleOffers(
   // Beside its own list each row stands on the one of all rows and their rules.
   const every = new Set(
     part('rowRules')
-      .filter(
-        ({ direction, amount, when }) =>
-          direction !== undefined || amount !== undefined || when !== undefined,
-      )
+      .filter(rowRuleFits)
       .flatMap((rule) => {
         const { entityId, then } = rule.make as {
           readonly entityId: string;

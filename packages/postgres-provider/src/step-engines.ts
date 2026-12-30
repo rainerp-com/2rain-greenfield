@@ -990,7 +990,7 @@ export function createStepButtonGateway(options: {
       recordId: press.recordId,
       surfaceId: press.surfaceId,
       rowId: press.rowId,
-      ...(onRow && sourceId && { sourceId }),
+      ...((onRow || place === 'list') && sourceId && { sourceId }),
     };
   };
   const open = (view: RequestRuntimeView, press: StepPress) => {
@@ -1586,6 +1586,8 @@ export function createStepButtonGateway(options: {
             recordId: at.recordId,
             surfaceId: at.surfaceId,
             rowId: null,
+            ...(buttonPlace(button.revision) === 'list' &&
+              button.sourceId && { sourceId: button.sourceId }),
           };
           if (!(await mayPress(view, button, thing, {}))) return [];
           if (!engine.there) return [shown(button)];
