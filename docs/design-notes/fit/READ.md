@@ -72,3 +72,9 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 **Point 2, RULE ZERO and the owner's limits**
 - "What do you do?" / "I have goods in a shop" must be an ordinary ready-made set a company can open, change and copy, found by words. A list of businesses in code would be an edition. Say so in A.7 or SET-ASKS-1.
 - "No right comes without a yes" and decision F.20 (a person sees the own hours without the right) do not agree. See point 6.
+
+**Point 3, the doors**
+- Door 1: `adopt` takes in only a positive open sum (`0155:563`), before the start is sealed, against "opening balances". Paid papers, payments with money left and deposits have no kernel at all, so half of ADOPT-1 is new posting. Say so in the packet.
+- Door 5: see must 6. Door 9: true, but its cure needs must 3 first.
+- Door 14: say which day belongs to the old version when both name the same one: the first day of the new belongs to the new.
+- Door 26: "compared by what they cover" needs its list: action, record as read, amount, approver and steps, the rights asked, the paper's bytes. Without the list a builder decides what a yes means.
