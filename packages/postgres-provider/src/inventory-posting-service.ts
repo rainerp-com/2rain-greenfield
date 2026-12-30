@@ -1,3 +1,4 @@
+import { numbersAreByCompany } from './stock-correct-behavior.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { supplierCreditRefusal } from './supplier-credit-words.js';
@@ -6448,6 +6449,16 @@ async function assertPostingMasters(
           : 'none',
     ]),
   );
+  // BEHAVE-1: this company does not follow what another own company follows.
+  const byCompany = numbersAreByCompany() ? legalEntityId : null;
+  if (byCompany !== null) {
+    const here = await client.query<{ enabled: boolean }>(
+      'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS enabled',
+      [byCompany],
+    );
+    if (here.rows[0]?.enabled !== true)
+      for (const id of trackingModes.keys()) trackingModes.set(id, 'none');
+  }
   const legal = await client.query<{ status: string }>(
     `SELECT ${quoted(binding.legalEntityStatusColumn)} AS status
        FROM ${table(binding, binding.legalEntity)}
@@ -6512,6 +6523,7 @@ async function assertPostingMasters(
       binding.tracking,
       context,
       trackingModes,
+      byCompany,
     );
     // LOT-SERIAL-1 (ruling d): THE DOOR. No movement carrying a tracking
     // number posts in a company whose owner has not turned on "Track lots and
@@ -6551,6 +6563,8 @@ async function enforceTrackingHistory(
   tracking: TrackingBinding,
   context: TrustedRequestContext,
   modes: ReadonlyMap<string, StockTrackingModeRead>,
+  /** BEHAVE-1: only this company's own history; null, as ever, everybody's. */
+  byCompany: string | null,
 ): Promise<void> {
   const itemIds = [...modes.keys()].toSorted();
   if (itemIds.length === 0) return;
@@ -6566,10 +6580,19 @@ async function enforceTrackingHistory(
             (SELECT movement.${number} IS NOT NULL
                FROM ${table(binding, binding.movement)} AS movement
               WHERE movement.tenant_id = $1 AND movement.environment_id = $2
-                AND movement.${item} = ids.item_id
+                AND movement.${item} = ids.item_id${
+                  byCompany === null
+                    ? ''
+                    : ` AND movement.${quoted(binding.movement.legalEntityColumn!)} = $4`
+                }
               LIMIT 1) AS numbered
        FROM unnest($3::uuid[]) AS ids(item_id)`,
-    [context.tenantId, context.environmentId, itemIds],
+    [
+      context.tenantId,
+      context.environmentId,
+      itemIds,
+      ...(byCompany === null ? [] : [byCompany]),
+    ],
   );
   for (const row of history.rows) {
     const mode = modes.get(row.itemId)!;
