@@ -11,6 +11,7 @@ import {
   asMany,
   movementFacts,
   oneLineMore,
+  oneLineTwice,
   sent,
 } from '../helpers/posting-statements.js';
 import assert from 'node:assert/strict';
@@ -277,6 +278,91 @@ test('COUNT-SPEED-1 in the books', { timeout: 900_000 }, async (t) =>
           assert.equal((await c.confirm(step, shown)).outcome, 'succeeded');
         },
       );
+
+      await t.test(
+        'a line moved twice beside one without a movement is refused',
+        async () => {
+          const item = await stocked('7', '2.5');
+          const step = await c.adjustment([
+            { item, quantity: '-1' },
+            { item, quantity: '-1' },
+          ]);
+          const shown = await c.preview(step);
+          await oneLineTwice(
+            pool,
+            () => c.confirm(step, shown),
+            'an adjustment',
+          );
+          assert.equal((await c.confirm(step, shown)).outcome, 'succeeded');
+        },
+      );
+
+      await t.test(
+        'one item twice, out of the books, with cents that do not divide',
+        async () => {
+          // 3 pieces that cost 10.00 together, of which 1 and 1 are scrapped.
+          const item = await stocked('1', '3.34');
+          await w.shelf([[item, '2', '3.33']]);
+          const step = await c.adjustment([
+            { item, quantity: '-1' },
+            { item, quantity: '-1' },
+          ]);
+          await c.post(step);
+          const { rows } = await pool.query<{ left: string; gone: string }>(
+            `SELECT sum(k.minor_delta)::text AS left,
+                    (-sum(k.minor_delta) FILTER (WHERE m.source_record_id = $2))::text AS gone
+               FROM platform.inventory_movement_facts m
+               JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+              WHERE m.item_id = $1`,
+            [item, step.recordId],
+          );
+          const { left, gone } = rows[0]!;
+          assert.ok(['666', '667'].includes(gone), gone);
+          assert.equal(Number(left) + Number(gone), 1000);
+          // The journal says the same cents, on both sides.
+          const booked = { D: 0, C: 0 };
+          for (const line of await c.entry(step.recordId)) {
+            const [, side, , amount] = line.split(' ');
+            booked[side as 'D' | 'C'] += Number(amount);
+          }
+          assert.deepEqual(booked, { D: Number(gone), C: Number(gone) });
+          await w.nothingApart();
+        },
+      );
+
+      await t.test('a release that names no movement table', async () => {
+        const db = await pool.connect();
+        try {
+          await db.query('BEGIN');
+          const { rows } = await db.query<{ grant: string }>(
+            `SELECT grant_id::text AS grant,
+                    set_config('north_star.tenant_id', tenant_id::text, true),
+                    set_config('north_star.environment_id', environment_id::text, true)
+               FROM platform.inventory_legacy_posts LIMIT 1`,
+          );
+          const { rows: yes } = await db.query<{ id: string }>(
+            `INSERT INTO platform.inventory_legacy_grants
+               SELECT (jsonb_populate_record(g, jsonb_build_object(
+                 'grant_id', gen_random_uuid(), 'release_id', gen_random_uuid()))).*
+                 FROM platform.inventory_legacy_grants g WHERE g.grant_id = $1
+             RETURNING grant_id::text AS id`,
+            [rows[0]!.grant],
+          );
+          await assert.rejects(
+            db.query(
+              `INSERT INTO platform.inventory_legacy_posts
+                 SELECT (jsonb_populate_record(p, jsonb_build_object('grant_id', $2::uuid,
+                   'transaction_id', gen_random_uuid(), 'invocation_id', gen_random_uuid()))).*
+                   FROM platform.inventory_legacy_posts p WHERE p.grant_id = $1`,
+              [rows[0]!.grant, yes[0]!.id],
+            ),
+            /stockAccounting\.incomplete/u,
+          );
+        } finally {
+          await db.query('ROLLBACK');
+          db.release();
+        }
+      });
 
       await t.test('nobody states the columns: the database does', async () => {
         const db = await pool.connect();

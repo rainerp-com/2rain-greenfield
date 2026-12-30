@@ -5,6 +5,11 @@
  * arithmetic. 12 filters cost 58.80; 5 of them are 24.50.
  */
 import '../helpers/use-orders-design.js';
+import {
+  movementFacts,
+  oneLineMore,
+  oneLineTwice,
+} from '../helpers/posting-statements.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -192,6 +197,36 @@ test(
             /Goods cannot be moved between these companies|taken back/u,
           );
         });
+
+        // COUNT-SPEED-1: the closing question of a side of a move.
+        for (const [name, wrong] of [
+          [
+            'a confirmed line of a move without a movement is refused',
+            (run: () => Promise<unknown>) =>
+              oneLineMore(run, 'a move', () => movementFacts(w.pool)),
+          ],
+          [
+            'a line of a move moved twice beside one that did not is refused',
+            (run: () => Promise<unknown>) =>
+              oneLineTwice(w.pool, run, 'a move'),
+          ],
+        ] as const)
+          await t.test(name, async () => {
+            const part = await p.newItem();
+            await p.receive(part, [['4', '2.5']]);
+            const two = m.goods(SHOP, RENTAL, [
+              { item: part, quantity: '1' },
+              { item: part, quantity: '1' },
+            ]);
+            const shown = m.said(await m.preview(two));
+            const before = await m.everything();
+            await wrong(() => m.confirm(two, shown));
+            assert.deepEqual(await m.everything(), before);
+            // And as it was confirmed, it goes.
+            m.done(await m.confirm(two, shown));
+            assert.deepEqual(await m.book(SHOP, part), [2, 500]);
+            assert.deepEqual(await m.book(RENTAL, part), [2, 500]);
+          });
 
         await t.test(
           '3 plates at 100.00, one by one: never a cent lost',

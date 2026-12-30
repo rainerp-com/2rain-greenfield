@@ -77,6 +77,76 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "count-speed-move-line-left-over",
+      "claim": "The same for each side of a move between two companies.",
+      "file": "db/migrations/0416_count_speed.sql",
+      "original": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "replacement": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a confirmed line of a move without a movement is refused",
+          "expected": "a move was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-line-twice",
+      "claim": "As many movements as lines is not enough: the mutant posts a document of which one line moved twice and another not at all.",
+      "file": "db/migrations/0416_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "replacement": "IF n=0 OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "test": {
+        "files": ["test/postgres/count-speed.test.ts"],
+        "namePattern": "COUNT-SPEED-1 in the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "a line moved twice beside one without a movement is refused",
+          "expected": "an adjustment was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-receipt-line-twice",
+      "claim": "The same for a receipt and every other posting of the older kind.",
+      "file": "db/migrations/0416_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "replacement": "IF n=0 OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"],
+        "namePattern": "COUNT-SPEED-1: a goods receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "COUNT-SPEED-1: a goods receipt in the books asks once for all its lines",
+          "expected": "a receipt was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-move-line-twice",
+      "claim": "The same for each side of a move between two companies.",
+      "file": "db/migrations/0416_count_speed.sql",
+      "original": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "replacement": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a line of a move moved twice beside one that did not is refused",
+          "expected": "a move was posted"
+        }
+      ]
     }
   ]
 }

@@ -14,6 +14,13 @@ let listening: string[] | null = null;
 /** What the program states of a confirmed document, changed on its way. */
 type Restate = (review: { lines: Record<string, object> }) => void;
 let restate: Restate | null = null;
+/** Done on the posting's own connection just before the database finishes it. */
+type Beforehand = (
+  ask: (text: string, values: readonly unknown[]) => Promise<unknown>,
+  finish: readonly unknown[],
+) => Promise<unknown>;
+/** While somebody listens to how the database finishes a posting. */
+let closing: { refusals: string[]; before?: Beforehand } | null = null;
 const proto = pg.Client.prototype as unknown as {
   query: (...given: unknown[]) => unknown;
 };
@@ -31,6 +38,21 @@ proto.query = function (this: unknown, ...given) {
     restate(review);
     values[values.length - 1] = JSON.stringify(review);
     return real.call(this, first, values, ...given.slice(2));
+  }
+  if (closing && text?.includes('platform.stock_finish_')) {
+    const { refusals, before } = closing;
+    const finish = async () => {
+      await before?.(
+        (asked, values) =>
+          real.call(this, asked, [...values]) as Promise<unknown>,
+        given[1] as unknown[],
+      );
+      return real.apply(this, given);
+    };
+    return finish().catch((error: unknown) => {
+      refusals.push(String(error));
+      throw error;
+    });
   }
   return real.apply(this, given);
 };
@@ -69,26 +91,84 @@ export function asMany(
   assert.deepEqual(grown, [], `${of}: a statement for each line`);
 }
 
+/** Refused by the closing question of the database, in whatever words the page
+ * says it, and nothing stays written. */
+async function incomplete(
+  run: () => Promise<unknown>,
+  what: string,
+  facts: () => Promise<string>,
+  before?: Beforehand,
+) {
+  const standing = await facts();
+  const refusals: string[] = [];
+  closing = { refusals, ...(before && { before }) };
+  let answer: string;
+  try {
+    answer = await run().then(JSON.stringify, String);
+  } finally {
+    closing = null;
+  }
+  assert.equal(await facts(), standing, `${what} was posted`);
+  assert.equal(refusals.length, 1, `${what} was not refused: ${answer}`);
+  assert.match(refusals[0]!, /stockAccounting\.incomplete/u, what);
+}
+
 /** A document of which one line more is confirmed than it has: refused, whole. */
 export async function oneLineMore(
   run: () => Promise<unknown>,
   what: string,
   facts: () => Promise<string>,
 ) {
-  const before = await facts();
   restate = ({ lines }) => {
     lines['999'] = Object.values(lines)[0]!;
   };
   try {
-    await assert.rejects(
-      run(),
-      /INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
-      `${what} was posted`,
-    );
+    await incomplete(run, what, facts);
   } finally {
     restate = null;
   }
-  assert.equal(await facts(), before, what);
+}
+
+/**
+ * A document of two equal lines, of which one is moved twice and the other not
+ * at all: as many movements as lines, so only "none twice" sees it. The keys of
+ * a movement's source forbid it as well; here they are off, inside the posting's
+ * own transaction, which the refusal takes back whole.
+ */
+export async function oneLineTwice(
+  pool: pg.Pool,
+  run: () => Promise<unknown>,
+  what: string,
+) {
+  await pool.query(`
+    CREATE SCHEMA one_line_twice; GRANT USAGE ON SCHEMA one_line_twice TO PUBLIC;
+    CREATE FUNCTION one_line_twice.make(g uuid,tx uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path=pg_catalog,pg_temp SET session_replication_role='replica' AS $$
+    DECLARE a platform.inventory_legacy_grants; ent jsonb; ids uuid[]; BEGIN
+      SELECT * INTO STRICT a FROM platform.inventory_legacy_grants WHERE grant_id=g;
+      SELECT v INTO STRICT ent FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
+        'northstar.compiler:projection-family.storage-target')->'entities') v WHERE v ? 'factStorage';
+      EXECUTE format('SELECT array_agg(record_id ORDER BY record_id) FROM north_star_module.%I WHERE %I=$1',
+        ent->>'physicalTableName',a.reviewed->>'transactionColumn') INTO ids USING tx;
+      IF cardinality(ids) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'a document of two lines, not %',ids; END IF;
+      EXECUTE format('UPDATE north_star_module.%1$I other SET %2$I=one.%2$I,%3$I=one.%3$I FROM north_star_module.%1$I one
+          WHERE one.record_id=$1 AND other.record_id=$2',
+        ent->>'physicalTableName',ent#>>'{factStorage,fieldColumns,sourceLine}',a.reviewed->>'lineColumn') USING ids[1],ids[2];
+      IF to_regclass('platform.inventory_one_source_line') IS NOT NULL THEN
+        ALTER TABLE platform.inventory_movement_facts DROP CONSTRAINT inventory_movement_facts_tenant_id_environment_id_company_i_key;
+        DROP INDEX platform.inventory_one_source_line; END IF;
+    END $$;`);
+  try {
+    await incomplete(
+      run,
+      what,
+      () => movementFacts(pool),
+      (ask, [grant, , transaction]) =>
+        ask('SELECT one_line_twice.make($1,$2)', [grant, transaction]),
+    );
+  } finally {
+    await pool.query('DROP SCHEMA one_line_twice CASCADE');
+  }
 }
 
 export const movementFacts = async (pool: pg.Pool): Promise<string> =>

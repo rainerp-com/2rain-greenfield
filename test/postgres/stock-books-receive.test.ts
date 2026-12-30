@@ -4,6 +4,7 @@ import {
   asMany,
   movementFacts,
   oneLineMore,
+  oneLineTwice,
   sent,
 } from '../helpers/posting-statements.js';
 import assert from 'node:assert/strict';
@@ -1435,16 +1436,19 @@ test(
           `SELECT record_id::text AS id FROM ${w.table(party.entityId)} LIMIT 1`,
         );
         const supplier = rows[0]!.id;
-        const drafted = async (count: number) => {
+        const drafted = async (
+          count: number,
+          // Thirds of a cent, so that a share that is off would show.
+          cost = (k: number) => `${String(k + 1)}.3333`,
+        ) => {
           const receipts = stockReceipts(
             { ...w, item: await p.newItem() },
             supplier,
           );
-          // Thirds of a cent, so that a share that is off would show.
           const { input } = await receipts.draft(
             Array.from({ length: count }, (_, k) => ({
               quantity: '3',
-              unitCost: `${String(k + 1)}.3333`,
+              unitCost: cost(k),
             })),
             COMPANY,
           );
@@ -1466,6 +1470,8 @@ test(
         await oneLineMore(await drafted(1), 'a receipt', () =>
           movementFacts(w.pool),
         );
+        // Two equal lines, one of them moved twice and the other not at all.
+        await oneLineTwice(w.pool, await drafted(2, () => '1'), 'a receipt');
         await p.agrees('after the receipts');
       },
       true,

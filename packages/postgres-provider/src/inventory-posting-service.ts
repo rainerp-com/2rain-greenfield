@@ -7557,7 +7557,7 @@ async function insertMovements(
         value,
       ]),
     );
-  await writeRows(
+  const written = await writeRows(
     client,
     table(binding, binding.movement),
     {
@@ -7608,6 +7608,12 @@ async function insertMovements(
       }),
     })),
   );
+  if (written !== movements.length)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      `the movements of transaction ${command.transactionId} were not all written`,
+      { transactionId: command.transactionId },
+    );
 }
 
 /**
@@ -8768,7 +8774,7 @@ async function writeProjectionRows(
 ): Promise<void> {
   const company = entity.legalEntity!.column;
   await client.query('SET LOCAL ROLE north_star_fulfillment_projection_writer');
-  await writeRows(
+  const written = await writeRows(
     client,
     fulfillmentTable(entity),
     {
@@ -8785,6 +8791,11 @@ async function writeProjectionRows(
        .map((column) => `${column}=EXCLUDED.${column}`)
        .join(',')}`,
   );
+  if (written !== rows.length)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      'the rows of a shipment projection were not all written',
+    );
   await client.query('SET LOCAL ROLE north_star_module_runtime');
 }
 
@@ -11863,7 +11874,7 @@ function inventoryLineSetDigestSql(
  * every value it returned -- and every value the receipt then recorded -- was
  * whatever storage happened to hold.
  *
- * The sharpest instance: `insertMovement` writes TWO companion relations, the
+ * The sharpest instance: `insertMovements` writes TWO companion relations, the
  * direct transaction and the transaction line, and this read only the line.
  * Nothing in the model ties them together -- the compiler lowers each declared
  * relation to its own foreign key over scope plus record id, and asserts
@@ -11872,7 +11883,7 @@ function inventoryLineSetDigestSql(
  * both foreign keys satisfied, every companion projection assertion passing,
  * and the mismatch invisible until an unrelated natural replay compared them.
  *
- * It is now a verifier: every field `insertMovement` writes is read back and
+ * It is now a verifier: every field `insertMovements` writes is read back and
  * compared against what was planned, and the line's parent transaction is
  * joined and required to be the same transaction the movement names directly.
  */
