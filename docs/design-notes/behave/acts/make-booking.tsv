@@ -50,9 +50,14 @@ guard		hand	db/migrations/0156_ai_employee_accounts.sql:487	ai_change_attributio
 guard		script	db/migrations/0158_line_fill_append_source.sql:26	seal_line_fill	lineFill.claimMismatch
 guard		hand	db/migrations/0197_booking_resource_plan.sql:44	booking_within_calendar	booking.invalidResourcePlan
 guard		hand	db/migrations/0197_booking_resource_plan.sql:89	booking_plan_refusal	booking.invalidResourcePlan
+moment		hand	db/migrations/0197_booking_resource_plan.sql:93	booking_plan_refusal	booking.outsideWorkingCalendar
 guard		hand	db/migrations/0197_booking_resource_plan.sql:101	booking_plan_refusal	booking.invalidResourcePlan
 guard		hand	db/migrations/0197_booking_resource_plan.sql:111	booking_plan_refusal	booking.invalidResourceTimeOff
+moment		hand	db/migrations/0197_booking_resource_plan.sql:112	booking_plan_refusal	booking.resourceTimeOff
+moment		script	db/migrations/0197_booking_resource_plan.sql:115	booking_plan_refusal	booking.noLongerAvailable
+moment		script	db/migrations/0197_booking_resource_plan.sql:121	booking_plan_refusal	booking.noLongerAvailable
 guard		hand	db/migrations/0197_booking_resource_plan.sql:125	booking_plan_refusal	booking.invalidResourcePlan
+moment		script	db/migrations/0197_booking_resource_plan.sql:137	booking_plan_refusal	booking.noLongerAvailable
 moment		script	db/migrations/0197_booking_resource_plan.sql:160	booking_guard_plan	booking.noLongerAvailable
 moment		hand	db/migrations/0197_booking_resource_plan.sql:161	booking_guard_plan	%
 guard		script	db/migrations/0205_booking_move_open.sql:112	booking_owner_state	booking.endpointUnavailable

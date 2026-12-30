@@ -58,6 +58,9 @@ export interface BehaviorChoice {
   /** The question, as a person would be asked it. */
   readonly label: string;
   readonly width: BehaviorWidth;
+  /** The value that has to be known before the question can be answered at all:
+   * how an item is followed, only once it is said which item. */
+  readonly after?: string;
   readonly answers: readonly Behavior[];
 }
 export interface ActContract {
@@ -319,6 +322,21 @@ export function checkAct(
   for (const r of rules)
     if (!(r.value in values))
       cannot(`“${r.by}” names a value nobody declared: ${r.value}.`);
+  for (const c of contract.choices) {
+    if (c.after === undefined) continue;
+    const always = act.always.flatMap((b) => b.needs ?? []);
+    if (!always.some((n) => n.value === c.after && !n.when))
+      cannot(
+        `“${c.label}” is answered after ${c.after}, and the act can do without that.`,
+      );
+    const asks = new Set(
+      rules.filter((r) => r.value === c.after).flatMap((r) => [...r.on.keys()]),
+    );
+    if (contract.choices.some((x) => x.after === c.after && asks.has(x.id)))
+      cannot(
+        `“${c.label}” is answered after ${c.after}, and ${c.after} is asked for after the answer.`,
+      );
+  }
   const total = act.choices.reduce((n, c) => n * c.answers.length, 1);
   if (faults.some((f) => f.fault === 'not checked'))
     return { faults, combinations: total, listed: 0, values: [] };
@@ -559,6 +577,24 @@ export function demand(
       value,
       `${contract.values[value] ?? value} is not filled in: ${need.by}.`,
     );
+}
+
+/** What has to be there before the choices can be answered. */
+export function demandFirst(
+  contract: ActContract,
+  given: BehaviorValues,
+): void {
+  for (const { after } of contract.choices)
+    for (const b of after === undefined || !missing(given[after])
+      ? []
+      : contract.always)
+      for (const need of b.needs ?? [])
+        if (need.value === after)
+          throw new BehaviorRefusal(
+            need.refusal,
+            after,
+            `${contract.values[after] ?? after} is not filled in: “${b.label}”.`,
+          );
 }
 
 /**

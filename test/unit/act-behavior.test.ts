@@ -337,6 +337,26 @@ test('what the check cannot see: these are missed, and only the real engine show
     assert.deepEqual(told(broken(act, edit)), [], name);
 });
 
+test('a choice that waits for a value is refused where that value waits for the choice', () => {
+  const late = (after: string) =>
+    told(
+      broken(LOOK_INTO_HIVE, (_, act) =>
+        Object.assign(act.choices[0]!, { after }),
+      ),
+    );
+  assert.deepEqual(late('hive'), []);
+  assert.deepEqual(
+    late('weight'),
+    ['not checked: -'],
+    'the weight is asked for after the answer',
+  );
+  assert.deepEqual(
+    late('calm'),
+    ['not checked: -'],
+    'the act can do without it',
+  );
+});
+
 test('two answers to one choice, and a condition that cannot be read, are told', () => {
   assert.deepEqual(
     told(CORRECT_STOCK, { chosen: { followed: ['batch', 'unit'] } }),

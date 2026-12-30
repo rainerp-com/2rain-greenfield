@@ -522,9 +522,9 @@ export function refusalsOf(act, sql = readSql()) {
       for (const part of sqlStretches(fn.body, fixed)) {
         sqlNamed(part.text, fn.name);
         const line = (at) => fn.line + fn.body.slice(0, part.at + at).split('\n').length - 1;
-        for (const m of part.text.matchAll(/RAISE\s+(?:EXCEPTION\s+)?'([^']*)'|'refused'\s*,\s*'([^']*)'|RAISE\s+EXCEPTION\s+USING[^;]*?MESSAGE\s*=\s*'([^']*)'|RAISE\s+(check_violation|insufficient_privilege|invalid_parameter_value|foreign_key_violation|unique_violation)/giu)) {
+        for (const m of part.text.matchAll(/RAISE\s+(?:EXCEPTION\s+)?'([^']*)'|'refused'\s*,\s*'([^']*)'|RAISE\s+EXCEPTION\s+USING[^;]*?MESSAGE\s*=\s*'([^']*)'|RAISE\s+(check_violation|insufficient_privilege|invalid_parameter_value|foreign_key_violation|unique_violation)|RETURN\s+'([a-z]\w*\.[a-z]\w+)'/giu)) {
           if (/^RAISE\s+(?:NOTICE|WARNING|DEBUG)/iu.test(m[0])) continue;
-          add({ language: 'sql', at: `${fn.file}:${line(m.index)}`, in: fn.name, code: m[1] ?? m[2] ?? m[3] ?? m[4], says: '', guard: part.guards.at(-1) ?? '', own: false });
+          add({ language: 'sql', at: `${fn.file}:${line(m.index)}`, in: fn.name, code: m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5], says: '', guard: part.guards.at(-1) ?? '', own: false });
         }
       }
     }

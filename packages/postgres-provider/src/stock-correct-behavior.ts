@@ -12,6 +12,7 @@ import type { PoolClient } from 'pg';
 import {
   BehaviorRefusal,
   completeAct,
+  demandFirst,
   type ActContract,
   type BehaviorValues,
   type ChosenBehaviors,
@@ -22,6 +23,7 @@ import {
   quoteFulfillmentIdentifier as quoted,
 } from './fulfillment.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 const INPUT = 'INVENTORY_POSTING_INPUT_INVALID';
 const NUMBER = 'INVENTORY_TRACKING_NUMBER_REQUIRED';
@@ -278,6 +280,7 @@ export const CORRECT_STOCK: ActContract = {
       id: 'followed',
       label: 'How this company follows this item',
       width: 'item',
+      after: 'item',
       answers: [
         {
           id: 'none',
@@ -429,7 +432,7 @@ const RUNS: Readonly<
 export const CORRECT_STOCK_RUNS: readonly string[] = Object.keys(RUNS);
 
 export interface CorrectStockPort<Posted> {
-  /** Reads with this person's session, in the module role. */
+  /** Reads with this person's session, in one transaction. */
   readonly read: <T>(work: (client: PoolClient) => Promise<T>) => Promise<T>;
   readonly storage: StorageTargetPayloadV1;
   readonly now: () => string;
@@ -451,47 +454,55 @@ export async function chosenForStock(
   const [items, places] = [entity('item'), entity('location')];
   const tracking = itemTrackingMode(port.storage);
   return port.read(async (client) => {
-    const { rows: found } = await client.query<{ mode: string; unit: string }>(
-      `SELECT ${tracking ? tracking.column : 'NULL'}::text AS mode, ${fulfillmentColumn(items, 'item_base_unit')} AS unit
-         FROM ${fulfillmentTable(items)}
-        WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
-          AND ${quoted(items.recordIdentity.column)}::text=$1`,
-      [typeof item === 'string' ? item : ''],
+    const { found, live, here } = await withModuleRuntimeRole(
+      client,
+      async () => ({
+        found: (
+          await client.query<{ mode: string; unit: string }>(
+            `SELECT ${tracking ? tracking.column : 'NULL'}::text AS mode, ${quoted(fulfillmentColumn(items, 'item_base_unit'))} AS unit
+               FROM ${fulfillmentTable(items)}
+              WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+                AND ${quoted(items.recordIdentity.column)}::text=$1`,
+            [typeof item === 'string' ? item : ''],
+          )
+        ).rows[0],
+        live: (
+          await client.query<{ id: string }>(
+            `SELECT ${quoted(places.recordIdentity.column)}::text AS id FROM ${fulfillmentTable(places)}
+              WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+                AND ${quoted(places.archive.archivedAtColumn)} IS NULL LIMIT 2`,
+          )
+        ).rows,
+        here: (
+          await client.query<{ on: boolean }>(
+            'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS on',
+            [company],
+          )
+        ).rows[0]!.on,
+      }),
     );
-    const { rows: live } = await client.query<{ id: string }>(
-      `SELECT ${quoted(places.recordIdentity.column)}::text AS id FROM ${fulfillmentTable(places)}
-        WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
-          AND ${quoted(places.archive.archivedAtColumn)} IS NULL LIMIT 2`,
-    );
-    const { rows: set } = await client.query<{
-      here: boolean;
-      reason: string;
-      below: string;
-    }>(
-      `SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS here,
-              adjustment_reason_requirement AS reason, negative_stock AS below
+    const { rows: set } = await client.query<{ reason: string; below: string }>(
+      `SELECT adjustment_reason_requirement AS reason, negative_stock AS below
          FROM platform.inventory_posting_configurations
         WHERE (tenant_id,environment_id,legal_entity_id)=
-          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1::uuid)`,
+          (current_setting('north_star.tenant_id')::uuid,current_setting('north_star.environment_id')::uuid,$1::uuid)`,
       [company],
     );
-    const company_ = set[0]!;
-    const followed = company_.here
-      ? (tracking?.modeOf(found[0]?.mode) ?? 'none')
-      : 'none';
+    const settings = set[0]!;
+    const followed = here ? (tracking?.modeOf(found?.mode) ?? 'none') : 'none';
     const chosen: ChosenBehaviors = {
       way,
       followed,
       places: live.length === 1 ? 'one' : 'several',
       // Today's two settings are two of the four answers.
       reason:
-        company_.reason === 'codeAndNarrative'
+        settings.reason === 'codeAndNarrative'
           ? 'codeAndNarrative'
           : (answers.reason ?? 'codeAndMaybeMore'),
       day: answers.day ?? 'asked',
-      below: company_.below === 'reject' ? 'refused' : 'allowed',
+      below: settings.below === 'reject' ? 'refused' : 'allowed',
     };
-    return { chosen, unit: found[0]?.unit, place: live[0]?.id };
+    return { chosen, unit: found?.unit, place: live[0]?.id };
   });
 }
 
@@ -505,6 +516,7 @@ export async function correctStock<Posted>(
     readonly answers?: StockAnswers;
   },
 ): Promise<Posted> {
+  demandFirst(CORRECT_STOCK, press.given);
   const { chosen, unit, place } = await chosenForStock(
     port,
     press.company,

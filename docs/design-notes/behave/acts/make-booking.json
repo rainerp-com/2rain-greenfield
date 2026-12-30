@@ -39,6 +39,10 @@
   },
   "sorted": [
     {
+      "code": "booking\\.(?:outsideWorkingCalendar|resourceTimeOff)",
+      "kind": "moment"
+    },
+    {
       "in": ".*(?:standing_|ai_)\\w*guard|.*\\.standing_\\w+",
       "kind": "guard"
     },
