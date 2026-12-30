@@ -141,6 +141,11 @@
       "kills": [
         {
           "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "an answer that never came is said, and the page knows",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "another company sees and gets nothing of it",
           "expected": "began this"
         }
