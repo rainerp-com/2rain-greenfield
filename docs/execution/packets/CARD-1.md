@@ -1,6 +1,6 @@
 # CARD-1: an account with lines that owes
 
-Status: BUILDING (slices 1 and 2 accepted at 275e04fff1; slice 3 "Ask for a paper" is on the branch and works end to end, its last test runs are under Checked)
+Status: CODE FINAL (slices 1 and 2 accepted at 275e04fff1; slice 3, "Ask for a paper", waits for its read)
 CI tier: pull request
 Branch `packet/CARD-1` from packet/BANK-LINES-1 7319b5eefe, with BANK-RULES-1 slice 1 at f77ef3ea0b (it holds BANK-MATCH-1 slice 1). Critical: money, who sees what, migration. The reads: claude/review-CARD-1-design, -code-1, -code-2 (its six conditions and five shoulds are in this text). Migration `0415_account_holders.sql`, behind BANK-RULES-1's 0414.
 
@@ -55,19 +55,14 @@ No new login, role, right or table grant. **Nothing is open in the real sign-in:
 **Speed** (sandbox, 4 cores, busy): 10,000 lines with 5,000 papers in 0.12 s. **500 lines with 500 posted papers matched in one press: 2.2 s, 0.3 s of it without the wall;** the design is read once for each type and the entries of a record are found by the new index. (The 0.4 s told before was of 500 lines without a paper.) The trigger on every entry costs no time that can be measured. A record page asks one short question before it draws the buttons.
 
 ## Checked, and not
-**Green on the final tree:** types (both projects), lint and format of the changed files; `card-twice` 9, `-rights` 16, `-pages` 8, `-photo` 8, `-lines` 7, `bank-match` 18, `bank-lines` 15, `posting-rule-step` 4, `ledger-journal-core` 41, `open-item-posting` 9, `application-grants` 4, `engine-grants-explicit` 6, `inventory-posting` 19; `regen-shared --check`, the schema snapshot and all controls' texts.
-**Green before the last change** (the two triggers read by keys, without compiling): the other `bank-*` files, `posting-rule-mirror-guards`, `-customize-form`, `ledger-books-by-hand`, `-posting-coverage`, `-entry-plans`, `-close`, `open-item-payable-posting`, `-carry-in`, `when-paid-ways`, `intercompany-reversal-asset`, `money-to-bank`, `form-fill`; the 131 unit and architecture files that read what changed here, but the reds below.
-**Red before this round too (the same tests at 8e4a81bbe7):** `books-gaps-money` ("its journal is turned back like any other": the guard of BANK-MATCH-1 answers `entry matched`; red at 1f70cd21c3 as well), `refusal-words` (three codes of BANK-MATCH-1 are left; the seven of this lane and two new ones have their sentence now), `company-rule` (pinned texts; one sentence more on "Whose account this is"), `preflight`, `role-shared-tables`, `g16-linked-reads-s2`, `staff-review-kinds`, `link-set-later` (cured on packet/BANK-MATCH-1), `pack-postgres-shards` and `test-reachability` (eight shards of other files). Named by the first round and not run again: `language-coverage-recursion`, `customization-two-stage-draft`, `record-names`, `semantic-gateways`, `unit-parts`.
-**Red here for want of a real Docker or a login other than root:** `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2.
-**Changed on purpose:** `ready-made-set-sources` names one exception: "Whose account this is" needs a type with a link to a person, and the design ships without one; the ready-made set offers it.
-**Not run:** the other database shards, the other browser suites, `test/compiler`, the full-replay snapshot, GitHub's own run.
+**Green in slice 3:** types (both projects), lint and format of the changed files; `card-asked` 9, `-lines` 8, `-twice` 10, `-rights` 16, `-pages` 8, `-photo` 8; `row-make` 11, `-beside` 6, `-edges` 9, `-undo` 6, `-walls` 5; `bank-match` 18, `-pages` 9, `bank-lines` 15, `-pages` 17, `-reconciled` 8, `-carried` 1, `bank-reconciliation` 30, `-product` 7, `bank-file` 5; `posting-rule-step` 4, `-mirror-guards`, `-customize-form`; `ledger-journal-core` 41, `open-item-posting` 9, `-payable-posting` 8, `money-to-bank`, `when-paid-ways`, `own-arrival-goods` 8, `application-grants` 4, `engine-grants-explicit` 6, `migrations` 10, `inventory-posting` 19; 36 of the 46 unit and architecture files that read what changed; `regen-shared --check`, the schema snapshot.
+**Controls run red and restored in slice 3:** the 4 new ones, and the 4 whose text or trigger changed (right to the record, match counts once, post counts once, own entry is right). The other 10 were not run again: what they break did not change; each text stands exactly once.
+**Red, and red before (named in slice 2 or by BANK-RULES-1):** `books-gaps-money` step 5 (`entry matched`), `refusal-words` (three codes of BANK-MATCH-1), `company-rule`, `preflight` (language coverage), `role-shared-tables` (`bulk_job_records`), `staff-review-kinds` (`declareBudget` and others), `record-names` (`record-with-lines.ts`), `link-set-later` (`match-steps`, `row-hosts`, `row-make`: ruled at the join). For want of a real Docker: `dependency-boundaries` 3, `repository-hygiene` 1. **Not whole:** `customization-upgrade` did not end within 15 minutes beside others; nothing in it was red so far, and its case for a rule for rows is green by itself. **Not run:** the other database shards, the other browser suites, `test/compiler`, the full-replay snapshot, GitHub's own run. **Two tests of BANK-RULES-1 changed with their words** (`row-make-beside`): "asked for already" in the place of "somebody did this just now", and "nothing is booked by it" in the place of "stays open until".
 
 ## Decisions
 - "This file prints none" is an answer to the opening balance, not a question of its own: a button asks at most 24 things, and one more would change the language.
 - A name is looked for as whole words in the line, by five lines of its own. The finder of BANK-MATCH-1 may not be imported by general code (`PRESS013`); **`match-papers.ts` of BANK-MATCH-1 does import it and will be red there.**
-- `companyListOf` and `titlesOf` stand in `company-lists.ts` now: the catalogue could not read them without a circle that kept every page from starting.
 - A payment of a paper is one its applications name, or an entry that pays off at least what the paper left owed on another account, also together with another paper. A payment of less there settles, and what stands beside it still counts.
-- After a create the form is drawn again and now takes files at once, as when the record is opened.
 - A request and the match of its entry are two steps of two people: posting a slip matches nothing by itself, for who posts may have no right to the bank, and nothing happens by itself. So that match can be undone alone.
 - A rule names a link by the name it has on the page, and takes a column that names a record; "Who holds it" is such a column of the list (hidden from who may not read names there).
 
@@ -76,8 +71,7 @@ No new login, role, right or table grant. **Nothing is open in the real sign-in:
 - **The order of steps:** a payment matched before the owed cost is posted, or a move by card before the bill is paid from the passing account, is refused until the other step is done.
 - Nothing tells the holder by itself that they were asked: a company puts a view or a workflow on its type, as on any.
 - An account has one holder a day. "This line is of ..." for a single line is not built.
-- Whoever may not read the people of the business reads no name under "Held by"; "My own" says whether it is theirs.
-- Whoever may not open the type of a paper reads "There" without its name. The row still carries the record's key, and opening it is refused.
+- Whoever may not read the people of the business reads no name under "Held by". Whoever may not open the type of a paper reads "There" without its name. The row still carries the record's key, and opening it is refused.
 - Whoever makes a type begin to post finds no list of the papers that lie on booked lines already; posting one of them is refused, and the sentence says to ask who matches the bank.
 - Two records merged into one: the line says that its paper is missing, and an account shows its lines to nobody until it is said again.
 - No real model read a real receipt; the reader is scripted. In the real sign-in there is no such button yet.

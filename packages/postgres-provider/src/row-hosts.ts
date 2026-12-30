@@ -269,7 +269,7 @@ export function bankLineHost(options: {
       const { posts, papers } = await asked(view, company, key, entityId);
       return [
         posts
-          ? 'Records of this type go into the books themselves. Its entry is then the booking of this line: match the line with it, and book the line in no other way.'
+          ? 'Records of this type go into the books themselves. Match the line with its entry then, or with what pays it, and book the line in no other way.'
           : 'Records of this type book nothing.',
         ...(papers
           ? [

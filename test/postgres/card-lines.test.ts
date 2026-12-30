@@ -133,7 +133,7 @@ test(
           assert.ok(seen.offered, seen.text.slice(-1200));
           assert.match(seen.text, /Ben Okafor/u);
           assert.match(await seen.yes(), /It is made/u);
-          const [{ record }] = (await a.makes(line)) as [{ record: string }];
+          const { record } = (await a.makes(line))[0]!;
           const stands = async () =>
             (await w.said('buyer')).find((one) => one.startsWith(`${words} |`));
           assert.match((await stands())!, /Asked for, no file yet$/u);
