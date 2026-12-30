@@ -94,7 +94,7 @@ export const COUNTS = 'How many records, or people told or asked';
 const manyWords = (many: number): string =>
   many.toString().replace(/\B(?=(?:\d{3})+$)/gu, ',');
 
-/** "Purchase order" as people say several of them within a sentence. */
+/** "Site entry" as people say several of them within a sentence. */
 function several(label: string): string {
   const words = label
     .split(' ')

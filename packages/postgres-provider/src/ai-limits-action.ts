@@ -3,7 +3,7 @@
  * entries of the catalogue. No operation carries that right, so THIS HALF ASKS
  * IT of the database, when the button is offered, when it is read and at the
  * yes: a person who is an owner of the business, never an AI or an automation.
- * The two functions that write ask it once more (0406).
+ * The two functions that write ask it once more (0409, 0412).
  *
  * The page is that of a company: its record is the company the limit is for.
  */
@@ -219,7 +219,7 @@ export function aiLimitEngines(
             },
             hints: [
               'Without a limit the AI does whatever the person it works for may do.',
-              'Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing a purchase order, can be “Adding and changing records”. “Everything it does” covers every step.',
+              'Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing the order, can be “Adding and changing records”. “Everything it does” covers every step.',
               'To be asked about one step above an amount, choose its kind of record under “On”, update the choices, and choose the step and the amount of the record that the limit goes by.',
               'A limit on a step such as “Place order” is not about changing the lines of an order that is placed: those are steps of the lines.',
               'A number counts records, each once, and where the AI tells or asks a colleague something, the people. “More than 20” asks from the 21st on, also where they come one by one.',

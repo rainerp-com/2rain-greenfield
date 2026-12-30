@@ -101,7 +101,7 @@ function stockWords(
   const returning = operation === 'return';
   const more = `${momentWords(line)}${leavesWords(returning, names)}`;
   if (stock === null)
-    return ` This moves no stock: the unit went out before its role moved stock.${more}`;
+    return ` This moves no stock: ${returning ? 'the unit went out before its role moved stock, or as own equipment' : 'it is own equipment'}.${more}`;
   if (stockUnseen(names)) return ` ${STOCK_UNSEEN}`;
   const { item, from, to } = names.stock ?? {};
   return ` Stock: ${stock.quantity} ${stock.unit} of ${item ?? 'its item'}${stock.number === undefined ? '' : `, number ${stock.number},`} moves from ${from ?? 'its place'} to ${to ?? 'its place'}.${more}`;

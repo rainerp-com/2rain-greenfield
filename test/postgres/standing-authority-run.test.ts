@@ -5,6 +5,7 @@
  * holder's live rights cut to the signed list and the company. No real kind of
  * work exists: the test leases the test-only kind and drives the gateways itself.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

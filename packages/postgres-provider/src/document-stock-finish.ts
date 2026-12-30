@@ -20,6 +20,13 @@ import { InventoryPostingError } from './inventory-posting-error.js';
 
 export type GatheredCost = FinishPlan | FinishUndoPlan;
 
+/** Said to everybody: a type that says what goods cost is not there now. */
+const sourceGone = () =>
+  new InventoryPostingError(
+    'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+    stockFinishSentence('stockFinish.sourceGone')!,
+    { missing: 'costSource' },
+  );
 const refused = (message: string, piece?: string): never => {
   const said =
     stockFinishSentence(message) ??
@@ -85,7 +92,12 @@ export async function readGatheredCost(
       ],
     );
     await client.query('RELEASE SAVEPOINT stock_finish_read');
-    return rows[0]?.plan ?? unavailable();
+    // Who presses holds every read of a cost (`readCostBook` asked first), so
+    // no plan means that nobody can be told one: a type that brought goods in
+    // at a cost was taken out.
+    const plan = rows[0]?.plan;
+    if (!plan) throw sourceGone();
+    return plan;
   } catch (error) {
     if (error instanceof InventoryPostingError) throw error;
     const message = error instanceof Error ? error.message : '';

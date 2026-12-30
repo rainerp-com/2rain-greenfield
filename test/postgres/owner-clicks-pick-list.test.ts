@@ -5,6 +5,7 @@
  * tool that goes out, the accessories of its hire and the parts of a repair;
  * the page to print; and stock typed in too late is refused in words.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';

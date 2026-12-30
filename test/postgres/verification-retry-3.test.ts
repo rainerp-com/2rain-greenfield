@@ -9,7 +9,7 @@
  *
  * PUBLISH-RETRY-1, item 6: verification writes no first change document the
  * cleanup never archives, on the combined rental, repair and distribution
- * business's definition (changes 0 to 13 verified at start-up, change 14
+ * business's definition (all changes but the last verified at start-up, the last
  * verified by approval through Customize).
  *
  * Verification reaches the database only through the operation gateway
@@ -35,7 +35,10 @@ import {
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
 import { leftoverCandidateReleases } from '../../packages/postgres-provider/src/verification-leftovers.js';
-import { withCombinedBusiness } from '../helpers/combined-business-world.js';
+import {
+  combinedBatches,
+  withCombinedBusiness,
+} from '../helpers/combined-business-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -82,7 +85,7 @@ test(
   async () => {
     await withCombinedBusiness(
       'retry-combined',
-      { from: 14, to: 15 },
+      { from: combinedBatches().length - 1, to: combinedBatches().length },
       async (w) => {
         const { verified, unarchived } = await unarchivedVerificationWrites(
           w.database.pool,
@@ -250,7 +253,7 @@ test(
             'the recovery archived a record that existed before the abandoned attempt',
           );
           // The retry's first archive is of the same record type as the
-          // killed recovery's first (serial, newest first, 9 archived): an
+          // killed recovery's first (serial, newest first, 7 archived): an
           // unsalted retry replays that idempotency key with another record.
           const firstArchive = async (since: string, before: string) =>
             (

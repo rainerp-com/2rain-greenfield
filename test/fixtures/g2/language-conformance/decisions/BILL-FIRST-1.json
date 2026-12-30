@@ -1,0 +1,7 @@
+{
+  "packet": "BILL-FIRST-1",
+  "rationale": {
+    "unobserved": "BILL-FIRST-1: how many days back stock may be dated (`stockBack`) is written only by declareFarDates for a company that chose it; no coverage sample binds it. test/unit/declare-far-dates-customize.test.ts declares it; test/postgres/bill-first-days-back.test.ts acts by it."
+  },
+  "obligationKinds": ["authoredLanguage:$.stockBack.$presence"]
+}

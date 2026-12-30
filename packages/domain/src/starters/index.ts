@@ -1,6 +1,7 @@
 import { DISTRIBUTION_STARTER } from './distribution.js';
 
 export { DISTRIBUTION_STARTER };
+export { billFirstSteps, type BuyingNames } from './bill-first-steps.js';
 export { tradeSteps, type TradeNames } from './trade-steps.js';
 
 /** The ready-made apps a signed-in owner may install on Customize. */

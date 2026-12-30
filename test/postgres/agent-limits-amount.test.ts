@@ -40,7 +40,15 @@ import {
   seededId,
   withAgentWorlds,
 } from '../agent/agent-world.js';
-import { NAMES, purchaseOrder } from '../agent/arrange.js';
+import { NAMES } from '../agent/arrange.js';
+import {
+  barrelOrder,
+  barrelOrders,
+  ORDER,
+  ORDER_TOTAL,
+  ORDER_TYPE,
+  PLACE_ORDER,
+} from '../helpers/barrel-orders.js';
 import { COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
@@ -182,6 +190,8 @@ function errands() {
             : { kind: 'balance' },
         })),
       },
+      // A third one, whose step changes its stage and nothing else.
+      ...barrelOrders,
     ].map((patch) => {
       const parsed = parseCustomizationPatch(patch);
       assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
@@ -201,7 +211,7 @@ function errands() {
 const LOOKS: Readonly<Record<string, string>> = {
   line: `${TYPE}_lines`,
   claim: CLAIM_TYPE,
-  order: 'purchase_order',
+  order: ORDER_TYPE,
 };
 const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
 
@@ -211,10 +221,12 @@ interface Job {
   /** Of another type than the errand: its short name and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
+  /** The currency that the person names. */
+  readonly currency?: string;
 }
 /** Without a letter that is written differently inside another text. */
 const asText = (job: Job) =>
-  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END`;
+  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END${job.currency ? ` in ${job.currency}` : ''}`;
 const SPENT = {
   stop: 'end' as const,
   usage: {
@@ -805,21 +817,34 @@ test('a limit above an amount, on a type that a company made', async (t) => {
                 change({ [f(`${CLAIM_TYPE}_name`)]: 'Another' }),
               );
               assert.equal(name.asks, false, name.answer);
-              const made = await ask({
-                plans: [
-                  [
-                    {
-                      operationId: op(`${CLAIM_TYPE}_create`),
-                      values: {
-                        [f(`${CLAIM_TYPE}_name`)]: 'Made up',
-                        [f(`${CLAIM_TYPE}_currency`)]: 'CAD',
-                        [f(`${CLAIM_TYPE}_day`)]: '2026-12-01',
-                        [amount]: '6000',
+              const create = (currency: string, named?: string) =>
+                ask({
+                  ...(named && { currency: named }),
+                  plans: [
+                    [
+                      {
+                        operationId: op(`${CLAIM_TYPE}_create`),
+                        values: {
+                          [f(`${CLAIM_TYPE}_name`)]: 'Made up',
+                          [f(`${CLAIM_TYPE}_currency`)]: currency,
+                          [f(`${CLAIM_TYPE}_day`)]: '2026-12-01',
+                          [amount]: '6000',
+                        },
                       },
-                    },
+                    ],
                   ],
-                ],
-              });
+                });
+              // No form of the application says which currencies there are:
+              // the platform does, and the AI takes none that nobody named.
+              assert.match(
+                (await create('QQQ', 'QQQ')).answer,
+                /"QQQ" is not a currency code/u,
+              );
+              assert.match(
+                (await create('CAD')).answer,
+                /one the person named in this request/u,
+              );
+              const made = await create('CAD', 'CAD');
               assert.equal(made.asks, true, made.answer);
               assert.match(
                 (made.card?.reasons as string[])[1]!,
@@ -831,31 +856,30 @@ test('a limit above an amount, on a type that a company made', async (t) => {
       );
 
       await t.test(
-        '"ask me above 5,000", and the AI places a purchase order of 20,000',
+        '"ask me above 5,000", and the AI places an order of 20,000',
         async () => {
           await limited(
             {
-              recordTypeIds: [`${NS}:entity.purchase_order`],
-              steps: [op('purchase_order_release')],
-              goesBy: `${NS}:metric.order_total`,
+              recordTypeIds: [ORDER],
+              steps: [PLACE_ORDER],
+              goesBy: ORDER_TOTAL,
             },
             async () => {
               for (const [price, over] of [
                 ['12', false],
                 ['20000', true],
               ] as const) {
-                const { recordId } = await purchaseOrder(
+                const recordId = await barrelOrder(
                   world,
                   seededId(NAMES.cascade),
-                  [{ item: seededId(NAMES.notebook), quantity: '1', price }],
-                  false,
+                  [{ pieces: '1', price }],
                 );
                 const { asks, card, runId } = await ask({
                   look: [`order ${recordId}`],
                   plans: [
                     [
                       {
-                        operationId: op('purchase_order_release'),
+                        operationId: PLACE_ORDER,
                         target: recordId,
                       },
                     ],
@@ -866,7 +890,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
                 assert.deepEqual(deeds, []);
                 assert.match(
                   (card?.reasons as string[])[1]!,
-                  /This comes to 2\d,\d{3}\.\d\d CAD\.$/u,
+                  /This comes to 20,000\.00 CAD\.$/u,
                 );
                 await answer(runId, false);
               }

@@ -5,6 +5,7 @@
  * and the drafter choose from the same catalog; the preview and the refusals
  * are one sentence each. Assembly and Fabrication are test cases only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

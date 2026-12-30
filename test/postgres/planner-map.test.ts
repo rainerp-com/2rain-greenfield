@@ -1,4 +1,5 @@
 // postgres-suite: postgres-169 (estimate 457 s)
+import '../helpers/use-orders-design.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

@@ -1,7 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -20,6 +18,7 @@ import {
   LIFT_LIMIT,
   notAnOwner,
 } from '../../../../test/helpers/not-an-owner.js';
+import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 
 /**
@@ -157,26 +156,10 @@ const inside = async (page: Page, inner: Locator) => {
   expect(box.y + box.height).toBeLessThanOrEqual(height);
 };
 
-/** The shipped application with the two buttons for limits; compiled by tsx, as
- * the Node suites do. */
+/** The shipped application with the two buttons for limits and an order that a
+ * company made itself. */
 const withLimitButtons = () =>
-  JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        '--import',
-        'tsx',
-        '-e',
-        `const { applicationWithAiLimits } = require('./test/helpers/ai-limit-buttons.ts');
-process.stdout.write(JSON.stringify(applicationWithAiLimits()));`,
-      ],
-      {
-        cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-      },
-    ),
-  ) as unknown;
+  compiledByTsx('ai-limit-buttons', 'applicationWithAiLimits');
 
 async function withDemo(
   name: string,
@@ -501,7 +484,7 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       const steps = page.locator('select[name="ask:steps.0.step"]');
       await page
         .locator('select[name="ask:records"]')
-        .selectOption({ label: 'Purchase order' });
+        .selectOption({ label: 'Barrel order' });
       await expect(steps.locator('option')).toHaveCount(1);
       await page
         .getByRole('button', { name: 'Update the choices below' })
@@ -510,18 +493,18 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await page.locator('input[name="ask:above"]').fill('5000');
       await page
         .locator('select[name="ask:goesBy"]')
-        .selectOption({ label: 'Total with taxes and charges' });
+        .selectOption({ label: 'Total' });
       await shoot(page, 'limit-on-a-step');
       await page.getByRole('button', { name: 'Review' }).click();
       await expect(page.locator('main')).toContainText('What happens');
       await shoot(page, 'limit-on-a-step-review');
       await add.click();
       await expect(page.locator('main')).toContainText(
-        'Asks first before Place order on purchase orders, above 5,000.00 CAD by Total with taxes and charges. This holds now.',
+        'Asks first before Place order on barrel orders, above 5,000.00 CAD by Total. This holds now.',
       );
       await page.goto(company);
       const onStep = page.getByRole('row', { name: /Place order/u });
-      await expect(onStep).toContainText('Total with taxes and charges');
+      await expect(onStep).toContainText(/5,000\.00 CAD in one chat\s*Total/u);
       await onStep.scrollIntoViewIfNeeded();
       await shoot(page, 'limits-by');
       await onStep.getByRole('button', { name: LIFT_LIMIT }).click();

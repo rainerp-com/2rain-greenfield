@@ -3,6 +3,7 @@
  * SHOP-STOCK-1 on PostgreSQL: the pick list of another trade, visits that book
  * a unit. The unit is listed at the place it is kept, until it is out.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

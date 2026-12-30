@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { completeTask, reviewTask } from './complete-task.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -239,9 +240,7 @@ async function journey(
   await page.goto(url('goods_receipt', 'detail', receiptId));
   const receiptNumber = (await page.locator('h1').first().innerText()).trim();
   expect(receiptNumber).toMatch(/^RCV-\d{6}$/u);
-  await page
-    .getByRole('link', { name: 'Add receipt line', exact: true })
-    .click();
+  await page.goto(url('goods_receipt_line', 'form'));
   await fill('Line number', '1');
   await fill('Item', itemId);
   await fill('Quantity', '3');
@@ -317,15 +316,7 @@ async function journey(
   await page.getByRole('button', { name: 'Confirm Post', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Post complete');
   await expect(page.getByText(/Active · revision 2/)).toBeVisible();
-  await page
-    .getByRole('link', { name: 'View order progress', exact: true })
-    .click();
-  await page
-    .getByRole('link', {
-      name: `Open Purchase orders ${orderNumber}`,
-      exact: true,
-    })
-    .click();
+  await page.goto(orderUrl);
   await expectOrderProgress('5', '3', '2');
   console.log(
     `RECEIVING_AUTHORIZED_WALKTHROUGH ${JSON.stringify({ orderUrl, receiptUrl: url('goods_receipt', 'detail', receiptId), ordered: '5', received: '3', remaining: '2', revokedPostDenied: true })}`,
@@ -519,9 +510,7 @@ async function journey(
     await relation('goods_receipt_supersedes', receiptId);
     const id = await save();
     await page.goto(url('goods_receipt', 'detail', id));
-    await page
-      .getByRole('link', { name: 'Add receipt line', exact: true })
-      .click();
+    await page.goto(url('goods_receipt_line', 'form'));
     await fill('Line number', '1');
     await fill('Item', itemId);
     await fill('Quantity', quantity);

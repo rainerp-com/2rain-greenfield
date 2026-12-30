@@ -63,6 +63,15 @@ const lined =
     );
 /** Each change, made on what the changes before it left. */
 const STEPS: readonly (unknown | ((authored: Json) => unknown))[] = [
+  // Jobs take their parts at cost, so what brings goods in comes first.
+  orderDraft,
+  lined('Arrivals', {
+    linesLabel: 'Entries',
+    valueLabel: 'Arrived',
+    headerReference: { label: 'Source', target: entity(ORDER) },
+    reference: product,
+    stock: 'receiveAgainstSupplyWithCost',
+  }),
   lined('Jobs', {
     linesLabel: 'Parts',
     valueLabel: 'Needed',
@@ -82,14 +91,6 @@ const STEPS: readonly (unknown | ((authored: Json) => unknown))[] = [
     field: { label: 'How many', type: 'decimal', scale: 2 },
   },
   day(JOB, 'Ready by'),
-  orderDraft,
-  lined('Arrivals', {
-    linesLabel: 'Entries',
-    valueLabel: 'Arrived',
-    headerReference: { label: 'Source', target: entity(ORDER) },
-    reference: product,
-    stock: 'receiveAgainstSupplyWithCost',
-  }),
   EXPECTED_FIELD,
   { ...BUYING, expected: EXPECTED },
   listChange(),

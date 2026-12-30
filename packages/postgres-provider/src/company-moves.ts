@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { stockDocumentOf } from '../../canonical-model/src/stock-document.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -12,10 +11,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
-  parsePinnedOperationCatalog,
   requiresIssueReview,
-  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationConfirmationGrantError,
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
@@ -36,7 +32,10 @@ import {
   type CompanyMoveNames,
 } from './company-move-words.js';
 import { BOOKED_STOCK_CODE } from './booked-stock-refusal.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  HELD_FOR_SOMEBODY,
+  InventoryPostingError,
+} from './inventory-posting-error.js';
 import {
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
@@ -47,12 +46,15 @@ import {
 import { getOf } from './line-stock-position-read.js';
 import { uuidV5 } from './linked-step-runner.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
-import {
-  withRecordWriterChildRequest,
-  writeTogether,
-} from './record-writer-transaction.js';
+import { writeTogether } from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
+import {
+  type StockAdjustment,
+  type StockAdjustmentDocuments,
+  stockAdjustmentDocuments,
+  stockAdjustmentPress,
+} from './stock-adjustment-press.js';
 import { placeNames, productNames } from './stock-difference.js';
 import {
   acquireStockIdentityLocks,
@@ -314,31 +316,8 @@ export function createCompanyMoveGateway(options: {
 }): CompanyMoveGateway {
   const { pool, operationGateway, mediation, queryGateway } = options;
 
-  /** The release's own operations on a stock document, or null without them. */
-  const documents = (view: RequestRuntimeView) => {
-    const catalog = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    );
-    const live = new Map(
-      catalog.flatMap((op) =>
-        op.lifecycle === 'active' ? [[op.operationId, op] as const] : [],
-      ),
-    );
-    const found = stockDocumentOf(
-      [...live.keys()].map((id) => id.split(':')[0]!),
-      (id) => live.get(id),
-    );
-    return (
-      found && {
-        ns: found.namespace,
-        post: found.post,
-        create: found.create,
-        createLine: found.createLine,
-        entity: found.entityId,
-      }
-    );
-  };
-  type Documents = NonNullable<ReturnType<typeof documents>>;
+  const documents = stockAdjustmentDocuments;
+  type Documents = StockAdjustmentDocuments;
 
   const pinned = (view: RequestRuntimeView, docs: Documents) =>
     [
@@ -550,29 +529,6 @@ export function createCompanyMoveGateway(options: {
         }),
       ),
     );
-    const field = (name: string) => `${docs.ns}:field.${name}`;
-    const option = (name: string) => `${docs.ns}:option.${name}`;
-    const create = (
-      operationId: string,
-      company: string,
-      recordId: string,
-      input: ImmutableJsonValue,
-    ) =>
-      withRecordWriterChildRequest(view, async (child) => {
-        const made = await operationGateway.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId,
-            input,
-            idempotencyKey: uuidV5(recordId, 'company-move|make'),
-            confirmationGrant: null,
-          },
-          mediation.issueInvocation(child, 'UI', company),
-        );
-        if (made.outcome !== 'succeeded')
-          throw new Refused('companyMove.unavailable');
-      });
     const reason = {
       code: 'RELOCATION',
       narrative:
@@ -580,148 +536,62 @@ export function createCompanyMoveGateway(options: {
           ? 'Move between companies taken back'
           : 'Moved between companies',
     };
-    /** What one company's document says of a line. */
-    const lineOf = (l: (typeof prepared.lines)[number], out: boolean) => ({
-      recordId: out ? l.fromLine : l.toLine,
-      locationId: out ? l.from : l.to,
-      quantity: `${out ? '-' : ''}${l.quantity}`,
+    const press = stockAdjustmentPress(
+      {
+        operationGateway,
+        mediation,
+        actorIssuer: options.actorIssuer,
+        refused: () => new Refused('companyMove.unavailable'),
+      },
+      view,
+      docs,
+    );
+    /** One company's document, goods out or in. */
+    const documentOf = (at: string, out: boolean): StockAdjustment => ({
+      company: out ? prepared.from : prepared.to,
+      document: out ? keys.from : keys.to,
+      at,
+      reason,
+      press: 'company-move',
+      lines: prepared.lines.map((l) => ({
+        recordId: out ? l.fromLine : l.toLine,
+        line: l.line,
+        itemId: l.item,
+        locationId: out ? l.from : l.to,
+        unitId: l.unit,
+        quantity: `${out ? '-' : ''}${l.quantity}`,
+        number: l.number,
+      })),
     });
-    const draft = async (at: string, out: boolean) => {
-      const company = out ? prepared.from : prepared.to;
-      const document = out ? keys.from : keys.to;
-      await create(docs.create, company, document, {
-        recordId: document,
-        legalEntityId: company,
-        relations: {},
-        values: {
-          [field('inventory_transaction_type')]: option(
-            'inventory_transaction_type_adjustment',
-          ),
-          [field('inventory_transaction_state')]: option(
-            'inventory_transaction_state_draft',
-          ),
-          [field('inventory_transaction_reason_code')]: reason.code,
-          [field('inventory_transaction_reason_narrative')]: reason.narrative,
-          [field('inventory_transaction_effective_at')]: at,
-          [field('inventory_transaction_recorded_at')]: at,
-          [field('inventory_transaction_actor_id')]: view.principalId,
-          [field('inventory_transaction_source_type')]: 'inventoryTransaction',
-          [field('inventory_transaction_source_id')]: document,
-        },
-      });
-      for (const l of prepared.lines) {
-        const { recordId, locationId, quantity } = lineOf(l, out);
-        await create(docs.createLine, company, recordId, {
-          recordId,
-          legalEntityId: company,
-          relations: {
-            [`${docs.ns}:relation.inventory_transaction_line_transaction`]:
-              document,
+    const half = (client: PoolClient, plan: Plan, at: string, out: boolean) =>
+      press
+        .post(
+          kernel,
+          documentOf(at, out),
+          {
+            moveId: keys.move,
+            takesBack: new Map(
+              plan.lines.flatMap((l) => {
+                const back = out ? l.fromMovement : l.toMovement;
+                return back ? [[l.line, back] as const] : [];
+              }),
+            ),
+            checkOnly: confirmation === null,
           },
-          values: {
-            [field('inventory_transaction_line_line_number')]: l.line,
-            [field('inventory_transaction_line_item_id')]: l.item,
-            [field(
-              `inventory_transaction_line_${out ? 'from' : 'to'}_location_id`,
-            )]: locationId,
-            [field('inventory_transaction_line_quantity')]: quantity,
-            [field('inventory_transaction_line_unit_id')]: l.unit,
-            ...(l.number !== null && {
-              [field('inventory_transaction_line_tracking_number')]: l.number,
-            }),
-          },
+          plan.books
+            ? {
+                issuer,
+                ...(confirmation !== null && { confirmationId: confirmation }),
+              }
+            : null,
+          { client, identities },
+        )
+        .catch((error: unknown) => {
+          const refused = translateInventoryPostingError(error);
+          throw refused instanceof InventoryPostingError
+            ? new HalfRefused(out ? plan.from : plan.to, refused)
+            : refused;
         });
-      }
-    };
-    const half = async (
-      client: PoolClient,
-      plan: Plan,
-      at: string,
-      out: boolean,
-    ) => {
-      const company = out ? plan.from : plan.to;
-      const document = out ? keys.from : keys.to;
-      const lines = plan.lines.map((l) => {
-        const { recordId, locationId, quantity } = lineOf(l, out);
-        return {
-          itemId: l.item,
-          locationId,
-          quantityDelta: quantity,
-          sourceLine: l.line,
-          transactionLineId: recordId,
-          unitId: l.unit,
-          ...(l.number !== null && { trackingNumber: l.number }),
-        };
-      });
-      const grantId = uuidV5(document, `company-move|${crypto.randomUUID()}`);
-      await withRecordWriterChildRequest(view, async (child) => {
-        const own = trustedContextForRequestRuntimeView(child);
-        const actor = await options.actorIssuer.issue(own);
-        if (actor.actor.executionPrincipal.kind !== 'HUMAN')
-          throw new Refused('companyMove.unavailable');
-        await kernel
-          .postCompanyMoveHalf(
-            own,
-            actor,
-            {
-              authorization: {
-                decision: 'ALLOW',
-                policyVersion: view.entryPolicyVersion,
-                evaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
-              },
-              channel: 'UI',
-              effectiveAt: at,
-              idempotencyKey: uuidV5(document, 'company-move|post'),
-              legalEntityId: company,
-              lines,
-              reason,
-              sourceId: document,
-              sourceRevision: 1,
-              sourceType: 'inventoryTransaction',
-              stockDimensionSetVersion: 'v1',
-              transactionId: document,
-            },
-            view.pointer,
-            plan.books
-              ? {
-                  lineSetDigest: undefined,
-                  grantId,
-                  ...(confirmation !== null && {
-                    confirmationId: confirmation,
-                  }),
-                  issuer,
-                  operationId: docs.post.operationId,
-                  fence: view.pointer.fence,
-                  binding: {
-                    bindingVersion: 'stockAccounting/v1',
-                    familyId: docs.entity,
-                    effect: 'adjustment',
-                    assetRole: 'northstar.ledger:role.inventory_asset',
-                    // Never read: the pair's own account is the other side.
-                    counterRole: 'northstar.ledger:role.inventory_asset',
-                  },
-                }
-              : undefined,
-            {
-              moveId: keys.move,
-              takesBack: new Map(
-                plan.lines.flatMap((l) => {
-                  const back = out ? l.fromMovement : l.toMovement;
-                  return back ? [[l.line, back] as const] : [];
-                }),
-              ),
-              checkOnly: confirmation === null,
-            },
-            { client, identities },
-          )
-          .catch((error: unknown) => {
-            const refused = translateInventoryPostingError(error);
-            throw refused instanceof InventoryPostingError
-              ? new HalfRefused(company, refused)
-              : refused;
-          });
-      });
-    };
     await writeTogether(pool, context, async (client) => {
       await client.query("SELECT set_config('lock_timeout',$1,true)", [
         `${String(LOCK_WAIT_MILLISECONDS)}ms`,
@@ -739,8 +609,8 @@ export function createCompanyMoveGateway(options: {
       const outFirst = prepared.from < prepared.to;
       // Both drafts, then every lock the two postings wait for, then the
       // postings: the first movement holds up the whole environment.
-      await draft(at, outFirst);
-      await draft(at, !outFirst);
+      await press.draft(documentOf(at, outFirst));
+      await press.draft(documentOf(at, !outFirst));
       const { rows } = await client.query<{ plan: Plan }>(
         'SELECT platform.stock_company_move_begin($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11) AS plan',
         [...asked, keys.move, keys.from, keys.to, digest, at],
@@ -868,7 +738,7 @@ export function createCompanyMoveGateway(options: {
         !!prepared && 'undoes' in prepared.asked,
       );
       return said(
-        posting.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
+        posting.code === HELD_FOR_SOMEBODY
           ? words.replace(
               'held for somebody',
               `held for ${reservedForWords(await reservedFor(queryGateway, view, error.company, posting))}`,

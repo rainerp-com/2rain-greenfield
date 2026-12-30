@@ -639,7 +639,7 @@ test(
 
               const reasons = [
                 'A limit of this company asks first.',
-                'Together the purchase orders of this chat are 6,200.00 CAD.',
+                'Together the barrel orders of this chat are 6,200.00 CAD.',
               ];
               await page.route(
                 (url) => url.searchParams.get('assistant') === 'watch',
@@ -655,7 +655,7 @@ test(
                           planId: 'p1',
                           digest: 'd1',
                           reasons,
-                          steps: [{ text: 'Place order PO-1' }],
+                          steps: [{ text: 'Place order BO-1' }],
                         },
                       },
                       {

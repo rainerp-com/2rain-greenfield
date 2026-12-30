@@ -5,6 +5,7 @@
  * each row below was worked out by hand, and this file passes unchanged on the
  * code before the packet (packet/BATCH-261), which is what "as before" means.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

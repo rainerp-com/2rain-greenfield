@@ -7,7 +7,7 @@
  */
 import {
   choiceOfRecordMark,
-  isStockCostSource,
+  readsStockCost,
   type RoleChoice,
   sharedRecordPermissionId,
   STOCK_COST_UNSEEN_PERMISSION_ID,
@@ -63,8 +63,13 @@ export function costSourceRollbackSentence(
       ({ entityId }) =>
         `“${String(live.entities.find((e) => e.entityId === entityId)?.label ?? entityId)}”`,
     );
+  const finishes = live.operations?.some(
+    ({ documentPosting }) =>
+      (documentPosting as { gathers?: unknown } | undefined)?.gathers !==
+      undefined,
+  );
   return labels.length
-    ? `This takes out ${listed(labels)}. If goods came in by ${labels.length > 1 ? 'them' : 'it'} at a cost, average costs and stock values are then shown to nobody, you included, until the change is activated again. Goods still move, and stock and books stay right to the cent.`
+    ? `This takes out ${listed(labels)}. If goods came in by ${labels.length > 1 ? 'them' : 'it'} at a cost, average costs and stock values are then shown to nobody, you included, until the change is activated again.${finishes ? ' Until then finished goods cannot be put into stock, and a finish cannot be undone.' : ''} ${finishes ? 'Other goods' : 'Goods'} still move, and stock and books stay right to the cent.`
     : null;
 }
 
@@ -112,7 +117,7 @@ export function costSourceSentences(from: Definition, to: Definition) {
         if (tick && choices.includes(tick)) return true;
         return (
           (effect === 'issue' || effect === 'return') &&
-          (read.costSource === true || isStockCostSource(read.resourceId)) &&
+          readsStockCost(read) &&
           (choices.includes('takeStock') ||
             held.has(STOCK_COST_UNSEEN_PERMISSION_ID))
         );

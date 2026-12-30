@@ -1,6 +1,6 @@
 # AI-SEND-1, slice 1: the AI tells a colleague something by itself
 
-Status: CODE FINAL (slice 1; one security read is owed, and your yes to the list below)
+Status: BUILDING (slice 1 comes onto the AI join; accepted alone at 87e501ec12)
 CI tier: pull request
 Branch `packet/AI-SEND-1` on the accepted join of the AI pieces 24ca2bebca. Built after the read of the design (REVISE at 4145047e5d; all seven cures and the shoulds are in [the design](AI-SEND-1-design.md), first commit b92a291fbd). Slices 2a, 2b and 3 (email) are not begun; nothing of MAIL-1 is here. Critical: rights, company separation, once only.
 
@@ -55,7 +55,7 @@ This list was held against the difference of the database picture between 414504
 | `person-tell` (new): killed at each of 8 moments, one message; who may be written to; whose name; what Ben may not see; four people; "more than 3", "never"; ten times one; a limit set after the plan; the real sign-in | 12 of 12 |
 | `person-tell-clicks` (new), Chromium at 390 points: the form of a limit, the plan card, "Not read" with its count, the button on a list and on a record, without scripts, two "Read" at once, forged receivers | 6 of 6 |
 | `send-step` (new, unit) | 8 of 8 |
-| Controls, by the official runner, each red as declared and restored: `tell-once`, `tell-number-adds-up`, `tell-own-company`, `tell-own-name`; and two of ASK-PERSON-1 that quote a function 0409 writes anew: `ask-only-the-asked`, `ask-right-gone-meanwhile` | 6 of 6 |
+| Controls, by the official runner, each red as declared and restored: `tell-once`, `tell-number-adds-up`, `tell-own-company`, `tell-own-name`; and two of ASK-PERSON-1 that quote a function 0412 writes anew: `ask-only-the-asked`, `ask-right-gone-meanwhile` | 6 of 6 |
 | AI-BASE-1, ASK-PERSON-1, BULK-1 on PostgreSQL: `agent-limits-amount`, `ai-limits-button`, `agent-run-worker`, `agent-run-store`, `person-ask`, `ai-five-together`, `bulk-agent`, `bulk-jobs`, `bulk-rest` | 9 files, 140 tests, 0 red at the end |
 | Buttons, lists, workflows, rights on PostgreSQL: 22 more files, with `source-rights-everywhere`, `application-grants`, `standing-authority` | 21 green, one red, below |
 | Unit, agent and integration files that touch what changed: 56 | 943 tests, 0 red at the end |
@@ -66,7 +66,7 @@ This list was held against the difference of the database picture between 414504
 
 **Every red seen, and its cause**
 - **Older than this lane, not cured: `workflow-proposals-clicks`, "the owner takes the workflow off again by clicking".** It is red at the same line on 4145047e5d: since ASK-PERSON-1 the source of questions is there without a workflow, so its part stays on a record's page, empty, after the workflow is gone. For the orchestrator: shall such a part go, or the test change?
-- Older, cured here: `standing-authority` asked no robot whether it works in a company (`person_works_in`, 0407). It does now, and a robot tells nobody.
+- Older, cured here: `standing-authority` asked no robot whether it works in a company (`person_works_in`, 0410). It does now, and a robot tells nobody.
 - Mine, cured: `agent-run-worker` called the function that adds a limit with eleven answers; a refusal without a sentence, the list of who reads a name, the count of acts on a type, "On: Record without a name" on the card (seen in the picture), and a yes to "Read" that did not fit its own look.
 - Four long workflow files ran out of a time limit of my own beside other runs, and ran again without it. One run of the types was killed for lack of memory and ran again.
 - For a machine with a real Docker, or a user who is not root: `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline"; `test-lock-observability` "the matrix refuses to run when it cannot record its lease".

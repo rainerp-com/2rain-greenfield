@@ -1,4 +1,4 @@
-// postgres-suite: postgres-738 (estimate 230 s)
+// postgres-suite: postgres-798 (estimate 230 s)
 /**
  * PAGES-1: what a page of four tiles, two charts and two lists costs over
  * 10,000 records, beside the list's own page, and the fullest page there can
@@ -82,12 +82,15 @@ test('own-pages-speed: a page over 10,000 records', async (t) => {
     { many: many.statements, full: full.statements },
     { many: 157, full: 285 },
   );
-  assert.ok(
-    many.milliseconds <= list.milliseconds,
-    `${String(many.milliseconds)} ms beside ${String(list.milliseconds)} ms`,
-  );
-  assert.ok(
-    full.milliseconds <= list.milliseconds,
-    `${String(full.milliseconds)} ms beside ${String(list.milliseconds)} ms`,
-  );
+  // LIST-SPEED-1 made the list's page about twenty times as fast, so one list
+  // is no measure for a page of many parts any more: it costs no more than each
+  // of its parts would as a page of its own.
+  for (const [what, { milliseconds }, parts] of [
+    ['four tiles, two charts, two lists', many, 8],
+    ['four tiles, four charts, four lists', full, 12],
+  ] as const)
+    assert.ok(
+      milliseconds <= parts * list.milliseconds,
+      `${what}: ${String(milliseconds)} ms beside ${String(list.milliseconds)} ms for one list`,
+    );
 });

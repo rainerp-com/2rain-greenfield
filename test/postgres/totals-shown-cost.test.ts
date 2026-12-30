@@ -5,6 +5,7 @@
  * read and then without the right to costs. Both places say in the same words
  * that it is not shown to them.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

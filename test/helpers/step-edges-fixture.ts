@@ -107,7 +107,12 @@ const docket = (
     repeat: 'eachPress',
   },
 });
-/** A numbered order of the shipped application, from a Request. */
+/** Only the frozen design has numbered orders of the application's own. */
+const raisesOrders = (design: Row) =>
+  (design.entities as Row[]).some(
+    ({ entityId }) => entityId === 'northstar.app:entity.purchase_order',
+  );
+/** One of those, from a Request. */
 const raise = (label: string, order: string, party: string): Row => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -366,8 +371,12 @@ export function edgesBefore(base: Row): Row {
     docket('Make order docket', ORDER, 'work_order_name', rel('docket_order')),
     docket('Make job docket', JOB, 'job_name', rel('docket_job')),
     docket('Make tour docket', entity('tour'), 'tour_name', rel('docket_tour')),
-    raise('Raise purchase', 'purchase_order', 'supplier'),
-    raise('Raise sale', 'sales_order', 'customer'),
+    ...(raisesOrders(base)
+      ? [
+          raise('Raise purchase', 'purchase_order', 'supplier'),
+          raise('Raise sale', 'sales_order', 'customer'),
+        ]
+      : []),
     docket('Make load docket', entity('load'), 'load_name', rel('docket_load')),
   ]);
 }
@@ -398,12 +407,14 @@ export function edgeSteps(before: Row): CustomizationPatch[] {
       buttonOf(before, 'Make job docket'),
       rel('work_order_job'),
     ),
-    ...['Forward', 'Reverse'].flatMap((action) => {
-      const both = ['Raise purchase', 'Raise sale'].map((label) =>
-        step(entity('request'), action, buttonOf(before, label)),
-      );
-      return action === 'Forward' ? both : both.reverse();
-    }),
+    ...(raisesOrders(before) ? ['Forward', 'Reverse'] : []).flatMap(
+      (action) => {
+        const both = ['Raise purchase', 'Raise sale'].map((label) =>
+          step(entity('request'), action, buttonOf(before, label)),
+        );
+        return action === 'Forward' ? both : both.reverse();
+      },
+    ),
     step(round, 'Complete', start, rel('round_first_job')),
     step(round, 'Complete', start, rel('round_second_job')),
     step(swap, 'Complete', start, rel('swap_first_job')),

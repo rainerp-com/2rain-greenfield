@@ -5,6 +5,7 @@
  * owner's own step; of two approvers at once one yes counts; an earlier step
  * that lapsed holds the later one. The money is in approve-by-amount.test.ts.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

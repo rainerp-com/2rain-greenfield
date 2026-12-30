@@ -4,6 +4,7 @@
 // governed operations. The figures live in test/helpers/acct-doc-baseline.ts,
 // which ACCT-DOC-RECEIVABLES and ACCT-DOC-PAYABLES import for the
 // predecessor/successor comparison (design read amendment 17).
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

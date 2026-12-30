@@ -1,3 +1,5 @@
+import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';

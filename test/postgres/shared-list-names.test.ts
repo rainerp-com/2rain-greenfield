@@ -4,6 +4,7 @@
  * with the names it may not read marked as such, and opens home in its own
  * company. Real grants, real pages; nobody is given a new permission.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NAME_NOT_SHOWN } from '../../apps/web/src/withheld-names.js';

@@ -1,0 +1,408 @@
+{
+  "version": 1,
+  "packet": "MADE-COST-1",
+  "entries": [
+    {
+      "name": "mc-closest-match-counts",
+      "claim": "An hour is valued at the rate that names most of it; a rate for the work alone never takes the place of one for the work and the kiln.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "(SELECT count(*) FROM jsonb_object_keys(l.matches)) DESC,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "firing 2 hours at 40.00 and glazing 1 hour at 25.00 are 105.00, whoever does it; no rate is said, never zero",
+          "expected": "a person’s own rate took the place of the rate of the work"
+        },
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "the rate that names most of the hour wins, then the one that names the person",
+          "expected": "the rate that names most of the hour does not count"
+        }
+      ]
+    },
+    {
+      "name": "mc-rate-through-a-link-is-a-persons",
+      "claim": "A rate that leads to a person by a link is kept as that person's, so it can never be taken for a rate of work that goes into the books.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "named := named OR coalesce((one.field->>'person')::boolean,false);",
+      "replacement": "named := named;",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "a rate that leads to a person is kept as theirs, by itself or by a link, and one for work is not",
+          "expected": "a rate that leads to a person is kept as anybody’s"
+        }
+      ]
+    },
+    {
+      "name": "mc-rate-names-its-own-company",
+      "claim": "A rate never names a record of another company.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "||CASE WHEN spec ? 'legalEntity' THEN",
+      "replacement": "||CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "a rate names only what is offered and is there: another option, another company, another field are refused",
+          "expected": "a record of another company was taken"
+        }
+      ]
+    },
+    {
+      "name": "mc-write-off-on-expense-is-one",
+      "claim": "A customer's credit on an account of the kind Expense is a write-off like one on Other expense: no sales tax is ever set on it.",
+      "file": "packages/canonical-model/src/write-off.ts",
+      "original": "WRITTEN_OFF_ROLES.some((role) => roles.includes(role))",
+      "replacement": "roles.includes(WRITTEN_OFF_ROLES[1])",
+      "test": {
+        "files": ["test/unit/write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/write-off.test.ts",
+          "name": "MADE-COST-1: it may go to any cost account the company names, and stays a write-off",
+          "expected": "a credit on Expense is no write-off"
+        }
+      ]
+    },
+    {
+      "name": "mc-rate-of-a-person-never-booked",
+      "claim": "What one person costs never goes into the books: a finish takes only rates of work, so nobody can work the person’s rate out of the cost.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),true) r ON true",
+      "replacement": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),false) r ON true",
+      "test": {
+        "files": ["test/postgres/made-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost.test.ts",
+          "name": "hours that only a person’s own rate fits are not booked, and nobody reads that there is one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mc-finish-takes-what-its-line-may-give",
+      "claim": "After hours are put right a finish never takes more of a waiting line than the line still has.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "more:=(one->>'waits')::numeric-(one->>'open')::numeric;",
+      "replacement": "more:=0;",
+      "test": {
+        "files": ["test/postgres/made-cost-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-corrections.test.ts",
+          "name": "1b2: a finish takes no more than the line may give, so 40.00 goes back first",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mc-hours-of-another-company",
+      "claim": "An hour of another company is in no cost of this one, also at the same rate.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "sum(h.seconds*h.rate) FILTER (WHERE h.company=c AND h.way ? hour_line",
+      "replacement": "sum(h.seconds*h.rate) FILTER (WHERE h.way ? hour_line",
+      "test": {
+        "files": ["test/postgres/made-cost-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-corrections.test.ts",
+          "name": "hours of another company, and hours at a rate in another currency, are left out and named",
+          "expected": "an hour of somebody else is in it"
+        }
+      ]
+    },
+    {
+      "name": "mc-who-may-not-finish-reads-no-cost",
+      "claim": "Whoever may not finish, or may not see what stock costs, reads no amount of what waits and moves none of it.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "WHEN 'wait' THEN north_star_internal.stock_finish_may(company,released,finish)",
+      "replacement": "WHEN 'wait' THEN true",
+      "test": {
+        "files": ["test/postgres/made-cost-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-corrections.test.ts",
+          "name": "nothing goes into a closed month, and who may not see cost reads no amount",
+          "expected": "stock_cost_add: costsWait"
+        }
+      ]
+    },
+    {
+      "name": "mc-own-equipment-leaves-the-shelf-alone",
+      "claim": "Own equipment that is booked by its kind takes no piece of what lies in stock.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "            AND NOT north_star_internal.own_equipment_stands($9,u.record_id)),",
+      "replacement": "            ),",
+      "test": {
+        "files": ["test/postgres/own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "asked for by kind, the own one and the new one are both there: neither takes the piece of the other",
+          "expected": "own equipment takes a piece of the shelf"
+        }
+      ]
+    },
+    {
+      "name": "mc-wear-before-the-way-back",
+      "claim": "Own equipment never goes back into stock with months of wear that nobody posted.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "IF posted<>greatest(least(k-1,a.life_months),0) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "wear that is not posted yet is asked for first",
+          "expected": "Post its wear up to"
+        }
+      ]
+    },
+    {
+      "name": "mc-equipment-asks-the-asset-right",
+      "claim": "Without the right to set up fixed assets nobody makes a piece of stock own equipment, or reads what it costs there.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "    AND north_star_internal.ledger_may(c,'northstar.ledger:permission.'||CASE act WHEN 'become' THEN 'assets_configure' ELSE 'assets_dispose' END,'northstar.ledger:capability.fixed_assets'),false)",
+      "replacement": ",false)",
+      "test": {
+        "files": ["test/postgres/own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "a piece that is out, a wrong answer and a missing right are refused in words",
+          "expected": "You need the rights"
+        }
+      ]
+    },
+    {
+      "name": "mc-record-with-waiting-cost-stays",
+      "claim": "A record is not archived or merged away while a cost of it waits on an account, so no cost is left there that nobody can give back.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "    THEN RAISE EXCEPTION 'stockFinish.stillWaits'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/made-cost-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-corrections.test.ts",
+          "name": "1a: the plan is lowered, and 40.00 goes back to where it came from",
+          "expected": "a record goes away with a cost that waits"
+        }
+      ]
+    },
+    {
+      "name": "mc-overhead-in-another-currency",
+      "claim": "An amount an hour in another currency is refused, never counted as nothing: goods do not go into stock too low without a word.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "  IF other IS NOT NULL THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/made-cost-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "F1: overhead of 15.00 USD an hour on a job in CAD is refused in words, never counted as nothing",
+          "expected": "an amount an hour in USD is left out unsaid"
+        },
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "B1: the amount an hour is put right from today: older hours in USD are left out and named, and the job is finished",
+          "expected": "an amount an hour in USD is left out unsaid"
+        }
+      ]
+    },
+    {
+      "name": "mc-older-hours-are-named",
+      "claim": "Hours whose day has an older amount an hour in another currency are left out only with a word: day, hours and why stand in the review before the yes.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]')",
+      "replacement": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n) FILTER (WHERE false),'[]')",
+      "test": {
+        "files": ["test/postgres/made-cost-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "B1: the amount an hour is put right from today: older hours in USD are left out and named, and the job is finished",
+          "expected": "older hours are left out unsaid"
+        }
+      ]
+    },
+    {
+      "name": "mc-what-waits-goes-back",
+      "claim": "What waits goes back whatever else the record cost: no asset stays that nobody can give back.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "THEN RAISE; END IF; problem:=SQLERRM; now_is:='{}'; END;",
+      "replacement": "THEN RAISE; END IF; RAISE; END;",
+      "test": {
+        "files": ["test/postgres/made-cost-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "F2: a bill of 80.00 USD names the job: what waits goes back, whole or a part",
+          "expected": "more than one currency"
+        },
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "F2: an amount of the job below zero holds nothing back either",
+          "expected": "below zero"
+        }
+      ]
+    },
+    {
+      "name": "mc-goods-hold-their-bill",
+      "claim": "A bill whose cost waited first and is in goods now cannot be voided under them (T2): what waits counts, what goods took does not.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "w WHERE (w.line_id,w.account_id,w.currency)=('parts',NEW.account_id,NEW.currency_code)),0)<0)",
+      "replacement": "w WHERE (w.line_id,w.account_id,w.currency)=('parts',NEW.account_id,NEW.currency_code)),0)<-99999999)",
+      "test": {
+        "files": ["test/postgres/made-cost-corrections.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-corrections.test.ts",
+          "name": "a bill whose cost waited and is in goods cannot be voided under them",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mc-own-equipment-is-not-gone",
+      "claim": "A unit that is own equipment is not named as one whose piece is gone, and takes no piece of another (T3).",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": " AND NOT north_star_internal.own_equipment_stands($4,u.record_id)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "own equipment goes out and comes back without stock, and one in stock with it",
+          "expected": "booking.resourceBlocked"
+        },
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "asked for by kind, the own one and the new one are both there: neither takes the piece of the other",
+          "expected": "own equipment takes a piece of the shelf"
+        }
+      ]
+    },
+    {
+      "name": "mc-one-asset-at-a-time",
+      "claim": "A record has one asset that stands at a time and may have another after it (T5): cost is never put on a closed one.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "(terms->>'recordId')::uuid) AND x.withdrawn_at IS NULL AND x.disposed_on IS NULL) THEN\n    RAISE EXCEPTION 'fixedAsset.recordRegistered'",
+      "replacement": "(terms->>'recordId')::uuid)) THEN\n    RAISE EXCEPTION 'fixedAsset.recordRegistered'",
+      "test": {
+        "files": ["test/postgres/own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment.test.ts",
+          "name": "there and back again: the same record becomes equipment twice",
+          "expected": "fixedAsset.recordRegistered"
+        }
+      ]
+    },
+    {
+      "name": "mc-last-step-never-alone",
+      "claim": "The step that books takes only the row its own transaction wrote (T6): a yes that was used is no yes for another piece.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": " AND v.written_xact=pg_current_xact_id();",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/own-equipment-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "the last step called alone, or for another piece, books nothing",
+          "expected": "a step called alone books"
+        }
+      ]
+    },
+    {
+      "name": "mc-own-equipment-changes-place",
+      "claim": "Own equipment has no piece at its place, so its place changes by itself, and it comes back into stock where it is.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "  IF north_star_internal.own_equipment_stands(u.entity,of_unit) THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-equipment-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "F3: own equipment is kept at another place, and goes back into stock there",
+          "expected": "Its stock still stands at the old place"
+        },
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "F3: of an item not followed by number, the piece of the other unit stays where it is",
+          "expected": "Its stock still stands at the old place"
+        },
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "F3: kept at the first place again it is still the exact opposite",
+          "expected": "Its stock still stands at the old place"
+        },
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "its place was archived meanwhile: said in words, and nothing is lost",
+          "expected": "Its stock still stands at the old place"
+        }
+      ]
+    },
+    {
+      "name": "mc-back-where-its-record-says",
+      "claim": "A piece comes back into stock at the place its record names, so pieces and units agree at both.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "jsonb_build_object('item',goes_as,'place',u.place,",
+      "replacement": "jsonb_build_object('item',goes_as,'place',was.place_id,",
+      "test": {
+        "files": ["test/postgres/own-equipment-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "F3: own equipment is kept at another place, and goes back into stock there",
+          "expected": "the piece and its unit stand at two places"
+        },
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "F3: of an item not followed by number, the piece of the other unit stays where it is",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/own-equipment-beside.test.ts",
+          "name": "its place was archived meanwhile: said in words, and nothing is lost",
+          "expected": "did not match"
+        }
+      ]
+    }
+  ]
+}

@@ -418,11 +418,16 @@ test('an owner links one live scoped account and record with durable attribution
   );
 });
 
-test('the preceding server answers an item query and refuses the first released account-link declaration by name', async () => {
+test('the preceding server answers an item query and refuses the release that declares the account link', async () => {
+  type Entry = { normalizedDefinitionBytesBase64: string };
   const release = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: { normalizedDefinitionBytesBase64: string }[];
+    application?: Entry;
+    applications?: Entry[];
   };
-  const first = release.applications.findIndex((application) => {
+  // After a pre-tenant re-baseline (ADR-0066) the first entry declares it, and
+  // no released application without it is left for the older server to answer.
+  const lineage = release.applications ?? [release.application!];
+  const first = lineage.findIndex((application) => {
     const definition = JSON.parse(
       Buffer.from(
         application.normalizedDefinitionBytesBase64,
@@ -433,10 +438,7 @@ test('the preceding server answers an item query and refuses the first released 
       Object.hasOwn(entity, 'accountLinkTarget'),
     );
   });
-  assert.ok(
-    first > 0,
-    'the release lineage must include both sides of account-link adoption',
-  );
+  assert.ok(first >= 0, 'the release declares the account link');
   await withArchivedCustomizationRuntime(
     'eb688b9fe4c57b146a673ee63ce00b5aedc6adbb',
     async (run) => {
@@ -444,15 +446,27 @@ test('the preceding server answers an item query and refuses the first released 
         [first, { outcome: 'exact', recordIds: [demoItem] }],
         [
           first + 1,
-          {
-            outcome: 'refused',
-            code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-            message: `runtime capability northstar.runtime:capability.semantic-model requires version ${ACCOUNT_LINK_TARGET_MODEL_READER} and this runtime supports 1`,
-          },
+          release.applications
+            ? {
+                outcome: 'refused',
+                code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
+                message: `runtime capability northstar.runtime:capability.semantic-model requires version ${ACCOUNT_LINK_TARGET_MODEL_READER} and this runtime supports 1`,
+              }
+            : // The one entry of a re-baselined release holds every declaration
+              // since; that server refuses it at an earlier check.
+              {
+                outcome: 'refused',
+                code: 'MALFORMED_REQUIRED_PROJECTION',
+                message:
+                  'document-posting operations disagree with the released declarations',
+              },
         ],
       ] as const) {
+        if (end === 0) continue;
         await withBookingApplication(
-          { ...release, applications: release.applications.slice(0, end) },
+          release.applications
+            ? { ...release, applications: lineage.slice(0, end) }
+            : release,
           async ({ app, databaseUrl }) => {
             const result = await run(archivedBillingQuery, {
               databaseUrl,

@@ -300,6 +300,27 @@ export interface WorkflowEngineFactTarget {
   }[];
 }
 
+/**
+ * Whether anything here posts the goods receipt of `goodsReceiptPosted`. Only
+ * releases recorded before BUILT-IN-OUT-1 have that button; elsewhere a
+ * workflow on the event would be accepted and never start.
+ */
+export function givesOldStart(definition: unknown): boolean {
+  const { operations } = definition as {
+    operations?: readonly {
+      readonly lifecycle?: unknown;
+      readonly effect?: { readonly capability?: { targetId?: unknown } };
+      readonly permission?: { readonly targetId?: unknown };
+    }[];
+  };
+  return (operations ?? []).some(
+    ({ lifecycle, effect, permission }) =>
+      lifecycle !== 'retired' &&
+      String(effect?.capability?.targetId).endsWith(':capability.receiving') &&
+      String(permission?.targetId).endsWith('_post'),
+  );
+}
+
 /** The drafter's line for each member, generated from the same table. */
 export function workflowTriggerDrafterLines(
   recordTypes: readonly string[],
@@ -307,11 +328,16 @@ export function workflowTriggerDrafterLines(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
+  oldStart = false,
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
   return [
-    `trigger "goodsReceiptPosted": runs once for each posted goods receipt; fixture event {type:"goodsReceiptPosted", ${fields('goodsReceiptPosted')}} (UUIDs).`,
+    ...(oldStart
+      ? [
+          `trigger "goodsReceiptPosted": runs once for each posted goods receipt; fixture event {type:"goodsReceiptPosted", ${fields('goodsReceiptPosted')}} (UUIDs).`,
+        ]
+      : []),
     `trigger {kind:"recordCreated", triggerVersion:"v1", recordTypeId}: runs once for each record of that type when it is first saved, including each line a single command creates; fixture event {type:"recordCreated", ${fields('recordCreated')}} with recordTypeId equal to the trigger's and UUIDs for the rest. The event carries no field values: read the record through a granted query.`,
     recordTypes.length
       ? `recordTypeId is one of: ${recordTypes.join(', ')}.`

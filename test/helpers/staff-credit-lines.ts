@@ -7,6 +7,7 @@ import {
   draftSettlement,
 } from '../../packages/customization/src/index.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
+import { supplyFirst } from './part-for-record-designs.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { publishThroughReview } from './staff-customer-credit.js';
 import {
@@ -92,6 +93,7 @@ export function billInitialWith(
   };
   return initialOf(
     composeSteps([
+      ...supplyFirst(),
       {
         name: 'Dispatch orders',
         draft: (authored) =>

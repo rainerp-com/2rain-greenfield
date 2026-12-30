@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { visibleText } from './visible-text.js';
 import { randomUUID } from 'node:crypto';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
@@ -574,8 +575,16 @@ export async function staffFreshInflow(
     );
     assert.equal(changed.rowCount, 1);
   };
+  // What goods cost is told to who may read the retired receipts where the design
+  // has them, and the company's own arrivals where it has not.
+  const retired = (
+    composedApplicationDefinition().entities as { entityId: string }[]
+  ).some(({ entityId }) => entityId === ns + 'entity.goods_receipt');
   if (priced) {
-    const permission = ns + 'permission.goods_receipt_line_read';
+    const permission =
+      ns +
+      'permission.' +
+      (retired ? 'goods_receipt_line_read' : receipt + '_lines_read');
     await revoke(permission, true);
     try {
       await assert.rejects(
@@ -894,7 +903,7 @@ export async function staffFreshInflow(
   if (!priced) {
     assert.equal(
       figures[ns + 'metric.unvalued_quantity'],
-      '5',
+      retired ? '5' : 'Unstated: no record brings goods in at a cost yet',
       'fresh stock acquired a value without a price',
     );
     assert.equal(figures[ns + 'metric.average_cost'], null);
@@ -913,11 +922,19 @@ export async function staffFreshInflow(
     const read = 'permission.' + receipt + '_read';
     await revoke(ns + read, true);
     try {
-      assert.deepEqual(
-        shown((await readValue()).records[0]!.values),
-        ['0.00', null, '5'],
-        'inventory value showed a cost its reader may not read',
-      );
+      if (retired)
+        assert.deepEqual(
+          shown((await readValue()).records[0]!.values),
+          ['0.00', null, '5'],
+          'inventory value showed a cost its reader may not read',
+        );
+      // The company's own receipt is a part of the question: all is refused.
+      else
+        await assert.rejects(
+          readValue(),
+          { code: 'SEMANTIC_QUERY_POLICY_DENIED' },
+          'inventory value showed a cost its reader may not read',
+        );
     } finally {
       await revoke(ns + read, false);
     }

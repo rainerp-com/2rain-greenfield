@@ -58,18 +58,25 @@ export const starterSections = (starters: CustomizeStarters): string =>
 function starterSection(starter: CustomizeStarter): string {
   const open = starter.steps.filter((step) => TAKEN.has(step.state));
   // What is reviewed by itself is ticked only when nothing else is left.
-  const together = open.some((step) => !step.alone);
+  const together = open.some((step) => !step.alone && !step.choice);
   return `<section class="panel" data-starter="page" data-starter-id="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2><p>${escapeHtml(starter.description)} Leave out what you do not need; a step can be taken later. Steps that do not lean on each other go into one change: you read each of them, and approve them together; rolled back, they go together too.</p><ol>${starter.steps
     .map(
       (step) =>
-        `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"><strong>${escapeHtml(step.names.name)}</strong>: ${STATES[step.state]}.${step.reason ? ` ${escapeHtml(step.reason)}` : ''}<br>${escapeHtml(step.about)}</li>`,
+        `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"${step.choice ? ' data-starter-choice' : ''}><strong>${escapeHtml(step.names.name)}</strong>: ${STATES[step.state]}.${step.reason ? ` ${escapeHtml(step.reason)}` : ''}<br>${escapeHtml(step.about)}</li>`,
     )
     .join('')}</ol>${
+    // Another way of working is offered on; nobody is told to take it.
+    starter.steps.every(
+      (step) => step.choice || ['live', 'passed'].includes(step.state),
+    )
+      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      : ''
+  }${
     open.length
       ? `<form method="post" data-customize-form="starter"><input type="hidden" name="action" value="starter"><input type="hidden" name="starter" value="${escapeHtml(starter.id)}"><fieldset><legend>Take these steps now</legend>${open
           .map(
             (step) =>
-              `<p><label><input type="checkbox" name="step:${escapeHtml(step.id)}" value="yes"${step.alone && together ? '' : ' checked'}> ${escapeHtml(step.names.name)}</label>${step.alone && together ? ' (reviewed by itself, after the others)' : ''}${
+              `<p><label><input type="checkbox" name="step:${escapeHtml(step.id)}" value="yes"${(step.alone && together) || step.choice ? '' : ' checked'}> ${escapeHtml(step.names.name)}</label>${step.alone && together ? ' (reviewed by itself, after the others)' : step.choice ? ' (another way of working: tick it if it is yours)' : ''}${
                 step.renames
                   ? input('Name', `name:${step.id}`, step.names.name) +
                     input(
@@ -89,9 +96,7 @@ function starterSection(starter: CustomizeStarter): string {
           .join(
             '',
           )}<button class="primary-action" type="submit">Review these steps</button></fieldset></form>`
-      : starter.steps.every((step) => ['live', 'passed'].includes(step.state))
-        ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
-        : ''
+      : ''
   }</section>`;
 }
 

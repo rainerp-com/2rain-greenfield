@@ -204,6 +204,7 @@ test('a test that reads an older commit asks for it first', () => {
     'test/postgres/dispatch-window.test.ts',
     'test/postgres/hosted-card-collection.test.ts',
     'test/postgres/request-runtime-view.test.ts',
+    'test/postgres/stock-tracking-upgrade.test.ts',
   ]);
   for (const file of readers) {
     const source = readFileSync(file, 'utf8');

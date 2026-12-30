@@ -3,6 +3,7 @@
  * is a sentence, because each would leave stock wrong or a hand-over that
  * moves none.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

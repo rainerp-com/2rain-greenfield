@@ -13,7 +13,8 @@ import {
 } from '../../packages/customization/src/popup-revision.js';
 import { ADD_LIMIT, COMPANY_PAGE, LIFT_LIMIT } from './not-an-owner.js';
 import { rentalApplication } from './line-totals-fixture.js';
-import { booksAuthored } from './monthly-books-designs.js';
+import { booksAuthored, type Json } from './monthly-books-designs.js';
+import { barrelOrders } from './barrel-orders.js';
 
 export function aiLimitButtons(authored: unknown) {
   const offered = allPopupOptions(authored as LayoutDefinition).filter(
@@ -37,9 +38,13 @@ export function aiLimitButtons(authored: unknown) {
   );
 }
 
-/** The shipped application with those two buttons, for a demo to start with. */
+/** The shipped application with those two buttons and an order that the company
+ * made itself, for a demo to start with. */
 export function applicationWithAiLimits() {
-  const authored = booksAuthored(aiLimitButtons(booksAuthored([])));
+  const authored = booksAuthored([
+    ...aiLimitButtons(booksAuthored([])),
+    ...(barrelOrders as unknown as readonly Json[]),
+  ]);
   return rentalApplication(
     authored as never,
     customPermissionBindings(authored),

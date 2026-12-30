@@ -2,7 +2,7 @@ import { builtInOrderOver } from './built-in-order-over.js';
 import {
   FULFILLMENT_READ_MODEL_BINDINGS,
   SALES_SHORTAGE_STATES,
-} from '../../domain/src/sales/workspace.js';
+} from '../../domain/src/retired-order-bindings.js';
 import {
   fulfillmentDecimal,
   fulfillmentProjectionIdentity,

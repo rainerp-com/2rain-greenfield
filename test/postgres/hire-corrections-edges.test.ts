@@ -4,6 +4,7 @@
  * closed, a door that forgets the stock, another company, and stock that is no
  * longer there. Each unit has its own shelf (S) and its own out place (O).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -145,6 +145,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareJournalCostObject',
   'declareKeptLinks',
   'declareKeptWhile',
+  // MADE-COST-1: what goes into the books of what is made.
+  'declareCostLines',
   'declareLabourCost',
   'declareLineFill',
   'declareLinkLater',
@@ -278,10 +280,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'whenNothing',
       'undoes',
       'above',
+      // BILL-FIRST-1: a step that posts a record which is there.
+      'posts',
+      // ... and a day copied into what a step makes.
+      'kind=field',
     ],
     declareLineStock: ['beforeApproval'],
     // BILL-PRICE-1: a bill at another price than its goods came in at.
     declareStockCosts: ['billPrice'],
+    // BILL-FIRST-1: how many days back stock may be dated.
+    declareFarDates: ['of=stockBack'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
@@ -333,6 +341,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // BILL-FIRST-1: the same one is never dealt with twice.
+      'kind=noOther',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
@@ -441,6 +451,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
+ * and BILL-FIRST-1, money (migration 0407):
+ *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -464,6 +476,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'lotExpiry',
   'pickList',
   'directDelivery',
+  'billArrivalAlone',
   'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
@@ -532,6 +545,9 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
       ? ['approvalLines' as const]
       : []),
     ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
+    ...(carries(change, 'arrivalAccountRelationId')
+      ? ['billArrivalAlone' as const]
+      : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),

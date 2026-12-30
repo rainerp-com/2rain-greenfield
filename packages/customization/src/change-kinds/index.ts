@@ -14,6 +14,7 @@ import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
 import { clockAsksKind } from './declare-clock-asks.js';
+import { costLinesKind } from './declare-cost-lines.js';
 import { clockStartKind } from './declare-clock-start.js';
 import { dueTermsKind } from './declare-due-terms.js';
 import { followerKind } from './declare-follower.js';
@@ -57,6 +58,7 @@ export { farDatesKind } from './declare-far-dates.js';
 export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
 export { clockAsksKind } from './declare-clock-asks.js';
+export { costLinesKind } from './declare-cost-lines.js';
 export { clockStartKind } from './declare-clock-start.js';
 export { dueTermsKind } from './declare-due-terms.js';
 export { followerKind } from './declare-follower.js';
@@ -140,6 +142,7 @@ export const CHANGE_KINDS = Object.freeze([
   linkLaterKind,
   clockStartKind,
   clockAsksKind,
+  costLinesKind,
   ownCompanyBillsKind,
   resultMarkKind,
   farDatesKind,

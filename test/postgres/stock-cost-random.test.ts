@@ -10,6 +10,7 @@
  * stand below zero on no day. The day of an undo is the product's to choose;
  * the model only judges it, and it judges every refusal.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStockDocuments } from '../helpers/document-stock-world.js';

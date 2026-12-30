@@ -4,6 +4,7 @@
  * two entries, after a REAL merge of the part that was sold into another one.
  * In a file of its own, so no control of `mirror-undo.test.ts` changes.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

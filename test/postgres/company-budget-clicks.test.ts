@@ -6,6 +6,7 @@
  * and finds Budget and Difference on the income statement, also on a phone; a
  * second paste of the same rows adds nothing, and another amount replaces.
  */
+import '../helpers/use-orders-design.js';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';

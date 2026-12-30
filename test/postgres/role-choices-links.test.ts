@@ -5,6 +5,7 @@
  * added: not on the page, in the list, by a sort or a filter, nor from the
  * other end. The person may read the linked type everywhere.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

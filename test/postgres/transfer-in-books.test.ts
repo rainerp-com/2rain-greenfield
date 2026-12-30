@@ -5,6 +5,7 @@
  * account for the company, one average for an item over all places. The amounts
  * are this file's own arithmetic.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';

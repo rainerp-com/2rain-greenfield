@@ -11,6 +11,7 @@
  * (E2), the receipt seal, the per-revision key, the grant, the writer census
  * (E8) and the fact-aware trigger scope (E4/E5).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

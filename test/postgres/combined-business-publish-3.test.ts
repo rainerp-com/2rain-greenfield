@@ -12,6 +12,7 @@
  *
  * Change 3 adds no record type, so it is published beside change 2.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { publishShard } from '../helpers/combined-business-world.js';

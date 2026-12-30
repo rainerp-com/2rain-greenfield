@@ -178,14 +178,20 @@ async function onTop(w: CreditWorld) {
   };
   /** One bill of lines of several arrivals. */
   const billOf = async (
-    lines: readonly { of: Bought; quantity: string; price: string }[],
+    lines: readonly {
+      of: Bought;
+      quantity: string;
+      price: string;
+      /** TAX-IN-COST-1: the tax code of the line. */
+      code?: string;
+    }[],
   ) => {
     const bill = await w.create(
       T.bill,
       { name: 'Bill', currency: 'CAD', document_date: dayOf() },
       { supplier },
     );
-    for (const [i, { of, quantity, price }] of lines.entries())
+    for (const [i, { of, quantity, price, code }] of lines.entries())
       await w.create(
         T.bill + '_lines',
         {
@@ -194,6 +200,7 @@ async function onTop(w: CreditWorld) {
           unit: 'EA',
           price,
           amount: amountOf(quantity, price),
+          ...(code && { tax_code: code }),
         },
         {
           parent: bill,

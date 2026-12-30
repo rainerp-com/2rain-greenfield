@@ -160,7 +160,12 @@ function parts({ source, now, relation, kept, day, period }: SqlInput) {
     : 'false';
   return { values, bind, raw, text, all, counts, per, back, from: typed.text };
 }
-const cents = (expression: string) => `coalesce(${expression},0)::text`;
+/** A figure as text. An engine that divides gives more decimals than a report
+ * keeps, most often zeros that say nothing: hours are hundredths of an hour. */
+export const figureSqlText = (expression: string) =>
+  `(SELECT CASE WHEN scale(x)>18 THEN trim_scale(round(x,18)) ELSE x END::text FROM (SELECT ${expression} AS x) one)`;
+const cents = (expression: string) =>
+  figureSqlText(`coalesce(${expression},0)`);
 /** What came in is above 0; what takes an earlier one back is taken off on the
  * side where that one stood. */
 const SUMS = `${cents('sum(value)')} AS net,
@@ -298,7 +303,7 @@ export async function sortSourceStatement(
       bundles = bundleRows.parse(
         (
           await client.query(
-            `${text} SELECT per,bundle AS number,day,moved::text AS value,every::int AS all FROM (
+            `${text} SELECT per,bundle AS number,day,${figureSqlText('moved')} AS value,every::int AS all FROM (
               SELECT *,count(*) OVER (PARTITION BY per) AS every,row_number() OVER (PARTITION BY per
                 ORDER BY bundle !~ '^[0-9]+$',CASE WHEN bundle ~ '^[0-9]+$' THEN length(bundle) END,bundle COLLATE "C") AS n
               FROM told WHERE moves AND NOT clear) b WHERE n<=${String(MOST_BUNDLES_LISTED)} ORDER BY per,n`,
@@ -332,7 +337,7 @@ export async function sortLevelStatement(
   const names = by.map((_, i) => `k${String(i)}`);
   const found = await run(
     client,
-    `SELECT per,${names.map((name) => `${name},`).join('')}sum(value)::text AS net FROM (
+    `SELECT per,${names.map((name) => `${name},`).join('')}${figureSqlText('sum(value)')} AS net FROM (
       SELECT ${p.per(id!)} AS per,${by.map((column, i) => `${p.text(column)} AS ${names[i]!},`).join('')}${p.raw(id!)}::numeric AS value
       FROM (${p.from}) r WHERE ${p.all(input.choices.keep)}) l
     GROUP BY per${names.map((name) => `,${name}`).join('')}`,

@@ -32,6 +32,17 @@ export const HARBOUR = {
 const WORDS: Readonly<
   Record<string, { name: string; second: string; prefix: string }>
 > = {
+  // What is taken from stock at a cost must have come in at one.
+  'purchase-orders': {
+    name: 'Chandlery orders',
+    second: 'Chandlery lines',
+    prefix: 'CO',
+  },
+  'goods-receipts': {
+    name: 'Chandlery arrivals',
+    second: 'Arrived lines',
+    prefix: 'CA',
+  },
   'sales-orders': {
     name: 'Berth stays',
     second: 'Harbour dues',

@@ -12,6 +12,7 @@ import {
   isDrawing,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
+import { givesOldStart } from '../../../canonical-model/src/workflow-trigger-events.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { declareList } from './editor.js';
 import {
@@ -21,6 +22,29 @@ import {
   list,
   refusal,
 } from './shared.js';
+
+/**
+ * A workflow whose start nothing here gives. Asked of the change being saved
+ * only: a recorded one is applied again as it was accepted, so a company that
+ * has one saves its next change and moves to a new version as before.
+ */
+export function workflowNeverStarts(
+  authored: Json,
+  members: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  return !givesOldStart(authored) &&
+    members.some(
+      (member) =>
+        member.kind === 'saveWorkflow' &&
+        !('takenOff' in member.workflow) &&
+        typeof member.workflow.trigger === 'string',
+    )
+    ? refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'No record here starts this workflow. Start it on one of your own record types: when a record is added, or when it moves to a stage.',
+      )
+    : null;
+}
 
 export function saveWorkflow(
   authored: Json,

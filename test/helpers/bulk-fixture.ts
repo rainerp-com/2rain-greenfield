@@ -31,7 +31,8 @@ const moment = (fieldId: string, label: string, kind: string) =>
     zoneSource: { kind, version: 'v1' },
   } as never);
 
-export const bulkRelease = () =>
+/** `more`: changes of a test's own, behind these. */
+export const bulkRelease = (more: readonly object[] = []) =>
   roleReadsRelease(
     ...types,
     ownJobs,
@@ -118,4 +119,5 @@ export const bulkRelease = () =>
         actionId: at('action.custom_reprice'),
         revisionId: 'b0ca0000-0000-4000-8000-000000000002',
       }),
+    ...more.map((one) => patch(one as never)),
   );

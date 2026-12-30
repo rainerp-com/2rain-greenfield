@@ -48,6 +48,7 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
  */
 import { createHash, randomUUID } from 'node:crypto';
 
+import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
 import { postingRuleWriteOf } from '../../postgres-provider/src/posting-rule-step.js';
 import {
@@ -1291,7 +1292,16 @@ export class OperationsAgentSession {
               : ISO_CURRENCY.test(value)
                 ? value
                 : null;
-        if (!code || !(field?.enumOptionIds.length || offered.includes(code)))
+        // AI-JOIN-1: a type that a company made has no list of its own; which
+        // currencies there are the platform says, not the form of some order.
+        if (
+          !code ||
+          !(
+            field?.enumOptionIds.length ||
+            offered.includes(code) ||
+            Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code)
+          )
+        )
           return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
         if (
           code !== defaultCurrency &&

@@ -2,8 +2,8 @@
 /**
  * BILL-PRICE-1 on a bill type with sales tax: tax that is claimed back in full
  * stands apart from the goods, and the difference before tax follows them. Tax
- * that is not claimed back, and a part of an arrival on such a bill, are refused
- * as before. Every rate is invented (helpers/supplier-tax-world).
+ * that is not claimed back goes into the goods with it, and a part of an arrival
+ * keeps its own tax (TAX-IN-COST-1). Every rate is invented (helpers/supplier-tax-world).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -70,29 +70,26 @@ test('BILL-PRICE-1: another price on a bill with sales tax', async (t) => {
       );
 
       await t.test(
-        'tax not claimed back, and a part, are refused as before',
+        'tax not claimed back, and a part, each with its own tax',
         async () => {
           const lot = await s.bought('10', '12');
-          const before = await w.balances();
-          assert.match(
-            await s.refused(
-              w.confirm(
-                await draft(lot, '10', '13', '130', 'BOTH'),
-                op.issueBill,
-              ),
-            ),
-            /“Tax B” is not claimed back in full, and this bill is for goods that were received\./u,
-          );
-          assert.equal(
-            await s.refused(
-              w.confirm(
-                await draft(lot, '6', '13', '78', 'ONLY-A'),
-                op.issueBill,
-              ),
-            ),
-            'openItemPost.stockLineExpense: northstar.ledger:role.expense',
-          );
-          assert.deepEqual(await w.balances(), before);
+          // 78.00 with 7.80 claimed and 3.12 not: 6.00 and 3.12 to the goods.
+          const six = await draft(lot, '6', '13', '78', 'BOTH');
+          assert.deepEqual(await moved(() => w.confirm(six, op.issueBill)), {
+            accrued_liability: 7200,
+            inventory_asset: 912,
+            payable: -8892,
+            tax_recoverable: 780,
+          });
+          const four = await draft(lot, '4', '13', '52', 'ONLY-A');
+          assert.deepEqual(await moved(() => w.confirm(four, op.issueBill)), {
+            accrued_liability: 4800,
+            inventory_asset: 400,
+            payable: -5720,
+            tax_recoverable: 520,
+          });
+          assert.equal(await worth(lot.itemId), 'CAD 133.12');
+          await w.agree('two parts');
         },
       );
     },

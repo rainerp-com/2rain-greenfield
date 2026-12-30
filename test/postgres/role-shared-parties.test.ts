@@ -4,6 +4,7 @@
  * corrects the plain fields of one that no other company uses. Everything else
  * on a shared record stays the owner's.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

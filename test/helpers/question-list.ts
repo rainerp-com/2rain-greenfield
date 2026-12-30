@@ -11,7 +11,11 @@ import { catalogDefinition } from '../../packages/customization/src/catalog-defi
 import { sourceListTargets } from '../../packages/customization/src/source-list-targets.js';
 import { booksAuthored, type Json } from './monthly-books-designs.js';
 
-export function questionList(authored: Json) {
+export function questionList(
+  authored: Json,
+  /** The design with these changes on it, where it is not that of the books. */
+  withThem: (patches: readonly Json[]) => Json = booksAuthored,
+) {
   const definition = catalogDefinition(authored as never);
   const ready = sourceListTargets(
     definition as never,
@@ -25,7 +29,7 @@ export function questionList(authored: Json) {
   );
   assert.ok(answer, 'the list has no button to answer');
   const page = String(answer.surface);
-  const made = booksAuthored(patches);
+  const made = withThem(patches);
   const query = (made.surfaces as Json[]).find(
     ({ surfaceId }) => surfaceId === page,
   )!.dataSource as Json;

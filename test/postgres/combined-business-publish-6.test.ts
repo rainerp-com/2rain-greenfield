@@ -14,6 +14,7 @@
  * published here beside change 6 rather than alone: a shard whose changes add
  * no record type would have nothing to check live (fix-243).
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { publishShard } from '../helpers/combined-business-world.js';

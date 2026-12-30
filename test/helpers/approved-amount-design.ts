@@ -305,8 +305,38 @@ export const billing: readonly (readonly object[])[] = [
   [approval(JOB, `${JOB}_total`), approval(TIME, `${TIME}_fee`)],
 ];
 
+/** What a change says of the order only the frozen design has. */
+const ofOldOrder = (change: object) =>
+  /purchase_order[_"]|_purchase"/u.test(JSON.stringify(change));
+const hasOldOrder = () =>
+  (firstPartyAuthored as { entities: { entityId: string }[] }).entities.some(
+    ({ entityId }) => entityId === entity(PO),
+  );
+/** A role keeps its other rights. */
+const withoutOldRights = (change: object): object => {
+  const { role } = change as {
+    role?: { applicationPermissions: readonly string[] };
+  };
+  return role
+    ? {
+        ...change,
+        role: {
+          ...role,
+          applicationPermissions: role.applicationPermissions.filter(
+            (right) => !right.includes(`.${PO}`),
+          ),
+        },
+      }
+    : change;
+};
+
 /** A design applied to the shipped application, as the one release installed. */
-export function approvedAmountRelease(changes = design) {
+export function approvedAmountRelease(asked = design) {
+  const changes = hasOldOrder()
+    ? asked
+    : asked.map((patches) =>
+        patches.map(withoutOldRights).filter((change) => !ofOldOrder(change)),
+      );
   const authored = changes.reduce<Record<string, unknown>>(
     (now, patches) =>
       changed(

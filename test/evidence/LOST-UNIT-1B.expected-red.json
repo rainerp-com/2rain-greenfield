@@ -258,8 +258,8 @@
       "name": "lu1b-line-id-read-as-a-change",
       "claim": "The same review and yes agree although the line gets a new ID at each press.",
       "file": "packages/postgres-provider/src/step-draft.ts",
-      "original": "      actionLineIds().reduce(",
-      "replacement": "      [].reduce(",
+      "original": "    actionLineIds().reduce(",
+      "replacement": "    [].reduce(",
       "test": {
         "files": ["test/postgres/lost-unit.test.ts"],
         "namePattern": "^(?:every figure before the yes, one invoice, cost out, a later booking named, and all of it back)$"

@@ -4,6 +4,7 @@
  * and D-2 may not, by every way stock leaves; a stock count, and the booking's
  * own hand over and return, stay as they were.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
