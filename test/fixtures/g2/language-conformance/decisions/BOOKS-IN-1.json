@@ -1,0 +1,10 @@
+{
+  "packet": "BOOKS-IN-1",
+  "rationale": {
+    "unobserved": "BOOKS-IN-1 widens fileImports by two choices: what every record of the list has is said once by the company, and one amount of a line stands under two columns, a side each. No first-party package declares them, so the coverage packages do not observe them. designProblemIn is their one check, called by Customize apply and the compiler; test/unit/books-in-design.test.ts observes each present, absent and refused, and test/postgres/books-in-entries.test.ts, books-in-papers.test.ts, books-in-many.test.ts and books-in-clicks.test.ts what they do on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.fileImports[].fixed.$presence",
+    "authoredLanguage:$.fileImports[].sides.$presence"
+  ]
+}
