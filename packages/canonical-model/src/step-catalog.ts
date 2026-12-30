@@ -40,7 +40,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { recordGetOf } from './record-fact.js';
 import { personLinks } from './role-reads.js';
-import { companyListOf } from './step-deadline.js';
+import { companyListOf } from './company-lists.js';
 import {
   BANK_LINES_SOURCE,
   BANK_MATCHES_SOURCE,
@@ -1376,8 +1376,13 @@ const STATEMENT_ENTRIES = {
       ask('words', 'Column of the words', 'choice'),
       ask('words2', 'More words', 'choice'),
       ask('number', 'Column with the bank’s own number of each line', 'choice'),
-      ...BALANCES,
-      ask('none', 'This file prints no balance', 'yesNo'),
+      ask(
+        'opening',
+        'Balance at the start, or “none” if the file prints none',
+        'text',
+        { maximumLength: 30 },
+      ),
+      BALANCES[1],
       ask('again', 'Lines that look like lines that are here', 'choice'),
       ask('againBut', 'But the other way round for', 'several'),
       ask(

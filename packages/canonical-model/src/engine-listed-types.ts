@@ -8,7 +8,7 @@ import type {
   EngineRests,
   EngineSourceDeclaration,
 } from './engine-sources.js';
-import { companyListOf, titlesOf } from './step-deadline.js';
+import { companyListOf, titlesOf } from './company-lists.js';
 
 export interface ListedType {
   readonly entityId: string;

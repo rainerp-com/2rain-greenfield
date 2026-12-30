@@ -543,7 +543,7 @@ test(
           const card = account['2100']!;
           const args = w.came(
             [line(May(2), -231040, 'Tyres'), line(May(9), 100000, 'Paid')],
-            { bankAccountId: card },
+            { bankAccountId: card, openingBalance: 0, closingBalance: -131040 },
           );
           assert.equal(
             (await w.review(who, id, args))!.refused,

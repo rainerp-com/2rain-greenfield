@@ -366,7 +366,11 @@ test(
                 line('2026-05-04', -231040, 'Tyres'),
                 line('2026-05-20', 100000, 'Payment'),
               ],
-              { bankAccountId: card },
+              {
+                bankAccountId: card,
+                openingBalance: 0,
+                closingBalance: -131040,
+              },
             ),
           );
           await w.bringIn(

@@ -643,7 +643,6 @@ export function statementEngines(options: {
       ...COLUMNS,
       'opening',
       'closing',
-      'none',
       ...UNSURE.flatMap(({ ask: one }) => [one, `${one}But`]),
     ];
     const first: StepAsking = {
@@ -727,13 +726,7 @@ export function statementEngines(options: {
       asking = {
         ...withFile,
         later: withFile.later!.filter(
-          (one) =>
-            ![
-              'sign',
-              'opening',
-              'closing',
-              ...(account.owes && !seen ? ['none'] : []),
-            ].includes(one),
+          (one) => !['sign', 'opening', 'closing'].includes(one),
         ),
         choices: { ...withFile.choices, ...signs },
         fills: {},
@@ -830,12 +823,8 @@ export function statementEngines(options: {
         ...withFile,
         later: withFile.later!.filter(
           (one) =>
-            ![
-              'columns',
-              'opening',
-              'closing',
-              ...(account.owes ? ['none'] : []),
-            ].includes(one) && !(read.asked && COLUMNS.includes(one)),
+            !['columns', 'opening', 'closing'].includes(one) &&
+            !(read.asked && COLUMNS.includes(one)),
         ),
         choices: {
           ...withFile.choices,
@@ -863,25 +852,29 @@ export function statementEngines(options: {
     }
     if (!statement.lines.length)
       return { ...asking, problem: 'This file has no lines of a statement.' };
-    const none = answers.none === 'yes';
-    if (none && (answers.opening || answers.closing))
+    const [opened, closed] = [answers.opening, answers.closing].map(
+      (one) => one?.trim() ?? '',
+    ) as [string, string];
+    // Never of a paper that was read: only its balances say that every line was.
+    const none = !seen && /^none$/iu.test(opened);
+    if (none && closed && !/^none$/iu.test(closed))
       return {
         ...asking,
         problem:
-          'You say that the file prints no balance, and a balance is filled in. Take one of the two away.',
+          'You say that the file prints no balance, and one is filled in at the end. Take one of the two away.',
       };
-    if (account.owes && !none && !(answers.opening && answers.closing))
+    if (account.owes && !none && !(opened && closed))
       return {
         ...asking,
         problem:
-          'Fill in both balances of the statement: what was owed at its start and at its end. The lines have to add up from the one to the other. If the file prints none, as a list from the middle of a month, say so below.',
+          'Fill in both balances of the statement: what was owed at its start and at its end. The lines have to add up from the one to the other. If the file prints none, as a list from the middle of a month does, write “none” at the start.',
       };
     const balances: Record<string, string> = {};
     for (const [id, name] of [
       ['opening', 'openingBalance'],
       ['closing', 'closingBalance'],
     ] as const) {
-      if (!answers[id]) continue;
+      if (none || !answers[id]) continue;
       const units = balanceOf(answers[id], account, places);
       if (units === 'twoWays')
         return { ...asking, problem: twoWays(answers[id]) };

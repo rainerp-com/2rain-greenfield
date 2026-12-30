@@ -19,7 +19,7 @@ import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { listedTypes, typeParts } from './engine-listed-types.js';
 import { active, rows, type Json } from './record-fact.js';
-import { titlesOf } from './step-deadline.js';
+import { titlesOf } from './company-lists.js';
 import { personLinks, personTypes } from './role-reads.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
