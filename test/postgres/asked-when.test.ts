@@ -90,6 +90,55 @@ const CHAIN = [
     PLONK_IS_AGREED,
     { action: 'Finish' },
   ),
+  // A photo only above 1,000: a guard that reads evidence, as a signature does.
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addDocumentField',
+        schemaVersion: 'northstar.document-field/v1',
+        type: 'files',
+        entityId: QUILLON,
+        fieldId: field('custom_quillon_photo'),
+        label: 'Photo',
+        maxCount: 5,
+        required: false,
+        allowedCategoryIds: [`${NS}:category.custom_quillon_photo`],
+      },
+      {
+        kind: 'addUploadCategory',
+        schemaVersion: 'northstar.document-category/v1',
+        categoryId: `${NS}:category.custom_quillon_photo`,
+        entityId: QUILLON,
+        fieldId: field('custom_quillon_photo'),
+        label: 'Any',
+        contentTypes: ['image/jpeg'],
+        maxBytes: 5_000_000,
+        maxCount: 5,
+        required: false,
+        retentionClass: `${NS}:retention.standard`,
+        visibility: 'internal',
+        documentExpiryDate: null,
+      },
+    ],
+  },
+  {
+    kind: 'extendLifecycle',
+    entity: QUILLON,
+    states: [{ label: 'Filed' }],
+    transitions: [{ label: 'File it', from: 'Draft', to: 'Filed' }],
+  },
+  {
+    kind: 'guardMove',
+    entity: QUILLON,
+    action: 'File it',
+    requires: { kind: 'filesGiven', field: field('custom_quillon_photo') },
+    askedWhen: compares(
+      own('custom_quillon_fee'),
+      'greaterThan',
+      money('1000'),
+    ),
+  },
   // Only a warning, and only above 100.
   {
     kind: 'guardMove',
@@ -304,6 +353,17 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
             }),
             'succeeded',
           );
+        });
+
+        await t.test('a file only of some', async () => {
+          const filed = async (fee: string) =>
+            press(
+              'quillon',
+              await made('quillon', { name: 'Q', fee }),
+              'file_it',
+            );
+          assert.equal(await filed('1000'), 'succeeded');
+          assert.match(await filed('1000.01'), /“Photo”/u);
         });
 
         await t.test('a warning too', async () => {
