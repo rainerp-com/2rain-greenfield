@@ -45,7 +45,12 @@ No new login, role, right or table grant. **Nothing is open in the real sign-in:
 **Controls** (`CARD-1.expected-red.json`, all 8 run red as declared): a holder is told another's line; a paper on a line that is not theirs; a line of another company; no right to the record; an edited link; counted twice, from both sides; a file without balances. Moved to 0414 with their text and run red again: three of BANK-LINES-1, one of BANK-RECONCILIATION-1; `fill-page-never-saves` follows its line.
 **Speed** (sandbox, 4 cores): 10,000 lines with 5,000 papers in 0.05 s. It was 0.8 s, all of it PostgreSQL compiling the query, which is off for these reads now.
 
-@@RUNS@@
+## Checked, and not
+**Green on the final tree:** types (both projects), lint and format of the changed files; the four files above and `bank-match` 18, `-match-pages` 9, `bank-lines` 15, `-reconciled` 8, `-carried` 1, `-pages` 17, `bank-reconciliation` 30, `-product` 7, `bank-file` 5, `money-to-bank` 1, `form-fill` 17, `application-grants` 4, `engine-grants-explicit` 6; the unit, architecture, integration and agent tests but the reds named here. The schema snapshot is made anew; `regen-shared --check` is green.
+**Red on the base too (1f70cd21c3), not of this lane:** `preflight` and `language-coverage-recursion` (`amountMatching` has no reviewed decision), `refusal-words` (three codes of BANK-MATCH-1), **`link-set-later` (`match-steps.ts` gives the ledger a person's yes and is not on the list of places that may)**, `company-rule` (pinned texts; four acts and one source more are offered here), `customization-two-stage-draft` (the assistant's first call is 16,417 of 16,384 bytes, the same number as before this lane), `record-names`, `g16-linked-reads-s2`, `staff-review-kinds`, `role-shared-tables` (`bulk_job_records`), `semantic-gateways`, and the shards of other files (`node scripts/pack-postgres-shards.mjs` at the join).
+**Red here for want of a real Docker or a login other than root:** `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2.
+**Changed on purpose:** `ready-made-set-sources` names one exception: "Whose account this is" needs a type with a link to a person, and the design ships without one; the ready-made set offers it.
+**Not run:** the other database shards, the other browser suites, `test/compiler`, the full-replay snapshot, GitHub's own run.
 
 ## Decisions
 - "This file prints none" is an answer to the opening balance, not a question of its own: a button asks at most 24 things, and one more would change the language.
