@@ -514,7 +514,7 @@
         {
           "file": "test/unit/goods-between.test.ts",
           "name": "credited in one month, back in the next: both right",
-          "expected": "Expected values to be strictly"
+          "expected": "+ actual - expected"
         },
         {
           "file": "test/unit/goods-between.test.ts",
