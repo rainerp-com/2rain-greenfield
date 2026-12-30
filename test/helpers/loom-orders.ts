@@ -3,7 +3,9 @@
  * price that starts from the price lists. No code knows it. For the proofs of
  * what an app of the company may do on one (DOOR-2).
  */
-import { NS } from './program-door-world.js';
+// Said here, not imported: a unit test reads this file, and the door's own world
+// starts a database.
+const NS = 'northstar.app:';
 
 export const ORDER = 'custom_loom_order';
 export const ORDER_LINE = `${ORDER}_lines`;
