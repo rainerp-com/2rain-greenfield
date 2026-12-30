@@ -33,6 +33,11 @@
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
           "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line that is matched, and on no reconciliation, stays as it is",
+          "expected": "Expected values"
         }
       ]
     },
@@ -71,6 +76,11 @@
         {
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "a person answers what waits: the same line, another one, what the service says now, or it stays",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a file whose lines a living connection changed or brought again names the connection to end first",
           "expected": "Expected values"
         }
       ]
@@ -163,6 +173,31 @@
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "the second source is no money: readings of a made-up meter",
           "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "signs that the database cannot read: broken after one answer, and nothing kept",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a taker that this program never names shows its own rows in the general list",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line that is matched, and on no reconciliation, stays as it is",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "more than 500 rows on a page keep nothing; a ticket that ran out keeps nothing",
+          "expected": "Expected values"
         }
       ]
     },
@@ -210,6 +245,11 @@
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "who may what: the seat, the logins, the ticket, another company",
           "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
         }
       ]
     },
@@ -243,6 +283,11 @@
         {
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "M2: a coming-in claims only the days that were shown whole",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "days before the first one wanted are never claimed, so a later file still asks at its edge",
           "expected": "Expected values"
         }
       ]
@@ -294,6 +339,16 @@
         {
           "file": "test/postgres/outside-rows-walls.test.ts",
           "name": "M5: days, balance, changes and what went are told after the last page only",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a service that never comes to an end is broken after a day; a stop in between is no such day",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a file whose lines a living connection changed or brought again names the connection to end first",
           "expected": "Expected values"
         }
       ]

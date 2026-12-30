@@ -73,8 +73,8 @@ export const OUTSIDE_FEED_STANDS = {
   first: 'It was not asked yet',
   passkey: 'It waits for the owner’s passkey',
   broken: 'It brings nothing now',
-  paused: 'Paused: it is not asked',
-  stopped: 'Stopped: it is not asked. End it to connect the account again',
+  paused: 'Paused',
+  stopped: 'Stopped, not ended',
   ended: 'Ended',
 } as const;
 /** Why a connection brings nothing, and what to do. A statement can be brought in
