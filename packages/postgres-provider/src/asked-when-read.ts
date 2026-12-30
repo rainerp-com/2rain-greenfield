@@ -11,7 +11,12 @@ import {
   askedNow,
   type CompiledAskedWhen,
 } from '../../canonical-model/src/asked-when.js';
-import type { RowNow } from '../../canonical-model/src/record-known.js';
+import { linkedHasNow } from './linked-has.js';
+import type {
+  NamersNow,
+  RowNow,
+} from '../../canonical-model/src/record-known.js';
+import type { Truth } from '../../canonical-model/src/formula-validation.js';
 import { companyDays } from './condition-sql.js';
 import {
   readKnown,
@@ -23,13 +28,17 @@ export interface AskedOf {
   readonly entityId: string;
   /** The company the record is written in; null where all share it. */
   readonly company: string | null;
+  /** The live release: after an exchange another record is the linked one. */
+  readonly releaseId: string;
+  /** What lets a thing be left out has to stay so until the action is done. */
+  readonly holds?: true;
 }
 
 /** Of each condition, the records of which the thing is asked, by their IDs. */
 export async function recordsAsked(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  { entityId, company }: AskedOf,
+  { entityId, company, releaseId, holds }: AskedOf,
   recordIds: readonly string[],
   conditions: readonly CompiledAskedWhen[],
   total: ReadTotal,
@@ -76,6 +85,29 @@ export async function recordsAsked(
       of.set(line.of, [...(of.get(line.of) ?? []), line.now]);
     lists.set(relationId, of);
   }
+  // OUTSIDE-1-A3: each question once for each record, by the function that
+  // answers it to an action that needs such a record.
+  const namers = new Map<string, NamersNow>();
+  const named = once(conditions.flatMap(({ namers: of = [] }) => of));
+  if (named.length)
+    for (const recordId of recordIds) {
+      const found = new Map<string, Truth>();
+      for (const one of named) {
+        const { is } = await linkedHasNow(
+          client,
+          storage,
+          { releaseId, entityId, recordId, company },
+          one,
+          holds === true,
+          day,
+        );
+        found.set(
+          one.key,
+          is === 'there' ? 'true' : is === 'none' ? 'false' : 'unknown',
+        );
+      }
+      namers.set(recordId, found);
+    }
   return conditions.map(
     (condition) =>
       new Set(
@@ -90,6 +122,7 @@ export async function recordsAsked(
               ]),
             ),
             day?.day ?? null,
+            namers.get(id),
           ),
         ),
       ),

@@ -42,7 +42,7 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
   /^(?:rollups|derivedTotals)\[\]\./u,
   // Checks that can only refuse, asked after it was filled in.
   /^formulaRules\[\]\./u,
-  /\.conditions\[(?:linkedIn|linkedActive|linksAgree)\]\./u,
+  /\.conditions\[(?:linkedIn|linkedActive|linksAgree|linkedHas)\]\./u,
   // The change of this link itself, by a person, with a yes.
   /^operations\[\]\.effect\.relationId$/u,
   // Another value that starts through it, and this one itself.

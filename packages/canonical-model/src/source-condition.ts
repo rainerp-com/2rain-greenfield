@@ -112,6 +112,8 @@ function eachOperand(
     case 'not':
     case 'someLine':
       return { ...one, term: eachOperand(one.term, change) };
+    case 'linkedHas':
+      return one;
     default:
       return {
         ...one,

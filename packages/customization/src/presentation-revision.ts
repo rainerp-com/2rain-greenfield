@@ -398,6 +398,7 @@ function lookCondition(
   ): Condition => {
     switch (one.kind) {
       case 'required':
+      case 'linkedHas':
         return one;
       case 'not':
       case 'someLine':

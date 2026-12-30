@@ -155,6 +155,7 @@ function rowOf(source: EngineSourceDeclaration, one: Condition): Typed | null {
         : null;
     }
     case 'someLine':
+    case 'linkedHas':
       return null;
     default: {
       const none = answersIn(source, one.terms, 'notEqual');

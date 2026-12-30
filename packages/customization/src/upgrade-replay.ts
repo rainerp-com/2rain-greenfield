@@ -914,7 +914,13 @@ function applyRefusal(
         observed: outcome.message,
       };
     }
-    const link = 'link' in requires ? requires.link : undefined;
+    // OUTSIDE-1-A3: with no link of its own, the one of what has to name it.
+    const link =
+      'link' in requires && requires.link !== undefined
+        ? requires.link
+        : requires.kind === 'linkedHas'
+          ? requires.named
+          : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
       (r) => link !== undefined && r.relationId === link,
     );
@@ -922,7 +928,10 @@ function applyRefusal(
       ? String(
           (
             relation[
-              requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'
+              requires.kind === 'linkedHereIn' ||
+              (requires.kind === 'linkedHas' && link === requires.named)
+                ? 'sourceEntity'
+                : 'targetEntity'
             ] as Member
           ).targetId,
         )

@@ -121,7 +121,7 @@ const asksOf = (
 export async function lineBelowBilled(
   client: PoolClient,
   target: StorageTargetPayloadV1,
-  view: Pick<RequestRuntimeView, 'projections'>,
+  view: Pick<RequestRuntimeView, 'projections' | 'release'>,
   write: LineWrite,
   reader: InvoiceReader,
 ): Promise<string | null> {

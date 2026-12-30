@@ -238,6 +238,7 @@ function fixedCurrency(where: Condition, key: string): string | null {
     case 'not':
       return fixedCurrency(where.term, key);
     case 'someLine':
+    case 'linkedHas':
       return null;
     case 'comparison':
       return where.right.kind === 'literal' &&

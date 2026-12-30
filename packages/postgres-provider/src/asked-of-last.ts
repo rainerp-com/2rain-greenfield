@@ -26,6 +26,7 @@ export async function askedOfLastSentence(
   client: PoolClient,
   scope: { readonly tenantId: string; readonly environmentId: string },
   live: {
+    readonly releaseId: string;
     readonly definition: unknown;
     readonly storage: StorageTargetPayloadV1;
     /** The live queries, by which a total is worked out. */
@@ -75,7 +76,7 @@ export async function askedOfLastSentence(
       const [of] = await recordsAsked(
         client,
         live.storage,
-        { entityId, company },
+        { entityId, company, releaseId: live.releaseId },
         there.flatMap((one) => (one.company === company ? [one.id] : [])),
         [asked],
         totalsOf(

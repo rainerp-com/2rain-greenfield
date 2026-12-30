@@ -758,6 +758,12 @@ import {
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
+import {
+  linkedHasQuestion,
+  NAMER_NAMES,
+  namerRows,
+  withNamers,
+} from './linked-has-forms.js';
 import { conditionOfRows } from '../../../packages/customization/src/condition-draft.js';
 import {
   conditionFromForm,
@@ -2513,6 +2519,12 @@ export async function renderCustomizeScreen(
           const message = String(submission.message ?? '').trim();
           // OUTSIDE-1-A1: of which records it is asked, said on a page of its
           // own, so that not every form carries the rows of a condition.
+          const named = linkedHasQuestion(target, submission);
+          if (named)
+            return page(
+              named.title,
+              pageHeading(named.title) + named.ask + backLink(),
+            );
           const of = askedOfRecords(target, submission);
           if (of && 'ask' in of) return page(of.title, of.ask + backLink());
           const askedOf = of ?? {};
@@ -9131,9 +9143,20 @@ export function askedOfRecords(
   const values = target?.askedBy ?? [];
   if (form.askedOf !== 'some' || !target) return null;
   const typed = form.askedSaid ? typedCondition(form, 'asked') : undefined;
-  const said = typed && conditionOfRows(typed.rows, typed.match, values);
+  const said =
+    typed &&
+    withNamers(
+      conditionOfRows(typed.rows, typed.match, values),
+      typed.match,
+      target,
+      form,
+    );
   if (said) return { askedWhen: said };
-  const own = new Set(['askedSaid', ...conditionNames('asked')]);
+  const own = new Set([
+    'askedSaid',
+    ...conditionNames('asked'),
+    ...NAMER_NAMES,
+  ]);
   const move = target.moves.find((m) => m.operationId === form.operationId);
   return {
     title: 'Asked only of some records',
@@ -9160,7 +9183,7 @@ export function askedOfRecords(
         note: 'What cannot be told, such as an amount that is empty or in another currency, is asked. Rows about the same list are asked of one and the same line, where all of them have to be true.',
         ...(typed && { typed }),
       },
-    )}${RULE_BUTTON}</form>`,
+    )}${namerRows(target, form)}${RULE_BUTTON}</form>`,
   };
 }
 

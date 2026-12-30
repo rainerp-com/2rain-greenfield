@@ -5,6 +5,7 @@
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
 import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
+import { linkedHasForm, linkedHasSubmission } from './linked-has-forms.js';
 import {
   agreeWords,
   NUMBER_GIVEN_WORDS,
@@ -17,6 +18,7 @@ export function recordFactSubmission(
   target: GuardMoveTarget,
   form: Readonly<Record<string, unknown>>,
 ): RecordFactRequirement | null {
+  if (form.requires === 'linkedHas') return linkedHasSubmission(target, form);
   if (form.requires === 'countedInFull') {
     const count = target.counts?.find((one) => one.measureId === form.count);
     return count ? { kind: 'countedInFull', count: count.measureId } : null;
@@ -136,6 +138,7 @@ export interface RecordFactForm {
 }
 export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
   return [
+    ...linkedHasForm(target),
     ...(target.linkedHere ?? []).map((from): RecordFactForm => ({
       legend: `${target.label} waits for every ${from.label} record`,
       about: `Before an action on ${target.label}, every ${from.label} record that links to it is looked at. The ones in another stage are named only to a person who may read them.`,

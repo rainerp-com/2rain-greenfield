@@ -320,6 +320,19 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
   },
+  // OUTSIDE-1-A3: the record's own link to what has to be named.
+  'stateMachines[].transitions[].conditions[].throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
+  'formulaRules[].askedWhen.throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
   // OUTSIDE-1-A1: of which records an action asks something at all.
   'stateMachines[].transitions[].conditions[].askedWhen.left.relationIds[]': {
     class: 'emit',

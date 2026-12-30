@@ -166,7 +166,12 @@ async function askRules(
     const { asked } = await rulesAsked(
       client,
       storage,
-      { entityId, company },
+      {
+        entityId,
+        company,
+        releaseId: view.release.releaseId,
+        ...(hold && { holds: true as const }),
+      },
       recordId,
       [condition],
       totalsOf(client, storage, view, entityId, company),

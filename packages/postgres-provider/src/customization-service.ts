@@ -8616,6 +8616,7 @@ export class PostgresCustomizationService {
           client,
           context,
           {
+            releaseId: active.releaseId,
             definition,
             storage: projectionBinding(
               live.compiled,

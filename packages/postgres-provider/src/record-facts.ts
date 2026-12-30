@@ -35,6 +35,7 @@ import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
 import { billsPaidFact } from './bills-paid-fact.js';
 import { noOtherFact } from './same-record.js';
+import { linkedHasFact } from './linked-has.js';
 import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
@@ -1012,6 +1013,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   partsTaken: partsFact,
   clocksStopped: clocksFact,
   linkedHereIn: linkedHereFact,
+  linkedHas: (asked) => linkedHasFact(asked),
   countedInFull: countedFact,
   textGiven: textFact,
   hasLine: hasLineFact,

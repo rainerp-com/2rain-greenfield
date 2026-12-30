@@ -20,13 +20,13 @@ import { canonicalize } from '@north-star/canonical-model';
 import {
   askedProblem,
   askedWhenValues,
+  askedWhenWords,
   AskedWhenSchema,
   compiledAskedWhen,
 } from '../../canonical-model/src/asked-when.js';
-import {
-  conditionWords,
-  type Condition,
-  type ConditionValue,
+import type {
+  Condition,
+  ConditionValue,
 } from '../../canonical-model/src/condition.js';
 import {
   mergedSteps,
@@ -88,6 +88,7 @@ import {
   billsPaidSentence,
   BillsPaidRequirement,
 } from './bills-paid-draft.js';
+import { LinkedHasRequirement } from './linked-has-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
@@ -206,6 +207,8 @@ const guardMoveParts = {
     HasLineRequirement,
     /** BILL-FIRST-1: no other record of the type says the same. */
     NoOtherRequirement,
+    /** OUTSIDE-1-A3: at least one record of a type names it, in time. */
+    LinkedHasRequirement,
     filesRequirement,
     /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
     WhenThen.extend({ kind: z.literal('whenThen') }),
@@ -837,7 +840,7 @@ export const askedWords = (
   { askedWhen }: { readonly askedWhen?: Condition | undefined },
 ): string =>
   askedWhen
-    ? ` It is asked only when ${conditionWords(askedWhen, askedWhenValues(source, entityId))}. Where that cannot be told, it is asked.`
+    ? ` It is asked only when ${askedWhenWords(source, entityId, askedWhen)}. Where that cannot be told, it is asked.`
     : '';
 
 /**
@@ -1314,6 +1317,7 @@ function ownCondition(
     case 'numberGiven':
     case 'hasLine':
     case 'noOther':
+    case 'linkedHas':
       return recordFactCondition(
         source,
         entityId,
@@ -1410,15 +1414,17 @@ export function signedGuardField(rule: {
 
 /** Which link or count a condition asks about, where it names one. */
 const askedOf = (one: MoveConditionDefinition) =>
-  one.kind === 'linksAgree'
-    ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
-    : 'relationId' in one
-      ? one.relationId
-      : one.kind === 'countedInFull'
-        ? one.measureId
-        : one.kind === 'textGiven'
-          ? one.fieldId
-          : '';
+  one.kind === 'linkedHas'
+    ? `${one.throughRelationId ?? ''}|${one.relationId}`
+    : one.kind === 'linksAgree'
+      ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
+      : 'relationId' in one
+        ? one.relationId
+        : one.kind === 'countedInFull'
+          ? one.measureId
+          : one.kind === 'textGiven'
+            ? one.fieldId
+            : '';
 
 const isNobodyHas = (one: MoveConditionDefinition) =>
   one.kind === 'notBooked' && one.nobodyHas === true;
@@ -1642,7 +1648,8 @@ function wholeConditionSentence(
     condition.kind === 'linkedActive' ||
     condition.kind === 'linksAgree' ||
     condition.kind === 'hasLine' ||
-    condition.kind === 'noOther'
+    condition.kind === 'noOther' ||
+    condition.kind === 'linkedHas'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked') {
@@ -1723,7 +1730,7 @@ const askedChange = (
   JSON.stringify(was.askedWhen) === JSON.stringify(now.askedWhen)
     ? ''
     : was.askedWhen
-      ? ` Until now it was asked only when ${conditionWords(was.askedWhen, askedWhenValues(source, entityId))}${now.askedWhen ? '' : '; now it is asked of every record'}.`
+      ? ` Until now it was asked only when ${askedWhenWords(source, entityId, was.askedWhen)}${now.askedWhen ? '' : '; now it is asked of every record'}.`
       : ' Until now it was asked of every record.';
 
 /** The guard rules of which the records they are asked of change (render.ts). */

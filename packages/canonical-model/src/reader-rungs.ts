@@ -1,3 +1,4 @@
+import { LINKED_HAS_OPERATION_READER } from './linked-has-schema.js';
 import { ASKED_WHEN_OPERATION_READER } from './asked-when-schema.js';
 import { RETURNED_GOODS_OPERATION_READER } from './open-item-returned-goods.js';
 import { STATEMENT_SURFACE_READER } from './customer-statement.js';
@@ -800,6 +801,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
   ASKED_WHEN_OPERATION_READER,
+  LINKED_HAS_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   LINKED_RECORD_OPERATION_READER,

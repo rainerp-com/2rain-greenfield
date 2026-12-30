@@ -9,6 +9,10 @@ import {
   CompiledKnownSchema,
   type CompiledKnown,
 } from './approval-steps-schema.js';
+import {
+  CompiledLinkedHasAsked,
+  type CompiledLinkedHas,
+} from './linked-has-schema.js';
 import { conditionSchema, PLAIN_CONDITION_SCALARS } from './condition.js';
 
 /** A lower runtime would ask of every record, or refuse the catalogue as
@@ -54,11 +58,14 @@ const compiledShape = z.strictObject({
     .min(1)
     .max(8)
     .optional(),
+  /** OUTSIDE-1-A3: what has to name the record, each question once. */
+  namers: z.array(CompiledLinkedHasAsked).min(1).max(40).optional(),
 });
 export type CompiledAskedWhen = Omit<
   z.infer<typeof compiledShape>,
-  'known' | 'lines'
+  'known' | 'lines' | 'namers'
 > & {
+  readonly namers?: readonly ({ readonly key: string } & CompiledLinkedHas)[];
   readonly known: readonly CompiledKnown[];
   readonly lines?: readonly {
     readonly relationId: string;
