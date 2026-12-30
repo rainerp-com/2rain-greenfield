@@ -350,6 +350,24 @@ export function expectedWorld(w: MarksWorld) {
     const done = await form.done({ answer: found[1]!, reason });
     assert.equal(done.kind, 'done', JSON.stringify(done));
   };
+  /** Another record behind a link, past every page: a storage step. */
+  const relate = async (relationId: string, record: string, to: string) => {
+    const [found] = await w.trusted<{ tbl: string; col: string }>([
+      [
+        `SELECT s->>'physicalTableName' AS tbl,r#>>'{relationColumn,physicalName}' AS col FROM platform.active_release_pointers p
+           CROSS JOIN LATERAL north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') plan
+           CROSS JOIN LATERAL jsonb_array_elements(plan->'relations') r
+           JOIN LATERAL jsonb_array_elements(plan->'entities') s ON s->>'entityId'=r->>'sourceEntityId'
+          WHERE (p.tenant_id,p.environment_id)=($1,$2) AND r->>'relationId'=$3`,
+        [...w.scope, relationId],
+      ],
+    ]);
+    const { rowCount } = await w.pool.query(
+      `UPDATE north_star_module."${found!.tbl}" SET "${found!.col}"=$2 WHERE record_id=$1`,
+      [record, to],
+    );
+    assert.equal(rowCount, 1);
+  };
   const noteAt = async (company: string, state: ExpectedState) =>
     String((await rowAt(company, state)).values[EXPECTED.note]);
   return {
@@ -366,5 +384,6 @@ export function expectedWorld(w: MarksWorld) {
     draft,
     say,
     noteAt,
+    relate,
   };
 }

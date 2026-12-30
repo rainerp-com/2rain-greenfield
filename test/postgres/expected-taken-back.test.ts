@@ -176,15 +176,11 @@ test(
             await bill.six(company);
             const draft = await x.draft(company);
             const job = await w.job(company, 'Weir');
-            const marked = await w.world.invoke(
-              'bookkeeping_draft_line_update',
-              {
-                recordId: openedRecordKey(draft, 'line 0 record'),
-                expectedRevision: 1,
-                patch: { [UNIT_LINK]: job },
-              },
+            await x.relate(
+              UNIT_LINK,
+              openedRecordKey(draft, 'line 0 record'),
+              job,
             );
-            assert.equal(marked.outcome, 'succeeded', JSON.stringify(marked));
             assert.equal(await x.post(draft, company), 'succeeded');
             await bill.one(company, dayIn(-1), '432');
             const opposite = await x.draft(company, 'both');

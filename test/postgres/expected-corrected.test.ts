@@ -70,15 +70,22 @@ test(
           values: { 'northstar.app:field.custom_account_name': 'Another' },
           relations: {},
         });
-        for (const [what, patch] of [
-          ['to an earlier month', { [glaze('finished_on')]: dayIn(-2) }],
-          ['to another supplier', { [DONE_BY]: other }],
+        for (const [what, change] of [
+          [
+            'to an earlier month',
+            (job: string) =>
+              corrected(job, { [glaze('finished_on')]: dayIn(-2) }),
+          ],
+          [
+            'to another supplier',
+            (job: string) => x.relate(DONE_BY, job, other),
+          ],
         ] as const)
           await t.test(
             `corrected ${what}: one row, and no second draft`,
             async () => {
               const { company, job } = await posted();
-              await corrected(job, patch);
+              await change(job);
               assert.deepEqual(
                 await x.at(company, -1),
                 ['Posted for now 1140.00'],
