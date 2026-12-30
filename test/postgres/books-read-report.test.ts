@@ -12,10 +12,8 @@ import { toTheEnd } from '../helpers/books-read-world.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
 const LEDGER = 'northstar.app:query.bookkeeping_gl_detail';
-const linesOf = (part: Bag, label: string): string[][] =>
-  Object.values(part.records[0].values as Bag)[0]
-    .tables.filter((one: Bag) => one.label === label)
-    .flatMap((one: Bag) => one.rows.map(({ cells }: Bag) => cells));
+const linesOf = (part: Bag, table: string): Bag[] =>
+  (part.rows as Bag[]).filter((one) => one.table === table);
 
 test(
   'a report is whole, and answers what was asked',
@@ -73,7 +71,11 @@ test(
           assert.equal(lines.length, 500);
           // By the entry and the line of it.
           assert.equal(
-            new Set(lines.map((cells) => cells.slice(2, 4).join('/'))).size,
+            new Set(
+              lines.map(
+                ({ row }) => `${row['Entry number']}/${row['Line number']}`,
+              ),
+            ).size,
             500,
           );
           // What has no pages of its own stands there once.
@@ -146,7 +148,7 @@ test(
             arguments: { ...all, account: account!.account_id },
             cursor: nextCursor,
           }),
-          /not the same any more/u,
+          /of another question, or what was given before it has changed/u,
         );
         await (
           await w.journal(
@@ -164,7 +166,7 @@ test(
             arguments: { inquiry: all },
             cursor: nextCursor,
           }),
-          /not the same any more/u,
+          /of another question, or what was given before it has changed/u,
         );
       });
 
@@ -173,7 +175,7 @@ test(
           queryId: LEDGER,
           arguments: { recordId: company, inquiry: all },
         });
-        assert.doesNotMatch(JSON.stringify(content), /"tables"|\d\.\d\d/u);
+        assert.doesNotMatch(JSON.stringify(content), /"figures"|\d\.\d\d/u);
       });
     });
   },

@@ -18,6 +18,7 @@ import {
   sourceExactText,
 } from '../../canonical-model/src/source-report-read.js';
 import { pinnedCatalog } from '../../operations-agent/src/catalog.js';
+import { reportAgain } from '../../operations-agent/src/report-read.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type {
@@ -40,7 +41,7 @@ import {
 import { fieldLabel, optionLabel } from './page-labels.js';
 import { typeLabel } from './pick-list-read.js';
 import { readRecordLabels } from './record-labels.js';
-import { seenFields } from './seen-by-person.js';
+import { seenFields, seesList, seesRead } from './seen-by-person.js';
 
 type Bag = Readonly<Record<string, ImmutableJsonValue>>;
 const isBag = (value: unknown): value is Bag =>
@@ -412,16 +413,21 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
   const sees = (queryId: string) => {
     const known =
       whole.get(queryId) ??
-      queryGateway
-        .seesSource(view as never, queryId, company)
-        .then((one) => one.whole);
+      seesRead(
+        { queryGateway, operationGateway: undefined as never },
+        view,
+        company,
+        queryId,
+      ).then((one) => one.whole);
     whole.set(queryId, known);
     return known;
   };
   const fields = new Set(
     parts.flatMap(({ body }) =>
       isBag(body) && isBag(body.said)
-        ? recordsIn(body.said).flatMap(({ values }) => Object.keys(values))
+        ? recordsIn(view, body.said).flatMap(({ values }) =>
+            Object.keys(values),
+          )
         : [],
     ),
   );
@@ -436,9 +442,15 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     ask,
     parts.flatMap(({ body }) =>
       isBag(body)
-        ? listOf(body.records).flatMap((one) =>
-            isBag(one) ? `${String(one.typeId)} ${String(one.recordId)}` : [],
-          )
+        ? [
+            ...listOf(body.records).flatMap((one) =>
+              isBag(one) ? `${String(one.typeId)} ${String(one.recordId)}` : [],
+            ),
+            ...(isBag(body.said) ? recordsIn(view, body.said) : []).flatMap(
+              ({ links }) =>
+                links.map(({ typeId, recordId }) => `${typeId} ${recordId}`),
+            ),
+          ]
         : [],
     ),
   );
@@ -467,17 +479,38 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     }
     const answer = part.body.said;
     if (typeof answer.reads === 'string') {
-      const may = await sees(String(answer.queryId));
+      const may =
+        (await sees(String(answer.queryId))) &&
+        // A report may call the records of a list by name.
+        (
+          await Promise.all(
+            listOf(answer.namesOf).map((id) =>
+              seesList(
+                { queryGateway, operationGateway: undefined as never },
+                view,
+                company,
+                String(id),
+              ),
+            ),
+          )
+        ).every(Boolean);
       const days = daysOf(answer);
       const from: EngineRow = {
         ...head,
         [T.from]: may ? answer.reads : null,
         [T.time]:
-          may && days.through
-            ? days.from
-              ? `${days.from} to ${days.through}`
-              : `at the end of ${days.through}`
-            : null,
+          may && isBag(answer.inquiry)
+            ? Object.entries(answer.inquiry)
+                .filter(([, value]) =>
+                  /^\d{4}-\d{2}-\d{2}$/u.test(String(value)),
+                )
+                .map(([word, value]) => `${word} ${String(value)}`)
+                .join(', ') || null
+            : may && days.through
+              ? days.from
+                ? `${days.from} to ${days.through}`
+                : `at the end of ${days.through}`
+              : null,
       };
       const figures = may ? figuresOfAnswer(answer) : [];
       if (!figures.length)
@@ -515,7 +548,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
           : [],
       ),
     );
-    recordsIn(answer).forEach(({ recordId, values }, n) => {
+    recordsIn(view, answer).forEach(({ recordId, values, links }, n) => {
       const state = states.get(recordId);
       const fields = state && openable.get(`${state.typeId} ${recordId}`);
       lines.push({
@@ -525,7 +558,17 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
           [T.from]: state && fields ? typeLabel(view, state.typeId) : null,
           [T.figure]: state && fields ? `Version ${state.revision}` : null,
           [T.then]: fields
-            ? recordWords(view, values, (id) => told(id) || fields.has(id))
+            ? [
+                recordWords(view, values, (id) => told(id) || fields.has(id)),
+                // A linked name only to who may read that record today.
+                ...links.flatMap((one) =>
+                  openable
+                    .get(`${one.typeId} ${one.recordId}`)
+                    ?.has(one.fieldId)
+                    ? [`${typeLabel(view, one.typeId)}: ${one.name}`]
+                    : [],
+                ),
+              ].join('; ')
             : NOT_SHOWN,
         },
       });
@@ -548,13 +591,51 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
 }
 /** The records of an answer, whichever way it was asked. */
 const recordsIn = (
+  view: RequestRuntimeView,
   answer: Bag,
-): readonly { readonly recordId: string; readonly values: Bag }[] =>
-  [...listOf(answer.records), ...listOf(answer.candidates)].flatMap((one) =>
-    isBag(one) && isBag(one.values) && typeof one.recordId === 'string'
-      ? [{ recordId: one.recordId, values: one.values }]
-      : [],
+): readonly {
+  readonly recordId: string;
+  readonly values: Bag;
+  /** BOOKS-READ-1: the linked records it named, each by the field of its name. */
+  readonly links: readonly {
+    readonly typeId: string;
+    readonly recordId: string;
+    readonly fieldId: string;
+    readonly name: string;
+  }[];
+}[] => {
+  const { queries } = pinnedCatalog(view);
+  const typeOf = (fieldId: string) =>
+    queries.find(
+      ({ queryType, selections }) =>
+        queryType === 'list' &&
+        selections.some((one) => one.fieldId === fieldId),
+    )?.sourceEntityId;
+  return [...listOf(answer.records), ...listOf(answer.candidates)].flatMap(
+    (one) =>
+      isBag(one) && isBag(one.values) && typeof one.recordId === 'string'
+        ? [
+            {
+              recordId: one.recordId,
+              values: one.values,
+              links: Object.values(isBag(one.links) ? one.links : {}).flatMap(
+                (link) => {
+                  if (!isBag(link) || typeof link.recordId !== 'string')
+                    return [];
+                  const { recordId, ...names } = link;
+                  return Object.entries(names).flatMap(([fieldId, name]) => {
+                    const typeId = typeOf(fieldId);
+                    return typeId && typeof name === 'string'
+                      ? [{ typeId, recordId: String(recordId), fieldId, name }]
+                      : [];
+                  });
+                },
+              ),
+            },
+          ]
+        : [],
   );
+};
 
 /** The same questions asked again, each once, for the rows of one page. */
 async function readsShown(
@@ -574,6 +655,32 @@ async function readsShown(
     const known = again.get(key);
     if (known) return known;
     const asked = isBag(body.asked) ? body.asked : {};
+    if (isBag(answer.inquiry)) {
+      // The whole report once more, for the same days: its rows by their words.
+      const query = pinnedCatalog(view).query(String(answer.queryId));
+      const scope = query?.legalEntityScope?.operand.parameterId;
+      const now = (
+        query
+          ? reportAgain(
+              (more) =>
+                queryGateway.invoke(view as never, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: query.queryId,
+                  arguments: {
+                    recordId: String(answer.recordId),
+                    ...(scope && { [scope]: company }),
+                    ...more,
+                  },
+                }),
+              answer.inquiry as Record<string, ImmutableJsonValue>,
+            )
+          : Promise.resolve(null)
+      )
+        .then((rows) => rows && figuresOfAnswer({ rows }))
+        .catch(() => null);
+      again.set(key, now);
+      return now;
+    }
     const words = {
       ...(isBag(asked.arguments) ? asked.arguments : {}),
       ...daysOf(answer),
@@ -630,7 +737,7 @@ async function readsShown(
       });
       continue;
     }
-    const given = recordsIn(answer)[Number(n)];
+    const given = recordsIn(view, answer)[Number(n)];
     const state = listOf(part.body.records).find(
       (one) => isBag(one) && one.recordId === given?.recordId,
     );

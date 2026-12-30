@@ -198,20 +198,21 @@ test(
         );
 
         await t.test(
-          'a word that did nothing is said, in every kind of query',
+          'a word that is not known is refused, in every kind of query',
           async () => {
-            assert.deepEqual(
-              (
-                await query(KETTLES, {
-                  inquiry: { from: '2025-05-01' },
-                  search: 'Kettle',
-                })
-              ).notUsed,
-              ['arguments.inquiry'],
+            // BOOKS-READ-1: it would have been an answer to another question.
+            const { content, isError } = await session.call('erp_query', {
+              queryId: KETTLES,
+              arguments: { inquiry: { from: '2025-05-01' }, search: 'Kettle' },
+            });
+            assert.equal(isError, true);
+            assert.match(
+              JSON.stringify(content),
+              /does not know arguments\.inquiry, so nothing is given A right example/u,
             );
-            assert.deepEqual(
-              (await query(LINES, { ...MAY, view: 'mine' })).notUsed,
-              ['view'],
+            assert.match(
+              refusedAll(await query(LINES, { ...MAY, view: 'mine' })).reason,
+              /not asked with "view"/u,
             );
             assert.match(
               (await query(LINES, { ...MAY, by: ['colour'] })).reason,
@@ -233,7 +234,7 @@ test(
           // The statement stands beside the time before it: the days are the asked.
           assert.match(
             JSON.stringify(answer),
-            /"value":"2025-05-31".*"value":"2025-05-01"/u,
+            /"inquiry":\{"asOf":"2025-05-31","from":"2025-05-01"\}/u,
           );
         });
 

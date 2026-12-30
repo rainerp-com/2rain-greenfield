@@ -4,33 +4,19 @@
  * points right behind the last one. What cannot be gone on with is refused.
  * It goes by the shape of an answer and knows no list, report or type.
  */
-import { createHash } from 'node:crypto';
-
 import type { RecordInquiry } from '../../canonical-model/src/read-model-dependencies.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import {
+  BAD_MARK,
+  mostThatFit,
+  ReadMarkError,
+} from '../../runtime/src/read-mark.js';
 import { isRecord } from './catalog.js';
 
 type Bag = Record<string, ImmutableJsonValue>;
 
 export class WholeAnswerError extends Error {
   override name = 'ToolInputError';
-}
-
-/** The most rows of `count` whose answer has no more than `letters`. */
-export function mostThatFit(
-  count: number,
-  letters: number,
-  make: (rows: number) => unknown,
-): number {
-  const fits = (rows: number) => JSON.stringify(make(rows)).length <= letters;
-  if (fits(count)) return count;
-  let [low, high] = [0, count];
-  while (high - low > 1) {
-    const half = Math.floor((low + high) / 2);
-    if (fits(half)) low = half;
-    else high = half;
-  }
-  return low;
 }
 
 export const rowsGiven = (
@@ -40,26 +26,20 @@ export const rowsGiven = (
 ): string =>
   `${rows ? `${String(before + 1)} to ${String(before + rows)}` : 'none'} of ${String(of)}`;
 
-export const BAD_MARK =
-  'This cursor cannot be used here. Give the nextCursor of the last answer exactly as it came, with the same question, or no cursor to begin again.';
-
-/** A mark that is the number of the rows before it. */
-export function placeOf(cursor: ImmutableJsonValue | undefined): number {
-  if (cursor === undefined || cursor === null || cursor === '') return 0;
-  if (typeof cursor !== 'string' || !/^\d{1,9}$/u.test(cursor))
-    throw new WholeAnswerError(BAD_MARK);
-  return Number(cursor);
-}
-
 /** One row that is too much by itself: what to leave out. */
-export function tooWide(what: string, values: unknown): WholeAnswerError {
+export function tooWide(
+  what: string,
+  values: unknown,
+  /** Where the read goes on behind it. */
+  behind?: string,
+): WholeAnswerError {
   const largest = Object.entries(isRecord(values) ? values : {})
     .map(([id, value]) => [id, JSON.stringify(value).length] as const)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([id, letters]) => `${id} (${String(letters)} letters)`);
   return new WholeAnswerError(
-    `${what} is too much for one answer, so nothing of it is given. Name the fields you need in "selection".${largest.length ? ` The largest: ${largest.join(', ')}.` : ''}`,
+    `${what} is too much for one answer, so nothing of it is given. Name the fields you need in "selection".${behind === undefined ? '' : ` The cursor "${behind}" goes on behind it.`}${largest.length ? ` The largest: ${largest.join(', ')}.` : ''}`,
   );
 }
 
@@ -94,6 +74,7 @@ export function partOf(
   whole: Bag,
   skip: number,
   letters: number,
+  mark: (place: number) => string,
   wrap: (part: Bag, more: Bag) => unknown,
 ): Bag | null {
   const lists = Object.entries(whole).flatMap(([key, value]) =>
@@ -107,7 +88,7 @@ export function partOf(
     ),
   );
   const total = rowsIn(lists);
-  if (skip > 0 && skip >= total) throw new WholeAnswerError(BAD_MARK);
+  if (skip > 0 && skip >= total) throw new ReadMarkError(BAD_MARK);
   const make = (rows: number) => {
     const parts = windowOf(lists, skip, rows);
     return wrap(
@@ -128,7 +109,7 @@ export function partOf(
                 ({ at, from, to }) =>
                   `${lists[at]!.key} ${rowsGiven(from, to - from, lists[at]!.rows.length)}`,
               ),
-            ...(skip + rows < total && { nextCursor: String(skip + rows) }),
+            ...(skip + rows < total && { nextCursor: mark(skip + rows) }),
           }
         : {},
     );
@@ -142,126 +123,136 @@ export function partOf(
 
 // ------------------------------------------------------- a report of a record
 
-/** Where a report goes on: its own page, the place in it, the lines before it,
- * and what must still be the same. */
-export interface ReportMark {
-  readonly page: string | null;
-  readonly skip: number;
-  readonly before: number;
-  readonly same: string;
+/** One row of a report for a reader without its page: its words by the names of
+ * the columns, its figures with their currency, and what opens it. */
+interface ReportRow {
+  readonly table: string;
+  readonly row: Readonly<Record<string, string>>;
+  readonly figures: Readonly<Record<string, string>>;
+  /** Which record it was booked for, as far as this person may see it. */
+  readonly record?: string;
+  /** What asks for the rows behind a figure: `inquiry` of that report. */
+  readonly behind?: ImmutableJsonValue;
 }
-const sameAs = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
-const written = (mark: ReportMark) =>
-  Buffer.from(
-    JSON.stringify([mark.page, mark.skip, mark.before, mark.same]),
-  ).toString('base64url');
-
-export function reportMark(
-  cursor: ImmutableJsonValue | undefined,
-): ReportMark | null {
-  if (cursor === undefined || cursor === null || cursor === '') return null;
-  const whole = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-  try {
-    const [page, skip, before, same] = JSON.parse(
-      Buffer.from(String(cursor), 'base64url').toString('utf8'),
-    ) as unknown[];
-    if (
-      (page === null || typeof page === 'string') &&
-      whole(skip) &&
-      whole(before) &&
-      typeof same === 'string'
-    )
-      return { page, skip, before, same };
-  } catch {
-    // Not one of ours.
-  }
-  throw new WholeAnswerError(BAD_MARK);
+export interface ReportRows {
+  /** The rows of this page of it, over all its tables. */
+  readonly rows: readonly ReportRow[];
+  /** For each: its number in its own table on this page, and how many of that
+   * table are known by now; `more`: the table goes on. */
+  readonly places: readonly {
+    readonly at: number;
+    readonly of: number;
+    readonly more: boolean;
+  }[];
 }
-
-/** One row of a report, without its headings; the largest cell is not cut. */
-const REPORT_ROW =
-  'One row of this report is too much for one answer, so nothing of it is given. Ask for less of it.';
-
-/**
- * As many rows of a report as fit, over all its tables. A table without pages of
- * its own is given with the first of them alone. The figures are given once, as
- * the page writes them.
- */
-export function reportPart(
-  report: RecordInquiry,
-  asked: {
-    readonly mark: ReportMark | null;
-    /** What the mark is of: another question refuses it. */
-    readonly question: unknown;
-    readonly most: number;
-    readonly letters: number;
-    readonly wrap: (report: ImmutableJsonValue, more: Bag) => unknown;
-  },
-): ImmutableJsonValue {
-  const { mark, question } = asked;
-  const tables = mark?.page
-    ? report.tables.filter(({ paged }) => paged)
-    : report.tables;
-  // Behind a page of its own the report itself refuses books that changed.
-  const own = sameAs(question);
-  const here = sameAs([question, tables]);
-  const skip = mark?.skip ?? 0;
-  const total = rowsIn(tables);
-  if (mark && (mark.same !== (skip ? here : own) || (skip && skip >= total)))
-    throw new WholeAnswerError(
-      'The question or the books behind this cursor are not the same any more. Ask again without a cursor, and use nothing of the parts before.',
-    );
-  const before = mark?.before ?? 0;
-  const paged = tables.reduce(
-    (sum, { paged: more, rows }) => sum + (more ? rows.length : 0),
-    0,
-  );
-  const make = (count: number) => {
-    const parts = windowOf(tables, skip, count);
-    const next: ReportMark | null =
-      skip + count < total
-        ? { page: mark?.page ?? null, skip: skip + count, before, same: here }
-        : report.next
-          ? { page: report.next, skip: 0, before: before + paged, same: own }
-          : null;
-    const { title, inputs, notes, links, keep } = report;
-    return asked.wrap(
-      {
-        title,
-        inputs,
-        ...(mark
-          ? {}
-          : { notes, ...(links && { links }), ...(keep && { keep }) }),
-        tables: parts.map(({ at, from, to }) => {
-          const { label, columns, rows } = tables[at]!;
-          return { label, columns, rows: rows.slice(from, to) };
+const EMPTY = new Set(['', '—']);
+/** All rows of all tables; behind its first page only of those that go on. */
+export function reportRows(report: RecordInquiry, later: boolean): ReportRows {
+  const rows: ReportRow[] = [];
+  const places: ReportRows['places'][number][] = [];
+  for (const table of report.tables) {
+    if (later && !table.paged) continue;
+    const { label, columns, figures: held } = table;
+    const money = new Set(held?.columns);
+    table.rows.forEach(({ cells, drill, drills = [] }, at) => {
+      const currency =
+        typeof held?.currency === 'number'
+          ? (cells[held.currency] ?? '')
+          : (held?.currency ?? '');
+      const named = columns.map(
+        (name, i) => [name, cells[i] ?? '', i] as const,
+      );
+      const said = named.filter(([, cell]) => !EMPTY.has(cell));
+      const opens = [...(drill ? [drill] : []), ...drills];
+      rows.push({
+        table: label,
+        row: Object.fromEntries(
+          said.flatMap(([name, cell, i]) =>
+            money.has(i) || i === held?.record ? [] : [[name, cell]],
+          ),
+        ),
+        figures: Object.fromEntries(
+          said.flatMap(([name, cell, i]) =>
+            money.has(i)
+              ? [
+                  [
+                    name,
+                    currency && /^-?\d/u.test(cell)
+                      ? `${cell} ${currency}`
+                      : cell,
+                  ],
+                ]
+              : [],
+          ),
+        ),
+        ...(held?.record !== undefined &&
+          !EMPTY.has(cells[held.record] ?? '') && {
+            record: cells[held.record]!,
+          }),
+        ...(opens.length && {
+          behind: Object.fromEntries(
+            opens.map(({ column, queryId, parameters }) => [
+              columns[column] ?? String(column),
+              { queryId, inquiry: parameters },
+            ]),
+          ),
         }),
-      } as unknown as ImmutableJsonValue,
-      next || mark
-        ? {
-            given: parts
-              .filter(({ from, to }) => to > from)
-              .map(({ at, from, to }) => {
-                const { label, paged: more, rows } = tables[at]!;
-                const passed = more ? before : 0;
-                const known = passed + rows.length;
-                return `${label}: ${rowsGiven(
-                  passed + from,
-                  to - from,
-                  more && report.next ? `more than ${String(known)}` : known,
-                )}`;
-              }),
-            ...(next && { nextCursor: written(next) }),
-          }
-        : {},
-    );
-  };
-  const left = Math.min(asked.most, total - skip);
-  const rows = mostThatFit(left, asked.letters, make);
-  if (!rows && left) throw new WholeAnswerError(REPORT_ROW);
-  return make(rows) as ImmutableJsonValue;
+      });
+      places.push({
+        at,
+        of: table.rows.length,
+        more: table.paged === true && report.next !== null,
+      });
+    });
+  }
+  return { rows, places };
+}
+
+/** The question a report answered, days filled in, to ask it again. */
+export const askedOf = ({ inputs, keep }: RecordInquiry): Bag => ({
+  ...keep,
+  ...Object.fromEntries(
+    inputs.filter(({ value }) => value).map(({ name, value }) => [name, value]),
+  ),
+});
+
+/** Of a mark in a report: the row on its page, the lines of the pages before,
+ * and its own mark of the page. */
+export interface ReportPlace {
+  readonly row: number;
+  readonly lines: number;
+  readonly page: string | null;
+}
+export const placeText = ({ row, lines, page }: ReportPlace): string =>
+  `${String(row)}.${String(lines)}.${page ?? ''}`;
+export function reportPlace(at: string | undefined): ReportPlace {
+  if (at === undefined) return { row: 0, lines: 0, page: null };
+  const [, row, lines, page] = /^(\d{1,9})\.(\d{1,9})\.(.*)$/su.exec(at) ?? [];
+  if (row === undefined) throw new ReadMarkError(BAD_MARK);
+  return { row: Number(row), lines: Number(lines), page: page || null };
+}
+
+/** Which rows of which table an answer gives, table by table. */
+export function tablesGiven(
+  { rows, places }: ReportRows,
+  { row: skip, lines }: ReportPlace,
+  count: number,
+): string[] {
+  const given = new Map<string, { from: number; n: number; of: string }>();
+  for (let i = skip; i < skip + count; i += 1) {
+    const { at, of, more } = places[i]!;
+    // Behind the first page only a table that goes on has lines before it.
+    const passed = lines;
+    const one = given.get(rows[i]!.table) ?? {
+      from: passed + at,
+      n: 0,
+      of: `${more ? 'more than ' : ''}${String(passed + of)}`,
+    };
+    given.set(rows[i]!.table, { ...one, n: one.n + 1 });
+  }
+  return [...given].map(
+    ([table, { from, n, of }]) => `${table}: ${rowsGiven(from, n, of)}`,
+  );
 }
 
 /** The words of a report as its own form has them: by name, or by what stands

@@ -5,6 +5,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import {
+  draftReport,
+  reportTargets,
+} from '../../packages/customization/src/report-revision.js';
 import { applied } from './books-ask-design.js';
 import type { Bag } from './books-ask-world.js';
 import type { Json } from './monthly-books-designs.js';
@@ -64,6 +68,30 @@ export const withBarges = (authored: Json): Json =>
       target: `${NS}:entity.custom_harbour`,
     },
   ]);
+
+/** And a report over the fields of their list: a line for each barge. */
+export function withBargeReport(authored: Json): Json {
+  const own = withBarges(authored);
+  const target = reportTargets(own as never).find(
+    ({ source }) => source.entityId === BARGE,
+  );
+  assert.ok(target, 'barges take no report');
+  return applied(own, [
+    draftReport(target, 'Barges by name', {
+      dimensions: [{ kind: 'direct', fieldId: barge('name') }],
+      filters: [],
+      measures: [
+        {
+          kind: 'inline',
+          measureId: `${NS}:measure.barges`,
+          label: 'Barges',
+          operator: { kind: 'count' },
+        },
+      ],
+      outputs: [{ kind: 'table' }],
+    } as never),
+  ]);
+}
 
 /** Work on many things, eight at a time. */
 export async function eightAtATime<T>(

@@ -495,8 +495,9 @@ function questions(report: string, kettles: string): readonly Question[] {
     {
       ask: 'What was the average price? (no figure gives one)',
       calls: [[KETTLES, { figures: ['Price'], average: true }]],
-      says: ([a]) => `not said: ${String(a!.notUsed)}`,
-      answer: 'not said: average',
+      // BOOKS-READ-1: an unknown word is refused, never left out of the answer.
+      says: ([a]) => `${String(a!.outcome)}: ${String(a!.reason).slice(0, 48)}`,
+      answer: 'refused: A report or a source is not asked with "average"',
     },
   ];
 }

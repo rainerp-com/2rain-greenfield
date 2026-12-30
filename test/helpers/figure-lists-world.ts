@@ -297,6 +297,7 @@ export function cursorAt(cursor: string, offset: number): string {
 export function listAsker(
   gateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
+  company: string = COMPANY,
 ) {
   return async (ask: ListAsk, cursor: string | null = null) => {
     const surface = readCompiledSurfaceManifest(view).surfaces.find(
@@ -317,7 +318,7 @@ export function listAsker(
       now: new Date(),
       queryId: binding.query.queryId,
       scopeArguments: {
-        [binding.query.legalEntityScope!.operand.parameterId]: COMPANY,
+        [binding.query.legalEntityScope!.operand.parameterId]: company,
       },
     } as never) as unknown as { list: Row };
     const answer = await gateway.invoke(
