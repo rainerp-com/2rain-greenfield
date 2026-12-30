@@ -10,6 +10,7 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 ## Where this stands (30 December, the lane that took over)
 **All three slices are built.** Merged: packet/BANK-MATCH-1 at 1f70cd21c3 (with BANK-LINES-1) and packet/BOOKS-PARTS-1 at 6d55fb11a6. The migrations are 0414 to 0418, provisional.
+**Next:** its read. Nothing of this packet is open; everything stays closed until then. The notes of 30 December about BANK-MATCH-1's slice 2 are read: see "For the joiner".
 **Written anew over the bank's text (0412, 0413):** `bank_apply_deposit_void` and `bank_match_undo` name what they take back; `bank_source_not_matched` leaves out lines of home money only; `bank_undone_pairs` and `bank_receipt_void_guard` with its trigger know `currency.exchangeVoid`. `bank_open_lines` stays the bank's. `bank.difference` and `bank.differenceUndo` are on the closed list of the writer.
 **Several ticks of one question** were built twice, by BANK-LINES-1 and BOOKS-PARTS-1: one way is left (`ask:<question>@<one>`), and none ticked is an answer.
 **Page readers:** this packet has none of its own. The two numbers 293 in the tree are of BOOKS-PARTS-1 (`FULL_PAGE_SURFACE_READER`) and BANK-MATCH-1 (`AMOUNT_MATCHING_OPERATION_READER`, 304 in its slice 2); whoever joins them numbers them.
