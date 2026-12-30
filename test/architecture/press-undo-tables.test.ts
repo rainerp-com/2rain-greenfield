@@ -31,6 +31,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   communication_admission: 'the setting of a thread, which is asked',
   communication_participants: 'who takes part in a thread, which is asked',
   communication_record: 'a type of the thread table, which is asked',
+  outside_feeds:
+    'a connection to an outside service; what it fills is a source, and no record',
+  outside_takers: 'which source takes rows from outside, and no record',
   confirmation_grants:
     'a yes that was offered; what it did leaves its own change',
   contact_access_events: 'comes with a customer link, which is asked',

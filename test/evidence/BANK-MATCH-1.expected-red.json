@@ -122,7 +122,7 @@
     {
       "name": "match-keeps-its-line",
       "claim": "Lost posting: a line of the bank that a match tells is held when a later file comes; without it the line is replaced or withdrawn, its payment stays used up, and the new line finds nothing open.",
-      "file": "db/migrations/0413_bank_match_parts.sql",
+      "file": "db/migrations/0414_outside_rows.sql",
       "original": "        b.line_id IS NOT NULL OR coalesce(k.matched, 0) <> 0 AS held\n",
       "replacement": "        b.line_id IS NOT NULL AS held\n",
       "test": {
