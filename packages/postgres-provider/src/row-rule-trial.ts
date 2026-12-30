@@ -189,16 +189,22 @@ export const rowRuleTrial = (options: {
       const partsOf = async (row: RowRead): Promise<string> => {
         const { lines } = rule.make;
         if (!lines)
-          return `It would make one${rule.make.fields
-            .flatMap(({ fieldId, value }, at) => {
-              const found = valueFor(row, value, row.day);
-              return found === null
-                ? []
-                : [
-                    `${at ? ', ' : ': '}${labels[fieldId] ?? 'a field'} “${labels[found] ?? (UUID.test(found) ? 'the record that the rule names' : found)}”`,
-                  ];
-            })
-            .join('')}.`;
+          try {
+            return `It would make one${rule.make.fields
+              .flatMap(({ fieldId, value }, at) => {
+                const found = valueFor(row, value, row.day, rule.label);
+                return found === null
+                  ? []
+                  : [
+                      `${at ? ', ' : ': '}${labels[fieldId] ?? 'a field'} “${labels[found] ?? (UUID.test(found) ? 'the record that the rule names' : found)}”`,
+                    ];
+              })
+              .join('')}.`;
+          } catch (error) {
+            if (error instanceof RowRefusal)
+              return `It would make nothing: ${error.message}`;
+            throw error;
+          }
         if (lines.parts.some(({ take }) => take.kind === 'rate')) {
           if (balances === 0)
             return 'It would book it; its parts are worked out from a balance at the row.';

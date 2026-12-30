@@ -242,6 +242,15 @@ function sentenceOf(code: string, detail = ''): StepRefused {
         'refused',
         'Your company asks a person for this one. Nothing was matched.',
       );
+    case 'bank.countsTwice': {
+      const [entry = '', paper = ''] = detail.split(' ');
+      return refused(
+        'refused',
+        paper === 'will'
+          ? `Entry ${entry} would count beside the paper of this line, and records of that type go into the books too: one purchase would be there twice. Match the line with the entry of its paper once it is booked, or take the paper off the line. Nothing was matched.`
+          : `Entry ${entry} would count beside the paper of this line, which is in the books too, as entry ${paper}: one purchase would be there twice. Match the line with entry ${paper}, or with what paid it, and take the other one back. Nothing was matched.`,
+      );
+    }
     case 'bank.notYourMatch':
       return refused(
         'refused',
@@ -449,6 +458,28 @@ export function bankMatching(options: {
           view.pointer.fence,
           JSON.stringify(args),
         ],
+      )
+    ).rows[0]!.told;
+  /** The entries of the papers of a line; null for who is told no line. */
+  const paperEntries = async (
+    view: RequestRuntimeView,
+    company: string,
+    lineId: string,
+  ): Promise<{ readonly entries?: readonly string[] } | null> =>
+    (
+      await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{
+            told: { readonly entries?: readonly string[] } | null;
+          }>('SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told', [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            JSON.stringify({ lineId }),
+          ]),
+        'read committed',
       )
     ).rows[0]!.told;
   const told = <T>(
@@ -1091,12 +1122,19 @@ export function bankMatching(options: {
       );
     const isOut = line.left.startsWith('-');
     const { entryWords, sideWords, paperWords } = wordsOf(line, whose);
+    // CARD-1: the entry of a paper of this line is its booking, so it goes
+    // before whatever else is likely.
+    const booked = (await paperEntries(view, company, rowId))?.entries ?? [];
+    const own = line.entries.filter(({ entryId }) => booked.includes(entryId));
+    const ownAlike = own.filter(({ left }) => left === line.left);
     const asking: StepAsking = {
       kind: 'ask',
       parts: [facts],
       // The likeliest is ticked beforehand, where it is one alone; a person says yes.
       starts: {
-        ...(likely && { entries: best.parts.map(({ id }) => id).join(',') }),
+        ...(own.length
+          ? ownAlike.length === 1 && { entries: entryKey(ownAlike[0]!) }
+          : likely && { entries: best.parts.map(({ id }) => id).join(',') }),
       },
       choices: {
         entries: [
@@ -1118,8 +1156,15 @@ export function bankMatching(options: {
         ],
       },
       hints: [
+        ...(own.length
+          ? [
+              `The paper of this line is in the books as entry ${own.map(({ number }) => String(number)).join(' and ')}. That is what the line is matched with.`,
+            ]
+          : []),
         ...(waits
-          ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
+          ? ownAlike.length === 1
+            ? []
+            : [waitsWords(waits, (cents) => money(BigInt(cents)))]
           : ['It fits exactly.']),
         ...(read.kept
           ? [

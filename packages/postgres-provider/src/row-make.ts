@@ -138,6 +138,14 @@ export function rowRefusal(error: unknown): StepRefused | null {
           'refused',
           'Something hangs on what was made, such as lines that were typed on it. Remove that first, on its own page, then undo it here. Nothing was done.',
         );
+      // Its type posts by a rule of the company, which says why it refuses.
+      case 'MODULE_POSTING_RULE_REFUSED':
+        return refused(
+          'refused',
+          at.message.startsWith('This record is posted.')
+            ? 'What was made is in the books. If its entry is matched, undo that match, then turn the record back on its own page, then undo it here. Nothing was done.'
+            : `${at.message} Nothing was done.`,
+        );
       case 'MODULE_OPERATION_PRECONDITION_REFUSED':
         return refused(
           'refused',
@@ -308,6 +316,7 @@ export function rowMakeEngines(options: {
     view: RequestRuntimeView,
     row: RowRead,
     day: string | null,
+    label: string,
   ): Promise<(fields: readonly RowField[]) => Record<string, string>> => {
     const storage = (await storageOf(pool, view)) as StorageTargetPayloadV1;
     const bounds = new Map(
@@ -325,7 +334,7 @@ export function rowMakeEngines(options: {
       fieldId,
       value,
     }: RowField): readonly [string, string][] => {
-      const found = valueFor(row, value, day);
+      const found = valueFor(row, value, day, label);
       if (found === null) return [];
       const most = bounds.get(fieldId);
       // Words of a row may be longer than the field that keeps them.
@@ -384,7 +393,7 @@ export function rowMakeEngines(options: {
     parts: NonNullable<RowRule['make']['lines']>['parts'] | null,
   ): Promise<RowPlan> => {
     const { make } = rule;
-    const valuesFrom = await valuesOf(view, row, day);
+    const valuesFrom = await valuesOf(view, row, day, rule.label);
     const places = placesOf(row.currency);
     const known = new Map(
       rowActs(asJson(view), make.entityId).map((one) => [one.operationId, one]),
@@ -582,7 +591,7 @@ export function rowMakeEngines(options: {
             : []),
           keyOfRow(view, company, row.thing, row.key),
         ]);
-        await host?.hold(view, company, row.key, posts);
+        await host?.hold(view, company, row.key, posts, entityId);
         if (stillSo && !(await stillSo())) throw new RowRefusal('changed');
         const create = createOf(asJson(view), entityId)!;
         let revision = await step('row record', create, () =>
@@ -804,7 +813,7 @@ export function rowMakeEngines(options: {
     kind: 'done',
     says: [
       books === false
-        ? 'It is made. The row itself stays open until what was made is in the books.'
+        ? 'It is made. Nothing is booked by it.'
         : 'It is made and booked.',
     ],
     made: [
@@ -1113,6 +1122,29 @@ export function rowMakeEngines(options: {
           proof,
           null,
         );
+        const beside = tried.books
+          ? []
+          : ((await hostOf(of.thing)?.says(
+              view,
+              company,
+              of.key,
+              plan.entityId,
+            )) ?? []);
+        // What the row does not say is not made up, and not left out in silence.
+        const empty = rule.make.fields.flatMap(({ fieldId, value }) => {
+          if (value.from !== 'column' || plan.fields[fieldId] !== undefined)
+            return [];
+          const from = of.source.columns.find(
+            ({ columnId }) => columnId === value.columnId,
+          );
+          const label = isLink(fieldId)
+            ? linkLabel(view, plan.entityId, fieldId)
+            : (fieldLabel(view, fieldId) ??
+              plainName(fieldId, [plan.entityId]));
+          return [
+            `“${label}” stays empty: this row says nothing under “${from?.label ?? 'a column that is gone'}”, or it is not shown to you.`,
+          ];
+        });
         return {
           kind: 'review',
           parts: [
@@ -1129,7 +1161,9 @@ export function rowMakeEngines(options: {
                 ...plan.acts.map(({ label }) => `Then: ${label}.`),
                 tried.books
                   ? 'It is posted, and the line is matched with it. A line is a cost once: if a bill for it comes later, undo this first.'
-                  : 'The row itself stays open until what is made is in the books.',
+                  : 'Nothing is booked by it, and the row itself stays as open as it is.',
+                ...beside,
+                ...empty,
                 ...(day !== null && row.day !== null && day !== row.day
                   ? [`The row is of ${row.day}, and this is dated ${day}.`]
                   : []),
@@ -1464,7 +1498,7 @@ export function rowMakeEngines(options: {
               sentences: [
                 ...(found.books ? ['The match of the row is undone.'] : []),
                 isBack(found)
-                  ? `${BACK_ALREADY[found.back as keyof typeof BACK_ALREADY]} Only the row is let go.`
+                  ? `${BACK_ALREADY[found.back as keyof typeof BACK_ALREADY]} Only the row is let go.${found.back === 'turnedBack' ? ' The record stays, and can be booked again. Remove it, if it is not wanted.' : ''}`
                   : back.how === 'archive'
                     ? 'The record is removed; its history stays.'
                     : 'Both entries stay in the books, and each names the other.',

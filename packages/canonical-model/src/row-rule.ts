@@ -31,7 +31,8 @@ export type RowDirection = 'out' | 'in';
 
 /** Where one field of what is made gets its value. */
 export type RowValue =
-  /** A column of the row, as it stands there. */
+  /** A column of the row, as it stands there; of one that names a record, its
+   * ID, which goes into a link to that type. */
   | {
       readonly from: 'column';
       readonly columnId: string;
@@ -44,8 +45,9 @@ export type RowValue =
   | { readonly from: 'direction'; readonly out: string; readonly in: string }
   /** The day the row is of. */
   | { readonly from: 'day' }
-  /** The amount of the row, without its sign. */
-  | { readonly from: 'size' };
+  /** The amount of the row, without its sign; `currency` is that of a field
+   * which is always in one, and no amount in another is written there. */
+  | { readonly from: 'size'; readonly currency?: string };
 export interface RowField {
   /** A field, or a link of the type; a link takes the ID of a record. */
   readonly fieldId: string;
@@ -131,7 +133,10 @@ const value = z.discriminatedUnion('from', [
   z.strictObject({ from: z.literal('fixed'), value: text }),
   z.strictObject({ from: z.literal('direction'), out: text, in: text }),
   z.strictObject({ from: z.literal('day') }),
-  z.strictObject({ from: z.literal('size') }),
+  z.strictObject({
+    from: z.literal('size'),
+    currency: PLAIN_CONDITION_SCALARS.currencyCode.optional(),
+  }),
 ]) as unknown as z.ZodType<RowValue>;
 const fields = z
   .array(z.strictObject({ fieldId: id, value }))

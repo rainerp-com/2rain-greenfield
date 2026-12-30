@@ -95,6 +95,7 @@ interface Made {
   readonly rowKey: string;
   readonly ruleId: string;
   readonly said: readonly RowPart[] | null;
+  readonly books: string;
 }
 
 /** So many of them are looked at; beyond it no rule is proposed. */
@@ -112,7 +113,7 @@ const madeByHand = async (
     async (client) =>
       (
         await client.query<Made>(
-          `SELECT row_id AS "makeId", thing, row_key AS "rowKey", rule_id AS "ruleId", said
+          `SELECT row_id AS "makeId", thing, row_key AS "rowKey", rule_id AS "ruleId", said, books
              FROM north_star_internal.row_makes_source($1,$2)
             WHERE stands='stands' AND by_itself='no' AND rule_id = ANY($3::text[])
             ORDER BY made_on DESC, row_id LIMIT ${String(MADE_MOST)}`,
@@ -246,7 +247,16 @@ export async function learntRules(
   if (!byHand.size) return [];
   const sourceOf = (id: string): ProvidedSource | undefined =>
     (view.engines?.sources ?? []).find((one) => one.sourceId === id);
-  const makes = await madeByHand(pool, view, company, [...byHand.keys()]);
+  // BATCH-296: on a row with an amount, such as a line of the bank, what booked
+  // nothing was only asked for (CARD-1). It is no way of booking, and a rule made
+  // of it would stand beside those that book the row.
+  const makes = (
+    await madeByHand(pool, view, company, [...byHand.keys()])
+  ).filter(
+    ({ books, ruleId }) =>
+      books === 'yes' ||
+      !sourceOf(byHand.get(ruleId)!.sourceId)?.carries?.amount,
+  );
   const alike = new Map<string, Made[]>();
   for (const made of makes) {
     const key = JSON.stringify([made.ruleId, made.said]);

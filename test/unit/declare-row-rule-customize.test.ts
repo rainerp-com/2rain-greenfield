@@ -28,6 +28,8 @@ import {
   BANK_LEFT_SOURCE,
   BANK_LINE_THING,
   BANK_LINES_SOURCE,
+  BANK_PAPERS,
+  BANK_PAPERS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
 import {
@@ -136,6 +138,72 @@ test('what the form shows of a rule says the same rule again', () => {
     // Nothing new was said, so nothing was lost on the way.
     assert.equal(again.status, 'refused', now.label);
     assert.match(JSON.stringify(again), /says so already/u, now.label);
+  }
+});
+
+test('a link takes a column that names such a record, and an amount knows the one currency of its field', () => {
+  const wanted: Json[] = [
+    {
+      kind: 'addRecordType',
+      label: 'Notes to send',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'About', type: 'text', required: true },
+        {
+          label: 'Sum',
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+        },
+        { label: 'Money', type: 'currency' },
+        {
+          label: 'Any sum',
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Money' },
+        },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: typeOf('custom_notes_to_send'),
+      label: 'Sent to',
+      target: typeOf('party'),
+      required: false,
+    },
+  ];
+  const rule = (fields: string): Json => ({
+    kind: 'declareRowRule',
+    label: 'Ask for it',
+    source: BANK_PAPERS_SOURCE,
+    make: typeOf('custom_notes_to_send'),
+    fields,
+  });
+  const [made] = rowRulesIn(
+    authored(
+      ...wanted,
+      rule(
+        'About = Words\nSum = Amount\nMoney = Currency\nAny sum = Amount\nSent to = Who holds it',
+      ),
+    ),
+  );
+  assert.deepEqual(
+    made!.make.fields.map(({ value }) => value),
+    [
+      { from: 'column', columnId: BANK_PAPERS.words },
+      // Another currency is refused at the row, and never written as this one.
+      { from: 'size', currency: 'CAD' },
+      { from: 'column', columnId: BANK_PAPERS.currency },
+      { from: 'size' },
+      { from: 'column', columnId: BANK_PAPERS.person },
+    ],
+  );
+  for (const [fields, why] of [
+    ['About = Who holds it', /names a record, so it goes into a link/u],
+    ['Sent to = Words', /is a link, and “Words” names no record/u],
+    ['Sent to = Its record', /names no record it can lead to/u],
+  ] as const) {
+    const refused = apply(...wanted, rule(fields));
+    assert.equal(refused.status, 'refused', fields);
+    assert.match(JSON.stringify(refused), why);
   }
 });
 

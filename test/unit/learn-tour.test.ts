@@ -296,6 +296,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    // CARD-1: the same with the camera of a phone.
+    '<button type="button" class="secondary-action" data-fill-photo hidden>': 1,
+    '<button type="button" class="secondary-action" data-fill-again>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
     '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,

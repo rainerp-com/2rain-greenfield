@@ -85,12 +85,21 @@ export function valueFor(
   row: RowRead,
   value: RowValue,
   day: string | null,
+  /** What the rule is called, for what is refused. */
+  label: string,
 ): string | null {
   const places = placesOf(row.currency);
   const found = (() => {
     switch (value.from) {
-      case 'column':
-        return row.values[value.columnId] || (value.or ?? null);
+      case 'column': {
+        const text = row.values[value.columnId] || (value.or ?? null);
+        // CARD-1: a record stands in its column as its type and its ID.
+        return row.source.columns.find(
+          ({ columnId }) => columnId === value.columnId,
+        )?.value.kind === 'record'
+          ? (text?.split(' ').at(-1) ?? null)
+          : text;
+      }
       case 'fixed':
         return value.value;
       case 'direction':
@@ -98,6 +107,11 @@ export function valueFor(
       case 'day':
         return day;
       case 'size':
+        if (value.currency !== undefined && value.currency !== row.currency)
+          throw new RowRefusal(
+            'refused',
+            `“${label}” writes the amount into a field that is always in ${value.currency}, and this row is in ${row.currency ?? 'no currency'}. Nothing was done.`,
+          );
         return row.cents === null || places === null
           ? null
           : storedCents(row.cents, places);

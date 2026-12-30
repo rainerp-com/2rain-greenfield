@@ -20,6 +20,7 @@ import {
 import { rowRuleProblem } from '../../../canonical-model/src/row-rule-problem.js';
 import { sourceConditionProblem } from '../../../canonical-model/src/source-condition.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
 import { writtenParts, type WrittenPart } from '../row-rule-parts.js';
 import { hasWordsAnd } from '../row-rule-words.js';
 import {
@@ -78,16 +79,34 @@ function writtenFields(
   source: ProvidedSource,
   text: string,
 ): RowField[] {
+  const links = relationLabels(authored);
   const known = [
     ...list(authored, 'fields')
       .filter((one) => id(one.entity) === entityId)
       .map((one) => ({ ...one, id: String(one.fieldId) })),
     ...list(authored, 'relations')
       .filter((one) => id(one.sourceEntity) === entityId)
-      .map((one) => ({ ...one, id: String(one.relationId) })),
+      .map((one) => ({
+        ...one,
+        id: String(one.relationId),
+        label: links(String(one.relationId)),
+      })),
   ].filter((one) => (one as Json).lifecycle !== 'retired') as (Json & {
     readonly id: string;
   })[];
+  /** The one currency a field of money is always in. */
+  const always = (fieldId: string) =>
+    (
+      list(authored, 'entities').find((one) => one.entityId === entityId)
+        ?.reportSource as
+        | {
+            readonly amounts?: readonly {
+              readonly fieldId: string;
+              readonly currency: { readonly currencyCode?: string };
+            }[];
+          }
+        | undefined
+    )?.amounts?.find((one) => one.fieldId === fieldId)?.currency.currencyCode;
   return text
     .split(/\r?\n/u)
     .map((line) => line.trim())
@@ -119,9 +138,18 @@ function writtenFields(
           throw new Wrong(
             `“${line}”: “${source.label}” has no column “${from}”. Words of your own stand in quotes.`,
           );
-        return column.columnId === source.carries?.amount?.columnId
-          ? { from: 'size' }
-          : { from: 'column', columnId: column.columnId };
+        const of = column.value.kind === 'record' ? column.value.typeIds : null;
+        const to = id(field.targetEntity);
+        if (to !== undefined ? !of?.includes(to) : of)
+          throw new Wrong(
+            to === undefined
+              ? `“${line}”: “${column.label}” names a record, so it goes into a link, and “${String(field.label)}” is none.`
+              : `“${line}”: “${String(field.label)}” is a link, and “${column.label}” names no record it can lead to.`,
+          );
+        if (column.columnId !== source.carries?.amount?.columnId)
+          return { from: 'column', columnId: column.columnId };
+        const currency = always(field.id);
+        return { from: 'size', ...(currency !== undefined && { currency }) };
       })();
       return { fieldId: field.id, value };
     });

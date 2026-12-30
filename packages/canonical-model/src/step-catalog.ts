@@ -39,6 +39,8 @@ import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { personLinks } from './role-reads.js';
+import { companyListOf } from './company-lists.js';
 import {
   BANK_FITS_SOURCE,
   BANK_LINES_SOURCE,
@@ -139,6 +141,10 @@ export type StepEngineKind =
   | 'bringInStatement'
   | 'takeStatementBack'
   | 'startFromLines'
+  | 'sayHolder'
+  | 'unsayHolder'
+  | 'tieToLine'
+  | 'takeOffLine'
   | 'matchLine'
   | 'undoMatch'
   | 'connectRows'
@@ -1497,7 +1503,13 @@ const STATEMENT_ENTRIES = {
       ask('words', 'Column of the words', 'choice'),
       ask('words2', 'More words', 'choice'),
       ask('number', 'Column with the bank’s own number of each line', 'choice'),
-      ...BALANCES,
+      ask(
+        'opening',
+        'Balance at the start, or “none” if the file prints none',
+        'text',
+        { maximumLength: 30 },
+      ),
+      BALANCES[1],
       ask('again', 'Lines that look like lines that are here', 'choice'),
       ask('againBut', 'But the other way round for', 'several'),
       ask(
@@ -1786,6 +1798,66 @@ const ROWS_ENTRIES = {
   }),
 } as const;
 
+const PAPER_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notThere: 'This line is not there any more, or it is not yours to see.',
+  there: 'This record is on that line already.',
+  notOn: 'This record is on no line that you can see.',
+  twice:
+    'This line and this record would both count in the books. Take one of them back first.',
+} as const;
+/** CARD-1: whose an account is, and the papers of its lines. */
+const HOLDER_ENTRIES = {
+  sayHolder: statementEntry('sayHolder', {
+    on: 'record',
+    label: 'Whose account this is',
+    does: 'It says that this record holds an account from a day on. The person whom the record names now sees the lines of that account from that day: day, words and amount, and no balance. If the record names somebody else later, nobody sees them until it is said again. It can also say that nobody holds the account from a day on, as when a card is handed back. Nothing is posted.',
+    asks: [
+      ask('account', 'Account', 'choice', { ...NEEDED, starts: 'now' }),
+      ask('link', 'The person is the one under', 'choice', {
+        ...NEEDED,
+        starts: 'now',
+      }),
+      ask('from', 'From day', 'day', NEEDED),
+    ],
+    offered: { byDesign: holdsAccounts },
+    reads: ['the accounts with statements, and who holds each of them'],
+    again: 'An account has one holder from a day.',
+    undo: { entry: 'unsayHolder' },
+  }),
+  unsayHolder: statementEntry('unsayHolder', {
+    on: 'record',
+    label: 'Take the account back',
+    does: 'It takes back that this record holds an account. Its person no longer sees the lines. The lines and their papers stay.',
+    asks: [ask('held', 'Account', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: holdsAccounts },
+    reads: ['the accounts that this record holds'],
+    again: 'It is taken back once.',
+    undo: { entry: 'sayHolder' },
+  }),
+  tieToLine: paperEntry('tieToLine', {
+    on: 'record',
+    label: 'Find its line',
+    does: 'It puts this record on the line of a statement it belongs to. Nothing is booked, and nothing is matched.',
+    asks: [ask('line', 'Line', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: tiesToLines },
+    reads: [
+      'the amounts, days and words of this record, and the lines this person may see',
+    ],
+    again: 'A record stands on a line once.',
+    undo: { entry: 'takeOffLine' },
+  }),
+  takeOffLine: paperEntry('takeOffLine', {
+    on: 'record',
+    label: 'Take it off its line',
+    does: 'It takes this record off a line of a statement. The record and the line stay as they are.',
+    asks: [ask('line', 'Line', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: tiesToLines },
+    reads: ['the lines this record is on'],
+    again: 'It is taken off once.',
+    undo: { entry: 'tieToLine' },
+  }),
+} as const;
 const ROW_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
@@ -4398,6 +4470,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
   ...ROWS_ENTRIES,
+  ...HOLDER_ENTRIES,
   ...ROW_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
@@ -4947,6 +5020,67 @@ const takesStatements = (operations: readonly Row[]) =>
 /** BANK-MATCH-1: the one that ties their lines to the books. */
 const matchesLines = (operations: readonly Row[]) =>
   runsCapability(operations, 'northstar.ledger:capability.bank_match');
+/** CARD-1: an act on what a line of a statement is proved by. */
+function paperEntry(
+  kind: StepEngineKind,
+  button: Pick<
+    StepButton,
+    'on' | 'label' | 'does' | 'asks' | 'offered' | 'reads' | 'again' | 'undo'
+  >,
+): StepCatalogEntry {
+  return engine(kind, ['record', 'figures'], {
+    notAStep: 'a person looks which line a paper belongs to',
+    button: {
+      version: 1,
+      refusals: PAPER_REFUSALS,
+      compared: 'underLocks',
+      keys: 'derived',
+      ...button,
+    },
+  });
+}
+/** The types of a company whose records name somebody who can sign in. */
+function holdsAccounts({ part }: DesignIndex): readonly StepOffer[] {
+  const operationIds = takesStatements(part('operations'));
+  const def = Object.fromEntries(
+    ['entities', 'relations', 'queries', 'surfaces', 'fields'].map((key) => [
+      key,
+      part(key),
+    ]),
+  );
+  return operationIds.length
+    ? part('entities').flatMap(({ entityId, lifecycle }) =>
+        lifecycle !== 'retired' &&
+        companyListOf(def, String(entityId), true) !== undefined &&
+        personLinks(def, String(entityId)).length
+          ? [{ entityId: String(entityId), operationIds }]
+          : [],
+      )
+    : [];
+}
+/** Every type of a company whose records can be changed. */
+function tiesToLines({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] {
+  if (!takesStatements(part('operations')).length) return [];
+  const def = Object.fromEntries(
+    ['entities', 'queries', 'surfaces', 'fields'].map((key) => [
+      key,
+      part(key),
+    ]),
+  );
+  return part('entities').flatMap(({ entityId, lifecycle }) => {
+    const [edit] = operationsOf(String(entityId), 'updateRecordEffect')
+      .map(({ operationId }) => String(operationId))
+      .sort();
+    return edit &&
+      lifecycle !== 'retired' &&
+      companyListOf(def, String(entityId), true) !== undefined
+      ? [{ entityId: String(entityId), operationIds: [edit] }]
+      : [];
+  });
+}
 /** On the page of any record type: the company is asked, starting with that of the
  * page. A role's tick may open it for one company alone, so its engine asks. */
 function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {

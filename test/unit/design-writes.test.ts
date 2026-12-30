@@ -136,6 +136,8 @@ const STEP_EXEMPT: Exempt = {
     'matchLine undoMatch',
   'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
     'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
+  'whose an account is, and which record proves a line, is kept beside both; no field of a record is written':
+    'sayHolder unsayHolder tieToLine takeOffLine',
   'every field it writes is named in the rule, and read before the yes; the undo writes none':
     'makeFromRow bookByRules undoMake',
   'it reads, or answers, and writes no record':

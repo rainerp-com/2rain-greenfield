@@ -176,6 +176,7 @@ import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { paperEngines } from './paper-steps.js';
 import { bankLineHost } from './row-hosts.js';
 import { bankBeside } from './row-bank-beside.js';
 import { rowMakeEngines, typeLabel } from './row-make.js';
@@ -1492,6 +1493,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
+    ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
     ...outsideRowsEngines({ pool: runtimePool }),
     ...rowMaking.engines,
     ...statementEngines({

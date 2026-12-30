@@ -191,6 +191,12 @@ const GAPS: Answers = {
   'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
     words(`
     list_file_rows`),
+  'who may see the lines of an account: after the merge nobody does, until it is said of the record that stays':
+    words(`
+    bank_account_holders`),
+  'which line a record proves: after the merge the line says that its paper is missing, and the record that stays is put on it':
+    words(`
+    bank_line_papers`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
