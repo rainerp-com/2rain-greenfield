@@ -7,8 +7,6 @@
  * whoever reads it, as it always was.
  */
 import {
-  boxWords,
-  MENU_MOST,
   pickedByWords,
   pickWords,
   type Pickable,
@@ -20,7 +18,6 @@ import {
 } from '../../../packages/postgres-provider/src/ask-choices.js';
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { escapeHtml as h } from './html.js';
 
 export type FieldPicks = Readonly<Record<string, readonly Pickable[]>>;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -63,32 +60,6 @@ export const formPicks = (
   view: RequestRuntimeView,
   fieldId: string,
 ): FieldPicks[string] | undefined => ofForm.get(view)?.[fieldId];
-
-/** The box: a menu of a few, else letters with the browser's own list. A stored
- * value that is on no list is shown as it is. */
-export function pickControl(
-  choices: readonly Pickable[],
-  value: unknown,
-  control: { readonly name: string; readonly attributes: string },
-): string {
-  const { name, attributes } = control;
-  const current = typeof value === 'string' ? value : '';
-  const now = choices.find(({ id }) => id === current);
-  if (choices.length <= MENU_MOST && (now || !current))
-    return `<select${attributes} name="${name}" autocomplete="off"><option value=""></option>${choices
-      .map(
-        (one) =>
-          `<option value="${h(one.id)}"${one.id === current ? ' selected' : ''}>${h(pickWords(one))}</option>`,
-      )
-      .join('')}</select>`;
-  const list = `picks-${name.replace(/[^\w-]/gu, '-')}`;
-  const carried = choices.length <= MOST_SENT;
-  return `<input type="text"${attributes} name="${name}"${carried ? ` list="${list}"` : ''} value="${h(now ? boxWords(now, choices) : current)}" autocomplete="off" placeholder="Letters of its number or name">${
-    carried
-      ? `<datalist id="${list}">${choices.map((one) => `<option value="${h(boxWords(one, choices))}">${h(pickWords(one))}</option>`).join('')}</datalist>`
-      : ''
-  }`;
-}
 
 /** What was typed as the value that is saved, or why it names no one. */
 export function pickedValue(

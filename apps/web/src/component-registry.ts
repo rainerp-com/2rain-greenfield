@@ -1,5 +1,11 @@
-import { formPicks, pickControl, type FieldPicks } from './field-picks.js';
-import { MENU_MOST } from '../../../packages/canonical-model/src/ask-list.js';
+import { formPicks, type FieldPicks } from './field-picks.js';
+import {
+  boxWords,
+  MENU_MOST,
+  pickWords,
+  type Pickable,
+} from '../../../packages/canonical-model/src/ask-list.js';
+import { MOST_SENT } from '../../../packages/postgres-provider/src/ask-choices.js';
 import {
   buttonNamed,
   whereButton,
@@ -9242,6 +9248,32 @@ export interface RenderedFormControl {
   readonly html: string;
   /** The browser will sanitize or de-select this stored value to blank. */
   readonly storedValueUnavailable: boolean;
+}
+
+/** The box: a menu of a few, else letters with the browser's own list. A stored
+ * value that is on no list is shown as it is. */
+function pickControl(
+  choices: readonly Pickable[],
+  value: unknown,
+  control: { readonly name: string; readonly attributes: string },
+): string {
+  const { name, attributes } = control;
+  const current = typeof value === 'string' ? value : '';
+  const now = choices.find(({ id }) => id === current);
+  if (choices.length <= MENU_MOST && (now || !current))
+    return `<select${attributes} name="${name}" autocomplete="off"><option value=""></option>${choices
+      .map(
+        (one) =>
+          `<option value="${escapeHtml(one.id)}"${one.id === current ? ' selected' : ''}>${escapeHtml(pickWords(one))}</option>`,
+      )
+      .join('')}</select>`;
+  const list = `picks-${name.replace(/[^\w-]/gu, '-')}`;
+  const carried = choices.length <= MOST_SENT;
+  return `<input type="text"${attributes} name="${name}"${carried ? ` list="${list}"` : ''} value="${escapeHtml(now ? boxWords(now, choices) : current)}" autocomplete="off" placeholder="Letters of its number or name">${
+    carried
+      ? `<datalist id="${list}">${choices.map((one) => `<option value="${escapeHtml(boxWords(one, choices))}">${escapeHtml(pickWords(one))}</option>`).join('')}</datalist>`
+      : ''
+  }`;
 }
 
 /**
