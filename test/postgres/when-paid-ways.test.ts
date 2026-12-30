@@ -73,6 +73,8 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'postingRule.reverse': 'by its lines',
   'intercompany.post': 'by its lines',
   'intercompany.reversal': 'by its lines',
+  // TAX-BOXES-1: only accounts of tax and what is owed: no income, no cost.
+  'tax.returnFiled': 'by its lines',
 };
 const KINDS = [
   'manual',
