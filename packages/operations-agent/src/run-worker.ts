@@ -730,6 +730,7 @@ class Work {
           outcome: 'succeeded',
           recordId: receipt.recordId ?? result.recordId,
           revision: receipt.revision,
+          ...this.#actKey(planId, result.step, step.key),
         };
     }
     hand.note({
@@ -743,6 +744,17 @@ class Work {
       ],
     });
     return real;
+  }
+
+  /** SAY-ENTRY-1: an act is asked for by its key when it is checked, also where
+   * only its receipt says that it was done. */
+  #actKey(
+    planId: string,
+    step: number,
+    key: string,
+  ): Pick<StepResult, 'actKey'> {
+    const { steps } = this.hand.talk.plans.get(planId)?.kept ?? {};
+    return steps?.find((one) => one.step === step)?.act ? { actKey: key } : {};
   }
 
   /** What became of a deed that was sent under this key. A job over many
@@ -805,6 +817,7 @@ class Work {
                       outcome: 'succeeded',
                       recordId: receipt!.recordId ?? recordOf(deed.input),
                       revision: receipt!.revision,
+                      ...this.#actKey(deed.planId, deed.step, step.key),
                     } satisfies StepResult),
                   },
                 },

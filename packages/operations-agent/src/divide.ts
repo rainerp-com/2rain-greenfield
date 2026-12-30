@@ -22,6 +22,24 @@ type Intent = Record<string, ImmutableJsonValue>;
 
 export class DivideRefused extends Error {}
 
+/**
+ * What of a group stands behind the amount of one step. It is kept with the step,
+ * so that a later plan, also after a restart, knows it.
+ */
+export interface DividedStep {
+  readonly amount: string;
+  readonly whole: string;
+  /** In percent, as the plan says them; `[]` for equal parts. None where the
+   * parts say their amounts, or where the parts are months. */
+  readonly shares?: readonly string[];
+  readonly count: number;
+  /** The parts say their amounts, so nothing was worked out. */
+  readonly stated?: true;
+  /** Over months, and the paper the cost stands on, where one was named. */
+  readonly months?: true;
+  readonly paper?: string;
+}
+
 /** What a group became, for the card and for what is checked later. */
 export interface DividedGroup {
   readonly currency: string;
@@ -29,7 +47,7 @@ export interface DividedGroup {
   readonly first: number;
   readonly last: number;
   /** What each step of it was given to write, by its number. */
-  readonly amounts: ReadonlyMap<number, string>;
+  readonly amounts: ReadonlyMap<number, DividedStep>;
   readonly whole: string;
   /** Over months, and the paper the cost stands on, where one was named. */
   readonly months: boolean;
@@ -342,6 +360,14 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
         );
         return null;
       }
+      if (isRecord(said) && Object.keys(said).join() === 'fromStep')
+        return fill(said, part, used, parents, own);
+      if (/[{]/u.test(JSON.stringify(said)) && typeof said !== 'string') {
+        wrong.push(
+          `The "${word}" of part ${String(part.number)} is a text, a number or {"fromStep": n}.`,
+        );
+        return null;
+      }
       return said;
     }
     if (
@@ -415,7 +441,23 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
     const first = intents.length + 1;
     const used = new Set<string>();
     const parents = new Set<number>();
-    const amounts = new Map<number, string>();
+    const amounts = new Map<number, DividedStep>();
+    const whole = text(found.whole, found.places);
+    const paper =
+      typeof each.paper === 'string' ? each.paper.toLowerCase() : null;
+    const by = {
+      whole,
+      count: found.parts.length,
+      ...(each.months !== undefined
+        ? { months: true as const, ...(paper && { paper }) }
+        : found.parts.some(({ said }) => said.amount !== undefined)
+          ? { stated: true as const }
+          : {
+              shares: found.parts.flatMap(({ share }) =>
+                share ? [share.replace(' %', '')] : [],
+              ),
+            }),
+    };
     const parts: DividedGroup['parts'][number][] = [];
     for (const [index, part] of found.parts.entries()) {
       const from = intents.length + 1;
@@ -432,7 +474,7 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
           ),
         );
       for (let step = from; step <= intents.length; step += 1)
-        amounts.set(step, part.amount);
+        amounts.set(step, { amount: part.amount, ...by });
       parts.push({
         name: part.day ?? `part ${String(index + 1)}`,
         first: from,
@@ -456,9 +498,9 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
       ...shown(found),
       amounts,
       parts,
-      whole: text(found.whole, found.places),
+      whole,
       months: each.months !== undefined,
-      paper: typeof each.paper === 'string' ? each.paper.toLowerCase() : null,
+      paper,
       currency: found.currency,
       first,
       last: intents.length,

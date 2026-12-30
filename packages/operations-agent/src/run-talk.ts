@@ -223,6 +223,8 @@ function planOfText(text: string): KeptPlan {
   };
 }
 
+/** Before what another chat wrote to open this one: it is not the person's. */
+const OPENED = '(The chat that opened you:) ';
 const NOT_DONE = JSON.stringify({ error: 'stopped by the person' });
 
 /** Reads into `talk` what it does not have yet, whole events only. */
@@ -387,7 +389,7 @@ export class RunTalk {
         if (as === 'opened') {
           this.openedBy = from ?? '';
           this.company = company ?? '';
-          this.#words.push(`(The chat that opened you:) ${text ?? ''}`);
+          this.#words.push(`${OPENED}${text ?? ''}`);
         }
         const card = { runId: word.fromRunId, name: from ?? '' };
         this.shown.push({ type: 'heard', ...card, text: text ?? '' });
@@ -858,7 +860,8 @@ export class RunTalk {
         verified: plan.verified,
       });
     }
-    session.learnWords(this.#words);
+    // Nobody but the person: the AI wrote the opening words, in another chat.
+    session.learnWords(this.#words.filter((text) => !text.startsWith(OPENED)));
     session.noteRequest(this.request);
   }
 

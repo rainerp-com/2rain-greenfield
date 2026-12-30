@@ -12,6 +12,7 @@ import type { BooksAccount } from '../../postgres-provider/src/books-told.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 import { isRecord } from './catalog.js';
+import type { DividedStep } from './divide.js';
 
 /** A paper whose lines a person writes side by side: account, debit, credit. */
 export interface SidedPaper {
@@ -184,15 +185,60 @@ const bare = (amount: string) => {
   return `${whole.replace(/^0+(?=\d)/u, '')}${kept ? `.${kept}` : ''}`;
 };
 
+/** Exact decimals together, as bare text; null where one is none. */
+export function totalOf(amounts: readonly unknown[]): string | null {
+  let sum = 0n;
+  for (const amount of amounts) {
+    const one = exact(amount as ImmutableJsonValue);
+    if (one === null) return null;
+    sum += one;
+  }
+  const digits = sum.toString().padStart(PLACES + 1, '0');
+  return bare(`${digits.slice(0, -PLACES)}.${digits.slice(-PLACES)}`);
+}
+
+/** Words for parts that are equal, and for how many parts they are said. */
+const EQUAL: readonly (readonly [RegExp, number | null])[] = [
+  [/\b(?:equal|equally|evenly|fifty-fifty)\b/u, null],
+  [/\b(?:half|halves)\b/u, 2],
+  [/\b(?:thirds|(?:a|one) third)\b/u, 3],
+  [/\b(?:quarters|(?:a|one) quarter)\b/u, 4],
+];
+/** Whether the person said how the whole is shared: each share but one, which is
+ * then what is left, or that the parts are equal. */
+function sharesSaid(
+  { shares = [], count }: DividedStep,
+  words: string,
+  given: (amount: string) => boolean,
+): boolean {
+  if (count < 2) return true;
+  const each = new Set(shares);
+  if (
+    each.size < 2 &&
+    (EQUAL.some(([word, of]) => (of ?? count) === count && word.test(words)) ||
+      (100 % count === 0 && given(String(100 / count))))
+  )
+    return true;
+  return (
+    shares.length > 0 && shares.filter((one) => !given(bare(one))).length < 2
+  );
+}
+
 /** What of a line nobody said and no record or division gave. */
 export interface OwnChoice {
   readonly amount?: true;
+  /** The whole that the program divided came from nowhere. */
+  readonly whole?: true;
+  /** Nobody said how it is shared. */
+  readonly shares?: true;
   readonly account?: true;
 }
 /**
  * The lines of papers by hand whose amount or account the assistant came to by
- * itself. An amount that is all that is missing to make the sides equal is worked
- * out by the check of the sides, not by the assistant.
+ * itself. A division proves only what it worked out: its whole and its shares come
+ * from somewhere, or its lines are marked. An amount that is all that is missing to
+ * make the sides equal is worked out by the check of the sides, not by the
+ * assistant, as long as nothing else on the paper is marked.
  */
 export function ownChoices(
   steps: readonly Written[],
@@ -203,44 +249,59 @@ export function ownChoices(
     /** Values of the records this plan rests on, as text. */
     readonly values: ReadonlySet<string>;
     /** What a division gave each step. */
-    readonly divided: ReadonlyMap<number, string>;
+    readonly divided: ReadonlyMap<number, DividedStep>;
     readonly accounts: readonly Pick<BooksAccount, 'code' | 'label'>[];
+    /** What somebody else wrote, as "step field": it is never marked. */
+    readonly theirs?: ReadonlySet<string>;
   },
 ): ReadonlyMap<number, OwnChoice> {
   const said = amountsSaid(known.words);
   const words = plain(known.words);
-  const given = new Set([...known.values].map(plain));
+  const recorded = new Set([...known.values].map(plain));
   const amounts = new Set(
     [...known.values].filter((one) => /^\d+(?:\.\d+)?$/u.test(one)).map(bare),
   );
+  const given = (amount: string) =>
+    said.has(bare(amount)) || amounts.has(bare(amount));
   const found = new Map<number, OwnChoice>();
   for (const paper of papers) {
     /** By paper: the lines whose amount came from nowhere. */
     const open = new Map<unknown, number[]>();
+    /** The papers with a line that is marked for what was divided. */
+    const doubted = new Set<unknown>();
     for (const { step, values, relations } of steps) {
+      const theirs = (field: string) =>
+        known.theirs?.has(`${String(step)} ${field}`);
       const account = values?.[paper.account];
-      if (typeof account === 'string') {
+      if (typeof account === 'string' && !theirs(paper.account)) {
         const label = known.accounts.find(
           ({ code }) => code === account,
         )?.label;
         if (
           !stands(plain(account), words) &&
           !(label && stands(plain(label), words)) &&
-          !given.has(plain(account))
+          !recorded.has(plain(account))
         )
           found.set(step, { account: true });
       }
       const amount = values?.[paper.amount];
-      if (typeof amount !== 'string') continue;
-      const divided = known.divided.get(step);
-      if (
-        said.has(bare(amount)) ||
-        amounts.has(bare(amount)) ||
-        (divided !== undefined && bare(divided) === bare(amount))
-      )
-        continue;
+      if (typeof amount !== 'string' || theirs(paper.amount)) continue;
       const up = relations?.[paper.relation];
       const of = isRecord(up) ? up.fromStep : up;
+      const divided = known.divided.get(step);
+      if (divided && !divided.stated && bare(divided.amount) === bare(amount)) {
+        const own: OwnChoice = {
+          ...(!given(divided.whole) && { whole: true }),
+          ...(divided.shares &&
+            !sharesSaid(divided, words, given) && { shares: true }),
+        };
+        if (own.whole ?? own.shares) {
+          found.set(step, { ...found.get(step), ...own });
+          doubted.add(of);
+        }
+        continue;
+      }
+      if (given(amount)) continue;
       open.set(of, [...(open.get(of) ?? []), step]);
     }
     for (const [of, lines] of open) {
@@ -249,7 +310,13 @@ export function ownChoices(
           step === of && entity === paper.header && values,
       );
       // One alone, on a paper whose sides were found equal, is forced.
-      if (whole && lines.length === 1 && bothSides(steps, paper, of)) continue;
+      if (
+        whole &&
+        lines.length === 1 &&
+        !doubted.has(of) &&
+        bothSides(steps, paper, of)
+      )
+        continue;
       for (const step of lines)
         found.set(step, { ...found.get(step), amount: true });
     }
@@ -269,17 +336,54 @@ const bothSides = (
   );
   return sides.has(paper.debit) && sides.has(paper.credit);
 };
-export const choiceWords = ({ amount, account }: OwnChoice): string =>
+export const choiceWords = ({
+  amount,
+  whole,
+  shares,
+  account,
+}: OwnChoice): string =>
   [
     ...(amount
       ? ['The amount was worked out by the assistant, not by the program']
       : []),
+    ...(whole
+      ? ['the whole that was divided came from the assistant: nobody named it']
+      : []),
+    ...(shares ? ['the shares were chosen by the assistant'] : []),
     ...(account
       ? ['the account was picked by the assistant: nobody named it']
       : []),
   ]
     .join('; ')
     .replace(/^./u, (first) => first.toUpperCase());
+
+/**
+ * The rows that a paper books with a note beside each line. Where the ledger shows
+ * other rows than the paper has lines, the notes are said in a sentence.
+ */
+export function withNotes(
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+  lines: readonly { readonly name: string; readonly note: string }[],
+): {
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly says: string | null;
+} {
+  const noted = lines.filter(({ note }) => note);
+  if (!noted.length) return { columns, rows, says: null };
+  return lines.length === rows.length
+    ? {
+        columns: [...columns, 'Note'],
+        rows: rows.map((row, at) => [...row, lines[at]!.note]),
+        says: null,
+      }
+    : {
+        columns,
+        rows,
+        says: `Of its lines: ${noted.map(({ name, note }) => `${name}: ${note}`).join('. ')}`,
+      };
+}
 
 /** A line type whose lines book their months by themselves once a day and a
  * number of months stand on them, by the binding of its Issue. */
@@ -318,10 +422,69 @@ const WEEKDAYS =
 export const dayWithWeekday = (day: string): string =>
   `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? ''}, ${day}`;
 
+const MONTHS =
+  'january february march april may june july august september october november december'.split(
+    ' ',
+  );
+const MONTH = `(?:${MONTHS.map((one) => `${one}|${one.slice(0, 3)}`).join('|')}|sept)\\b\\.?`;
+/** A day as people write it. What stands in one is no amount and no number. */
+const DAY_WORDS = new RegExp(
+  [
+    String.raw`\b\d{4}-\d{1,2}-\d{1,2}\b`,
+    String.raw`\b\d{1,2}([/.-])\d{1,2}\1\d{2,4}\b`,
+    String.raw`\b\d{1,2}/\d{1,2}\b`,
+    String.raw`\b\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? \d{4}\b)?`,
+    String.raw`\b${MONTH} \d{1,2}(?:st|nd|rd|th)?\b(?:,? \d{4}\b)?`,
+    String.raw`\b${MONTH} \d{4}\b`,
+    String.raw`\b(?:on|from|of|dated) the \d{1,2}\b(?![.,]\d)`,
+  ].join('|'),
+  'gu',
+);
+/** Whether a text names this day: by its date, its weekday, or as today or
+ * yesterday. */
+export function saysDay(
+  text: string,
+  day: string,
+  today: string | undefined,
+): boolean {
+  const said = plain(text);
+  const [year, month, date] = day.split('-').map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  const name = MONTHS[month - 1]!;
+  const named = `(?:${name}|${name.slice(0, 3)}${month === 9 ? '|sept' : ''})\\b\\.?`;
+  const nth = `0?${String(date)}(?:st|nd|rd|th)?`;
+  const before =
+    today &&
+    new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  return (
+    [
+      `${String(year)}-0?${String(month)}-0?${String(date)}`,
+      `${nth}(?: of)? ${named}(?!,? (?!${String(year)})\\d{4})`,
+      `${named} ${nth}(?!,? (?!${String(year)})\\d{4})`,
+      `(?:0?${String(month)}/0?${String(date)}|0?${String(date)}/0?${String(month)})(?!/(?!(?:20)?${String(year % 100).padStart(2, '0')}\\b)\\d)`,
+      `the ${String(date)}(?:st|nd|rd|th)`,
+      `(?:on|from|dated) the ${String(date)}(?![.,]\\d)`,
+      WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!.toLowerCase(),
+    ].some((one) =>
+      new RegExp(`(?<![\\p{L}\\p{N}/-])${one}(?![\\p{L}\\p{N}])`, 'u').test(
+        said,
+      ),
+    ) ||
+    (day === today && /\btoday\b/u.test(said)) ||
+    (day === before && /\byesterday\b/u.test(said))
+  );
+}
+
 /**
  * Which of several records these words can mean, by what tells one from another
  * by itself: those that have all of it that the text says. What agrees with none
- * of them together says nothing, and then it may be each.
+ * of them together says nothing, and then it may be each. A bare number that is
+ * part of a day says the day, and no amount.
  */
 export function mayMean(
   text: string,
@@ -329,10 +492,11 @@ export function mayMean(
 ): readonly StepAlike[] {
   if (all.length < 2) return all;
   const said = plain(text);
+  const undated = said.replaceAll(DAY_WORDS, '\u2026');
   const told = all.map(({ tells }) => new Set(tells.map(plain)));
   const words = new Set(told.flatMap((tells) => [...tells]));
   const left = [...words]
-    .filter((word) => stands(word, said))
+    .filter((word) => stands(word, /^\d+$/u.test(word) ? undated : said))
     .reduce(
       (found, word) => found.filter((at) => told[at]!.has(word)),
       all.map((_, at) => at),

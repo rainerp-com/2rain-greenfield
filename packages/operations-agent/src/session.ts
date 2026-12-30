@@ -110,6 +110,7 @@ import {
   partsThere,
   writtenOut,
   type DividedGroup,
+  type DividedStep,
 } from './divide.js';
 import {
   accountRefused,
@@ -118,9 +119,13 @@ import {
   mayMean,
   monthsOnLine,
   ownChoices,
+  saysDay,
   sidedPaper,
   sidesRefused,
+  totalOf,
+  withNotes,
   type OwnChoice,
+  type SidedPaper,
 } from './said-entry.js';
 import {
   chosenOf,
@@ -642,6 +647,10 @@ interface PlanStep {
   };
   /** What of it the assistant came to by itself. */
   readonly own?: OwnChoice;
+  /** The group it was written out of, and what the program divided for it. */
+  readonly divided?: DividedStep;
+  /** A change to a record that nobody in this chat had written before it. */
+  readonly theirs?: true;
 }
 
 /** SAY-ENTRY-1: an act of the catalogue in a plan. */
@@ -1308,7 +1317,8 @@ export class OperationsAgentSession {
     this.#currencies.clear();
   }
 
-  /** What the person wrote in this chat before this session. */
+  /** What the person wrote in this chat before this session, and nobody else:
+   * their words are what an entry may rest on. */
   learnWords(words: readonly string[]): void {
     this.#chatWords = `${words.join('\n')}\n${this.#chatWords}`;
   }
@@ -3310,6 +3320,16 @@ export class OperationsAgentSession {
         );
         steps.push(built.step);
         checks.push(built.check);
+        const divided = groups
+          .map(({ amounts }) => amounts.get(step))
+          .find(Boolean);
+        if (divided) steps[index] = { ...built.step, divided };
+        else if (
+          built.step.patch &&
+          typeof built.step.recordId === 'string' &&
+          !(await this.#isOwn(view, built.step.recordId))
+        )
+          steps[index] = { ...built.step, theirs: true };
         if (built.refused)
           return {
             outcome: 'refused',
@@ -3577,7 +3597,18 @@ export class OperationsAgentSession {
         );
       if (byKind && steps.length > 1)
         reasons.push('This plan has multiple steps, so it needs your OK.');
-      const divided = new Map(groups.map((group) => [group.first, group]));
+      const alone = this.#monthsAlone(catalog, steps);
+      const divided = new Map(
+        groups.map((group) => [
+          group.first,
+          alone && group.months && !group.paper
+            ? {
+                ...group,
+                sentence: `${group.sentence}. No bill was named. If a bill books these months by itself, the cost counts twice`,
+              }
+            : group,
+        ]),
+      );
       const presentation: PlanForApproval = {
         planId,
         summary: `${String(steps.length)} step(s)`,
@@ -4579,9 +4610,56 @@ export class OperationsAgentSession {
     return null;
   }
 
+  /** Whether months are written as papers by hand where a bill could book them. */
+  #monthsAlone(catalog: PinnedCatalog, steps: readonly PlanStep[]): boolean {
+    const papers = catalog.operations.flatMap(
+      (operation) => sidedPaper(operation) ?? [],
+    );
+    return (
+      steps.some(
+        ({ divided, entity }) =>
+          divided?.months && papers.some(({ header }) => header === entity),
+      ) && catalog.operations.some((operation) => monthsOnLine(operation))
+    );
+  }
+
+  /** What was done in this chat, plan by plan, the oldest first: each step with
+   * the record it wrote. */
+  #donePlans(): readonly (readonly PlanStep[])[] {
+    return [...this.#plans.values()].map((plan) => {
+      const ended = plan.execution?.results ?? plan.known ?? [];
+      return plan.steps.flatMap((step) => {
+        const result = ended.find((one) => one.step === step.step);
+        return result?.outcome === 'succeeded'
+          ? [{ ...step, recordId: result.recordId ?? step.recordId }]
+          : [];
+      });
+    });
+  }
+
+  /** A record as the person reads it now; null where it is not there. */
+  async #asItStands(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    entity: string,
+    recordId: StepRef,
+  ): Promise<SemanticRecordDto | null> {
+    const get = pinnedRecordReadQuery(view, entity);
+    return get && typeof recordId === 'string'
+      ? readRecord(
+          this.#options.runtime,
+          view,
+          catalog,
+          get.queryId,
+          recordId,
+          this.#options.companyId,
+        ).catch(() => null)
+      : null;
+  }
+
   /**
    * SAY-ENTRY-1: months written as papers of their own, for a cost that a bill
-   * books by itself: then it would count twice.
+   * books by itself: then it would count twice. Whichever of the two came first.
    */
   async #countedTwice(
     view: RequestRuntimeView,
@@ -4590,37 +4668,64 @@ export class OperationsAgentSession {
     groups: readonly DividedGroup[],
   ): Promise<string | null> {
     const over = groups.filter(({ months }) => months);
-    if (!over.length) return null;
     const own =
       'that bill books its months by itself, from the first day and the number of months on its line. Papers for each month beside it would count the cost twice: leave them out.';
     const kinds = catalog.operations.flatMap(
       (operation) => monthsOnLine(operation) ?? [],
     );
-    const earlier = [...this.#plans.values()].flatMap((plan) =>
-      plan.execution
-        ? plan.steps.filter(({ step }) =>
-            plan.execution!.results.some(
-              (one) => one.step === step && one.outcome === 'succeeded',
-            ),
-          )
-        : [],
-    );
+    const earlier = this.#donePlans().flat();
     for (const { line, start, amount } of kinds) {
       const dated = (step: PlanStep) =>
         step.entity === line && Boolean((step.values ?? step.patch)?.[start]);
-      if (steps.some(dated)) return own;
-      if (
-        earlier.some(
-          (step) =>
-            dated(step) &&
-            over.some(({ whole }) => sameValue(step.values?.[amount], whole)),
-        )
-      )
-        return own;
+      if (over.length && steps.some(dated)) return own;
+      if (over.length)
+        for (const step of earlier.filter(dated)) {
+          // As the line stands now: a step that filled in the months alone says
+          // no amount, and what was filled in may have been taken out again.
+          const now = await this.#asItStands(
+            view,
+            catalog,
+            line,
+            step.recordId,
+          );
+          if (
+            now?.values[start] &&
+            over.some(({ whole }) => sameValue(now.values[amount], whole))
+          )
+            return own;
+        }
+      // The other order: the papers of the months are there already.
+      for (const step of steps.filter(dated)) {
+        const said =
+          (step.values ?? step.patch)?.[amount] ??
+          steps.find(
+            ({ step: at }) =>
+              isRecord(step.recordId) && at === step.recordId.fromStep,
+          )?.values?.[amount] ??
+          (await this.#asItStands(view, catalog, line, step.recordId))?.values[
+            amount
+          ];
+        for (const { divided, entity, recordId, values } of earlier)
+          if (
+            divided?.months &&
+            values &&
+            sameValue(said, divided.whole) &&
+            (await this.#asItStands(view, catalog, entity, recordId))
+          )
+            return `this chat wrote the months of ${moneyWords(divided.whole)} as papers of their own already, and they are still there. With the first day and the number of months on its line this bill would book them again, and the cost would count twice. Ask the person which of the two stays: leave the months off the bill, or take those papers away first.`;
+      }
     }
     for (const { paper } of over) {
       if (!paper) continue;
-      for (const { header, line, relation, start, state, draft } of kinds) {
+      for (const {
+        header,
+        line,
+        relation,
+        start,
+        amount,
+        state,
+        draft,
+      } of kinds) {
         if (!(await this.#hasExactIdentity(view, paper, header))) continue;
         const get = pinnedRecordReadQuery(view, header);
         const record =
@@ -4638,10 +4743,25 @@ export class OperationsAgentSession {
           view,
           catalog,
           { entityId: line, relationId: relation },
-          [start],
+          [start, amount],
           paper,
         );
-        if (lines.some(({ values }) => values[start])) return own;
+        const parts = Map.groupBy(lines, ({ values }) =>
+          Boolean(values[start]),
+        );
+        const fits = (some: readonly SemanticRecordDto[] = []) => {
+          const each = some.map(({ values }) => values[amount]);
+          return over.some(
+            ({ paper: of, whole }) =>
+              of === paper &&
+              [...each, totalOf(each)].some((one) => sameValue(one!, whole)),
+          );
+        };
+        const rest = parts.get(false);
+        if (parts.has(true) && !fits(rest))
+          return !rest || fits(parts.get(true))
+            ? own
+            : 'some lines of that bill book their months by themselves, and the others do not. Divide the amount of the lines without months, as they stand on the bill, and nothing of the others.';
         if (record.values[state] === draft)
           return `that bill is not issued yet: fill in the first day and the number of months on its line (${localName(start)}) instead, and it books its months by itself.`;
       }
@@ -4669,11 +4789,6 @@ export class OperationsAgentSession {
       )
     )
       return;
-    const values = new Set<string>();
-    for (const step of steps)
-      for (const linked of await this.#linkedValues(view, catalog, step))
-        for (const value of Object.values(linked))
-          if (typeof value === 'string' && value) values.add(value);
     const own = ownChoices(
       steps.map(({ step, entity, values, patch, relations }) => ({
         step,
@@ -4684,7 +4799,7 @@ export class OperationsAgentSession {
       papers,
       {
         words: this.#chatWords,
-        values,
+        values: await this.#sources(view, catalog, steps),
         divided: new Map(groups.flatMap(({ amounts }) => [...amounts])),
         accounts: (await this.#accounts(view)) ?? [],
       },
@@ -4693,6 +4808,62 @@ export class OperationsAgentSession {
       const choice = own.get(step.step);
       if (choice) steps[index] = { ...step, own: choice };
     }
+  }
+
+  /** What the records say that these steps rest on: those they are linked to,
+   * and the paper that a division names. */
+  async #sources(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    steps: readonly PlanStep[],
+  ): Promise<ReadonlySet<string>> {
+    const found = new Set<string>();
+    const add = (values: Readonly<Record<string, unknown>>) => {
+      for (const value of Object.values(values))
+        if (typeof value === 'string' && value) found.add(value);
+    };
+    for (const step of steps)
+      for (const linked of await this.#linkedValues(view, catalog, step))
+        add(linked);
+    const named = new Set(steps.flatMap(({ divided }) => divided?.paper ?? []));
+    // One that the assistant wrote itself would be its own word.
+    const others = async (records: readonly SemanticRecordDto[]) => {
+      const left: SemanticRecordDto[] = [];
+      for (const record of records)
+        if (!(await this.#isOwn(view, record.recordId))) left.push(record);
+      return left;
+    };
+    for (const paper of named) {
+      const type = [...this.#identities]
+        .find(([key, how]) => how === 'exact' && key.endsWith(`/${paper}`))?.[0]
+        .slice(0, -paper.length - 1);
+      const head = type && (await this.#asItStands(view, catalog, type, paper));
+      if (!head) continue;
+      for (const { values } of await others([head])) add(values);
+      const bill = catalog.operations
+        .flatMap((operation) => monthsOnLine(operation) ?? [])
+        .find(({ header }) => header === type);
+      if (!bill) continue;
+      const lines = await others(
+        await this.#linesOf(
+          view,
+          catalog,
+          { entityId: bill.line, relationId: bill.relation },
+          [bill.amount],
+          paper,
+        ),
+      );
+      const each = lines.map(({ values }) => values[bill.amount]);
+      const total = totalOf(each);
+      for (const one of [...each, total])
+        if (typeof one === 'string') found.add(one);
+    }
+    return found;
+  }
+
+  /** Whether this chat wrote or changed it, also by a job over many records. */
+  async #isOwn(view: RequestRuntimeView, recordId: string): Promise<boolean> {
+    return this.#wrote.has(recordId) || this.#wroteByJob(view, recordId);
   }
 
   /** The values of the records that a step is linked to. */
@@ -4808,18 +4979,21 @@ export class OperationsAgentSession {
           money(paper.debit, values),
           money(paper.credit, values),
         ]);
-    // What the assistant chose when it wrote the line, where it still stands.
-    const made = [...this.#plans.values()].flatMap(({ steps }) => steps);
-    const notes = lines.map(({ recordId: id, values }) => {
-      const wrote = made.find((step) => step.own && step.recordId === id);
-      return wrote?.own &&
-        [paper.account, paper.amount].every((field) =>
-          sameValue(values[field], wrote.values?.[field] ?? null),
-        )
-        ? choiceWords(wrote.own)
-        : '';
-    });
-    const marked = notes.some(Boolean) && notes.length === rows.length;
+    const own = await this.#ownNow(view, catalog, paper, head, lines, [
+      ...accounts.values(),
+    ]);
+    const noted = withNotes(
+      issue?.review.columns ?? [
+        'Account',
+        `Debit ${currency}`,
+        `Credit ${currency}`,
+      ],
+      rows,
+      lines.map(({ values }, at) => ({
+        name: `${named(String(values[paper.account] ?? ''))} ${moneyWords(String(values[paper.amount] ?? ''))}`,
+        note: choiceWords(own.get(at + 1) ?? {}),
+      })),
+    );
     const day = String(head.values[paper.date] ?? '').slice(0, 10);
     const calendar = this.#options.businessCalendar;
     const today =
@@ -4827,16 +5001,9 @@ export class OperationsAgentSession {
       businessDayAt((this.#options.clock ?? (() => new Date()))(), calendar)
         .date;
     return {
-      columns: [
-        ...(issue?.review.columns ?? [
-          'Account',
-          `Debit ${currency}`,
-          `Credit ${currency}`,
-        ]),
-        ...(marked ? ['Note'] : []),
-      ],
-      rows: marked ? rows.map((row, at) => [...row, notes[at]!]) : rows,
-      says: `Dated ${dayWithWeekday(day)}${today && day > today ? ', a day still to come' : ''}`,
+      columns: noted.columns,
+      rows: noted.rows,
+      says: `Dated ${dayWithWeekday(day)}${today && day > today ? ', a day still to come' : ''}${noted.says ? `. ${noted.says}` : ''}`,
       accounts: Object.fromEntries(
         lines.flatMap(({ values }) => {
           const one = accounts.get(String(values[paper.account] ?? ''));
@@ -4844,6 +5011,78 @@ export class OperationsAgentSession {
         }),
       ),
     };
+  }
+
+  /**
+   * What the assistant came to by itself on a paper by hand, as its lines stand
+   * now, by their place. Asked anew each time: a line may have been changed since
+   * it was written. What this chat never wrote is somebody else's.
+   */
+  async #ownNow(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    paper: SidedPaper,
+    head: SemanticRecordDto,
+    lines: readonly SemanticRecordDto[],
+    accounts: Parameters<typeof ownChoices>[2]['accounts'],
+  ): Promise<ReadonlyMap<number, OwnChoice>> {
+    const own = new Set<string>();
+    for (const { recordId } of lines)
+      if (await this.#isOwn(view, recordId)) own.add(recordId);
+    if (!own.size) return new Map();
+    const ids = new Set([head, ...lines].map(({ recordId }) => recordId));
+    const touches = ({ recordId }: PlanStep) =>
+      typeof recordId === 'string' && ids.has(recordId);
+    // The plans that wrote it, with the records those rested on.
+    const wrote = this.#donePlans().flatMap((steps) =>
+      steps.some(touches) ? steps : [],
+    );
+    const writing = (recordId: string, field: string) =>
+      wrote.findLast(
+        (step) =>
+          step.recordId === recordId &&
+          (step.values ?? step.patch)?.[field] !== undefined,
+      );
+    const divided = new Map(
+      lines.flatMap(({ recordId }, at) => {
+        const last = writing(recordId, paper.amount);
+        return last?.divided ? [[at + 1, last.divided] as const] : [];
+      }),
+    );
+    /** What this chat never wrote on a line that somebody else had made. */
+    const theirs = new Set<string>();
+    for (const [at, { recordId }] of lines.entries()) {
+      const kept =
+        !own.has(recordId) ||
+        (wrote.some((step) => step.theirs && step.recordId === recordId) &&
+          !(await this.#wroteByJob(view, recordId)));
+      for (const field of [paper.account, paper.amount])
+        if (kept && !writing(recordId, field))
+          theirs.add(`${String(at + 1)} ${field}`);
+    }
+    const values = new Set(await this.#sources(view, catalog, wrote));
+    if (!(await this.#isOwn(view, head.recordId)))
+      for (const value of Object.values(head.values))
+        if (typeof value === 'string' && value) values.add(value);
+    return ownChoices(
+      [
+        { step: 0, entity: paper.header, values: head.values },
+        ...lines.map((line, at) => ({
+          step: at + 1,
+          entity: '',
+          values: line.values,
+          relations: { [paper.relation]: { fromStep: 0 } },
+        })),
+      ],
+      [paper],
+      {
+        words: this.#chatWords,
+        values,
+        divided,
+        accounts,
+        theirs,
+      },
+    );
   }
 
   /** An act of the catalogue, read by its engine for the card. */
@@ -4893,7 +5132,22 @@ export class OperationsAgentSession {
         `${where}: answers is an object of texts, such as {"day": "2027-04-30"}`,
       );
     const thing = this.#thing(act.entityId, target);
-    const alike = await gateway.alike(view, name, thing);
+    // Which day they mean: this one was dated on one day and posted on another,
+    // perhaps. Their answer to a question does not say the day again.
+    const asked = [...this.#askedWhich].flatMap(([key, words]) => {
+      const [of, ...ids] = key.split(' ');
+      return of === name && ids.includes(target) ? [words] : [];
+    });
+    const calendar = this.#options.businessCalendar;
+    const today =
+      calendar &&
+      businessDayAt((this.#options.clock ?? (() => new Date()))(), calendar)
+        .date;
+    const alike = await gateway.alike(view, name, thing, (day) =>
+      [this.#requestWords, ...asked].some((words) =>
+        saysDay(words, day, today),
+      ),
+    );
     const meant = mayMean(this.#requestWords, alike);
     const which = [name, ...alike.map(({ recordId }) => recordId).sort()].join(
       ' ',
@@ -4911,8 +5165,11 @@ export class OperationsAgentSession {
         before !== this.#requestWords
       )
     ) {
-      this.#askedWhich.set(which, this.#requestWords);
-      this.#newAsked.add(which);
+      // Their first words stay: they say the day.
+      if (before === undefined) {
+        this.#askedWhich.set(which, this.#requestWords);
+        this.#newAsked.add(which);
+      }
       throw new ToolInputError(
         meant.length > 1
           ? `${where}: the person's words fit ${String(meant.length)} records. Ask which one they mean, and name each: ${meant.map(({ says }) => says).join('; ')}. Nothing was planned.`
@@ -5801,6 +6058,11 @@ export class OperationsAgentSession {
     if (this.#options.aiEmployee)
       throw new ToolInputError(
         'An AI employee cannot begin a change to many records yet; a person or their own AI can.',
+      );
+    // SAY-ENTRY-1: the yes to a job is given to a few examples.
+    if (sidedPaper(operation) && intent.turn !== 'undo')
+      throw new ToolInputError(
+        'What is posted by hand is read before it is posted: its day, accounts and amounts. A job over many records shows none of them. Plan this step once for each record, all of them together in one plan; it may be as long as it has to be. Nothing was planned.',
       );
     const entity = catalog.operationEntity(operation);
     const fixed: Record<string, ImmutableJsonValue> = {};

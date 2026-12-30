@@ -83,6 +83,8 @@ export interface AssistantActs {
     view: RequestRuntimeView,
     act: string,
     thing: StepThing,
+    /** Whether their words name this day. */
+    means: (day: string) => boolean,
   ): Promise<readonly StepAlike[]>;
   /** The yes: read again, compared with `digest`, and done once for `key`. */
   run(
@@ -344,10 +346,10 @@ export function assistantActs(options: {
         ...(seen.money && { money: seen.money }),
       };
     },
-    async alike(view, act, thing) {
+    async alike(view, act, thing, means) {
       const found = await find(view, act, thing);
       return found?.engine.alike && (await may(view, found, thing, {}))
-        ? found.engine.alike(view, thing)
+        ? found.engine.alike(view, thing, means)
         : [];
     },
     async run(view, act, thing, answers, digest, key) {

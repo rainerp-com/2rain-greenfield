@@ -15,6 +15,7 @@ import {
   repeatTrouble,
 } from '../../canonical-model/src/monthly-books.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
+import { approvalFieldWords } from '../../runtime/src/approval-card.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { repeatingJournals } from './repeating-journals.js';
@@ -206,6 +207,11 @@ export function journalRepeatEngine(options: {
               ...(found.reverses
                 ? [
                     'This journal is reversed on a later day. The repeated ones are not.',
+                  ]
+                : []),
+              ...(found.leftOut.length
+                ? [
+                    `Not copied, so fill it in on each draft: ${found.leftOut.map(approvalFieldWords(view)).join(', ')}.`,
                   ]
                 : []),
             ],

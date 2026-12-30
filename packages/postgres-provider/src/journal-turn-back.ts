@@ -227,8 +227,13 @@ export function turnBackEngine(options: {
     );
   };
   /** SAY-ENTRY-1: the journals dated or posted on its day that can still be turned
-   * back, itself first. */
-  const alike = async (view: RequestRuntimeView, thing: StepThing) => {
+   * back, itself first. Its day is the one it is dated, and the one it was posted
+   * where the words name that. */
+  const alike = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    means: (day: string) => boolean,
+  ) => {
     const own = await read(view, thing, null);
     const found = postOf(view, thing.entityId);
     if (!own || own === 'withheld' || own.state !== 'open' || !found) return [];
@@ -240,26 +245,48 @@ export function turnBackEngine(options: {
     const storage = new LineStockStorage(await storageOf(options.pool, view));
     const header = storage.entity(thing.entityId!);
     // Posted that day, whatever day it is dated: the history of the type says it.
-    const { rows: posted } = await withTrustedRequestRead(
+    const { days, posted } = await withTrustedRequestRead(
       options.pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const { zone } = await companyAccountHorizon(client, thing.company!);
-        return client.query<{ id: string }>(
-          `SELECT DISTINCT d.record_id AS id FROM platform.trust_business_change_documents d
-            WHERE (d.tenant_id, d.environment_id, d.record_type, d.action_id) =
-                  ($5::uuid, $6::uuid, $1, $2)
-              AND d.recorded_at >= $3::timestamp AT TIME ZONE $4
-              AND d.recorded_at < ($3::timestamp + interval '1 day') AT TIME ZONE $4`,
+        const {
+          rows: [itself],
+        } = await client.query<{ day: string }>(
+          `SELECT to_char(max(d.recorded_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day
+             FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id, d.action_id) =
+                  ($5::uuid, $6::uuid, $1, $3, $2)`,
           [
             thing.entityId,
             found.operationId,
-            own.postedOn,
+            thing.recordId,
             zone,
             view.tenantId,
             view.environmentId,
           ],
         );
+        const named = [own.postedOn, itself?.day].filter(
+          (day): day is string => Boolean(day) && means(day!),
+        );
+        const days = named.length ? [...new Set(named)] : [own.postedOn];
+        const { rows } = await client.query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id, d.environment_id, d.record_type, d.action_id) =
+                  ($5::uuid, $6::uuid, $1, $2)
+              AND EXISTS (SELECT 1 FROM unnest($3::timestamp[]) AS one(day)
+                    WHERE d.recorded_at >= one.day AT TIME ZONE $4
+                      AND d.recorded_at < (one.day + interval '1 day') AT TIME ZONE $4)`,
+          [
+            thing.entityId,
+            found.operationId,
+            days,
+            zone,
+            view.tenantId,
+            view.environmentId,
+          ],
+        );
+        return { days, posted: rows };
       },
     );
     const { rows } = await moduleRead(options.pool, view, (client) =>
@@ -269,15 +296,10 @@ export function turnBackEngine(options: {
           WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
             AND x.environment_id = north_star_internal.trusted_environment_id()
             AND x.${storage.company(header)} = $1::uuid AND x.${storage.archived(header)} IS NULL
-            AND (x.${storage.column(header, binding.roles.date)}::date = $2::date
+            AND (x.${storage.column(header, binding.roles.date)}::date = ANY ($2::date[])
               OR x.${storage.id(header)}::text = ANY ($4::text[]))
           ORDER BY x.${storage.id(header)} = $3::uuid DESC, 1 LIMIT ${String(MOST_ALIKE)}`,
-        [
-          thing.company,
-          own.postedOn,
-          thing.recordId,
-          posted.map(({ id }) => id),
-        ],
+        [thing.company, days, thing.recordId, posted.map(({ id }) => id)],
       ),
     );
     const others: StepAlike[] = [];

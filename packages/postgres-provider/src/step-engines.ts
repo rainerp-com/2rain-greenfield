@@ -359,10 +359,12 @@ export interface StepEngine {
     answers: StepAnswers,
   ): Promise<boolean>;
   /** SAY-ENTRY-1: what somebody who names this thing in words may mean as well:
-   * the others of its day the act is there for, and the thing itself first. */
+   * the others of its day the act is there for, and the thing itself first. A
+   * thing may have several days; `means` says which of them their words name. */
   alike?(
     view: RequestRuntimeView,
     thing: StepThing,
+    means: (day: string) => boolean,
   ): Promise<readonly StepAlike[]>;
   /** What it acts on is called, where the record it was pressed on has no name of
    * its own (goods that came in are their item and number). */

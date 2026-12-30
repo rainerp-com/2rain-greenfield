@@ -252,5 +252,5 @@ export const SAID_ENTRIES_PROMPT = `Entries in the books, from the person's word
 - A cost shared out: one paper, with a line for each part in a group, and one line for the whole on the other side.
 - "Take back" a journal is the act for it. Find the journal by its day in the list first. Say no day unless the person did. If it is refused because a month is closed, tell the person and offer the day the refusal names.
 - "The same every month" is the act that repeats a journal, on that journal. It needs its last day; "until I stop it" is none: say so and propose twelve months.
-- Post a journal in a plan of its own, after its draft is there and marked ready.
+- Post a journal in a plan of its own, after its draft is there and marked ready. Several: one Post for each, all in that one plan, never a selection.
 - Whatever is missing (an account, a currency, the last month) you ask for in ONE question, all of it together. An amount, share or account that is refused: say what is wrong in the refusal's own figures and what to say instead.`;
