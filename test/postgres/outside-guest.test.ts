@@ -352,10 +352,22 @@ guestTest(
       [w.scope.tenantId, w.scope.environmentId, w.west, w.number],
     );
     const old = await w.came(digger);
-    assert.deepEqual(
-      (await Promise.all([w.begin(digger), w.begin(digger)])).sort(),
-      ['kept', 'many'],
-    );
+    // The last place of the day: one takes it and has not finished yet.
+    const first = await w.guest.connect();
+    try {
+      await first.query('BEGIN');
+      const { rows } = await first.query<{ said: string }>(
+        'SELECT platform.guest_begin($1,$2,$3,$4,$5) AS said',
+        [WEST, w.number, randomBytes(32), FIND_VIEW, digger],
+      );
+      assert.equal(rows[0]!.said, 'kept');
+      const second = w.begin(digger);
+      await new Promise((done) => setTimeout(done, 300));
+      await first.query('COMMIT');
+      assert.equal(await second, 'many');
+    } finally {
+      first.release();
+    }
     assert.equal(await w.keep(old, digger, 2), 'kept');
     await w.admin.query(
       "UPDATE platform.outside_guests SET begun_at=begun_at-interval '2 hours' WHERE tenant_id=$1",
