@@ -103,3 +103,48 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 - "At most 12 lines, nothing anywhere shows more" holds for A to H only. Over 20,000 drawn companies the most was 14, in "Own lists and rules" (RAN).
 - B is counted without sales tax ("later"). A shop that charges it from the first sale meets one more menu place and one more box; say so beside the table.
 - **A business that is none of A to H:** a language school with 8 teachers, courses with places, deposits, whole days clocked, a calendar. It ends with 16 parts and no goods, cost or books (RAN), which is fair. Its course fee paid ahead fits only "Deposits held", which waits for question 2. "Ahead" sounds right and is money paid to a SUPPLIER; name it so.
+
+**Point 6, the first 40 lines**
+- "To send a first bill a cleaner must first set up buying and stock: 121 clicks and 9 yeses" is not exact: SEEN counts 99 and 6 for the setting up, and 121 and 9 with the invoice made and paid.
+- "Three unpaid bills come in with one yes": BOOKS-START-1 needs two, one for the part and one for the start, and its record says why.
+- "It has none of this until she says so" is true only with must 1 cured.
+- Question 3 says "one press", then "is still read first". Say it plainly: "Done" is one press; "Paid" and "Book" are one press and one yes.
+- Question 6 should say that what is on hold stays on hold when the part comes back.
+- **Decisions in section F that are the owner's,** because they are access or money:
+  - F.13: a waiting yes and a customer's link live on after a change. Today every change ends them.
+  - F.20: a person sees the own hours without having the right.
+  - F.14: money received goes to the bank account. For the accountant, with question 1.
+  - F.7: the written reason for a stock correction is no longer asked of everybody.
+  With eight questions as the limit, F.13 and F.20 fit into question 7, F.14 into question 1, F.7 into question 3.
+
+## What I checked and found right
+- **The check passes** on the sixteen reports: 154 from 317, 491 leaks, 38 doors, 38 packets (RAN). The widths add up: 48, 73, 29 and 4 (RAN).
+- **The base carries what is said of it:** the design is compiled whole and then retired as the last step (`compiler.ts` on the branch); page, press, menu, search and assistant meet that one wall. The seven limits in A.1 are true for the six I opened (all but 6).
+- **RULE ZERO:** no hide switch, no second simple engine, no part keyed to a trade or a document type. `part_rows` is a list of acts done, not a page of ticks, once must 1 is cured.
+- **The credit limit away and back:** the values survive, and the customer's lock is taken before anything is read (`credit-limit-fact.ts`), so two orders at once count each other.
+- **A move between own companies:** both halves are written under one lock in a fixed order (`0384`, `stock_company_move_begin`); an arrival that asks for a number can hang on it.
+- **Doors, finding true (READ):**
+  - 1: `open-item-capability-executor.ts:943`; the kernel's `adopt` is at `0155:536`
+  - 2: `0414:119`
+  - 3: `apply/line-stock.ts`, "already exists"
+  - 4: `provision_inventory_scope` is called only when the server starts
+  - 5: `inventory-write-invariants.ts:59`
+  - 7: `0398:777-784`
+  - 8: `0300`, "no sole-owner exception"
+  - 9: `booking-slot.ts`, "no slot retirement"; `recordExisting` stands in SQL only
+  - 10: `linked-document-draft.ts:650`, `distribution.ts:82`
+  - 11: `inventory-posting-service.ts:6764`; the press with "From" and 8 is refused
+  - 12: the check runs where the customer works
+  - 14: "Changing a binding is not available yet"
+  - 17: `compiler/src/storage.ts:2620`
+  - 23: `openItem.postingRequired`
+  - 26: `0399:162`
+  - 37: `layout.ts:607`
+- **What must not be done out of order** (SET-ASKS-1 after COST-DAY-1; the question before the first count) is right.
+
+## What I did not check
+- Doors 6, 13, 15, 16, 18 to 22, 24, 25 and 27 to 36 against the code; 19, 32 and 34 rest on a lane's run alone.
+- The application, a browser, PostgreSQL, any project test; whether the release check leaves stock movements behind; what the wider compile step costs.
+- The 491 leaks one by one, and 134 of the 154 parts. The figures "before" are SEEN's; I compared only those quoted here.
+- The open branches beyond their records, the lines they add to the files named above, and the files of BOOKS-PARTS-1 named here.
+- What an accountant would say to questions 1, 5 and 8.
