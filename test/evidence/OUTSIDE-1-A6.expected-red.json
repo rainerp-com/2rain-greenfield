@@ -106,8 +106,8 @@
       "name": "a6-stop-goes-on",
       "claim": "Where the company said stop, a file that cannot go leaves no record without it.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "              if (refusal) refused(refusal);",
-      "replacement": "              void refusal;",
+      "original": "            if (refusal) refused(refusal);",
+      "replacement": "            void refusal;",
       "test": { "files": ["test/postgres/button-files.test.ts"] },
       "kills": [
         {

@@ -35,12 +35,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     RAISE EXCEPTION 'Files go along under READ COMMITTED' USING ERRCODE = '25001'; END IF;
   SELECT * INTO i FROM platform.document_identity();
   IF i.principal_id IS NULL OR company IS NULL OR jsonb_typeof(moves) IS DISTINCT FROM 'array' THEN
-    RAISE EXCEPTION 'buttonFiles.unbound' USING ERRCODE = 'D0404'; END IF;
+    RAISE EXCEPTION 'This attachment or record is unavailable.' USING ERRCODE = 'D0404'; END IF;
   -- The locks of a publication, in its order (0136): live release, rights, documents. The records that
   -- are made are this transaction's own, and the pressed one is held by the press.
   PERFORM FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id,release_id) = (i.tenant_id,i.environment_id,active_release) FOR SHARE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'buttonFiles.unbound' USING ERRCODE = 'D0404'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'This attachment or record is unavailable.' USING ERRCODE = 'D0404'; END IF;
   PERFORM platform.lock_current_policy_epoch(i.tenant_id,i.environment_id);
   storage := platform.document_storage(i.tenant_id,i.environment_id);
   PERFORM pg_advisory_xact_lock(hashtextextended('documents:' || i.tenant_id || ':' || i.environment_id, 0));
@@ -54,7 +54,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
       OR NOT EXISTS (SELECT FROM platform.record_creation_occurrences o
         WHERE (o.tenant_id,o.environment_id,o.writer_xid,o.record_type,o.record_id,o.company_id,o.kind)
           = (i.tenant_id,i.environment_id,pg_current_xact_id(),move.to_entity,move.to_record,company,'created')) THEN
-      RAISE EXCEPTION 'buttonFiles.unbound' USING ERRCODE = 'D0404'; END IF;
+      RAISE EXCEPTION 'This attachment or record is unavailable.' USING ERRCODE = 'D0404'; END IF;
     -- Asked once for each record type: a press may have a hundred lines.
     IF NOT asked ? ('opens ' || move.from_entity) THEN
       asked := asked || jsonb_build_object('opens ' || move.from_entity,

@@ -1401,31 +1401,30 @@ function docgenExecutor(
             )
           : [];
       let carried: Awaited<ReturnType<typeof carryFiles>> | undefined;
-      const afterCreates =
-        once || moves.length
-          ? async (client: PoolClient) => {
-              if (once)
-                await client.query(
-                  'SELECT platform.docgen_record_raised($1,$2)',
-                  [
-                    created.physicalTableName,
-                    JSON.stringify(
-                      made.map(({ line, recordId }) => ({
-                        ...storeRow(line),
-                        targetRecordId: recordId,
-                        requestKey: r.idempotencyKey,
-                      })),
-                    ),
-                  ],
-                );
-              if (!moves.length) return;
-              // In the one transaction of the press: refused here, no record,
-              // no line and no file of it stays.
-              carried = await carryFiles(client, r.view, company, moves);
-              const refusal = filesRefusal(generation.label, carried);
-              if (refusal) refused(refusal);
-            }
-          : undefined;
+      const afterCreates = once
+        ? async (client: PoolClient) => {
+            await client.query('SELECT platform.docgen_record_raised($1,$2)', [
+              created.physicalTableName,
+              JSON.stringify(
+                made.map(({ line, recordId }) => ({
+                  ...storeRow(line),
+                  targetRecordId: recordId,
+                  requestKey: r.idempotencyKey,
+                })),
+              ),
+            ]);
+          }
+        : undefined;
+      // In the one transaction of the press: refused here, no record, no line
+      // and no file of it stays.
+      const withFiles = moves.length
+        ? async (client: PoolClient) => {
+            await afterCreates?.(client);
+            carried = await carryFiles(client, r.view, company, moves);
+            const refusal = filesRefusal(generation.label, carried);
+            if (refusal) refused(refusal);
+          }
+        : afterCreates;
       const result = await raisedCreate(request, {
         tables: [...lineTables].map(([parentRelationId, entity]) => ({
           lineEntityId: entity.entityId,
@@ -1441,7 +1440,7 @@ function docgenExecutor(
         rows: firstRows,
         serialize,
         further,
-        afterCreates,
+        afterCreates: withFiles,
         label: first!.label,
       });
       // X5-DOCGEN-3b: "Raised PO-000123": the number the target's own

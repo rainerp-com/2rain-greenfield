@@ -2313,6 +2313,8 @@ export const CHOICES = {
     condition: ['rule+raise', 'link+raise'],
     // OUTSIDE-1-A5: what the answers of a copied choice become.
     answers: ['record+raise', 'line+raise'],
+    // OUTSIDE-1-A6: files of the record and of its lines, onto what it makes.
+    files: ['record+raise', 'line+raise'],
   },
   /** What a total reads. */
   'total reads': {

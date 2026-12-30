@@ -349,7 +349,7 @@ test(
                   ]),
                   view.release.releaseId,
                 ]),
-                /buttonFiles\.unbound/u,
+                /This attachment or record is unavailable/u,
               );
             } finally {
               await client.query('ROLLBACK');
