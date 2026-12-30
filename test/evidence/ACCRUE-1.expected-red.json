@@ -263,6 +263,11 @@
           "file": "test/unit/expected-work.test.ts",
           "name": "work whose bill comes in March: January carries it too, and shows 0.00",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a bill in another currency: no amount without a quantity, and nothing is taken off",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
