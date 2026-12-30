@@ -74,6 +74,7 @@ import {
   type Row,
 } from '../helpers/company-rule-fixture.js';
 import '../helpers/company-code-here.js';
+import { withoutFreshIds } from '../helpers/without-fresh-ids.js';
 
 const id = (local: string) => `northstar.app:${local}`;
 const RAISE = id('operation.custom_hire_extra_charge_generate');
@@ -130,27 +131,6 @@ test('customer B and customer A without a rule are byte for byte what they were 
     pins.customerABefore,
     'an application without a rule changed',
   );
-});
-
-/** A ready list drafts its button with IDs of its own on every rendering, or two
- * presses met. Those alone are left out of what is compared. */
-const withoutFreshIds = (targets: ReturnType<typeof customizationTargets>) => ({
-  ...targets,
-  lists: targets.lists.map((list) =>
-    list.ofSource?.ready
-      ? {
-          ...list,
-          ofSource: {
-            ...list.ofSource,
-            ready: JSON.parse(
-              JSON.stringify(list.ofSource.ready, (key, value: unknown) =>
-                ['actionId', 'revisionId'].includes(key) ? 'fresh' : value,
-              ),
-            ) as unknown,
-          },
-        }
-      : list,
-  ),
 });
 
 test('no word, form or choice changes for customer B: the form’s offers, the assistant’s prompt and schemas, the approver’s text', () => {

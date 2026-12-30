@@ -61,6 +61,7 @@ import {
   shopOf,
   technicianRole,
 } from '../helpers/role-reads-fixture.js';
+import { withoutFreshIds } from '../helpers/without-fresh-ids.js';
 
 type Json = Record<string, unknown>;
 const ITEM = 'northstar.app:entity.item';
@@ -1383,10 +1384,12 @@ test('a design without former costs offers exactly what it did', () => {
     assert.deepEqual(outsideTypes(one, lived(one, one)), outsideTypes(one));
     const plain = normalizeApplicationPackage(structuredClone(one) as never);
     assert.deepEqual(
-      customization.customizationTargets(plain as never, {
-        costs: lived(one),
-      }),
-      customization.customizationTargets(plain as never),
+      withoutFreshIds(
+        customization.customizationTargets(plain as never, {
+          costs: lived(one),
+        }),
+      ),
+      withoutFreshIds(customization.customizationTargets(plain as never)),
     );
   }
 });
