@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A6",
+  "entries": [
+    {
+      "name": "a6-closed-file-goes",
+      "claim": "A file that the person who presses may not open never goes along.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "IS NOT DISTINCT FROM file.retention_class) THEN 'closed'",
+      "replacement": "IS NOT DISTINCT FROM file.retention_class) THEN NULL",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "a file the presser may not open does not go, nor one they may not add",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-may-not-add-there",
+      "claim": "A file never goes to a record where the person who presses may add none by hand.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "platform.document_fields(scope,move.to_entity,'upload',active_release)); END IF;",
+      "replacement": "platform.document_fields(scope,move.to_entity,'view',active_release)); END IF;",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "a file the presser may not open does not go, nor one they may not add",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-taken-off-file-goes",
+      "claim": "A file that was taken off never goes along, and the press says so.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "        WHEN platform.document_link_off(i.tenant_id,i.environment_id,file.link_id) THEN 'off'\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-unchecked-is-silent",
+      "claim": "A file that is not checked yet, or did not pass, is never left out in silence.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "s.stage_kind = 'attach' AND s.retired_at IS NULL",
+      "replacement": "s.stage_kind = 'none' AND s.retired_at IS NULL",
+      "test": {
+        "files": [
+          "test/postgres/button-files.test.ts",
+          "test/postgres/button-files-on.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files-on.test.ts",
+          "name": "one press for each linked record: what its own button takes, and the pressed one’s",
+          "expected": "Left behind"
+        }
+      ]
+    },
+    {
+      "name": "a6-record-of-another-act",
+      "claim": "Files are linked only to a record that this very act makes, in its company: never to one that stands.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "(i.tenant_id,i.environment_id,pg_current_xact_id(),move.to_entity,move.to_record,company,'created')) THEN",
+      "replacement": "(i.tenant_id,i.environment_id,o.writer_xid,move.to_entity,move.to_record,company,'created')) THEN",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the database takes files only into a record of this very act and company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-store-not-counted",
+      "claim": "A file that goes along counts against the room of the business as one put there by hand.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "    + taken > 104857600 THEN",
+      "replacement": "    > 104857600 THEN",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the store counts each link as a file",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-stop-goes-on",
+      "claim": "Where the company said stop, a file that cannot go leaves no record without it.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "              if (refusal) refused(refusal);",
+      "replacement": "              void refusal;",
+      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "no room there, nothing is made",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the store counts each link as a file",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "a file the presser may not open does not go, nor one they may not add",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a6-files-closed",
+      "claim": "A signed-in person never sends a button that takes files along for review before that part has its own.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "      ('declareDocumentGeneration','$.**.files'),\n      ('declareDocumentGeneration','$.**.kind ? (@ == \"files\")'),\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/closed-parts-in-sets.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "files that go along, alone",
+          "expected": "files alone are let through"
+        }
+      ]
+    },
+    {
+      "name": "a6-files-closed-in-sets",
+      "claim": "Nor inside a set of kinds that ready forms write, whatever is opened.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "      ? (exists(@.files) || @.kind == \"files\")')",
+      "replacement": "      ? (exists(@.noFiles))')",
+      "test": { "files": ["test/postgres/closed-parts-in-sets.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "files"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "files"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each new part of a button, beside a new field",
+          "expected": "files"
+        }
+      ]
+    },
+    {
+      "name": "a6-files-closed-in-sets-program",
+      "claim": "And the program holds the same list.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "            // OUTSIDE-1-A6: files that go along.\n            'files',\n            'kind=files',\n",
+      "replacement": "",
+      "test": { "files": ["test/unit/closed-parts-kept.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "every closed part of a kind that a ready form writes waits inside a set too",
+          "expected": "files"
+        }
+      ]
+    }
+  ]
+}

@@ -94,6 +94,9 @@ test('the database closes inside a set what it closes alone', async (t) => {
             answers: { kind: 'create', lines: { answers: [] } },
             'kind=answers': { kind: 'answers' },
             addresses: { kind: 'create', addresses: [] },
+            // OUTSIDE-1-A6.
+            files: { kind: 'create', files: {} },
+            'kind=files': { kind: 'files' },
           }))
             for (const channel of ['visualBuilder', 'conversationalAi'])
               assert.equal(
@@ -103,6 +106,23 @@ test('the database closes inside a set what it closes alone', async (t) => {
               );
         },
       );
+
+      await t.test('files that go along, alone', async () => {
+        const said = async (target: object) =>
+          (
+            await client.query<{ closed: boolean }>(
+              'SELECT north_star_internal.staff_member_closed_part($1) AS closed',
+              [JSON.stringify({ kind: 'declareDocumentGeneration', target })],
+            )
+          ).rows[0]!.closed;
+        assert.equal(await said({ kind: 'create' }), false);
+        for (const target of [
+          { kind: 'create', files: {} },
+          { kind: 'files' },
+          { kind: 'files', button: 'x', files: [] },
+        ])
+          assert.equal(await said(target), true, 'files alone are let through');
+      });
     } finally {
       client.release();
     }
