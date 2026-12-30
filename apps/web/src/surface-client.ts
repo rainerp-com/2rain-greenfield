@@ -2030,13 +2030,12 @@ export const SURFACE_CLIENT_SCRIPT =
       line.textContent = there.length ? names(there) + (there.length === 1 ? ' is' : ' are') + ' on this record.' : '';
       if (!left.length) { await over(); return; }
       one.files = left;
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'secondary-action';
-      again.dataset.fillAgain = '';
-      again.textContent = left.every(({ file }) => file.type.startsWith('image/')) ? 'Add the photo' : 'Add the file';
+      line.append((there.length ? ' ' : '') + 'The record is saved, but ' + names(left) + (left.length === 1 ? ' is' : ' are') + ' not on it. ' + why + ' ');
+      const again = document.querySelector('template[data-fill-again-template]')?.content.firstElementChild.cloneNode(true);
+      if (!again) { line.append('Add it under Files.'); return; }
+      if (!left.every(({ file }) => file.type.startsWith('image/'))) again.textContent = 'Add the file';
       again.addEventListener('click', () => { void put(); });
-      line.append((there.length ? ' ' : '') + 'The record is saved, but ' + names(left) + (left.length === 1 ? ' is' : ' are') + ' not on it. ' + why + ' ', again);
+      line.append(again);
     };
     await put();
   };
