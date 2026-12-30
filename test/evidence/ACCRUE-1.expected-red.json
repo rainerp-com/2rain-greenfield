@@ -311,7 +311,18 @@
       "test": {
         "files": ["test/postgres/expected-taken-back.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-taken-back.test.ts",
+          "name": "a bill of last month that is taken back today: last month holds it, so nothing is drafted or posted beside it",
+          "expected": "the bill that was taken back later is not seen"
+        },
+        {
+          "file": "test/postgres/expected-taken-back.test.ts",
+          "name": "an entry by hand was it, and is turned back: the next month-end owes it again and shows 0.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "ac1-record-alone",
@@ -322,7 +333,13 @@
       "test": {
         "files": ["test/postgres/expected-corrected.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-corrected.test.ts",
+          "name": "corrected to another supplier: one row, and no second draft",
+          "expected": "the same work is asked for a second time"
+        }
+      ]
     },
     {
       "name": "ac1-other-currency",
@@ -333,7 +350,13 @@
       "test": {
         "files": ["test/unit/expected-work.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a bill in another currency: no amount without a quantity, and nothing is taken off",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     },
     {
       "name": "ac1-two-lists",
@@ -344,7 +367,13 @@
       "test": {
         "files": ["test/postgres/expected-lists.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-lists.test.ts",
+          "name": "two lists, 1,200.00 and 900.00: two drafts, and the month holds 2,100.00",
+          "expected": "the second list was given the draft of the first"
+        }
+      ]
     },
     {
       "name": "ac1-by-hand-chosen",
@@ -355,7 +384,13 @@
       "test": {
         "files": ["test/postgres/expected-corrected.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-corrected.test.ts",
+          "name": "an entry by hand on the account that is chosen is looked at before the review, and on a known one before the press",
+          "expected": "the entry by hand was not looked at"
+        }
+      ]
     },
     {
       "name": "ac1-merged-supplier",
@@ -366,7 +401,18 @@
       "test": {
         "files": ["test/postgres/expected-merged.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-merged.test.ts",
+          "name": "the bill of last month came under the one that stayed: the other one misses nothing",
+          "expected": "the supplier that was merged away misses its bill"
+        },
+        {
+          "file": "test/postgres/expected-merged.test.ts",
+          "name": "what was posted for the one that went is there once, under the name of the one that stayed, and its bill can take it out",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }
