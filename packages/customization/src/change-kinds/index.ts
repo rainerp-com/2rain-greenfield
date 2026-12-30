@@ -11,6 +11,7 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { matchingKind } from './declare-matching.js';
+import { rowRuleKind } from './declare-row-rule.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -148,6 +149,7 @@ export const CHANGE_KINDS = Object.freeze([
   ownCompanyBillsKind,
   resultMarkKind,
   matchingKind,
+  rowRuleKind,
   farDatesKind,
 ] as const);
 

@@ -397,6 +397,27 @@ export interface EngineSourceDeclaration {
   /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
    * the design that chose the source. No block looks into it. */
   readonly detail?: Readonly<Record<string, unknown>>;
+  /**
+   * BANK-RULES-1: what its rows ARE, so that a company may say what is made of
+   * one (`row-rule.ts`). The row's own ID is then a lasting key of that thing: a
+   * thing that two sources list is one under both, and is booked once. A source
+   * that says nothing here carries no rule.
+   */
+  readonly carries?: {
+    /** One name for the thing, whichever source shows it. */
+    readonly thing: string;
+    /** What one is called in a sentence: "line". */
+    readonly called: string;
+    readonly day?: EngineColumnRef;
+    /** Its amount; below nothing it goes out, above nothing it comes in. */
+    readonly amount?: EngineColumnRef;
+    /** The words a person knows it by. */
+    readonly words?: EngineColumnRef;
+    /** The number of the account of the books it stands on. */
+    readonly account?: EngineColumnRef;
+    /** What it is done with when this column has this value. */
+    readonly done?: EngineColumnRef & { readonly value: string };
+  };
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
@@ -655,6 +676,16 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       ))
   )
     return 'offers a choice that is none, or one twice';
+  const { carries } = source;
+  if (
+    carries &&
+    ((carries.day && kindOf(carries.day.columnId) !== 'date') ||
+      (carries.amount && kindOf(carries.amount.columnId) !== 'money') ||
+      [carries.words, carries.account, carries.done].some(
+        (one) => one && kindOf(one.columnId) === undefined,
+      ))
+  )
+    return 'says what its rows are by a column it does not have';
   if (
     order.some(
       ({ columnId }) =>

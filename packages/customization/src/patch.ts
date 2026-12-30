@@ -58,6 +58,7 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { MatchingPatch } from './change-kinds/declare-matching.js';
+import { RowRulePatch } from './change-kinds/declare-row-rule.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -1097,6 +1098,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   OwnCompanyBillsPatch,
   ResultMarkPatch,
   MatchingPatch,
+  RowRulePatch,
   FarDatesPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,

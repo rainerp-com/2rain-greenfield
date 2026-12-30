@@ -82,6 +82,8 @@ export interface StepThing {
   /** The row of the entry's source, by the row's own ID: bounded text, which
    * its engine reads. Such a row may stand for no record. */
   readonly rowId: string | null;
+  /** BANK-RULES-1: the source of the list the row stands in. */
+  readonly sourceId?: string;
   /** Its version as it was shown, where who asks knows it. */
   readonly version?: string;
 }
@@ -718,7 +720,16 @@ interface Button {
   readonly revision: PopupRevision;
   readonly entry: StepButtonEntry;
   readonly entityId: string | null;
+  /** Of a page that is a list over a source. */
+  readonly sourceId: string | null;
 }
+/** Whether a button acts on one row of a list, and not on the page's record. */
+const actsOnRow = (
+  entry: Pick<StepButtonEntry, 'button'> | null,
+  revision: PopupRevision,
+): boolean =>
+  typeof entry?.button.on === 'object' ||
+  (entry?.button.on === 'row' && buttonPlace(revision) === 'row');
 /** One ask of a button, in the company's words and order. */
 interface Worded {
   readonly ask: StepAsk | StepAskLines;
@@ -803,6 +814,7 @@ export function createStepButtonGateway(options: {
           readonly lifecycle?: string;
           readonly dataSourceQueryId?: string;
           readonly popupActions?: readonly CompiledPopup[];
+          readonly list?: { readonly source?: { readonly sourceId: string } };
         }[];
       }
     ).surfaces?.find(
@@ -820,12 +832,13 @@ export function createStepButtonGateway(options: {
     )?.sourceEntityId;
     return {
       entityId: entityId ?? null,
+      sourceId: surface?.list?.source?.sourceId ?? null,
       revisions: (surface?.popupActions ?? []).map(({ revision }) => revision),
     };
   };
   /** The buttons of a page that start an act and still are what was agreed. */
   const buttonsOf = (view: RequestRuntimeView, surfaceId: string) => {
-    const { entityId, revisions } = pageOf(view, surfaceId);
+    const { entityId, sourceId, revisions } = pageOf(view, surfaceId);
     return revisions.flatMap((revision): Button[] => {
       const { target, status } = revision;
       const entry =
@@ -833,7 +846,7 @@ export function createStepButtonGateway(options: {
           ? buttonEntry(target.action)
           : null;
       return entry && buttonStands(revision) && engines.of(entry.kind)
-        ? [{ revision, entry, entityId }]
+        ? [{ revision, entry, entityId, sourceId }]
         : [];
     });
   };
@@ -846,9 +859,11 @@ export function createStepButtonGateway(options: {
     place: buttonPlace(revision),
     ...(revision.part && { part: revision.part }),
   });
-  const shown = ({ revision, entry }: Button): StepButtonShown => ({
+  const shown = ({ revision, entry, sourceId }: Button): StepButtonShown => ({
     ...shownAs(revision),
-    ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
+    ...(typeof entry.button.on === 'object'
+      ? { source: entry.button.on.row }
+      : actsOnRow(entry, revision) && sourceId && { source: sourceId }),
     ...(entry.button.onward && { onward: true as const }),
     ...(entry.button.window && { window: entry.button.window.address }),
   });
@@ -932,6 +947,7 @@ export function createStepButtonGateway(options: {
     press: StepPress,
     // A button of a row acts on that row wherever it stands, in a part too.
     onRow: boolean,
+    sourceId: string | null,
   ): StepThing | null => {
     const named = (value: string | null) => value !== null && UUID.test(value);
     const rowNamed = (value: string | null) =>
@@ -952,6 +968,7 @@ export function createStepButtonGateway(options: {
       recordId: press.recordId,
       surfaceId: press.surfaceId,
       rowId: press.rowId,
+      ...(onRow && sourceId && { sourceId }),
     };
   };
   const open = (view: RequestRuntimeView, press: StepPress) => {
@@ -964,7 +981,8 @@ export function createStepButtonGateway(options: {
         button.entityId,
         buttonPlace(button.revision),
         press,
-        typeof button.entry.button.on === 'object',
+        actsOnRow(button.entry, button.revision),
+        button.sourceId,
       );
     return thing
       ? { button, engine: engines.of(button.entry.kind)!, thing }
@@ -991,7 +1009,8 @@ export function createStepButtonGateway(options: {
       page.entityId,
       buttonPlace(revision),
       press,
-      typeof entry?.button.on === 'object',
+      actsOnRow(entry, revision),
+      page.sourceId,
     );
     if (!thing || entry?.button.inParts) return null;
     const engine = engines.of(action);
@@ -1518,6 +1537,7 @@ export function createStepButtonGateway(options: {
           'record',
           { ...at, actionId, rowId: null },
           false,
+          null,
         );
         if (!ask || !thing) continue;
         // The number of a batch or unit goes along: it is that very one.
@@ -1633,7 +1653,7 @@ export function createStepButtonGateway(options: {
         ? buttonEntry(revision.target.action)
         : null;
     if (!entry) return null;
-    const button = { revision, entry, entityId: null };
+    const button = { revision, entry, entityId: null, sourceId: null };
     const fixed = Object.fromEntries(
       wordedAsks(button).top.flatMap(({ ask, source, open }) =>
         source.kind === 'constant' && !open ? [[ask.id, source.value]] : [],

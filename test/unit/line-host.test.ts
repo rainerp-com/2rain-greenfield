@@ -79,6 +79,8 @@ import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/sr
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
+import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
+import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
 import {
   FAR_DATES_OPERATION_READER,
   STOCK_BACK_OPERATION_READER,
@@ -554,6 +556,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     NO_OTHER_OPERATION_READER,
     // BANK-MATCH-1, in the family of operations.
     AMOUNT_MATCHING_OPERATION_READER,
+    // BANK-RULES-1, both in the family of operations.
+    CONDITION_WORDS_OPERATION_READER,
+    ROW_RULE_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

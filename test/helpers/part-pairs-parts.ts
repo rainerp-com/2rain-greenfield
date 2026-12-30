@@ -2605,6 +2605,23 @@ part(
   },
 );
 part(
+  'books.rowRule',
+  'A line of the bank with RENT becomes an entry on 6100',
+  'declareRowRule',
+  {
+    kind: 'declareRowRule',
+    label: 'Rent',
+    source: 'northstar.bank:source.lines',
+    make: 'northstar.app:entity.bookkeeping_draft',
+    direction: 'out',
+    words: 'RENT',
+    exactly: '850.00',
+    currency: 'CAD',
+    once: 'month',
+    parts: '6100',
+  },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',

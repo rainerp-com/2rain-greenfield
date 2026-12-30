@@ -2,7 +2,7 @@
 
 Status: BUILDING (slices 1 and 2 are CODE FINAL, with the cures of claude/review-CARD-1-code-1; slice 3 comes after its next read and after slice 1 of BANK-RULES-1)
 CI tier: pull request
-Branch `packet/CARD-1` from packet/BANK-LINES-1 7319b5eefe, with BANK-MATCH-1 slice 1 at 1f70cd21c3. Critical: money, who sees what, migration. The design was read (claude/review-CARD-1-design); its four musts and its rulings are in this text. Migration `0414_account_holders.sql` (0440 at the join; BANK-RULES-1 goes before it).
+Branch `packet/CARD-1` from packet/BANK-LINES-1 7319b5eefe, with BANK-MATCH-1 slice 1 at 1f70cd21c3. Critical: money, who sees what, migration. The design was read (claude/review-CARD-1-design); its four musts and its rulings are in this text. Migration `0415_account_holders.sql` (0440 at the join; BANK-RULES-1 goes before it).
 
 **A company adds this by** saying of one of its accounts that it has statement lines and owes, **sees then** that account beside its bank accounts and what is missing for its lines, **and without it** nothing about cards is on any screen.
 **RULE ZERO.** Blocks: buttons (four new entries of `STEP_CATALOG`), one list over a source (`engine-sources.ts`), and what is there: own record types, files on a record, "Fill from file". No card, bank, receipt or type has a name in code. A company places, words and takes off each part in Customize. Proof on "Keys and cards" and "Slips", types the test makes, and on "Tab at the quarry", an account that owes and is no card.

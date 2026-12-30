@@ -11,6 +11,8 @@ import {
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import { RENT } from '../helpers/row-rule-designs.js';
 import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
@@ -322,6 +324,17 @@ DESIGNS.push(
     kilns,
     ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
       (source) => readyList(source)(kilns as never),
+    ),
+  ),
+);
+
+// BANK-RULES-1: a rule for the lines of the bank, and what was made by it.
+const ruled = applied(kilns, RENT);
+DESIGNS.push(
+  applied(
+    ruled,
+    ...[BANK_LINES_SOURCE, ROW_MAKES_SOURCE].map((source) =>
+      readyList(source)(ruled as never),
     ),
   ),
 );
@@ -2287,6 +2300,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.goods.item': 'company-moves-step',
   'countLine.what': 'scan-units-clicks',
   'moveCode.to': 'record-codes',
+  'makeFromRow.parts.beside': 'row-make-beside',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

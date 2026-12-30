@@ -117,6 +117,8 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'what was made from a row: its undo lets the row go also when the record is archived, as a merge leaves it':
+    words('row_makes'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -407,6 +409,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  rowRules:
+    'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:

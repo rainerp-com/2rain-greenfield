@@ -132,6 +132,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFarDates',
   // BANK-MATCH-1: what is booked with a match.
   'declareMatching',
+  // BANK-RULES-1: what is made, and booked, of a row.
+  'declareRowRule',
   'declareFileImport',
   'declareRecordCodes',
   'declareClockStages',

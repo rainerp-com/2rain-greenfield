@@ -97,6 +97,18 @@ export type SourceRowsOfRecord = (
     /** Which record; without it all the source's rows (CODE-FLOW-1). */
     readonly entityId?: string;
     readonly recordId?: string;
+    /** BANK-RULES-1: these rows alone, by their own IDs. */
+    readonly rowIds?: readonly string[];
+    /** BANK-RULES-1: how it stood at the end of this day, for a source of a day. */
+    readonly day?: string;
+    /** BANK-RULES-1: the rows of these days alone, first and last with them, and
+     * without those that have this value. A column kept from the person: null. */
+    readonly among?: {
+      readonly dayColumnId: string;
+      readonly from?: string;
+      readonly to: string;
+      readonly but?: { readonly columnId: string; readonly value: string };
+    };
     readonly most: number;
   },
 ) => Promise<{
@@ -261,6 +273,16 @@ export function createSourceListReader(options: {
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
+      const { among } = asked;
+      if (
+        among &&
+        [among.dayColumnId, among.but?.columnId].some(
+          (id) =>
+            id !== undefined &&
+            !columns.some(({ columnId }) => columnId === id),
+        )
+      )
+        return null;
       const by =
         asked.entityId === undefined
           ? undefined
@@ -322,8 +344,13 @@ export function createSourceListReader(options: {
                   view,
                   storage,
                   companies: days,
+                  // Only what this person may read is worked out.
+                  declared: { ...source, columns },
                   ...(reaches && {
                     period: { from: reaches.since, to: today },
+                  }),
+                  ...(source.speaksOf === 'day' && {
+                    day: asked.day ?? today,
                   }),
                   person: await personOf(client),
                   own,
@@ -366,7 +393,15 @@ export function createSourceListReader(options: {
                     `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
                 )
                 .join('')}
-                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
+                 FROM (${text}) r ${
+                   only
+                     ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}`
+                     : asked.rowIds
+                       ? `WHERE r.row_id = ANY(${bind(asked.rowIds)}::text[])`
+                       : among
+                         ? `WHERE r.${columnName(among.dayColumnId)} <= ${bind(among.to)}::date${among.from ? ` AND r.${columnName(among.dayColumnId)} >= ${bind(among.from)}::date` : ''}${among.but ? ` AND r.${columnName(among.but.columnId)}::text IS DISTINCT FROM ${bind(among.but.value)}` : ''}`
+                         : ''
+                 }
                 ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
               values,
             );

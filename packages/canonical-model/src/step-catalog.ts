@@ -46,7 +46,9 @@ import {
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
 } from './standing-open-sources.js';
+import { recordSourceList } from './record-source-id.js';
 import { isCompanyEntity } from './role-choices.js';
+import { ROW_MAKES_SOURCE, rowMakesListed } from './row-make-ids.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
@@ -120,6 +122,8 @@ export type StepEngineKind =
   | 'takeOffLine'
   | 'matchLine'
   | 'undoMatch'
+  | 'makeFromRow'
+  | 'undoMake'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -313,7 +317,14 @@ export interface StepRow {
  * it stands on that of a record and of a list alike.
  */
 export type StepOn =
-  'record' | 'line' | 'list' | 'page' | { readonly row: string };
+  | 'record'
+  | 'line'
+  | 'list'
+  | 'page'
+  /** BANK-RULES-1: a row of any source that says what its rows are: beside it in
+   * a list, and on its page where it is a record. */
+  | 'row'
+  | { readonly row: string };
 
 export type StepAskType =
   /** One of what the engine offers. */
@@ -1579,6 +1590,81 @@ const HOLDER_ENTRIES = {
     reads: ['the lines this record is on'],
     again: 'It is taken off once.',
     undo: { entry: 'tieToLine' },
+  }),
+} as const;
+const ROW_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You need the right to make what this makes, and to do each step of it here. Nothing was done.',
+  notFound: 'This is not there any more. Look again.',
+  changed: 'Something changed since you looked. Look again. Nothing was done.',
+  refused: 'It was refused. Nothing was done.',
+  taken: 'Somebody did this just now. Look again. Nothing was done.',
+} as const;
+/** BANK-RULES-1: what a company makes of a row of a source, and its undo. */
+const ROW_ENTRIES = {
+  makeFromRow: engine('makeFromRow', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is made of a row',
+    button: {
+      version: 1,
+      on: 'row',
+      label: 'Book',
+      does: 'It makes of this row what one of your rules says: a record with its lines, and the steps the rule names. Where the row is a line of a statement and the record is posted on its account, the line is matched with it at once.',
+      asks: [
+        ask('rule', 'What it is', 'choice', { required: true, starts: 'now' }),
+        ask('day', 'On which day', 'day', { required: true, starts: 'now' }),
+        {
+          id: 'parts',
+          label: 'What it goes to',
+          type: 'lines',
+          most: 20,
+          asks: [
+            ask('to', 'To', 'text', { required: true }),
+            ask('beside', 'For', 'record'),
+            ask('how', 'How much', 'choice', { required: true }),
+            ask('much', 'Amount or percent', 'quantity'),
+          ],
+        },
+      ],
+      offered: {
+        byDesign: ({ part, operationsOf }) => rowRuleOffers(part, operationsOf),
+      },
+      reads: [
+        'the row, your rules for it, and which of them fit',
+        'what is made, line by line, and what the books answer to it',
+      ],
+      refusals: ROW_REFUSALS,
+      again: 'A row is booked once.',
+      undo: { entry: 'undoMake' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  undoMake: engine('undoMake', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is taken back',
+    button: {
+      version: 1,
+      on: { row: ROW_MAKES_SOURCE },
+      label: 'Undo the booking',
+      does: 'It takes back in one step all that was made of a row: the match, the entry in the books on the day of the press, or the record itself. The row is then open again.',
+      asks: [],
+      offered: {
+        // Wherever its list can stand: what a rule made is taken back also
+        // when that rule, or every rule, is gone. Its engine asks the rights.
+        byDesign: ({ part }) =>
+          rowMakesListed(part('surfaces')) || part('rowRules').length
+            ? [{ sourceId: ROW_MAKES_SOURCE, operationIds: [], needs: 'any' }]
+            : [],
+      },
+      reads: ['what was made of the row, and what happened with it since'],
+      refusals: ROW_REFUSALS,
+      again: 'It is undone once.',
+      undo: 'Book the row again. A rule never does that by itself.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
   }),
 } as const;
 
@@ -3548,6 +3634,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
   ...HOLDER_ENTRIES,
+  ...ROW_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {
@@ -3991,6 +4078,48 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
 };
+
+/** BANK-RULES-1: each source, or type of record, that a rule is for. Its engine
+ * asks every right a rule takes, so none is asked for all of them here. */
+function rowRuleOffers(
+  part: DesignIndex['part'],
+  operationsOf: DesignIndex['operationsOf'],
+): StepOffer[] {
+  const found = new Map<string, Set<string>>();
+  for (const rule of part('rowRules')) {
+    const { entityId, then } = rule.make as {
+      readonly entityId: string;
+      readonly then: readonly string[];
+    };
+    const [create] = operationsOf(entityId, 'createRecordEffect');
+    const list = recordSourceList(String(rule.sourceId));
+    const on =
+      list === null
+        ? String(rule.sourceId)
+        : listedType(part('surfaces'), part('queries'), list);
+    if (!create || !on) continue;
+    const all = found.get(on) ?? new Set<string>();
+    [String(create.operationId), ...then].forEach((one) => all.add(one));
+    found.set(on, all);
+  }
+  return [...found].map(([on, all]) => ({
+    ...(on.includes(':entity.') ? { entityId: on } : { sourceId: on }),
+    operationIds: [...all].sort(),
+    needs: 'any' as const,
+  })) as StepOffer[];
+}
+/** The record type whose records a list shows. */
+function listedType(
+  surfaces: readonly Row[],
+  queries: readonly Row[],
+  listSurfaceId: string,
+): string | null {
+  const id = (value: unknown) =>
+    (value as { readonly targetId?: string } | undefined)?.targetId;
+  const surface = surfaces.find((one) => one.surfaceId === listSurfaceId);
+  const query = queries.find((one) => one.queryId === id(surface?.dataSource));
+  return id(query?.sourceEntity) ?? null;
+}
 
 /** The live operations of the ledger that run one of its capabilities. */
 function runsCapability(

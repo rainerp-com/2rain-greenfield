@@ -32,6 +32,7 @@
   "declareClockAsks",
   "declareFarDates",
   "declareMatching",
+  "declareRowRule",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",
