@@ -34,7 +34,6 @@ import {
   readPageRows,
 } from '../../packages/postgres-provider/src/charge-page.js';
 import { chargesSoFar as chargeReader } from '../../packages/postgres-provider/src/charge-so-far.js';
-import { joinOrOpenReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { put } from '../helpers/hire-corrections.js';
@@ -540,7 +539,8 @@ test(
               ['one', [out.id]],
               ['another', [agreed.id]],
             ]);
-            const told = await joinOrOpenReadSnapshot(w.pool, () =>
+            // On the application's own connections, or each row reads alone.
+            const told = await w.app.runtime.readSnapshot(() =>
               readPageRows([...wanted.keys()], 3, (row) =>
                 several(wanted.get(row)!),
               ),
