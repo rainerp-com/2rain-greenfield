@@ -72,6 +72,11 @@
           "file": "test/postgres/first-guess.test.ts",
           "name": "an old record that comes after \"Forget\" does not bring the choice back",
           "expected": "shade"
+        },
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "behind very many old records the choice made here is still found",
+          "expected": "an old file hid a correction"
         }
       ]
     },

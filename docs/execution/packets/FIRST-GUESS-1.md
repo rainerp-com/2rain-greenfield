@@ -1,8 +1,21 @@
 # FIRST-GUESS-1: good on the first day, without a history
 
-Status: DESIGN
+Status: STOP (paused by the orchestrator's order of 30 December; built, final gates not run)
 CI tier: pull request
 Branch `packet/FIRST-GUESS-1` from `packet/CHOICE-MEMORY-1` c2dd4811d. Critical: money (an account is proposed), rights, company separation. No migration, no new function, login or grant.
+
+## Paused: where it stands (30 December). The design below is older than its read: where they differ, `claude/review-FIRST-GUESS-1-design` and this block count
+- **Built, with the four musts:** `day` and `guess` in Customize; the guess on the form and in the document editor (`first-guess.ts`, `guessAsks`, `guessStarts`, `guessChoices`); a yes is Checked; only what a file made is "brought in", by its day, also for Forget and in the walk; what was forgotten is not guessed; `test/architecture/first-guess.test.ts` holds who asks. Reader 294 (provisional). No migration, grant or login.
+- **Built:** the exam's switch `sit.ts start --without-history` with `propose` and `guessed`, and the share of right proposals. Nobody has sat it; no real model was ever asked, so the 80 % is not known.
+- **Green after the merge of CHOICE-MEMORY-1 21d1cc28c:** on PostgreSQL `first-guess` 9, `-rights` 4, `-clicks` 6, all five `choice-memory` files 26; unit `first-guess` 5, `choice-memory` 7; types of the PostgreSQL project.
+- **Green before that merge, not run since:** `first-guess-counted` 1, `books-exam-first-day` 1 and its unit file 3, `books-exam-marker` 17, `sit.ts` once by hand; 185 of the nearest unit tests, stopped before their end.
+- **Controls, 9:** 7 red for their reason and restored. `first-guess-old-beats-new` was red but also broke a test it did not name; that is named now and not run again. `first-guess-walk-past-the-file` was not run.
+- **Architecture, stopped before its end, before the merge:** two reds of ours, cured and not run again: the language decision (`decisions/FIRST-GUESS-1.json`) and `record-names` (7 in place of 6, with its reason). Not judged, probably this machine (root, no Docker, short history): 34, 35, 106 to 108, 414, 484.
+- **Never run:** eslint, `books-exam.test.ts` after the changes to its door, seat and marker, the whole unit set, integration, `check:language-coverage`. The other type project was not run again after the last small cure.
+- **Cost of one question** (estimated tokens, dearest and cheaper model, likely answer): 1 line and 28 entries 0.009 / 0.004 USD; 25 lines 0.037 / 0.018; 100 lines and 300 entries 0.15 / 0.08. A save waits 20 seconds at most; the true wait is not measured.
+- **Owner's list:** with a guess, words of a record, names it links to and the company's list go to the AI service at a save. No server gives the program a model (`guessWith` is called by tests only). Before it opens: a purpose and an agreement of its own, a small migration; today only who may change the application would get guesses. The part `guess` is not on the list of closed parts, for that list stands in the database too.
+- **Limits:** a new record only; a line made alone on a saved record tells nothing of that record; a file or button leaves the field empty.
+- **Next:** merge CHOICE-MEMORY-1 when it says LAST; run the two controls and what stands above as not run; bring the design text in line with its read; then CODE FINAL FIRST-GUESS-1.
 
 **A company adds this by** ticking "propose a guess where nothing was chosen before" on a field that starts from what was chosen before, **sees then** "A guess: ..." with one line why, already filled in on the form and not saved, **and without it** everything is as before.
 
