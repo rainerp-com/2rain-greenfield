@@ -2300,6 +2300,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.goods.item': 'company-moves-step',
   'countLine.what': 'scan-units-clicks',
   'moveCode.to': 'record-codes',
+  'bookPayment.customer': 'online-payment-book',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

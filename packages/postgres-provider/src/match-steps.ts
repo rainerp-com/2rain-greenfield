@@ -19,7 +19,6 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
@@ -41,7 +40,6 @@ import { LineStockStorage } from './line-stock-guard.js';
 import {
   answersFor,
   entryKey,
-  nameFieldOf,
   paperKey,
   payingShapes,
   ruleOf,
@@ -52,6 +50,13 @@ import {
   type SaidOfAccount,
 } from './match-papers.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  bookPaperPayments,
+  invoker,
+  mayAll,
+  paymentRecordOf,
+  type PressChannel,
+} from './paper-payment.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
   commitConfirmedSteps,
@@ -81,7 +86,7 @@ type Gateway = Pick<
   | 'prepareIssueConfirmation'
 >;
 type Held = Parameters<Gateway['invoke']>[0];
-type Channel = 'UI' | 'AGENT';
+type Channel = PressChannel;
 interface Operation {
   readonly operationId: string;
   readonly readBackQueryId: string;
@@ -234,7 +239,7 @@ function refusalOf(error: unknown): StepRefused | null {
   return null;
 }
 /** What the engines of the payment refuse, in the words of this act. */
-function paymentRefused(error: unknown): StepRefused | null {
+export function paymentRefused(error: unknown): StepRefused | null {
   if (error instanceof TickRowsLeft || error instanceof TickFiguresChanged)
     return refused('changed');
   if ((error as { readonly code?: unknown }).code === MOVE_APPROVAL_REQUIRED)
@@ -431,42 +436,7 @@ export function bankMatching(options: {
     );
     return read.records[0]?.revision;
   };
-  /** One operation under the yes of the form; what is refused ends all of it. */
-  const invoke = async (
-    view: RequestRuntimeView,
-    company: string,
-    operationId: string,
-    input: ImmutableJsonValue,
-    idempotencyKey: string,
-    {
-      confirmed = true,
-      ticked = false,
-      channel = 'UI',
-    }: {
-      confirmed?: boolean;
-      ticked?: boolean;
-      channel?: Channel;
-    } = {},
-  ): Promise<void> => {
-    const own = view as Held;
-    const done = await operationGateway.invoke(
-      own,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId,
-        input: input as never,
-        idempotencyKey,
-        confirmationGrant: confirmed
-          ? mediation.issueConfirmationGrant(own, operationId, input as never)
-          : null,
-      },
-      ticked
-        ? mediation.issueTickPress(own, company)
-        : mediation.issueInvocation(own, channel, company),
-    );
-    if (done.outcome !== 'succeeded')
-      throw new SemanticOperationPolicyDeniedError(operationId, own);
-  };
+  const invoke = invoker(operationGateway, mediation);
   /** What the match itself is, once it is agreed: with a payment or without. */
   const matched = async (
     view: RequestRuntimeView,
@@ -497,23 +467,11 @@ export function bankMatching(options: {
     );
   };
 
-  const mayPay = async (
+  const mayPay = (
     view: RequestRuntimeView,
     company: string,
     operationIds: readonly (string | null)[],
-  ): Promise<boolean> => {
-    for (const operationId of operationIds)
-      if (
-        operationId === null ||
-        (await operationGateway.previewTaskEligibility(
-          view as Held,
-          [operationId],
-          company,
-        )) !== 'eligible'
-      )
-        return false;
-    return true;
-  };
+  ) => mayAll(operationGateway, view, company, operationIds);
   /** What the company allows as a difference on this line: never more than the line itself. */
   const allowedOn = ({ most, left }: Line): bigint => {
     const [said, all] = [BigInt(most), size(BigInt(left))];
@@ -625,13 +583,6 @@ export function bankMatching(options: {
         party: own[0]!.paper,
         amount: own.reduce((sum, one) => sum + one.amount, 0n),
       }));
-  /** Minor units as a document has them. */
-  const plain = (units: bigint, places: number) => {
-    const digits = units.toString().padStart(places + 1, '0');
-    const cents = places ? digits.slice(-places).replace(/0+$/u, '') : '';
-    return `${places ? digits.slice(0, -places) : digits}${cents && `.${cents}`}`;
-  };
-
   /**
    * The press, all of it or nothing: the locks in the one order of the books, a payment for
    * each party used on its papers, and the match with its difference. `again` finds the
@@ -695,100 +646,45 @@ export function bankMatching(options: {
           openedRecordKey(requestKey, `${part} request`),
           work,
         );
-      const recordOf = (part: string) =>
-        openedRecordKey(requestKey, `${part} record`);
-      for (const { part, shape, party, amount } of payments)
-        await step(`${part} create`, (child) =>
-          invoke(
-            child,
-            company,
-            shape.create,
-            {
-              recordId: recordOf(part),
-              legalEntityId: company,
-              values: {
-                [nameFieldOf(shape)]:
-                  line.words.replaceAll(/\s+/gu, ' ').trim().slice(0, 80) ||
-                  `Bank ${line.day}`,
-                [shape.pays.currencyFieldId]: line.currency,
-                [shape.pays.posting!.documentDateFieldId]: line.day,
-                [shape.pays.amountFieldId!]: plain(amount, line.minorUnit),
-              },
-              relations: { [shape.pays.counterpartyRelationId]: party.partyId },
-            },
-            openedRecordKey(requestKey, `${part} create`),
-            { confirmed: false, channel },
-          ),
-        );
-      // Every lock of every entry, before the first one is written: that of the
-      // difference is the row of the books, which each of the others has too.
-      const series = payments.map(({ shape }) => shape.pays.number.sequenceId);
-      if (payments.length)
-        await withRecordWrite(pool, context, (client) =>
-          planJournalEntries(client, view.release.releaseId, {
-            companyId: company,
-            slips: 0,
-            items: [],
-            series: chosen.apart === 0n ? series : [...series, series[0]!],
-          }),
-        );
-      for (const { part, shape, own } of payments) {
-        let revisionNow = await step(`${part} issue`, async (child) => {
-          const { review } = await operationGateway.prepareIssueConfirmation(
-            child as Held,
-            shape.issue,
-            recordOf(part),
-            company,
-            undefined,
-            line.accountId,
-            // The one yes of this press covers it: no token of its own leaves.
-            false,
+      const recordOf = (part: string) => paymentRecordOf(requestKey, part);
+      await bookPaperPayments(
+        {
+          operationGateway,
+          invoke,
+          view,
+          company,
+          requestKey,
+          channel,
+        },
+        payments.map(({ part, shape, party, amount, own }) => ({
+          part,
+          shape,
+          partyId: party.partyId,
+          amount,
+          name:
+            line.words.replaceAll(/\s+/gu, ' ').trim().slice(0, 80) ||
+            `Bank ${line.day}`,
+          day: line.day,
+          currency: line.currency,
+          minorUnit: line.minorUnit,
+          cashAccount: line.accountId,
+          uses: own,
+        })),
+        () => {
+          // The lock of the difference is the row of the books, which each of the others has too.
+          const series = payments.map(
+            ({ shape }) => shape.pays.number.sequenceId,
           );
-          await invoke(
-            child,
-            company,
-            shape.issue,
-            review.input,
-            openedRecordKey(requestKey, `${part} issue`),
-            { channel },
+          return withRecordWrite(pool, context, (client) =>
+            planJournalEntries(client, view.release.releaseId, {
+              companyId: company,
+              slips: 0,
+              items: [],
+              series: chosen.apart === 0n ? series : [...series, series[0]!],
+            }),
           );
-          return (
-            (review.input as { readonly expectedRevision: number })
-              .expectedRevision + 1
-          );
-        });
-        for (const { item, apply } of shape.opens) {
-          const used = own.filter(
-            ({ paper }) => paper.entityId === item.entityId,
-          );
-          if (!used.length) continue;
-          const expectedRevision = revisionNow;
-          revisionNow += 1;
-          await step(`${part} use ${item.entityId}`, (child) =>
-            invoke(
-              child,
-              company,
-              apply,
-              {
-                recordId: recordOf(part),
-                expectedRevision,
-                arguments: {
-                  lines: used.map(({ paper, amount }) => ({
-                    applicationId: openedRecordKey(
-                      requestKey,
-                      `used ${paper.recordId}`,
-                    ),
-                    target: paper.recordId,
-                    amount: plain(amount, line.minorUnit),
-                  })),
-                },
-              },
-              openedRecordKey(requestKey, `${part} use ${item.entityId}`),
-              { channel },
-            ),
-          );
-        }
-      }
+        },
+      );
       const sign = line.left.startsWith('-') ? -1n : 1n;
       await step('match', (child) =>
         matched(

@@ -82,8 +82,8 @@
       "name": "pay-only-confirmed",
       "claim": "Money that is none: what only a message says is never told as paid.",
       "file": "db/migrations/0415_online_payments.sql",
-      "original": "CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' ELSE 'waits' END",
-      "replacement": "CASE WHEN z.trial THEN 'trial' ELSE 'waits' END",
+      "original": "CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' WHEN z.booked_record IS NOT NULL THEN 'booked' ELSE 'waits' END",
+      "replacement": "CASE WHEN z.trial THEN 'trial' WHEN z.booked_record IS NOT NULL THEN 'booked' ELSE 'waits' END",
       "test": {
         "files": ["test/postgres/online-payment-pages.test.ts"]
       },

@@ -5,6 +5,8 @@
  */
 type Row = Readonly<Record<string, unknown>>;
 const P = 'northstar.payonline';
+/** Where money stands until it is brought to the bank. */
+export const NOT_BANKED_YET = 'northstar.ledger:role.undeposited_funds';
 export const PAY_PROVIDER = P;
 export const PAY_SOURCE = `${P}:source.payments`;
 export const PAY = {
@@ -71,6 +73,7 @@ export const PAY_STANDS = {
   left: 'Left open there: the connection was ended',
   heard: 'The service has not confirmed this yet',
   waits: 'Paid, waits to be booked',
+  booked: 'Booked',
   trial: 'A trial, no money',
 } as const;
 /** Why somebody has to look, or why a link was closed. */
@@ -110,9 +113,7 @@ export function paidOnlineTypes(
   );
   const waits = new Set(
     part('openItemPostings').flatMap(({ openItemEntityId, counterRole }) => {
-      const roles = (counterRole as Row | undefined)?.allowedRoleIds;
-      return Array.isArray(roles) &&
-        roles.includes('northstar.ledger:role.undeposited_funds')
+      return (counterRole as Row | undefined)?.defaultRoleId === NOT_BANKED_YET
         ? [String(openItemEntityId)]
         : [];
     }),

@@ -7,12 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
+import { NOT_BANKED_YET } from '../../canonical-model/src/online-payment-types.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { storageOf } from './charge-so-far.js';
+import { payingShapes } from './match-papers.js';
 import type { PaymentServices } from './payment-worker.js';
 import { readRecordLabels } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
@@ -111,7 +114,7 @@ function sentenceOf(code: string): StepRefused {
   }
 }
 const REFUSAL = /^(pay\.[A-Za-z]+)(?::.*)?$/u;
-function refusalOf(error: unknown): StepRefused | null {
+export function payRefusalOf(error: unknown): StepRefused | null {
   for (
     let at: unknown = error, depth = 0;
     at instanceof Error && depth < 5;
@@ -195,6 +198,21 @@ export function onlinePaymentEngines(options: {
     const company = thing.company!;
     const said = (minor: number | bigint) =>
       `${shown(minor, places)} ${currency}`;
+    // What comes has to be bookable by a press, or it would wait for ever.
+    if (
+      !payingShapes(
+        view,
+        await storageOf(pool, view),
+        true,
+        NOT_BANKED_YET,
+      ).some(({ opens }) =>
+        opens.some(({ item }) => item.entityId === thing.entityId),
+      )
+    )
+      return refused(
+        'refused',
+        'A payment on this paper needs more than what a payment service says, so it could not be booked. Nothing was asked.',
+      );
     const open = accounts(stand);
     if (!open.length)
       return refused(
@@ -334,7 +352,7 @@ export function onlinePaymentEngines(options: {
             ],
           );
         } catch (error) {
-          const why = refusalOf(error);
+          const why = payRefusalOf(error);
           if (why) return why;
           throw error;
         }
@@ -431,7 +449,7 @@ export function onlinePaymentEngines(options: {
                   )
                 : ENDED;
             } catch (error) {
-              const why = refusalOf(error);
+              const why = payRefusalOf(error);
               if (why) return why;
               throw error;
             }

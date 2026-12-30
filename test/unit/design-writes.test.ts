@@ -126,6 +126,8 @@ const STEP_EXEMPT: Exempt = {
     'matchLine undoMatch',
   'a link to pay is the engine’s own record beside the paper; no field of it is written':
     'payOnline endPayLink',
+  'the amount a payment service confirmed, on the payment it became':
+    'bookPayment bookPayments',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };

@@ -129,12 +129,15 @@ export const payingShapes = (
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
   into: boolean,
-): readonly PayingShape[] => payingOf(view, target, into).shapes;
+  /** Where the payment stands until it is used up: on a bank account, or not banked yet. */
+  role: string = LEDGER_CASH_ROLE,
+): readonly PayingShape[] => payingOf(view, target, into, role).shapes;
 
 function payingOf(
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
   into: boolean,
+  role: string = LEDGER_CASH_ROLE,
 ): {
   readonly shapes: readonly PayingShape[];
   readonly notOffered: readonly NotOffered[];
@@ -191,7 +194,7 @@ function payingOf(
       if (
         !issue ||
         !pays?.amountFieldId ||
-        !pays.posting?.counterRole.allowedRoleIds.includes(LEDGER_CASH_ROLE) ||
+        !pays.posting?.counterRole.allowedRoleIds.includes(role) ||
         !create ||
         !party ||
         asksMore(target, pays)

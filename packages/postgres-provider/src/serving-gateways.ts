@@ -153,6 +153,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
+import { onlinePaymentBooking } from './online-payment-book.js';
 import { onlinePaymentEngines } from './online-payment-steps.js';
 import { PAYMENT_SERVICES, type PaymentServices } from './payment-worker.js';
 import { statementEngines } from './statement-steps.js';
@@ -1354,6 +1355,7 @@ export function composeServingGateways(
       services: options.paymentServices ?? PAYMENT_SERVICES,
       companyCivilDays,
     }),
+    ...onlinePaymentBooking({ ...acting, pool: runtimePool, queryGateway }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,

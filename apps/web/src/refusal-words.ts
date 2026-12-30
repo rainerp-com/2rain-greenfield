@@ -1449,6 +1449,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Paying online ---------------------------------------------------------
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
+  'pay.bookedAlready': 'This payment is booked already.',
+  'pay.bookedOtherwise':
+    'What was to be booked is not what the payment service confirmed. Nothing was booked.',
   'pay.changed':
     'This paper changed since you looked at it. Open it again and ask once more.',
   'pay.connection':
@@ -1461,6 +1464,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This message of the payment service cannot be read. Nothing was kept of it.',
   'pay.more':
     'That is more than is left to ask for. What was asked for already counts until its page is closed. Ask for less.',
+  'pay.notConfirmed':
+    'The payment service has not confirmed this payment yet. It is asked again by itself.',
+  'pay.otherAccount':
+    'This is of another account than this connection, so it is not booked here.',
   'pay.pagesOpen':
     'Pages of this connection can still take money. They are being closed; it ends when the last one is.',
   'pay.requestConflict':
@@ -1469,6 +1476,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What was asked for and what the payment service confirmed stays as it is.',
   'pay.ticketGone':
     'This question to the payment service was answered already, or took too long. It is asked again by itself.',
+  'pay.trial': 'This is a trial: no money came.',
   'pay.unavailable':
     'You may not do this for payments of this company. Ask an owner.',
   'pay.until':
