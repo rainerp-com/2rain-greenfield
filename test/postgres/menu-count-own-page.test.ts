@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { rememberCompany } from '../../apps/web/src/workspace-entry.js';
 import {
   COMPANY,
   firstPageWorld,
@@ -112,12 +113,12 @@ test('who changes company is told nothing of a page of the company before, on a 
     { key: OFFICE, may: all, in: COMPANY },
     { key: 'nobody', may: all, in: second },
   );
+  // As another window of theirs does, which asks for no numbers itself.
   const worksIn = async (company: string) => {
-    const response = await fetch(
-      `${app.baseUrl}/?${new URLSearchParams({ own: YARD, company }).toString()}`,
+    await app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=buyer' } },
+      (view) => Promise.resolve(rememberCompany(view, company)),
     );
-    await response.text();
     return numbers(null);
   };
   assert.ok(Object.hasOwn(await worksIn(COMPANY), YARD), 'no number at all');
