@@ -1481,6 +1481,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Money that went back is in this payout and is not taken back in the books yet. Do that first.',
   'pay.payoutDiffers':
     'What the payment service says of this payout and what stands in the books do not agree. Its row says why.',
+  'pay.payoutOnlyCosts':
+    'This payout holds no payment, only what the payment service charged. Post its line of the bank as a cost.',
   'pay.payoutNotSent': 'The payment service has not sent this payout yet.',
   'pay.pagesOpen':
     'Pages of this connection can still take money. They are being closed; it ends when the last one is.',

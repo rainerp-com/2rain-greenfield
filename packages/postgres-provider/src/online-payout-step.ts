@@ -63,6 +63,8 @@ const SAID: Readonly<Record<string, string>> = {
     'A payment in it is not booked yet. Book it first, under “Payments online”.',
   'pay.partNotTakenBack':
     'Money that went back is in it and is not taken back in the books yet. Do that first, on its payment under “Payments online”.',
+  'pay.payoutOnlyCosts':
+    'It holds no payment, only what the service charged. There is nothing to bring: post its line of the bank as a cost.',
   'pay.payoutDiffers':
     'What the service says of this payout and what stands in the books do not agree. Its row says why.',
 };

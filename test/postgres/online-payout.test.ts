@@ -503,6 +503,19 @@ test(
               account: bank,
             });
             assert.match(again.says, /was brought to the bank already/u);
+            // Only what the service charged: there is no money to bring.
+            const month = await payout(
+              at,
+              at.there.payOut([], [{ kind: 'charge', gross: -900n }]),
+            );
+            assert.deepEqual(await row(month), [
+              'Paid out, waits to be brought to the bank',
+              'It holds only what the service charged: post its line of the bank as a cost',
+            ]);
+            const nothing = await look(paths.payouts, acts.bring, month, {
+              account: bank,
+            });
+            assert.match(nothing.says, /There is nothing to bring/u);
           },
         );
 

@@ -62,6 +62,8 @@ export const PAYOUT_WHY = {
   another: 'A payment in it has another amount than the service confirmed',
   notBooked: 'A payment in it is not booked yet',
   notTakenBack: 'Money went back in it that is not taken back here yet',
+  onlyCosts:
+    'It holds only what the service charged: post its line of the bank as a cost',
   notMatched: 'It is not matched with a line of the bank yet',
   away: 'The service cannot be reached',
   refused: 'The service refused to say',

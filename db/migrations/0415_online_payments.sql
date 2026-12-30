@@ -613,7 +613,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         round(p.fees / u.one, u.minor_unit), round(p.charges / u.one, u.minor_unit), p.many, o.currency,
         CASE WHEN o.trial THEN 'trial' WHEN b.payout_id IS NOT NULL THEN 'brought' WHEN o.state = 'sent' THEN 'waits' ELSE o.state END,
         CASE WHEN o.trial THEN NULL WHEN o.state <> 'sent' THEN o.trouble WHEN o.differs IS NOT NULL THEN o.differs
-          WHEN b.alone THEN 'notMatched' WHEN w.why IS NOT NULL THEN w.why WHEN w.uneven THEN 'another' END,
+          WHEN b.alone THEN 'notMatched' WHEN w.why IS NOT NULL THEN w.why WHEN w.uneven THEN 'another' WHEN b.payout_id IS NULL AND w.payout IS NULL THEN 'onlyCosts' END,
         o.sent_at, c.account_ref
       FROM platform.pay_payouts o JOIN platform.connections c ON c.connection_id = o.connection_id
       LEFT JOIN parts p ON p.payout_id = o.payout_id LEFT JOIN brought b ON b.payout_id = o.payout_id LEFT JOIN open w ON w.payout = o.payout_id
@@ -1101,7 +1101,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHEN o.differs IS NOT NULL THEN 'pay.payoutDiffers'
         WHEN EXISTS (SELECT FROM platform.bank_deposits d WHERE d.payout_id = payout AND d.state = 'posted') THEN 'pay.broughtAlready'
         WHEN why = 'notTakenBack' THEN 'pay.partNotTakenBack' WHEN why = 'notBooked' THEN 'pay.partNotBooked' WHEN why IS NOT NULL THEN 'pay.payoutDiffers'
-        WHEN uneven OR total - kept <> o.net THEN 'pay.payoutDiffers' END,
+        WHEN uneven OR total - kept <> o.net THEN 'pay.payoutDiffers' WHEN newest IS NULL THEN 'pay.payoutOnlyCosts' END,
     'net', o.net::text, 'total', total::text, 'kept', kept::text, 'currency', o.currency, 'reference', o.reference,
     'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = o.currency),
     'parts', (SELECT count(*) FROM platform.pay_payout_parts r WHERE r.payout_id = payout AND r.kind IN ('payment','return')),
