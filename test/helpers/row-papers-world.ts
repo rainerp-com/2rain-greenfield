@@ -13,6 +13,7 @@ import {
 import { ROW_PAPERS_SOURCE } from '../../packages/canonical-model/src/row-paper-source.js';
 import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
 import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
+import { PostgresRowPapers } from '../../packages/postgres-provider/src/row-papers.js';
 import type {
   RowPapersAsk,
   RowPapersGateway,
@@ -108,14 +109,18 @@ export const wardenRelease = (
 ) => historyRelease(design.all);
 export const YEAR = { from: '2026-01-01', through: '2026-12-31' };
 
+export function madeBy(w: World): RowPapersGateway {
+  const papers = w.f.app.runtime.documents?.rowPapers;
+  assert.ok(papers, 'the application makes no papers');
+  return papers;
+}
 export function papersOf(
   w: World,
   report: Json,
   parameters: RowPapersAsk['parameters'] = YEAR,
   company: string = w.f.scope,
+  papers: RowPapersGateway = madeBy(w),
 ) {
-  const papers = w.f.app.runtime.documents?.rowPapers;
-  assert.ok(papers, 'the application makes no papers');
   const ask: RowPapersAsk = {
     queryId: reportQueryId(String(report.reportId)),
     company,
@@ -149,4 +154,49 @@ export function pdfWords(bytes: Buffer): string {
         .join(''),
     )
     .join('\n');
+}
+
+/** The maker of papers with something of the test's own in between. */
+export function papersWith(
+  papers: RowPapersGateway,
+  {
+    invoke,
+    beforeKeeping,
+  }: {
+    /** Around every list that is read for the printed words. */
+    readonly invoke?: (
+      queryId: string,
+      read: () => Promise<{ readonly records: readonly unknown[] }>,
+    ) => Promise<unknown>;
+    /** After everything was read, before anything is written. */
+    readonly beforeKeeping?: () => Promise<void>;
+  },
+): RowPapersGateway {
+  const own = papers as unknown as {
+    readonly pool: ConstructorParameters<typeof PostgresRowPapers>[0];
+    readonly queries: ConstructorParameters<typeof PostgresRowPapers>[1];
+    readonly release: ConstructorParameters<typeof PostgresRowPapers>[2];
+    readonly brand: ConstructorParameters<typeof PostgresRowPapers>[3];
+    readonly actors: ConstructorParameters<typeof PostgresRowPapers>[4];
+  };
+  const queries = new Proxy(own.queries, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name, target);
+      if (typeof value !== 'function') return value;
+      const bound = value.bind(target) as (...a: unknown[]) => unknown;
+      return name === 'invoke' && invoke
+        ? (...asked: unknown[]) =>
+            invoke(
+              String((asked[1] as { queryId?: unknown }).queryId),
+              () => bound(...asked) as ReturnType<typeof own.queries.invoke>,
+            )
+        : bound;
+    },
+  });
+  return new PostgresRowPapers(own.pool, queries, own.release, own.brand, {
+    issue: async (...asked) => {
+      await beforeKeeping?.();
+      return own.actors.issue(...asked);
+    },
+  });
 }
