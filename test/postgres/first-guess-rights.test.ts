@@ -333,7 +333,9 @@ test('who may read only the name of a linked record sends it to no model', async
   await w.holdsOnly(w.ben, {
     key: TECHNICIAN,
     may: (id) =>
-      id.includes(':permission.custom_') || id === `${N}permission.party_read`,
+      !id.startsWith(N) ||
+      id.includes(':permission.custom_') ||
+      id === `${N}permission.party_read`,
   });
   // Held in one company alone, it opens no record that all companies share.
   await w.admin.query(
@@ -344,7 +346,8 @@ test('who may read only the name of a linked record sends it to no model', async
   await w.admin.query(
     `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
      SELECT tenant_id, environment_id, role_id, $4, $5 FROM platform.current_policy_memberships
-      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+      WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL
+     ON CONFLICT DO NOTHING`,
     [
       w.tenant,
       w.environment,
@@ -366,34 +369,6 @@ test('who may read only the name of a linked record sends it to no model', async
       ).get(w.ben.worker),
     );
   const name = (await nameFor(w.ana))!;
-  console.error(
-    'GRANTS',
-    JSON.stringify(
-      (
-        await w.admin.query(
-          `SELECT g.permission_id, g.resource_id, m.legal_entity_id, r.role_key FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id) JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id) WHERE m.principal_id = $1 AND m.revoked_at IS NULL AND (g.permission_id LIKE '%party%' OR g.permission_id LIKE '%shared%' OR g.permission_id NOT LIKE '%custom_%')`,
-          [w.ben.principal],
-        )
-      ).rows,
-    ),
-    await w.run(w.ben.actor, async (view) => {
-      try {
-        return JSON.stringify(
-          await w.world.runtime.queryGateway.invoke(
-            view,
-            {
-              schemaVersion: 'northstar.semantic-query-request/v1',
-              queryId: `${N}query.party_get`,
-              arguments: { recordId: w.ben.worker },
-            } as never,
-            { acceptNamesOnly: true },
-          ),
-        );
-      } catch (e) {
-        return String(e);
-      }
-    }),
-  );
   assert.equal(await nameFor(w.ben), name, 'he does not see the name at all');
   const ask = async (who: Person) => {
     const { asked } = await guess(

@@ -181,6 +181,74 @@
           "expected": "the list brought it back"
         }
       ]
+    },
+    {
+      "name": "first-guess-record-above",
+      "claim": "A guess for a line tells nothing of a record this person may not open.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (\n                await mayGoBy(client, storage, rule, one.record, company, reads)\n              )",
+      "replacement": "if (blank.length > 0)",
+      "test": {
+        "files": ["test/postgres/first-guess-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess-rights.test.ts",
+          "name": "a new line on a record that is not theirs is told nothing, chosen before or not",
+          "expected": "it told which machine a job of somebody else is on"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-restricted-words",
+      "claim": "A restricted or confidential field is not in what a model is told.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "                open(one) &&",
+      "replacement": "                one.fieldId !== '' &&",
+      "test": {
+        "files": ["test/unit/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-guess.test.ts",
+          "name": "what is restricted or confidential goes to no model, and is not guessed",
+          "expected": "restricted"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-hidden-words",
+      "claim": "A field that a role is not shown is not in what a model is told.",
+      "file": "packages/postgres-provider/src/first-guess.ts",
+      "original": "if (guarded.has(fieldId)) continue;",
+      "replacement": "if (guarded.has('')) continue;",
+      "test": {
+        "files": ["test/postgres/first-guess-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess-rights.test.ts",
+          "name": "a field some role is not shown goes to no model, typed or on the record above",
+          "expected": "a hidden field went to the model"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-name-only",
+      "claim": "The name of a linked record goes to a model only for who may open that record.",
+      "file": "packages/postgres-provider/src/first-guess.ts",
+      "original": "company ?? '',\n                false,\n                false,",
+      "replacement": "company ?? '',\n                false,\n                true,",
+      "test": {
+        "files": ["test/postgres/first-guess-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess-rights.test.ts",
+          "name": "who may read only the name of a linked record sends it to no model",
+          "expected": "a name he may only read went to the model"
+        }
+      ]
     }
   ]
 }
