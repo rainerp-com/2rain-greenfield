@@ -1,17 +1,17 @@
 # YEAR-SLIPS-1: a paper for each row of a report
 
-Status: BUILDING part C (parts A and B are built; the rulings of the answers read hold, below)
+Status: BUILT (gates green in lane, listed below; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/YEAR-SLIPS-1` from main b4d5630f7b. A company adds this by choosing, in Customize, "A paper for each row" on a report of its own and a layout; it sees then a button that makes the papers; without it no report shows such a button.
 
 **RULE ZERO.** Which blocks make this? The report over a source, the paper layout and the catalogue of sources, all three widened. Can a company build the same without us? Yes, on their forms or by the assistant. No code names a slip, a form number, a year or a country.
 
-## New rights in the database, for the owner (part C; none is open today)
-| Function, login `north_star_runtime` | | What it asks | In a sentence |
-|---|---|---|---|
-| `report_papers_make` | writes | the person, the company, the right to add files, the report and its list, and everything the figures and the printed words rest on, and that neither the design nor the rights changed since | Keeps one set of papers, whole or not at all |
-| the reading half of the source "Papers made by reports" (also the role `north_star_module_runtime`, if it is read there) | reads | the same, as of today, with the right to open files in place of adding them | Which papers there are, told only to who may open them |
-| `report_papers_read` | reads | the same, as of today | The words of the papers asked for, to draw them |
+## New rights in the database, for the owner (migration 0408; nothing of it is open in the real sign-in)
+| Function | Login or role | | What it asks inside | In a sentence |
+|---|---|---|---|---|
+| `platform.report_papers_make` | `north_star_runtime` | writes | the person, the company, the right to add files, the report and its list, and everything the figures and the printed words rest on, and that neither the design nor the rights changed since | Keeps one set of papers, whole or not at all |
+| `north_star_internal.report_papers_list`, the reading half of the source "Papers made by reports" | `north_star_runtime` and the role `north_star_module_runtime`, under which lists are read | reads | the same, as of today, with the right to open files in place of adding them | Which papers there are, told only to who may open them |
+| `platform.report_papers_read` | `north_star_runtime` | reads | the same, as of today | The words of the papers asked for, to draw them |
 
 Two tables, `report_paper_sets` and `report_papers`: no login reads or writes them directly, nothing in them is changed or deleted. Names, addresses and amounts printed on such a paper stay kept as they were, also after the record changes. No new login, no role; no right is on by default.
 
@@ -55,12 +55,19 @@ Two tables, `report_paper_sets` and `report_papers`: no login reads or writes th
 ## Done when (made-up types, no name in code)
 40 suppliers paid over two years, each payment in the year it was made, papers and left out together the lines of the bank account. A made-up type without money, by the same block. A second company sees nothing. Set up, changed and taken off by clicks and by the assistant. 2,000 records by twelve months and two figures, with the time it took in this record.
 
-## Where this stands (PAUSED)
-- **Done and tested, A:** links, the record itself and the party of the books as columns of kind `record`. Green: `report-record-columns` 1/1 (new), `source-report-books` 9/9, `source-rights-everywhere` 2/2, `source-report-stock`, `role-choices-source-report`, `when-paid-real`, `company-query`, `company-query-own`.
-- **Done and tested, B:** the layout, its blocks `row` and `company`, `papers` on the report, form, assistant, words for the approver, reader 293, closed in program and database (migration 0408). Green: `row-paper-layout` 6/6 (new, unit), `row-paper-clicks` 1/1 (new, Chromium), `linked-paper`, `paper-names`, `staff-open-kinds`, `staff-closed-go-live-notice`, `migrations` 10/10. Whole-tree types and `regen-shared --check`: clean. Four older controls follow moved lines and were run red.
-- **Written, not tested:** the refusals of "Generate PDF", email, links and signatures (only the record page without the layout is proven); the assistant by its draft functions only, not with a model.
-- **Red:** `repository-hygiene` test 35 alone; it needs a real Docker. The full unit suite and prettier over the whole tree were not run.
-- **Written, being tested, C:** 0408 (two tables, `report_papers_make`, `north_star_internal.report_papers_list`, `report_papers_read`), the source `row-paper-source.ts` with its reader, `row-paper-read.ts` (groups into papers), `row-papers.ts` in the provider (look, yes, print), the step on the report `apps/web/src/row-papers.ts`. Types are clean; no test of it has run yet.
-- **A draft of C** from before the design read stands in history (`git show e21e5f24a5`): tables, functions, the run without page limits. It never ran whole and does not meet musts 2, 3, 5 and 6: take ideas from it, not the code.
-- **Next step:** the answers are read and C runs with the rulings above, in this order: the run without page limits, with the fields read in its snapshot; `EngineRests` kept and asked; tables and `report_papers_make`; the source; the look and the yes; the two "done when" tests; 2,000 records.
-- **For C:** reports write a unit as `UNIT_M` today; a paper needs its word. Migration number, reader and shards are provisional.
+## As built
+- **Where:** `row-paper-read.ts` puts the groups together by the record's ID; `row-paper-rests.ts` says what a paper rests on; `row-papers.ts` in the provider looks, keeps and prints; `row-paper-rights.ts` asks; `row-paper-source.ts` and its reader are the list. The run of a report is in two halves now, before and inside the snapshot, for the page as well.
+- **Blocks widened for everybody:** a source may name the list by which its page says its company (`companyBy`); a column of kind `page` may lead to an address of the application itself (`here`), in lists and on record pages; the renderer draws several papers in one file, each with page numbers of its own; `restsStand` tells whether kept rights still stand in a design.
+- **Decided here.** Whoever holds a role in one company only gets no papers: every paper prints the company's name, and such a role may not read it today. Papers made before that show something gone from the design stop the look too, until it is put back: they cannot be compared unasked. Units print by the end of their ID (`UNIT_SQ_FT` as "sq ft"): a design keeps no other word. When two records are merged, the old papers stay under the old one: the look shows one "nothing any more" and one new.
+- **Not offered: printing over ticked rows.** That block knows a ticked row by its record, and one record has several rows here. A paper opens from its row, and all of a report are saved in files of 25 with one press.
+
+## Gates
+- **New, green:** `row-papers` (made by the page's own form, version 2, list, record page, second company), `row-papers-kept` 13 (rights that go, two at once, one moment, unread, sum, gone from the design), `row-papers-books` (40 suppliers, two years: the bank account's own lines), `row-papers-many`, `row-paper-clicks` (Chromium), unit `row-papers` 5.
+- **2,000 records by twelve months and two figures, on 4 cores:** look 5.5 s, yes 5.6 s, list 0.8 s, 1.7 MB kept, 81 files, one file 1.5 s.
+- **Controls, each red and restored:** ys1-papers-are-the-total, ys1-rights-of-the-write, ys1-one-of-two-at-once, ys1-gone-is-looked-for-first, ys1-one-moment, ys1-unread-is-not-empty.
+- **Older tests on what this touched, 27 PostgreSQL files, all green:** customer-statements, document-templates, linked-paper, linked-paper-clicks, paper-names, paper-names-issued, label-paper-clicks, lot-expiry-paper, paper-source, source-lists, source-own-records, source-report-books, -sql, -stock, -clicks, role-choices-source-report, source-rights-everywhere, report-record-columns, staff-open-kinds, staff-closed-go-live-notice, migrations, record-parts-budget, role-papers, role-papers-later, company-query, when-paid-real, read-link-clicks.
+- **Whole tree:** types, `regen-shared --check`, eslint and prettier on touched files: clean. @@UNIT@@
+- **Not checked:** the refusals for a source that goes back only so far and for one that could not read a part; the French words; the assistant with a model (its draft functions are); printing on paper. A field really taken off by a change of the design is stood in for by a kept right that names a field the design does not have.
+
+## Test it yourself
+On a report whose first column is a record: Customize, that report, "A paper for each row", choose a layout. Open the report, press "Make papers", read, press "Make these papers", open a file. Change an amount and do it again: the look says one has other figures, and its paper says "Version 2".
