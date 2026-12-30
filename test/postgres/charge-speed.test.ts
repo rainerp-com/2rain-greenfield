@@ -4,8 +4,12 @@
  * together. Every answer is the one each gives when it is asked for itself, one
  * question after the other (`askingAlone`), letter by letter: lines still out,
  * returned, down, called off or never handed over, a price agreed on one line,
- * hand-overs put right, drafts, invoices, one made by hand, and credits. And the
- * questions do not grow with the lines, nor with the records.
+ * hand-overs put right, drafts, invoices, one made by hand, and credits. What
+ * each comes to was worked out by hand and stands beside the order (`COMES_TO`),
+ * so an error made in both ways does not pass. The questions do not grow with
+ * the lines, nor with the records; and a page whose time is up in the middle of
+ * an order says so of the whole order. The other kinds of order are in
+ * `charge-speed-kinds.test.ts`.
  *
  * Orders and pumps are a test case only (rule 17). No figure is asked of the
  * machine's speed: the time of a page is said, not held.
@@ -16,6 +20,7 @@ import test from 'node:test';
 
 import pg from 'pg';
 
+import type { ChargeSoFar } from '../../packages/canonical-model/src/billing-running-charge.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   draftPriceRule,
@@ -24,6 +29,7 @@ import {
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { handMark } from '../../packages/postgres-provider/src/billing-corrected.js';
 import { askingAlone } from '../../packages/postgres-provider/src/charge-page.js';
+import { chargesSoFar as chargeReader } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { put } from '../helpers/hire-corrections.js';
 import { pauseSteps } from '../helpers/pause-steps.js';
@@ -80,6 +86,47 @@ const WAYS = {
   finished: { finished: true },
   'any stage': { anyStage: true },
 } as const;
+
+/**
+ * Worked out by hand, not read from a run. 500.00 a day, 900.00 a week, 900.00
+ * for 4 weeks, so any time from 2 days to 28 costs 900.00. Out from 1 June
+ * 09:00, billed every 28 days: the first period ends on 29 June 09:00. Looked at
+ * on 2 July 00:00. A period that still runs is not counted before it ends; one
+ * of a unit that is back (1 July 22:00, 2 days and 13 hours into the second) is.
+ * [comes to, billed, not yet billed], or why there is no amount.
+ */
+const COMES_TO = {
+  // 3 units x 900.00 for the first period; on no invoice.
+  out: ['2700.00', '0.00', '2700.00'],
+  // The same 3 x 900.00, all on a draft.
+  drafted: ['2700.00', '2700.00', '0.00'],
+  // 3 x 900.00 invoiced. All back: the second period costs 900.00 + 900.00, and
+  // 800.00 for the unit with a price of its own from 29 June.
+  agreed: ['5300.00', '2700.00', '2600.00'],
+  // 3 x 900.00 invoiced. One went out on 10 June: 18 days and 23 hours still
+  // cost 900.00. The 70.00 typed by hand is no charge: it is told as too much.
+  moved: ['2700.00', '2700.00', '0.00'],
+  // 3 x 900.00 invoiced, and all back: 3 x 900.00 for the second period. 2 x
+  // 100.00 credited by a person: given away, so it is not charged again.
+  creditedOne: ['5400.00', '2700.00', '2700.00'],
+  // One was down for 2 of its 28 days: 26 days still cost 900.00.
+  paused: ['2700.00', '0.00', '2700.00'],
+  // One of its units was called off: a person has to look, and no part of it.
+  cancelled:
+    'Unit 2: The price of this record goes by what is booked on it, and nothing is booked now. Book it first, then generate charges again.',
+  // One unit is out, two were never handed over: 900.00.
+  waiting: ['900.00', '0.00', '900.00'],
+  // 9 x 900.00.
+  nine: ['8100.00', '0.00', '8100.00'],
+  empty: ['0.00', '0.00', '0.00'],
+} as const;
+/** The same of an answer. */
+const figuresOf = (cell: ChargeSoFar | undefined) =>
+  cell?.status === 'charge'
+    ? [cell.total, cell.billed, cell.unbilled]
+    : cell?.reason;
+const LATER =
+  'The records on this page take too long to work out together. Open this record to see its charge.';
 
 test(
   'CHARGE-SPEED-1: the lines of a page of records ask together, and nothing else changes',
@@ -315,6 +362,16 @@ test(
           `${name}: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together`,
           async () => {
             const page = await read(ids, way);
+            assert.deepEqual(
+              Object.fromEntries(
+                Object.entries(orders).map(([kind, { id }]) => [
+                  kind,
+                  figuresOf(page[id]),
+                ]),
+              ),
+              COMES_TO,
+              'an order comes to another amount than its own prices give',
+            );
             const kinds = new Set<string>();
             for (const [kind, { id }] of Object.entries(orders)) {
               const alone = text(
@@ -333,6 +390,95 @@ test(
             assert.ok(kinds.size >= 7, [...kinds].join('\n'));
           },
         );
+
+      await t.test(
+        'what was typed by hand is told as too much, on its own order alone',
+        async () => {
+          const page = await read(ids, WAYS.plain);
+          for (const [kind, { id }] of Object.entries(orders)) {
+            const cell = page[id]!;
+            const said =
+              cell.status === 'charge' ? (cell.overBilled ?? []).join(' ') : '';
+            // 900.00 + 70.00 invoiced for a unit whose first period is 900.00.
+            if (kind === 'moved')
+              assert.match(
+                said,
+                /^Unit 1, .*CAD 970\.00 is invoiced .* That is CAD 70\.00 too much/u,
+              );
+            else assert.equal(said, '', kind);
+          }
+        },
+      );
+
+      await t.test(
+        'the time is up in the middle of an order: that order is not told in part, and the first is whole',
+        async () => {
+          const pool = new pg.Pool({
+            ...w.pool.options,
+            user: 'north_star_runtime',
+          });
+          /** A clock that jumps past the page's time after some looks. */
+          const after = (looks: number) =>
+            w.world.runtime.entry.run(manager, async (view) => {
+              let looked = 0;
+              const reader = chargeReader(
+                pool,
+                w.app.runtime.queryGateway,
+                () => (++looked > looks ? 60_000 : 0),
+              );
+              const answer = await reader.read(view, {
+                quoteQueryId: reader.quoteFor(view, `${N}entity.${ORDER}`)!,
+                records: await Promise.all(
+                  page.map(async (kind) => ({
+                    recordId: orders[kind].id,
+                    revision: await w.revision(ORDER, orders[kind].id),
+                  })),
+                ),
+                company: COMPANY,
+              });
+              assert.ok(answer.status === 'read');
+              return { cells: answer.cells, looked };
+            });
+          // The first has nine lines, so that others of the page are worked out
+          // beside it; `creditedOne` has two periods to each line.
+          const page = ['nine', 'out', 'agreed', 'creditedOne'] as const;
+          try {
+            const { cells: whole, looked } = await after(Infinity);
+            for (const kind of page)
+              assert.deepEqual(
+                figuresOf(whole[orders[kind].id]),
+                COMES_TO[kind],
+              );
+            assert.ok(looked > 20, `it looked ${String(looked)} times`);
+            const wholeOnes = new Set<number>();
+            const step = Math.max(1, Math.floor(looked / 16));
+            for (let looks = 0; looks <= looked; looks += step) {
+              const { cells } = await after(looks);
+              let done = 0;
+              for (const [k, kind] of page.entries()) {
+                const cell = cells[orders[kind].id];
+                const isLater = figuresOf(cell) === LATER;
+                assert.ok(k > 0 || !isLater, 'the first one is not worked out');
+                if (!isLater) {
+                  done += 1;
+                  assert.deepEqual(
+                    figuresOf(cell),
+                    COMES_TO[kind],
+                    `${kind} is told in part after ${String(looks)} looks`,
+                  );
+                }
+              }
+              wholeOnes.add(done);
+            }
+            // The time was up before, between and after the orders.
+            assert.ok(wholeOnes.has(1), [...wholeOnes].join());
+            assert.ok(wholeOnes.has(page.length), [...wholeOnes].join());
+            assert.ok(wholeOnes.size > 2, [...wholeOnes].join());
+          } finally {
+            await pool.end();
+          }
+        },
+      );
 
       await t.test(
         'three lines or nine, one order or four: the questions do not grow with them',
@@ -366,6 +512,9 @@ test(
         );
         for (const id of more)
           assert.doesNotMatch(text(page[id]), /Open this record/u);
+        // Each of the ten others: 3 units x 900.00, on no invoice.
+        for (const { id } of others)
+          assert.deepEqual(figuresOf(page[id]), COMES_TO.out);
       });
     });
   },
