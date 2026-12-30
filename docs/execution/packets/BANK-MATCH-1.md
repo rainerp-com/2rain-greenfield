@@ -1,6 +1,6 @@
 # BANK-MATCH-1: lines find their entries
 
-Status: BUILDING (slice 1 is CODE FINAL AGAIN after the read at c865fb1efd; slice 2 is CODE FINAL; slice 3 is not begun)
+Status: BUILDING, PAUSED by the owner's order (slice 1 accepted at 1f70cd21c3; slice 2 built, not final; slice 3 not begun)
 CI tier: pull request
 Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288), with packet/BANK-LINES-1 at 7319b5eefe (accepted). Critical: money.
 
@@ -116,11 +116,17 @@ A line over 200 open entries under a second, measured; the list works out only i
 **Waits for BOOKS-PARTS-1:** the part Bank names these two acts and this list when its register is accepted; until then a company adds each by itself.
 **Limits.** A match of several lines with several entries goes through the act, not through the form. At most 300 open entries are shown for a line, the nearest first, and the form says how many there are.
 
+## PAUSED: for whoever takes over
+**Done and tested:** slice 1 whole; slice 2 as section 8 has it: 0414, `match-papers.ts`, `match-steps.ts`, `declareMatching`. Types and lint green on the code; the tests of section 8 green, the two page suites after their last change.
+**Written, not tested since:** (1) in `bank-match.test.ts` one message became other words, not run again. (2) The two controls of slice 2 went red, but at another sentence than declared; the sentence is corrected, **neither was run again**. (3) 31 older controls point at 0414, because `staff_member_closed_part`, `ledger_entry_planned` and `ledger_mirrors_complete` stand there whole; their text is the same, all still name live text, none was run again. `b271-plan-forgets-the-payment` got one line more.
+**Red, not of this lane:** `role-shared-tables` (`bulk_job_records`) and `staff-review-kinds` (`declareBudget`), both EXCEL-IN-1; one lock test of `repository-hygiene` (no Docker here).
+**Functions of slice 1 stated anew in 0414:** `bank_match_parts`, `bank_match_lookup`. In 0413 one word: `bank_apply_match` takes `proof`. CURRENCY-1, BANK-RULES-1 and CARD-1 merged 1f70cd21c3 without these.
+**Next, in this order:** (a) the should of the read of slice 1: `entry-take-back-reasons.test.ts` takes every reason, no fixed list of prefixes; (b) the page reader 293 becomes 304; (c) the newest ruling, not built: booking by itself runs as the AI run of a signed-in person, with their rights and the company's limits, not as a standing authority. `matchItself` takes any person's view already; the design (section 4) and the check `itself` in `bank_match_parts` (it asks `is_not_a_person`) have to follow; (d) run the controls of (2) and a few of (3); (e) one full run, then CODE FINAL BANK-MATCH-1 SLICE 2.
+
 ## 8. Slice 2: what is built, what ran, what is open
 **Decisions.** A paper type counts when a released payment of the company can be used on it, posts on a cash account and needs nothing a press cannot fill in; two such payments for one type: the first by name. The payment is dated as the line, on the line's account, one for each party. Where nothing is said a paper is looked for 90 days back and 5 days ahead, an entry 5 days each way. The best answer is ticked; of several only one that alone is named. Papers this person may not read whole or not pay are not offered, the form says so, and nothing is exact then. Earlier matches of the same words help the rank. By itself the answer is found again behind the locks and has to be the same. `matchItself` stands on the runtime and nothing calls it.
 **`declareMatching` says more:** days before, days for open papers, what may be booked by itself, up to which amount.
 **Tests, green in the lane.** PostgreSQL: `bank-match-papers` 10 on real pages (1,043.00 as three invoices with two yeses; 497.50 with 2.50 booked, undone, matched again; two equal ones ask; money out; one line for two customers with a difference: three entries, undone; a part; two people at one invoice; issuing beside matching; by itself only when exact; 240 invoices and 210 entries in under a second; without the right to pay), `bank-match` 20, and those of the plan it widens: `ledger-entry-plans`, `mirror-undo`, `-made`, `-locks`, `direct-delivery-money`, `monthly-books-clicks`, `bill-first-chain`. Unit: `declare-matching-customize` 4, `ai-builder-parity`, `staff-review-kinds` but for the case named above.
-**Controls run red and restored:** `match-made-is-of-this-press`, `match-by-itself-only-as-said`.
 **Not run:** whole suites; `change-kind-descriptors` past its first part (it reads an old commit this shallow clone has not) and `check-records.sh` (the same); the assistant's draft against a model; a robot through the product (refused by 0245, asked at the database behind that gate).
 **Limits.** By the older button of a reconciliation, or when one is discarded, a match comes apart and its payment stays, open to be matched again; only "Undo a match" takes the payment back. The form has no amount for each part. At most 400 papers are asked about; more is said and never exact.
 **At the join:** `staff_member_closed_part` and `ledger_entry_planned` stand in 0414 whole from 0407; whoever wrote them since has to be taken over.
