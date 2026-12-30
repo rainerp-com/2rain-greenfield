@@ -1,0 +1,14 @@
+# BATCH-296: one join, bank rules, cards, and two finished helpers
+
+You join finished, accepted pieces on the NEW branch packet/BATCH-296, made from packet/BATCH-294 at 0a51e8a756 (all its pieces are in; do not wait for its JOINED). Read first, all binding: from origin/claude/lane-briefs, folder lane-briefs: JOIN-RULES-1230.md (it says what is run here and what is not) and what it names. Of each piece the last review, "For the joiner", whole.
+
+In this order, each a merge commit of its own, at exactly this commit:
+1. **OUTSIDE-1-A5** 9fd170163989d2717d9d38e78e2289b4d668007a (claude/review-OUTSIDE-1-A5-code-2). First, because it closes fifteen older gaps inside sets and brings the test that walks every closed part through both functions. `staff_member_closed_part` and `staff_part_waits` are rebuilt from the LAST text in your base plus its lines, never from its own older text: git shows no conflict there. After it the walk proves the bank pieces of 294 too.
+2. **BANK-RULES-1** 4e11ca15c5 (claude/review-BANK-RULES-1-code-4). `bank_lines_plan`: take the text of 294 (0433_outside_rows) and add this piece's two changes; its own older text would count a second equal payment from a connection as the first again. Test: two equal payments of 40.00 on one day from a connection stay two. Booking by itself stays shut in the database.
+3. **CARD-1** bf3faad341 (claude/review-CARD-1-code-3). `bank_apply_statement` by hand: the lines of CARD-1 and of BANK-LINK-1. A receipt that was posted and then taken back is said on the page.
+4. **ACCRUE-2** b9401d598245b0b2cbf8ff79e83bada0fae0d733 (claude/review-ACCRUE-2-code-2). It brings ACCRUE-1 with it. part-pairs.json by its script on the version of your base; its migrations 0414 and books-marks get new numbers, books-marks first. Its record names two reds of preflight that are not its own: `declarations` (cured in 294 perhaps, look) and a count of the words party_name and fulfillment, an alias and the name of a shared file.
+5. **EXPLAIN-1** 3619a4e2f8 LAST, with its migration after every other text of `ledger_source_lines` and `ledger_source_balances`, or that later text states enable_nestloop=off too; control xp1-every-pair.
+TOGETHER-1 comes by a note if it is finished in time; do not wait for it. "Make this a rule?" leaves asked slips out, with a test. Migrations from 0434, readers and suites counted anew; BATCH-295 takes numbers from there as well and lands before you: as the last step, when told by a note, you merge it and number yours after it.
+
+The assistant's first call has a few bytes of room: shorten purposes first, never raise the limit. RULE ZERO. Everything stays closed. If two pieces truly contradict each other: STOP, write it down, push.
+Record docs/execution/packets/BATCH-296.md. Ends with a commit whose first line is: JOINED BATCH-296
