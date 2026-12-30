@@ -1,6 +1,6 @@
 # TOGETHER-1: several companies as one
 
-Status: BUILT (slices 1 and 2; gates green in the lane; the full run rides the orchestrator's batch)
+Status: BUILT (slices 1 and 2, with the read of slice 1 and the five corrections of slice 2; gates green in the lane; the full run rides the orchestrator's batch)
 CI tier: pull request
 Branch `packet/TOGETHER-1` from b4d5630f7b. Critical: money and company separation. Slice 1 is the brief's 1 to 4, slice 2 its 5. Invented names and amounts only.
 
