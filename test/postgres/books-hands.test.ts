@@ -31,7 +31,7 @@ const op = (local: string) => `${NS}:operation.${local}`;
 const DRAFT = 'bookkeeping_draft';
 const noon = () => `${today()}T00:00:00.000Z`;
 
-test('the assistant books on made-up papers what a person books, to the cent', async (t) => {
+test('the assistant books on made-up papers what a person books, to the cent', async () => {
   await withMonthlyBooks(
     'books-hands',
     [...handsChanges(), ...priceChanges()],

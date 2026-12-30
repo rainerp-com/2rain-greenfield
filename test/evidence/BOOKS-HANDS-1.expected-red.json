@@ -67,6 +67,11 @@
           "file": "test/postgres/books-hands-choices.test.ts",
           "name": "nothing says it: asked once for the chat",
           "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "the bank account that was named says it",
+          "expected": "planId"
         }
       ]
     }
