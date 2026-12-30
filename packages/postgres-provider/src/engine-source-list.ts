@@ -598,7 +598,9 @@ export function createSourceListReader(options: {
                   ...result,
                   listCoverage: Object.freeze({
                     ...result.listCoverage!,
-                    untold: outside,
+                    untold: [result.listCoverage!.untold, outside]
+                      .filter(Boolean)
+                      .join(' '),
                   }),
                 })
               : result;
@@ -1028,6 +1030,7 @@ async function listRows(
     (relation.kind === 'rows' && relation.partly)
       ? { partly: true as const }
       : {}),
+    ...(relation.leaves ? { untold: relation.leaves } : {}),
     ...(relation.kind === 'rows' && relation.more
       ? { more: true as const }
       : {}),

@@ -1551,6 +1551,62 @@
           "expected": "'done' !== 'waits'"
         }
       ]
+    },
+    {
+      "name": "door-2-a-check-through-a-link",
+      "claim": "A field that a rule of another record looks at through a link is never written alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "  throughLinks(rowsOf(design, 'formulaRules'));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "what a rule of another record looks at through a link is a person’s answer",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-the-list-shuts",
+      "claim": "What apps did can be read and taken back however much it is.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "ORDER BY y.opened_at DESC, y.act_id LIMIT most) a",
+      "replacement": "ORDER BY y.opened_at DESC, y.act_id) a",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "the list opens however much an app did, and says what it leaves out",
+          "expected": "SOURCE_LIST_TOO_MANY"
+        },
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "a day far above its ordinary one is told, with Pause beside it",
+          "expected": "SOURCE_LIST_TOO_MANY"
+        }
+      ]
+    },
+    {
+      "name": "door-2-something-stood-there",
+      "claim": "The history of a new record tells of nothing that stood there before.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "(a.before IS NULL AND c #>> '{oldState,value}' IS NOT NULL) OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "an old value of a new record"
+        }
+      ]
     }
   ]
 }

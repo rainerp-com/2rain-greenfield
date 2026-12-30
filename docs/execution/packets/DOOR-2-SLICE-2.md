@@ -48,6 +48,8 @@ The role block, the acts and stages of the design, and the lists of 1b. No type 
 - The reads of the writer take no row locks on this login (it has no right to); the function that writes takes them.
 - An act that works with something this login may not touch is told as "needs a person's yes", not as an error.
 
+- **Added by the read:** the history of a new record cannot tell of a value that stood there before. Control `door-2-something-stood-there`.
+
 ## 3. Tried (`program-app-do.test.ts`, 13 steps, by real go-lives and HTTP)
 A draft made once by three equal calls and by two at once; the same key for something else; a change at an old revision; an amount on a record that is there; another company's record, no record, an act not given: one answer; an archive; a finished record; a field that came after the yes; the example on the page for programmers, sent as it stands. An order and its lines: the number after ours, the price as a colleague gets it, a line under a colleague's order and under one that a colleague touched, a price nobody let it give. Past the gateway, on the login itself: another field, stage, column, company, revision; a second act, a second record; no history; a false value, one left out, one twice, "joined with another record", a refused trail row, a second one, another record's history; a key that ends in the middle.
 

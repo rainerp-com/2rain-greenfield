@@ -9,8 +9,10 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
+import { whenThenValidationDraft } from '../../packages/customization/src/validation-draft.js';
 
 const NS = 'northstar.app:';
 type Row = Record<string, unknown>;
@@ -189,6 +191,43 @@ test('what a move waits for is the answer of a person, on a new record too', () 
   // Asked when it is saved, it can only refuse.
   const saved = rule(`${NS}operation.custom_zibbet_create`);
   assert.equal(act(with_(free, saved), 'create')!.fields.length, 3);
+});
+
+test('what a rule of another record looks at through a link is a person’s answer', () => {
+  const QUIB = `${NS}entity.custom_quib`;
+  const types = [
+    {
+      ...type('Zibbet'),
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Checked', type: 'yesNo' },
+      ],
+    },
+    stages,
+    type('Quib'),
+    { kind: 'addLink', entity: QUIB, target: ZIBBET, label: 'Zibbet' },
+  ];
+  const plain = designOf(...types);
+  const link = String(
+    (plain.relations as Row[]).find(({ relationId }) =>
+      /custom_quib/u.test(String(relationId)),
+    )!.relationId,
+  );
+  const quib = customizationTargets(plain as never).validationTargets!.find(
+    ({ entityId }) => entityId === QUIB,
+  )!;
+  // “A quib is saved only when Checked on its zibbet is Yes.”
+  const ruled = designOf(
+    ...types,
+    whenThenValidationDraft(quib, {
+      rule: { then: { kind: 'yes', field: field('checked'), link } },
+      message: 'It is not checked yet.',
+    }),
+  );
+  assert.match(JSON.stringify(ruled.formulaRules), /"kind":"path"/u);
+  assert.deepEqual(names(act(plain, 'create')!.fields), ['checked', 'name']);
+  // A colleague's paper goes through when it is “Yes”: an app does not say that.
+  assert.deepEqual(names(act(ruled, 'create')!.fields), ['name']);
 });
 
 test('of a record that is there an app never changes what it amounts to', () => {

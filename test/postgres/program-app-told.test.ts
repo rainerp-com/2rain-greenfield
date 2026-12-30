@@ -98,7 +98,7 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
           assert.equal(await choose('Yard app', null), 'needsPasskey');
           assert.match(
             await sign(),
-            /"changesADay":"No limit: as many a day as it likes".*"untilNowADay":"At most 1 a day"/u,
+            /"changesADay":"No limit: [^"]*170,000 a day".*"untilNowADay":"At most 1 a day"/u,
           );
           assert.equal((await make('Cedar')).status, 200);
         } finally {
@@ -228,6 +228,8 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
         // The person worked on it now, so the making of it is not undone from here.
         const late = await press('did', 'undoAppAct', before!.rowId);
         assert.match(late.says, /Somebody worked on this record since/u);
+        const again = await press('did', 'undoAppAct', last!.rowId);
+        assert.match(again.says, /values from before stand there already/u);
         assert.equal((await nameOf(record)).gone, false);
         const elder = all.find(({ text }) => text[DID.what] === 'Name: Elder')!;
         const away = await press('did', 'undoAppAct', elder.rowId);
@@ -277,6 +279,46 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
         );
         assert.equal(byHand.outcome, 'succeeded');
         assert.deepEqual(await warned(), []);
+      },
+    );
+
+    await t.test(
+      'the list opens however much an app did, and says what it leaves out',
+      async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SET LOCAL session_replication_role='replica'");
+          await client.query(
+            `INSERT INTO platform.connection_acts(tenant_id,environment_id,company_id,connection_id,call_hash,operation,record_type,record_id,makes,act_key,release_id,stands,invocation_id,opened_at)
+             SELECT a.tenant_id,a.environment_id,a.company_id,a.connection_id,sha256(n::text::bytea),a.operation,a.record_type,a.record_id,a.makes,gen_random_uuid(),a.release_id,'done',a.invocation_id,
+               now()-interval '2 days'-n*interval '1 second'
+               FROM (SELECT * FROM platform.connection_acts WHERE connection_id=$1 AND stands='done' LIMIT 1) a, generate_series(1,50010) n`,
+            [connection],
+          );
+          await client.query('COMMIT');
+        } finally {
+          client.release(true);
+        }
+        const maple = await make('Maple');
+        const [newest] = await rows('did', 'All');
+        assert.equal(newest!.recordId, maple.body.record);
+        const undone = await press('did', 'undoAppAct', newest!.rowId);
+        assert.match(undone.says, /It is undone/u);
+        const page = await fetch(new URL(undone.path, app.baseUrl), {
+          headers: OWNER,
+        });
+        assert.match(
+          words(await page.text()),
+          /The newest 50,000 changes stand here\. \d+ older ones of these days do not\./u,
+        );
+        // One of those that are not here is taken back all the same, by its row.
+        await pool.query(
+          "UPDATE platform.connection_acts SET opened_at=now()-interval '3 days' WHERE act_id=$1",
+          [newest!.rowId],
+        );
+        const old = await press('did', 'undoAppAct', newest!.rowId);
+        assert.match(old.says, /put away already/u);
       },
     );
 

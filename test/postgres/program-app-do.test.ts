@@ -501,6 +501,13 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       const joined = { ...honest, fieldId: 'mergedInto' };
       await assert.rejects(told({ changes: [honest, joined] }), falsely);
       await assert.rejects(told({ changes: [honest, honest] }), falsely);
+      // Nothing stood there before a record was.
+      const stoodThere = { state: 'VALUE', value: 'Oak' };
+      await assert.rejects(
+        told({ changes: [{ ...honest, oldState: stoodThere }] }),
+        falsely,
+        'an old value of a new record',
+      );
       await assert.rejects(told({ record: made }), falsely);
       await assert.rejects(told({ outcome: 'DENIED' }), falsely);
       for (const twice of ['before', 'after'] as const)
@@ -745,6 +752,17 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         assert.equal(typed.status, 409, JSON.stringify(typed.body));
         const third = (await order('order-0003')).body.record!;
         assert.equal((await line('line-00008', third)).status, 200);
+        const unchecked = () =>
+          app.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              app.app.runtime.appUnchecked(
+                view,
+                `${NS}entity.sales_order`,
+                third,
+              ),
+          );
+        assert.match((await unchecked()) ?? '', /Nobody has checked it/u);
         await app.create(
           'sales_order_line',
           {
@@ -755,6 +773,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           },
           { order: third },
         );
+        assert.equal(await unchecked(), null, 'a colleague added a line');
         const touched = await line('line-00009', third);
         assert.equal(touched.status, 409, JSON.stringify(touched.body));
         // Once a person ended the draft, its lines are theirs.

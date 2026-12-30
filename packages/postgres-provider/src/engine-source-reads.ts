@@ -96,6 +96,9 @@ export type EngineRow = Readonly<Record<string, string | null>>;
  * since when they are kept, up to when they are closed, what is not on it. */
 interface Said {
   readonly said?: readonly string[];
+  /** DOOR-2: there are more rows than it gives, and which ones are not here, as
+   * one sentence. The list says it above its rows. */
+  readonly leaves?: string;
 }
 
 export type EngineRelation =

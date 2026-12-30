@@ -281,6 +281,27 @@ function gateIds(design: unknown): ReadonlySet<string> {
       rule.boundOperationIds.some((id) => !saves.has(id))
     )
       take(rule);
+  // A rule that is asked when a record is saved can only refuse that record. But
+  // through a link it may look at another one: then what stands there lets
+  // somebody else's paper through. The lines of a record are the record itself.
+  const ownLines = new Set(
+    rowsOf(design, 'relations').flatMap(({ ownership, relationId }) =>
+      ownership === 'parentScopedChild' ? [String(relationId)] : [],
+    ),
+  );
+  const throughLinks = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(throughLinks);
+    else if (isRow(value)) {
+      const { relationIds, fieldId } = value;
+      if (
+        Array.isArray(relationIds) &&
+        !(relationIds.length === 1 && ownLines.has(String(relationIds[0])))
+      )
+        take(fieldId);
+      Object.values(value).forEach(throughLinks);
+    }
+  };
+  throughLinks(rowsOf(design, 'formulaRules'));
   const worked = WORKED_OUT.flatMap((section) => rowsOf(design, section));
   for (let before = -1; before !== found.size;) {
     before = found.size;

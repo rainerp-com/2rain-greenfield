@@ -224,6 +224,14 @@ test('a company connects its own app from lists that it made itself', async (t) 
           (await choose('Yard app', CLERK)).says,
           /is chosen for/u,
         );
+        // What it may do in a day is asked, and starts with a number.
+        const asked = await engineHttp(app.baseUrl, OWNER).open(
+          path,
+          actions.get('chooseAppRole')!,
+          row,
+        );
+        assert.equal(engineForm(asked.html, 'ask')['ask:aDay'], '1000');
+        assert.match(words(asked.html), /empty for no limit: .*170,000/u);
         const chosen = await choose('Zibbet app');
         assert.match(words(chosen.review.html), /It lets the app read Zibbet/u);
         assert.match(chosen.says, /Zibbet app is chosen for Yard Planner/u);

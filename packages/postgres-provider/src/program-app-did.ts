@@ -6,7 +6,7 @@
  */
 import type { Pool } from 'pg';
 
-import { DID } from '../../canonical-model/src/program-source.js';
+import { DID, MOST_DID } from '../../canonical-model/src/program-source.js';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -80,7 +80,7 @@ interface Named {
   }[];
 }
 const DID_SQL =
-  'SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[])';
+  'SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[], NULL, 1)';
 
 /** The lines of a change that name a field of the record. */
 const fieldsOf = <F extends { readonly fieldId: string }>(
@@ -94,70 +94,88 @@ const fieldsOf = <F extends { readonly fieldId: string }>(
   });
 };
 
-/** One row for each change, in the words of the company as they are now. */
+/** One row for each change, in the words of the company as they are now: the
+ * newest of the days that the list asks for. The database cuts, so the list opens
+ * however many there are, and says how many it leaves out. */
 export async function didRelation(
   at: EngineReadAt,
   rowIds: readonly string[] | null,
 ): Promise<EngineRelation> {
   const company = at.companies[0]!.company;
-  const { rows } = await at.client.query<Did>(
-    `${DID_SQL} ORDER BY done_at DESC LIMIT 50001`,
-    [company, rowIds?.filter((id) => UUID.test(id)) ?? null],
+  const since = rowIds ? null : (at.period?.from ?? null);
+  const { rows: found } = await at.client.query<{
+    design: Named;
+    every: string;
+  }>(
+    'SELECT north_star_internal.program_kit_design($1) AS design, north_star_internal.program_did_count($1, $2::date)::text AS every',
+    [company, since],
   );
-  if (!rows.length) return { kind: 'rows', rows: [] };
-  const design = (
-    await at.client.query<{ design: Named }>(
-      'SELECT north_star_internal.program_kit_design($1) AS design',
-      [company],
-    )
-  ).rows[0]!.design;
-  const types = new Map(
-    design.entities.map((one) => [one.entityId, one.label]),
+  const { design, every } = found[0]!;
+  const labels = new Map(
+    design.permissions.map((one) => [one.permissionId, one.label]),
   );
-  const acts = new Map(
-    design.operations.map(({ operationId, permission }) => [
-      operationId,
-      design.permissions.find(
-        ({ permissionId }) => permissionId === permission.targetId,
-      )?.label,
-    ]),
-  );
+  const words = {
+    types: Object.fromEntries(
+      design.entities.map((one) => [one.entityId, one.label]),
+    ),
+    acts: Object.fromEntries(
+      design.operations.map(({ operationId, permission }) => [
+        operationId,
+        labels.get(permission.targetId),
+      ]),
+    ),
+    fields: Object.fromEntries(
+      design.fields.map(({ fieldId, label, fieldType }) => [
+        auditFieldId(fieldId),
+        {
+          label,
+          options: Object.fromEntries(
+            (fieldType?.options ?? []).map((one) => [one.optionId, one.label]),
+          ),
+        },
+      ]),
+    ),
+  };
+  const older = rowIds ? 0 : Number(every) - MOST_DID;
   return {
-    kind: 'rows',
-    rows: rows.map((did) => {
-      const wrote = fieldsOf(did, design.fields).flatMap(
-        ({ field, change }) => {
-          const { value } = change.newState;
-          if (value === undefined || value === null || value === '')
-            return did.makes ? [] : [`${field.label}: empty`];
-          const said =
-            field.fieldType?.options?.find(({ optionId }) => optionId === value)
-              ?.label ??
-            (value === true ? 'Yes' : value === false ? 'No' : String(value));
-          return [`${field.label}: ${said}`];
-        },
-      );
-      const type = types.get(did.record_type) ?? did.record_type;
-      const [first] = wrote;
-      return {
-        rowId: did.act_id,
-        values: {
-          [DID.when]: did.done_at.toISOString(),
-          [DID.app]: did.name,
-          [DID.act]:
-            acts.get(did.operation) ??
-            (did.makes ? `Make ${type}` : `Change ${type}`),
-          [DID.record]: `${did.record_type} ${did.record_id}`,
-          [DID.title]: `${type}${first ? ` (${first.slice(0, 80)})` : ''}`,
-          [DID.what]: wrote.join('; ') || 'Nothing in words.',
-        },
-      };
+    kind: 'statement',
+    text: `SELECT d.act_id::text AS row_id, d.name AS app, d.done_at, d.record_type || ' ' || d.record_id AS record,
+        coalesce($5::jsonb #>> ARRAY['acts', d.operation], CASE WHEN d.makes THEN 'Make ' ELSE 'Change ' END || t.type) AS act,
+        t.type || coalesce(' (' || left(w.first, 80) || ')', '') AS title, coalesce(w.said, 'Nothing in words.') AS what
+      FROM north_star_internal.program_did_read($1::uuid, $2::uuid[], $3::date, $4::int) d
+      CROSS JOIN LATERAL (SELECT coalesce($5::jsonb #>> ARRAY['types', d.record_type], d.record_type) AS type) t
+      CROSS JOIN LATERAL (SELECT string_agg(one.said, '; ' ORDER BY one.n) AS said, (array_agg(one.said ORDER BY one.n))[1] AS first
+        FROM (SELECT c.n, f.field->>'label' || ': ' || CASE WHEN v.value = '' THEN 'empty' WHEN v.kind = 'boolean' THEN CASE v.value WHEN 'true' THEN 'Yes' ELSE 'No' END
+              ELSE coalesce(f.field #>> ARRAY['options', v.value], v.value) END AS said
+            FROM jsonb_array_elements(d.changes) WITH ORDINALITY c(change, n)
+            CROSS JOIN LATERAL (SELECT $5::jsonb #> ARRAY['fields', c.change->>'fieldId'] AS field) f
+            CROSS JOIN LATERAL (SELECT coalesce(c.change #>> '{newState,value}', '') AS value, jsonb_typeof(c.change #> '{newState,value}') AS kind) v
+           WHERE f.field IS NOT NULL AND NOT (d.makes AND v.value = '')) one) w`,
+    values: [
+      company,
+      rowIds?.filter((id) => UUID.test(id)) ?? null,
+      since,
+      MOST_DID,
+      JSON.stringify(words),
+    ],
+    columns: {
+      done_at: DID.when,
+      app: DID.app,
+      act: DID.act,
+      record: DID.record,
+      title: DID.title,
+      what: DID.what,
+    },
+    ...(older > 0 && {
+      leaves: `The newest ${MOST_DID.toLocaleString('en-US')} changes stand here. ${older.toLocaleString('en-US')} older ${older === 1 ? 'one' : 'ones'} of these days ${older === 1 ? 'does' : 'do'} not.`,
     }),
   };
 }
 
 const SINCE =
   'Somebody worked on this record since. It is left as it is: change it or put it away on its own page.';
+const SAME_FIELD =
+  'Somebody changed the same field since. It is left as it is: change it on the page of the record.';
 
 export function appUndoEngine({
   pool,
@@ -196,16 +214,22 @@ export function appUndoEngine({
   ) => {
     if (!company || !rowId || !UUID.test(rowId)) return null;
     const [did] = await reading<Did>(view, DID_SQL, [company, [rowId]]);
+    if (!did) return null;
+    const could = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      ({ effect, lifecycle }) =>
+        lifecycle === 'active' &&
+        effect.kind ===
+          (did.makes ? 'archiveRecordEffect' : 'updateRecordEffect') &&
+        effect.entity.targetId === did.record_type,
+    );
+    // A change by the very act the app used: a type may have several, each with
+    // fields of its own.
     const operation =
-      did &&
-      parsePinnedOperationCatalog(view.projections.operation.payload).find(
-        ({ effect, lifecycle }) =>
-          lifecycle === 'active' &&
-          effect.kind ===
-            (did.makes ? 'archiveRecordEffect' : 'updateRecordEffect') &&
-          effect.entity.targetId === did.record_type,
-      );
-    return did && operation ? { did, operation } : null;
+      could.find(({ operationId }) => operationId === did.operation) ??
+      could[0];
+    return operation ? { did, operation } : null;
   };
   const DONE = 'It is undone.';
 
@@ -313,7 +337,7 @@ export function appUndoEngine({
             says: 'The values from before stand there already.',
           };
         if (wrote.some(({ after, now }) => now !== after))
-          return refused(SINCE);
+          return refused(SAME_FIELD);
         input = {
           recordId,
           expectedRevision: record.revision,

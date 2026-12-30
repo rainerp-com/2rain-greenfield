@@ -340,12 +340,17 @@ export function programAppEngines({
           return {
             kind: 'ask',
             parts: [ofApp(app)],
-            starts: app.a_day ? { aDay: String(app.a_day) } : {},
+            starts: app.a_day
+              ? { aDay: String(app.a_day) }
+              : // It does something already, without a limit: that was chosen.
+                app.does
+                ? {}
+                : { aDay: String(FIRST_A_DAY) },
             choices: {
               role: roles.map(({ version, label }) => ({ id: version, label })),
             },
             hints: [
-              'Leave the number of changes a day empty for no limit. A burst far above what the app usually does is told to you either way.',
+              'Leave the number of changes a day empty for no limit: that is up to about 170,000 changes a day from one key. A burst far above what the app usually does is told to you either way.',
             ],
             problem: !filled
               ? null
@@ -539,8 +544,12 @@ export function programAppEngines({
     }),
   ];
 }
+/** What a new app starts with; the owner says another number, or none. */
+const FIRST_A_DAY = 1_000;
 const aDayWords = (most: number | null): string =>
-  most === null ? 'No limit' : `At most ${String(most)}`;
+  most === null
+    ? 'No limit: up to about 170,000 from one key'
+    : `At most ${String(most)}`;
 /** A whole number above nothing; undefined for anything else. */
 const wholeOf = (text: string): number | undefined =>
   /^[1-9]\d{0,8}(?:\.0+)?$/u.test(text) ? Number(text) : undefined;

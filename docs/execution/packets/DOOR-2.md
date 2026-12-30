@@ -1,5 +1,7 @@
 # DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
 
+**For the join:** batch 289 (migrations 0408 to 0412) lands before this branch and does not call `north_star_internal.program_guard_tables()`, which only this branch has. That call must run after its tables are there and cover them: `outside_doors`, `outside_notes`, `outside_plans`, `outside_pictures`, `outside_accesses`, `outside_sessions`.
+
 Status: CODE FINAL in four slices, each with its own record; their reads are still to come. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
 In slices, each closed and read by itself: **1 what an app may do alone, and the yes to it** (`DOOR-2-SLICE-1.md`); **2 Do** (`DOOR-2-SLICE-2.md`); **3 the stop, what this app did, the word on a draft** (`DOOR-2-SLICE-3.md`); **4 Ask** (`DOOR-2-SLICE-4.md`).
 
