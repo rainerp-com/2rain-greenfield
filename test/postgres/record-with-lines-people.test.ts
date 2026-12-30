@@ -145,26 +145,29 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       assert.equal(late.record?.recordId, first.recordId);
     });
 
-    await t.test('an order of our own is made the same way', async () => {
+    await t.test('a document that ships is made the same way', async () => {
       const id = (kind: string, name: string) =>
-        `northstar.app:${kind}.sales_order${name}`;
-      const { rows } = await w.f.pool.query<{ item: string; party: string }>(
+        `northstar.app:${kind}.inventory_transaction${name}`;
+      const { rows } = await w.f.pool.query<{ item: string; place: string }>(
         `SELECT ${physicalNameFor('column', 'northstar.app:field.item_name')} AS item,
-                (SELECT ${physicalNameFor('column', 'northstar.app:field.party_name')}
-                   FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.party')}
-                  WHERE record_id = $1) AS party
+                (SELECT ${physicalNameFor('column', 'northstar.app:field.location_name')}
+                   FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.location')} WHERE record_id = $2) AS place
            FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.item')}
-          WHERE record_id = $2`,
-        [w.f.customer, w.f.item],
+          WHERE record_id = $1`,
+        // The place that the fixture receives at.
+        [w.f.item, '71000000-0000-4000-8000-000000000021'],
       );
-      const { item, party } = rows[0]!;
-      const order = (customer: string, product: string) =>
+      const { item, place } = rows[0]!;
+      assert.ok(place, 'the company has a place');
+      const moment = '2026-12-01T09:00:00.000Z';
+      const document = (product: string, at = moment) =>
         w.ask({
           entityId: id('entity', ''),
           values: {
-            [id('field', '_customer_party_id')]: customer,
-            [id('field', '_order_date')]: '2026-12-01',
-            [id('field', '_currency')]: 'CAD',
+            [id('field', '_type')]: id('option', '_type_adjustment'),
+            [id('field', '_state')]: id('option', '_state_draft'),
+            [id('field', '_source_type')]: 'inventoryTransaction',
+            [id('field', '_effective_at')]: at,
           },
           lines: [
             {
@@ -172,37 +175,29 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
               rows: [1, 2].map((n) => ({
                 values: {
                   [id('field', '_line_item_id')]: product,
+                  [id('field', '_line_to_location_id')]: place,
                   [id('field', '_line_unit_id')]: 'EA',
-                  [id('field', '_line_ordered_quantity')]: String(n),
-                  [id('field', '_line_unit_price')]: '12.5',
+                  [id('field', '_line_quantity')]: String(n),
                 },
               })),
             },
           ],
         });
-      const nobody = await w.look(order('Nobody & Sons', item));
+      const nobody = await w.look(document('Nobody & Sons'));
       assert.ok(nobody.status === 'doubts', JSON.stringify(nobody));
       assert.match(nobody.doubts[0]!.reason, /called "Nobody & Sons"/u);
       // A moment kept in UTC is never guessed from a clock without a zone.
-      const dated = order(party, item);
-      const zoneless = await w.look({
-        ...dated,
-        values: {
-          ...dated.values,
-          [id('field', '_order_date')]: '2026-12-01T09:00',
-        },
-      });
+      const zoneless = await w.look(document(item, '2026-12-01T09:00'));
       assert.ok(zoneless.status === 'doubts', JSON.stringify(zoneless));
-      assert.equal(zoneless.doubts.length, 1);
+      assert.equal(zoneless.doubts.length, 1, JSON.stringify(zoneless.doubts));
       assert.match(zoneless.doubts[0]!.reason, /in UTC, such as 2026-12-10T/u);
-      const byName = order(party, item);
-      const made = await press(byName);
-      const row = (await w.live(id('entity', ''))).find(
-        (one) => one.record_id === made.recordId,
+      const made = await press(document(item));
+      const line = (await w.live(id('entity', '_line'))).find(
+        (one) => one.record_id === made.lines[0]!.recordIds[0],
       )!;
       assert.equal(
-        row[physicalNameFor('column', id('field', '_customer_party_id'))],
-        w.f.customer,
+        line[physicalNameFor('column', id('field', '_line_item_id'))],
+        w.f.item,
       );
       assert.equal(made.lines[0]!.recordIds.length, 2);
       // Its number is the next of the series, whoever looked at it before.

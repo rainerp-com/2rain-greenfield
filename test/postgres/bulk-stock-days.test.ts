@@ -1,27 +1,40 @@
-// postgres-suite: postgres-861 (estimate 60 s)
+// postgres-suite: postgres-763 (estimate 200 s)
 /**
  * BULK-1: many of the stock documents that every company has, posted at once.
  * They go in the order of their own dates, whatever the order they were chosen
  * in, so that nothing leaves a place before it came there and what is missing is
- * taken off once. The amounts are this file's own arithmetic.
+ * taken off once. The goods came in on arrivals that the company made itself.
+ * The amounts are this file's own arithmetic.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { Pool } from 'pg';
+
 import { COMPANY } from '../agent/agent-world.js';
+import { togetherDesign } from '../helpers/batch-288-design.js';
 import {
   countBooks,
   openStockDifferences,
 } from '../helpers/count-books-world.js';
-import { withStockDocuments } from '../helpers/document-stock-world.js';
-import { partReturns } from '../helpers/part-return-world.js';
+import { countOwn } from '../helpers/count-own-world.js';
+import { madeCostWorld } from '../helpers/made-cost-world.js';
+import { companyDay } from '../helpers/part-for-record-designs.js';
+import {
+  partForRecordWorld,
+  type PartForRecordWorld,
+} from '../helpers/part-for-record-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import { transfers } from '../helpers/transfer-books.js';
 
+const NS = 'northstar.app:';
 const DAYS = 20;
 const ago = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
-type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
 
 /** Twenty days of documents: the last day has the lowest id. */
 const lastDayFirst = () =>
@@ -29,10 +42,8 @@ const lastDayFirst = () =>
     .sort()
     .map((id, index) => ({ id, day: index + 1 }));
 
-async function many(w: World, books: boolean) {
-  const { pool, runtime, manager, ns } = w;
-  const parts = await partReturns(w, books);
-  const counts = await countBooks(w, parts);
+async function many(w: PartForRecordWorld, pool: Pool) {
+  const { runtime, manager } = w;
   await pool.query(
     'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days=60',
   );
@@ -44,9 +55,9 @@ async function many(w: World, books: boolean) {
   const post = async (type: string, recordIds: readonly string[]) => {
     const { job } = await as((view) =>
       jobs.prepare(view, COMPANY, {
-        operationId: `${ns}operation.${type}_post`,
-        queryId: `${ns}query.${type}_list`,
-        list: { [`${ns}parameter.${type}_list_legal_entity_scope`]: COMPANY },
+        operationId: `${NS}operation.${type}_post`,
+        queryId: `${NS}query.${type}_list`,
+        list: { [`${NS}parameter.${type}_list_legal_entity_scope`]: COMPANY },
         recordIds,
         change: {},
       }),
@@ -76,22 +87,58 @@ async function many(w: World, books: boolean) {
         [ids],
       )
     ).rows.map(({ id }) => id);
-  return { parts, counts, post, at, booked };
+  let made = 0;
+  /** So many of a new item, at so much each, that came in before all of it. */
+  const arrived = async (quantity: string, cost: string) => {
+    const item = await w.item(`DAYS-${String((made += 1))}`);
+    const order = await w.order('Early', [{ item, quantity, rate: cost }]);
+    await w.receive(
+      await w.arrival(
+        'Early truck',
+        order.recordId,
+        [{ item, quantity, cost, origin: order.lines[0]! }],
+        {
+          schemaVersion: 'northstar.date-time-value/v1',
+          civil: `${companyDay(-DAYS - 10)}T12:00`,
+        },
+      ),
+    );
+    return item;
+  };
+  return { post, at, booked, arrived };
 }
 
 test(
   'one piece that went to and fro on twenty days, in the books',
   { timeout: 600_000 },
-  async () =>
-    withStockDocuments(
-      'part',
-      async (w) => {
-        const { parts, counts, post, at, booked } = await many(w, true);
-        await openStockDifferences(w.pool, true, 'stockTransfers');
+  async (t) =>
+    withEphemeralPostgres(
+      'bulk-stock-days-books',
+      async ({ connection, pool }) => {
+        const w = await madeCostWorld(
+          'bulk-stock-days-books',
+          connection,
+          pool,
+          togetherDesign(),
+        );
+        t.after(() => w.runtime.close());
+        const { post, at, booked, arrived } = await many(w, pool);
+        const { c: counts } = await countOwn(w, pool);
+        await openStockDifferences(pool, true, 'stockTransfers');
         const yard = await counts.place('YARD2');
-        const item = await parts.newItem();
-        await parts.receive(item, [['1', '33.33']], ago(DAYS + 10));
-        const draft = transfers(w);
+        const before = await counts.balances();
+        /** What the account changed by; the stock books and it are one. */
+        const moved = async () => {
+          await w.nothingApart();
+          const now = await counts.balances();
+          return [
+            now.stock - before.stock,
+            now.differences - before.differences,
+          ];
+        };
+        const item = await arrived('1', '33.33');
+        assert.deepEqual(await moved(), [3333, 0]);
+        const draft = transfers({ world: w.world, ns: NS });
         const slips = lastDayFirst();
         // Out on the first day, back on the next, and so on.
         for (const { id, day } of slips) {
@@ -100,8 +147,8 @@ test(
             [
               {
                 item,
-                from: back ? yard : w.location,
-                to: back ? w.location : yard,
+                from: back ? yard : w.main,
+                to: back ? w.main : yard,
               },
             ],
             ago(day),
@@ -112,44 +159,53 @@ test(
         const { tally, left } = await post('inventory_transaction', ids);
         assert.deepEqual(tally, ['done', DAYS, 0, 0], JSON.stringify(left));
         assert.deepEqual(await booked(ids), [...ids].reverse());
-        assert.deepEqual(await at(item, w.location, yard), [1, 0]);
+        assert.deepEqual(await at(item, w.main, yard), [1, 0]);
         assert.deepEqual(await counts.value(item), ['1', 'CAD 33.33', '0']);
         // The account, the stock books and the figure above are one.
-        await counts.agree('after twenty transfers', 3333, 0);
+        assert.deepEqual(await moved(), [3333, 0]);
         // It leaves at its whole cost, and nothing stays behind.
-        await parts.take(item, '1');
+        await w.take((await w.job('Takes it', [[item, '1']])).recordId);
         assert.deepEqual(await counts.value(item), ['0', '0.00', '0']);
-        await counts.agree('after it was taken', 0, 0);
+        assert.deepEqual(await moved(), [0, 0]);
       },
-      true,
-      'purchases',
+      LINEAGE_INSTALL_VOLUME,
     ),
 );
 
 test(
   'twenty counts of one shelf, and a piece that was missing once',
   { timeout: 600_000 },
-  async () =>
-    withStockDocuments(
-      'part',
-      async (w) => {
-        const { parts, counts, post } = await many(w, false);
-        const counted = async (physical: string) => {
-          const item = await parts.newItem();
-          await parts.receive(item, [['20', '10']], ago(DAYS + 10));
-          const all = lastDayFirst();
+  async (t) =>
+    withEphemeralPostgres(
+      'bulk-stock-days',
+      async ({ connection, pool }) => {
+        const w = await partForRecordWorld(
+          togetherDesign(),
+          'bulk-stock-days',
+          connection,
+          pool,
+        );
+        t.after(() => w.runtime.close());
+        const { post, arrived } = await many(w, pool);
+        // This company does not keep its stock in the books.
+        const counts = await countBooks(
+          { ...w, pool, ns: NS, location: w.main } as never,
+          {} as never,
+        );
+        const drafts = async (item: string, physical: string, days = DAYS) => {
+          const all = lastDayFirst().slice(0, days);
           for (const { id, day } of all)
             await counts.countedDaysAgo(
               await counts.reviewed([{ item, physical }], { id }),
               day,
             );
+          return all.map(({ id }) => id);
+        };
+        const counted = async (physical: string) => {
+          const item = await arrived('20', '10');
           return {
             item,
-            all,
-            ...(await post(
-              'stock_count',
-              all.map(({ id }) => id),
-            )),
+            ...(await post('stock_count', await drafts(item, physical))),
           };
         };
         const right = await counted('20');
@@ -176,7 +232,6 @@ test(
         for (const { why } of one.left)
           assert.match(why!, /review the count again/u);
       },
-      true,
-      'purchases',
+      LINEAGE_INSTALL_VOLUME,
     ),
 );
