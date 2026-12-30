@@ -27,41 +27,34 @@ export interface SetPage {
   readonly status: number;
   readonly html: string;
   readonly text: string;
+  /** Where it was read, once every redirect was followed. */
+  readonly url?: string;
   /** What the form of that stage would send, ticks as they stand. */
   readonly form: (stage: string) => Record<string, string>;
 }
 
-export async function readySetWorld(w: MonthlyBooksWorld) {
-  const g = booksGaps(w);
-  const made = await w.world.invoke('legal_entity_create', {
-    recordId: NEW_YARD,
-    relations: {},
-    values: {
-      [`${NS}:field.legal_entity_name`]: 'Quiet Yard',
-      [`${NS}:field.legal_entity_code`]: 'QUIET',
-      [`${NS}:field.legal_entity_is_default`]: false,
-      [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
-    },
-  } as never);
-  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-
+/** The forms of a ready-made set, sent as a person sends them. */
+export function readySetPages(baseUrl: string) {
   const send = async (
     path: string,
     body: Readonly<Record<string, string>> | null,
     actor: string,
   ): Promise<SetPage> => {
-    const answer = await fetch(new URL(path, w.app.baseUrl), {
+    const answer = await fetch(new URL(path, baseUrl), {
       redirect: 'follow',
       headers: {
         cookie: `northstar-demo-actor=${actor}`,
-        ...(body && { origin: new URL(w.app.baseUrl).origin }),
+        ...(body && { origin: new URL(baseUrl).origin }),
       },
       ...(body && { method: 'POST', body: new URLSearchParams(body) }),
     });
-    const html = await answer.text();
+    return pageOf(answer.status, await answer.text(), answer.url);
+  };
+  const pageOf = (status: number, html: string, url?: string): SetPage => {
     const main = /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html;
     return {
-      status: answer.status,
+      status,
+      ...(url && { url }),
       html: main,
       text: visibleText(main),
       form: (stage) => {
@@ -121,6 +114,24 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
       yesBack: (review: SetPage) => press(review.form('yesBack')),
     };
   };
+  return { send, at, pageOf };
+}
+
+export async function readySetWorld(w: MonthlyBooksWorld) {
+  const g = booksGaps(w);
+  const made = await w.world.invoke('legal_entity_create', {
+    recordId: NEW_YARD,
+    relations: {},
+    values: {
+      [`${NS}:field.legal_entity_name`]: 'Quiet Yard',
+      [`${NS}:field.legal_entity_code`]: 'QUIET',
+      [`${NS}:field.legal_entity_is_default`]: false,
+      [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+    },
+  } as never);
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+
+  const { send, at } = readySetPages(w.app.baseUrl);
   const today = (company: string = NEW_YARD, actor = 'manager') =>
     send(
       `/?${new URLSearchParams({

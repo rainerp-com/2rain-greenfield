@@ -86,8 +86,15 @@ interface Page {
 
 /** Beside the address of a page of files: the step of a set its list is for. */
 export const LIST_FOR = 'importSet';
-const listHref = (href: string, setId: string, key: string) =>
-  `${href}&${new URLSearchParams({ [LIST_FOR]: `${setId} ${key}` }).toString()}`;
+/** Beside that: another file is given, whatever was given before. */
+export const LIST_ANEW = 'importNew';
+export const listHref = (
+  href: string,
+  setId: string,
+  key: string,
+  anew = false,
+): string =>
+  `${href}&${new URLSearchParams({ [LIST_FOR]: `${setId} ${key}`, ...(anew && { [LIST_ANEW]: 'yes' }) }).toString()}`;
 /** Which step of which set a page of files is asked for; null for none. */
 export const listForOf = (
   url: URL,
@@ -116,7 +123,7 @@ function listsAsked(
               ? `<ul>${own
                   .map(({ key, title, href }) => {
                     const given = answers[LIST_GIVEN + key];
-                    const at = listHref(href, set.setId, key);
+                    const at = listHref(href, set.setId, key, true);
                     return `<li data-ready-set-list="${h(key)}">${h(title)}: ${
                       given
                         ? `<strong>${h(nameOfList(given))}</strong>${hidden(ANSWER + LIST_GIVEN + key, given)} <label><input type="checkbox" name="${h(`drop:${key}`)}" value="yes"> Leave this list out</label> `
@@ -495,7 +502,7 @@ export async function readySetPage(
       if (now && !isOther(now) && setThen?.startsWith('list ')) {
         const list = now.lists.find(({ key }) => key === setThen.slice(5));
         return list
-          ? { location: listHref(list.href, setId, list.key) }
+          ? { location: listHref(list.href, setId, list.key, true) }
           : null;
       }
       if (!now || isOther(now) || setThen !== 'review') return draw(now);

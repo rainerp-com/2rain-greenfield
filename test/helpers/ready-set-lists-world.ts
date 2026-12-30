@@ -1,0 +1,267 @@
+/**
+ * BOOKS-START-1, slice 3: a yard that opens with lists: a made-up ready-made set
+ * over the pages of files of a business that moves over from other books. The
+ * set names no type, page or file. Names and amounts are invented.
+ */
+import assert from 'node:assert/strict';
+
+import type { ReadySet } from '../../packages/canonical-model/src/ready-set.js';
+import {
+  fileImportDeclarations,
+  importIdOf,
+} from '../../packages/canonical-model/src/file-import.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { MOVE_IN_STEPS, openBills } from './move-in-design.js';
+import { moveInWorld } from './move-in-world.js';
+import {
+  COMPANIES,
+  JOURNAL,
+  listOf,
+  pageStep,
+  PAYMENT,
+  worldOf,
+} from './moving-over-world.js';
+import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { readySetPages, type SetPage } from './ready-set-world.js';
+import { composeSteps } from './three-in-one-setup.js';
+
+const NS = 'northstar.app';
+export const LISTS_ID = `${NS}:ready_set.custom_open_with_lists`;
+const amount = (questionId: string, label: string) => ({
+  questionId,
+  label,
+  type: 'amount' as const,
+});
+export const WITH_LISTS = {
+  setId: LISTS_ID,
+  label: 'Open with old lists',
+  about: 'The first day of a yard, its accounts, and what its old books hold.',
+  status: 'active',
+  questions: [
+    { questionId: 'day', label: 'First day', type: 'day', required: true },
+    {
+      questionId: 'money',
+      label: 'Currency',
+      type: 'choice',
+      options: [
+        { optionId: 'CAD', label: 'CAD' },
+        { optionId: 'USD', label: 'USD' },
+      ],
+    },
+    {
+      questionId: 'accounts',
+      label: 'Accounts',
+      type: 'rows',
+      most: 20,
+      asks: [
+        { questionId: 'code', label: 'Number', type: 'text', required: true },
+        { questionId: 'name', label: 'Name', type: 'text', required: true },
+        { questionId: 'kind', label: 'Kind', type: 'text', required: true },
+        amount('holds', 'It holds'),
+        amount('owes', 'It owes'),
+      ],
+    },
+  ],
+  steps: [
+    {
+      stepId: 'start',
+      label: 'First day',
+      act: 'setBooksStart',
+      answers: [{ ask: 'date', answer: 'day' }],
+    },
+    {
+      stepId: 'accounts',
+      label: 'Account',
+      act: 'putAccount',
+      each: 'accounts',
+      answers: [
+        { ask: 'code', row: 'code' },
+        { ask: 'kind', row: 'kind' },
+        { ask: 'label', row: 'name' },
+      ],
+    },
+    {
+      stepId: 'more',
+      label: 'Accounts of the old books',
+      act: 'putAccounts',
+      lists: true,
+      answers: [],
+    },
+    {
+      stepId: 'papers',
+      label: 'Open papers',
+      act: 'carryIn',
+      lists: true,
+      answers: [],
+    },
+    {
+      stepId: 'balances',
+      label: 'Balances',
+      act: 'openBooks',
+      lists: true,
+      typed: {
+        each: 'accounts',
+        of: 'code',
+        sides: ['holds', 'owes'],
+        currency: 'money',
+      },
+      answers: [],
+    },
+    {
+      stepId: 'months',
+      label: 'Old months',
+      act: 'oldBooks',
+      lists: true,
+      answers: [],
+    },
+  ],
+} as const satisfies ReadySet;
+export const saved = (set: ReadySet) => ({
+  name: `Set ${set.setId}`,
+  draft: () => ({ kind: 'declareReadySet', show: true, set }),
+});
+
+let made: ReturnType<typeof composeSteps> | undefined;
+export const listsDesign = () =>
+  (made ??= composeSteps([
+    ...MOVE_IN_STEPS,
+    openBills(PAYMENT),
+    pageStep(COMPANIES),
+    pageStep(JOURNAL, 'openBooks'),
+    pageStep(JOURNAL, 'oldBooks'),
+    saved(WITH_LISTS),
+  ] as Parameters<typeof composeSteps>[0]));
+
+export type ListsWorld = Awaited<ReturnType<typeof listsWorld>>;
+async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
+  const design = listsDesign();
+  const over = worldOf(
+    w,
+    fileImportDeclarations(design.authored).map((one) => ({
+      id: importIdOf(one),
+      ...(one.title && { title: one.title }),
+    })),
+  );
+  const { baseUrl } = w.app;
+  const pages = readySetPages(baseUrl);
+  const post = async (
+    path: string,
+    body: Record<string, string> | FormData,
+    actor = 'manager',
+  ) => {
+    const answer = await fetch(new URL(path, baseUrl), {
+      method: 'POST',
+      headers: {
+        cookie: `northstar-demo-actor=${actor}`,
+        origin: new URL(baseUrl).origin,
+      },
+      body: body instanceof FormData ? body : new URLSearchParams(body),
+      redirect: 'follow',
+    });
+    return pages.pageOf(answer.status, await answer.text(), answer.url);
+  };
+  /** The page of a list, as the set leads to it: `papers|Customer`. */
+  const listAt = (page: SetPage, which: string) => {
+    const [step, title = ''] = which.split('|');
+    const found = [
+      ...page.html.matchAll(/<li data-ready-set-list="([^"]*)">([^:<]*)/gu),
+    ].find(
+      ([, key, words]) =>
+        key!.startsWith(`${step!}:`) && words!.includes(title),
+    );
+    assert.ok(found, `no list ${which}: ${page.text.slice(0, 900)}`);
+    return found[1]!;
+  };
+  /** Gives rows as an Excel file for a step, from the form of the set: with what
+   * is filled in there, and what the page of the list asks. */
+  const give = async (
+    at: ReturnType<typeof pages.at>,
+    from: SetPage,
+    which: string,
+    rows: readonly (readonly string[])[],
+    more: Readonly<Record<string, string>> = {},
+    actor = 'manager',
+  ) => {
+    const key = listAt(from, which);
+    const form = from.form('save');
+    const page = await at.press({ ...form, setThen: `list ${key}` });
+    assert.equal(page.status, 200, page.text.slice(0, 600));
+    assert.match(page.html, /name="artifact"/u, page.text.slice(0, 600));
+    const body = new FormData();
+    body.set('importAction', 'upload');
+    body.set('artifact', new Blob([new Uint8Array(listOf(rows))]), 'old.xlsx');
+    const looked = await post(page.url!, body, actor);
+    return looked.html.includes('name="column-1"')
+      ? say(looked, page.url!, more, actor)
+      : looked;
+  };
+  /** The columns as they are proposed, every amount in CAD, and what is said. */
+  const say = (
+    looked: SetPage,
+    url: string,
+    more: Readonly<Record<string, string>> = {},
+    actor = 'manager',
+  ) => {
+    const { columnsOf } = over.jobs;
+    return post(
+      url,
+      {
+        ...columnsOf(looked.html),
+        ...Object.fromEntries(
+          [...looked.html.matchAll(/name="(currency-\d+)"/gu)].map(
+            ([, name]) => [name!, 'CAD'],
+          ),
+        ),
+        ...more,
+      },
+      actor,
+    );
+  };
+  /** Goes on, as the page does by itself, until it is over or stops. */
+  const toEnd = async (at: ReturnType<typeof pages.at>, first: SetPage) => {
+    let page = first;
+    for (
+      let times = 0;
+      times < 40 && /data-step-go-on/u.test(page.html);
+      times++
+    )
+      page = await at.press(page.form('goOn'));
+    return page;
+  };
+  return {
+    ...over,
+    set: (actor?: string, company: string = COMPANY) =>
+      pages.at(LISTS_ID, company, actor),
+    give,
+    say,
+    toEnd,
+    firstDay: async () =>
+      (
+        await over.asOwner<{ day: string | null }>(
+          'SELECT books_start::text AS day FROM platform.ledger_companies WHERE company_id=$1',
+          [COMPANY],
+        )
+      )[0]?.day ?? null,
+  };
+}
+export const withLists = (
+  slug: string,
+  run: (w: ListsWorld) => Promise<void>,
+) =>
+  withEphemeralPostgres(
+    slug,
+    async ({ connection, pool }) => {
+      const w = await moveInWorld(
+        connection as never,
+        pool,
+        slug,
+        listsDesign(),
+      );
+      try {
+        await run(await listsWorld(w));
+      } finally {
+        await w.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );

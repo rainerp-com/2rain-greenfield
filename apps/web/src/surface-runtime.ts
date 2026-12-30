@@ -74,8 +74,9 @@ import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answe
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
   readySetAt,
-  LIST_FOR,
+  LIST_ANEW,
   listForOf,
+  listHref as listHrefFor,
   readySetHref,
   readySetListGiven,
   readySetOffers,
@@ -8329,7 +8330,9 @@ export async function renderFileImport(
       2 +
         Number(importPage !== undefined) +
         Number(importJob !== undefined) +
-        Number(listFor !== null) ||
+        Number(listFor !== null) +
+        Number(url.searchParams.has(LIST_ANEW)) ||
+    (url.searchParams.has(LIST_ANEW) && !listFor) ||
     (listFor && (importJob !== undefined || !sets)) ||
     (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
@@ -8361,7 +8364,7 @@ export async function renderFileImport(
   const base = {
     target,
     startHref: listFor
-      ? `${startHref}&${new URLSearchParams({ [LIST_FOR]: url.searchParams.get(LIST_FOR)! }).toString()}`
+      ? listHrefFor(startHref, listFor.setId, listFor.key, true)
       : startHref,
     backHref: listFor ? readySetHref(listFor.setId, company) : listHref,
     ...(asked && { forSet: asked.label }),
@@ -8646,7 +8649,7 @@ export async function renderFileImport(
       };
       if (!jobs) return missing();
       if (!form)
-        return asked.given
+        return asked.given && !url.searchParams.has(LIST_ANEW)
           ? shown({
               ...opened,
               ...told(asked.given),

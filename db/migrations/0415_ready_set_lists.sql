@@ -1,6 +1,7 @@
 -- BOOKS-START-1, slice 3 (docs/execution/packets/BOOKS-START-1.md): a step of a ready-made set may be done with a list that a
 -- person gives, by the one job engine of 0410. Its job is begun under the key of the step, so that key tells whether it is done,
--- as the receipt of an act does. Said anew: one inside function. No table, right, role or login, and no function of the ledger.
+-- as the receipt of an act does. Said anew: one inside function; changed by one phrase: opening_bills_read, at the end. No table,
+-- right, role or login, and nothing that writes to the ledger.
 
 -- Whether a step with a list is done. Brought in: its job is over and brought something in, or all of it was there. Taken back: nothing that it
 -- brought in is left, by whichever door it went; rows that are acts on the company (accounts) may stay where they are used, once
@@ -35,3 +36,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND r.principal_id IN (SELECT v.principal_id FROM platform.ready_set_versions v
         WHERE (v.tenant_id,v.environment_id,v.run_id)=(r.tenant_id,r.environment_id,run) AND v.state IN ('agreed','back'))) END
 $$;
+
+-- A set opens the pages of old papers before the company has books. `opening_bills_read` (0309, 0413) asked the business day of
+-- such a company too once PostgreSQL kept one plan for it, from about its sixth call in a session, and failed. It is asked only
+-- where there are books; for every company with books the answer is the same as before.
+DO $$ DECLARE said text; was text := 'north_star_internal.ledger_business_day(c,clock_timestamp())'; BEGIN
+  said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
+    WHERE p.pronamespace = 'platform'::regnamespace AND p.proname = 'opening_bills_read'));
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'BOOKS-START-1: opening_bills_read is not the text this change was written for'; END IF;
+  EXECUTE replace(said, was, 'CASE WHEN books.company_id IS NOT NULL THEN ' || was || ' END'); END $$;
