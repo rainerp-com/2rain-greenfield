@@ -8,7 +8,41 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 **RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
 
-## Where this stands (30 December, after both reads of the code)
+## Where this stands (30 December, after the second read of both halves)
+**THE RULE: the rate a person read is the rate that is booked, on every road, or nothing is booked and the person is asked anew.** The must of `reviews/CURRENCY-1-code-books-2.md` is cured by it, with should 1 of `reviews/CURRENCY-1-code-people-2.md`. What was read is compared **inside the transaction that books, behind the lock of the company's row**, which a typed rate has to wait for (`worth-before-yes.ts`; a posting rule in `record-move-after.ts`). The page says the new figure: "What this is worth in the currency of the books changed since you read it, so nothing was booked. It is now: ... Look again."
+
+**For the owner, changed since the last read.** One function of this packet opens to more people: `platform.currency_worth_read` has one argument more, the operation that books the amount. It answers whoever may post a journal in that company, and now also whoever may press that very operation there (a line of the bank, a deposit, an old bill). It reads the rate of a day and what an amount comes to, and writes nothing. No new function, login, right, table or grant to a table. `open_item_cash_choices` says of each account whether it is in another currency than the books.
+
+**Every road that books in another currency** (looked for once over all callers of the one writer and of `prepareIssueConfirmation`)
+
+| Road | Who reads the rate, and where | Where it is compared |
+|---|---|---|
+| A paper issued on its page, by the assistant, in a job over many, by an action that makes and issues it | the review of the paper: "USD 1,000.00 at 1.35 of ...: CAD 1,350.00" (a job shows its sums, not the rate) | its digest names the rate; the ledger compares under its locks |
+| Ticked papers paid in one press | summary of each payment, gain or loss of each use | `tick-run.ts`, inside the transaction |
+| A journal by hand, with marks or without | its page | the digest; past a page it is refused |
+| "Move money" | its review | **new:** `own-money-journal.ts` (`write`), inside |
+| A line of the bank that pays papers | the look: payment, each use, **and now the difference** | **new:** `match-steps.ts` (`book`), at the end, inside |
+| A line matched with entries alone, and a small difference | **new:** the difference says its rate | **new:** the same place |
+| Money between own accounts from a line | its review | **new:** `write`, as "Move money" |
+| A step of a posting rule: the page of a record, a board, ticked rows, a Task, a button, a row of a file, the assistant | "Booked as USD 40.00 at 1.35 of ...: CAD 54.00." | **new:** the sentence goes along with the yes; `requireRuleWorthRead` compares it after the entry is written |
+| Fee or interest of a statement line; deposit of receipts | **new:** said before the yes; nothing was said before | **new:** `pressAtWorth`, inside |
+| An old bill brought in by a file | **new:** each row says it | **new:** bound by the row's own reading, and inside |
+| Money that changes its currency | both amounts typed; between two other currencies the rate is shown | the ledger, by the ID of the rate |
+| The month's end | every account with its rate | the digest of its rows |
+| A credit, a write-off, a use | no rate of a day: the rate of the paper it is used on | - |
+| Everything taken back | no rate: the cents of what it takes back | the ledger |
+| **Nobody reads one** | an automation that takes a posting step; the match by itself (closed, called by nobody) | booked at the rate of the day, as the second read describes |
+
+**Found on the way, and cured:** the assistant and a job over many records never read what a posting rule books (`warnsBeforeMove` did not know such a step), nor did a Task; the read of this round said they did. A job now leaves such a record out ("needs a person"), and the assistant's card says it, so the assistant always asks a person for such a step, whatever its setting says. A step of a posting rule in another currency that a person or the assistant takes without having read it is refused.
+
+**The other shoulds.** Books 1: the difference says its rate and is bound (above). 2: tested in USD: a payment with a fee and its undo to the cent, a difference beside an entry alone, own money from a line. 3 (people 4): "This journal is in CAD ..." is gone; such a journal is refused as before, `ledger.previewChanged`. 4: a line in the money of the books is not tried beforehand. People 6: the assistant cannot fill in a use (its plans take no list of lines); it now says so and sends the person to the page of the payment, which names the gain or loss. People 5: the owner's list below is corrected.
+**Not walked in a test:** several papers of one line in USD, and a supplier's bill from a line in USD; the reader worked both out by hand.
+**Still not bound:** of a single use of a payment, its gain or loss: no rate of a day is in it, but if somebody pays a part in between it may differ by that part's share.
+
+RAN_HERE
+**Next:** nothing; this lane stops. Everything stays closed.
+
+## The round before (after the first read of both halves)
 **The four musts are cured and the shoulds taken** (reads at 728e7490ab: `reviews/CURRENCY-1-code-books.md`, `reviews/CURRENCY-1-code-people.md`).
 
 | Point | Cure | Test, through the page where a person presses |
@@ -21,8 +55,6 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 **The shoulds.** Books 1: money paid ahead may stand on "other current asset". 2: what the bank shows, more than a tenth off the rate of the day, is asked about before a yes is offered. 3: a credit that a link names is worked out again at commit. 4: the upgrade of a filled database runs through 0420. 5: the four ways are walked in `currency-parts`, with the figures of the read. People 1: `currency-marks` compares results by shop, the record of a job, profit by job and the companies together. 3: ticked papers in USD without an account in USD: "Pay these one at a time". 4: a use whose day is closed says on which day it is booked. 5: a currency left out while something in it is open is named before the yes. 6: under "Limits". 7: measured, below. 8 stays.
 **Found beside them:** money between two own accounts in USD (`moveMoney`) said no rate either; it does now, and its yes binds it. The void of a payment through the account in between counted as money that came in; it is taken off where it stood.
-**Not bound:** what a posting rule said, on the page of one record: a rate corrected between that page and the press is taken. With ticked rows it is bound. And of a single use: if somebody pays a part in between, its gain or loss may differ from what was read by the part's share.
-**Next:** the read of this round. Nothing else is open; everything stays closed until then.
 
 **All three slices are built.** Merged: packet/BANK-MATCH-1 at 56c0e1d31f (whole, as the note of 30 December says) and packet/BOOKS-PARTS-1 at 6d55fb11a6. The migrations are 0416 to 0420, provisional, behind the bank's 0414 and 0415.
 **For the reader: the commit before the merge is e98ce2131b.** Everything in the table above and the shoulds stand there; the merge is 8123c20b64, and what the merge itself asked for comes after it.
@@ -94,7 +126,7 @@ No grant on a table changed, and no function changed its login.
 | Function (all new, all ask the company inside) | Login | Does | Asks |
 |---|---|---|---|
 | `platform.currency_apply_setup` | `north_star_runtime` | writes home currency, accounts, age of a rate | `books_configure` |
-| `platform.currency_setup_read` | `north_star_runtime` | reads what is set up, and the company's cash accounts with their currency | `books_configure`, the new right or `journal_read` |
+| `platform.currency_setup_read` | `north_star_runtime` | reads what is set up, the company's cash accounts with their currency, and which accounts, loans too, hold something open in another currency, without the amounts; who may only type rates reads that too | `books_configure`, the new right or `journal_read` |
 | `platform.currency_apply_rate` | `north_star_runtime` | writes one rate | the new right |
 | `platform.currency_rates_read` | `north_star_runtime` | reads rates and what was booked at them | the new right or `journal_read` |
 | `platform.currency_apply_account` | `north_star_runtime` | says the one currency of a bank account, a till or a loan | `books_configure` |
@@ -103,14 +135,14 @@ No grant on a table changed, and no function changed its login.
 | `north_star_internal.currency_source_rates` | `north_star_module_runtime` | the list "Exchange rates" | `journal_read` |
 | `platform.open_item_settle` | `north_star_runtime` | writes the row beside a use and its gain or loss; also takes both back | the used-up grant of that very use, or of its taking back, in the same transaction and by the same person |
 | `platform.open_item_settle_preview` | `north_star_runtime` | reads what a use would gain or lose, and writes nothing | the right to use, or take off, that payment |
-| `platform.currency_worth_read` | `north_star_runtime` | reads what an amount in another currency is worth at home on a day, and writes nothing | `journal_post` |
+| `platform.currency_worth_read` | `north_star_runtime` | reads what an amount in another currency is worth at home on a day, and writes nothing | `journal_post`, or the right to press the operation that is named |
 | `platform.posting_rule_worth_read` | `north_star_runtime` | reads what a posting rule is about to book at home for one record, and writes nothing | the right to take that very step |
 | `north_star_internal.currency_source_papers`, `north_star_internal.currency_source_month_ends` | `north_star_module_runtime` | the list of open amounts in other currencies, the three figures of a paper, the tie at home | the gate of the reports of the books |
 
 
 **Six new operations of the books**, each with a permission of its own that a role is given or not: `bookkeeping_currency_setup`, `_rate` (never in a role's "all"), `_account`, `_exchange`, `_exchange_void`, `_month_end`. A page shows one only where a company placed its button.
 **New tables; no login reads or writes them, only the functions above:** `currency_setups`, `currency_exchanges`, `currency_month_ends`, `open_item_settlements`. One column more on `ledger_entry_plans`: `currency_papers`.
-**Changed, with the login and right they have.** Writers: `platform.open_item_post` (a new body around the old one, which is `north_star_internal.open_item_post_alone` now and is called by no login), `ledger_plan_entries`, `ledger_apply_document_post`, `bank_apply_deposit_void`, `bank_match_undo`; called by no login: `ledger_write_entry`, `ledger_entry_balanced`, `ledger_entry_planned`, `ledger_manual_plan`, `ledger_close_findings`, `dated_factor_on`, `bank_reverse_post`, `open_item_post_plan`, `open_item_post_account_plan`, `open_item_verify_legs`, `bank_undone_pairs`, `bank_receipt_void_guard`. Readers: `ledger_statement_page`, `ledger_report_page`, `ledger_manual_review` (also tells the rate and the worth of a journal in another currency), `ledger_file_accounts`, `ledger_file_lines`, `ledger_result_page`, `ledger_result_entries`, `ledger_own_result_lines`, `ledger_record_pl`, `ledger_read_cost_object_pl`, `ledger_read_consolidated_trial_balance`, `ledger_source_lines` and `ledger_source_balances` (made anew with four columns more, the same grant), `intercompany_bill_facts`, `open_item_cash_choices`, `bank_source_not_matched`. `dated_factor_record` and `dated_factor_on` (0142) stay internal: no login calls them.
+**Changed, with the login and right they have.** Writers: `platform.open_item_post` (a new body around the old one, which is `north_star_internal.open_item_post_alone` now and is called by no login), `ledger_plan_entries`, `ledger_apply_document_post`, `bank_apply_deposit_void`, `bank_match_undo`; called by no login: `ledger_write_entry`, `ledger_entry_balanced`, `ledger_entry_planned`, `ledger_manual_plan`, `ledger_close_findings`, `dated_factor_on`, `bank_reverse_post`, `open_item_post_plan`, `open_item_post_account_plan`, `open_item_verify_legs`, `bank_undone_pairs`, `bank_receipt_void_guard`. Readers: `ledger_statement_page`, `ledger_report_page`, `ledger_manual_review` (also tells the rate and the worth of a journal in another currency), `ledger_file_accounts`, `ledger_file_lines`, `ledger_result_page`, `ledger_result_entries`, `ledger_own_result_lines`, `ledger_record_pl`, `ledger_read_cost_object_pl`, `ledger_read_consolidated_trial_balance`, `ledger_source_lines` and `ledger_source_balances` (made anew, the lines with five columns more, the balances with four, the same grants), `intercompany_bill_facts`, `open_item_cash_choices`, `bank_source_not_matched`. `dated_factor_record` and `dated_factor_on` (0142) stay internal: no login calls them.
 **Closing the books is refused** by one more guard, `currency_close_guard`, while an amount in another currency is not worked out for that day. It is a trigger of its own; nothing that closes books was changed.
 **The online card is refused** by a trigger of its own (`card_home_money`) in a company whose books are not in CAD: "card.currencyUnsupported".
 

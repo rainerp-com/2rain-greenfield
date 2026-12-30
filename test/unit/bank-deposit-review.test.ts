@@ -76,6 +76,9 @@ test('a picked deposit names every payment, or says what does not fit', () => {
         '2 payments: RCPT-4 · 2026-05-04 · CAD 35.00; RCPT-6 · 2026-05-04 · CAD 40.00',
       bank: '1010 Bank',
       total: 'CAD 75.00',
+      // CURRENCY-1: for what it is worth at home, where that is another currency.
+      currency: 'CAD',
+      amount: '75.00',
     },
   );
   for (const [picked, bank, total, words] of [
