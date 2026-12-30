@@ -176,8 +176,9 @@ RETURNS TABLE (row_id text, thing text, row_key text, record_type_id text, recor
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH here AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
   mine AS MATERIALIZED (SELECT m.* FROM platform.row_makes m, here WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company)),
-  seen AS MATERIALIZED (SELECT k.record_type_id FROM (SELECT DISTINCT record_type_id FROM mine) k
-    WHERE north_star_internal.row_make_reader(released, company, k.record_type_id))
+  -- Set apart, so that the right is asked once for each type and not once for each make.
+  types AS MATERIALIZED (SELECT DISTINCT record_type_id FROM mine),
+  seen AS MATERIALIZED (SELECT k.record_type_id FROM types k WHERE north_star_internal.row_make_reader(released, company, k.record_type_id))
   SELECT m.make_id::text, m.thing, m.row_key, m.record_type_id, m.record_id, m.rule_id, m.rule->>'label', CASE WHEN m.books THEN 'yes' ELSE 'no' END,
       CASE WHEN m.by_itself THEN 'yes' ELSE 'no' END, north_star_internal.ledger_business_day(company, m.made_at), a.display_name,
       CASE WHEN m.live THEN 'stands' ELSE 'undone' END,
@@ -414,13 +415,27 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (m.tenant_id, m.environment_id, m.company_id, m.line_id) = (t, e, company, l.line_id) AND m.live
         AND (x.source_type_id, x.record_id) = (entity, record) LIMIT 1)); END $$;
 
+-- What a rule names, before anybody agrees to it and before it is booked: what the accounts of these numbers are called here,
+-- and whether an entry may be booked on them by hand. NULL for who posts no entry in this company.
+CREATE FUNCTION platform.row_rule_accounts(company uuid, released uuid, codes text[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+     OR north_star_internal.ledger_company_live(company, false) IS NULL
+     OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
+    RETURN NULL; END IF;
+  RETURN (SELECT coalesce(jsonb_object_agg(a.account_code, jsonb_build_object('label', a.label, 'stands',
+        CASE WHEN NOT a.active THEN 'closed' WHEN r.control_subledger_id IS NOT NULL THEN 'kept' ELSE 'open' END)), '{}')
+      FROM platform.ledger_accounts a JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id
+      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.account_code = ANY (codes)); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.row_makes_guard(), north_star_internal.row_made_record(text,uuid),
   north_star_internal.row_made_back(uuid,text,uuid),
   north_star_internal.row_make_whole(), north_star_internal.row_make_reader(uuid,uuid,text), north_star_internal.row_makes_source(uuid,uuid),
   north_star_internal.bank_line_made(uuid,boolean), north_star_internal.bank_line_told(uuid), north_star_internal.bank_make_tied(),
-  platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean),
+  platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
   platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) FROM PUBLIC;
 -- The four on the owner's list.
-GRANT EXECUTE ON FUNCTION platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean),
+GRANT EXECUTE ON FUNCTION platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
   platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.row_makes_source(uuid,uuid) TO north_star_module_runtime;

@@ -1,6 +1,7 @@
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
+import { rowRuleLabels } from '../../customization/src/row-rule-words.js';
 import type { DraftedRules } from './row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
@@ -3757,7 +3758,12 @@ export class PostgresCustomizationService {
       (one) => !before.has(canonicalize(one as never)),
     );
     return changed.length
-      ? { changed, all, sources: enginesInUse(now)?.sources ?? [] }
+      ? {
+          changed,
+          all,
+          sources: enginesInUse(now)?.sources ?? [],
+          labels: rowRuleLabels(now, changed),
+        }
       : null;
   }
 

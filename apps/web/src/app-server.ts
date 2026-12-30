@@ -363,13 +363,21 @@ const ruleTrial =
     tries: NonNullable<SurfaceRuntimeGateways['ruleTrial']>,
   ): RuleTrial =>
   async (rules) => {
-    const companies = await openAccountsCompanies(view, gateways.queryGateway);
-    const at = companies.find(({ main }) => main) ?? companies[0];
+    // A rule holds in every company, so each this person opens is shown, the main
+    // one first.
+    const companies = [
+      ...(await openAccountsCompanies(view, gateways.queryGateway)),
+    ].sort((a, b) => Number(b.main) - Number(a.main));
+    const shown = [];
+    for (const { label, recordId } of companies.slice(0, RULE_COMPANIES))
+      shown.push({ company: label, tried: await tries(view, recordId, rules) });
     return {
-      company: at?.label ?? '',
-      tried: at ? await tries(view, at.recordId, rules) : null,
+      shown,
+      left: companies.slice(RULE_COMPANIES).map(({ label }) => label),
     };
   };
+/** So many companies on one page; the others are named. */
+const RULE_COMPANIES = 12;
 
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(

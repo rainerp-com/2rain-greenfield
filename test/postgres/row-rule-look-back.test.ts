@@ -86,7 +86,7 @@ test(
             assert.match(said, /it fits 2 and almost fits 2/u, said);
             assert.match(
               said,
-              /100\.01 CAD It would book 80\.01 to 6000, 20\.00 to 6100/u,
+              /100\.01 CAD It would book 80\.01 to 6000 [A-Z][^,]*, 20\.00 to 6100 [A-Z][^.,]*\./u,
             );
             assert.match(
               said,
@@ -100,8 +100,20 @@ test(
               said,
               /largest amount it would have booked is 120\.00 CAD/u,
             );
-            // Older than the days, and another company.
-            assert.doesNotMatch(said, /15\.00|77\.00/u);
+            // Older than the days; and each company stands by itself.
+            const ofCompany = (name: string) =>
+              text(
+                new RegExp(
+                  `<section data-rule-tried="Fuel" data-rule-company="${name}">[\\s\\S]*?</section>`,
+                  'u',
+                ).exec(seen.html)?.[0] ?? '',
+              );
+            assert.doesNotMatch(said, /15\.00/u);
+            assert.match(ofCompany('Second company'), /it fits 1\b.*77\.00/u);
+            assert.doesNotMatch(ofCompany('Second company'), /100\.01/u);
+            const main = said.slice(0, said.indexOf('Fuel, Second company'));
+            assert.match(main, /100\.01/u, said);
+            assert.doesNotMatch(main, /77\.00/u);
             assert.deepEqual(await counts(), before);
             patch = /data-patch-id="([^"]+)"/u.exec(seen.html)![1]!;
           },
@@ -180,7 +192,47 @@ test(
               /they have no day, so all were looked at, it fits 1/u,
               said || seen.text.slice(-2000),
             );
-            assert.match(said, /North pier 7 It would make one/u);
+            assert.match(
+              said,
+              /North pier 7 It would make one: Berth “North pier 7”, Reason “The log says so”/u,
+              said,
+            );
+          },
+        );
+
+        await t.test(
+          'an account that is not there, not in use or kept by its own papers is said beforehand',
+          async () => {
+            const put = (code: string, active: boolean) =>
+              w.asOwner(
+                'UPDATE platform.ledger_accounts SET active=$3 WHERE company_id=$1 AND account_code=$2',
+                [COMPANY, code, active],
+              );
+            await put('6100', false);
+            const [kept] = await w.asOwner<{ code: string }>(
+              `SELECT a.account_code AS code FROM platform.ledger_accounts a JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id
+                WHERE a.company_id=$1 AND r.control_subledger_id IS NOT NULL AND a.active ORDER BY 1 LIMIT 1`,
+              [COMPANY],
+            );
+            const said = trial(
+              (
+                await draft({
+                  ...FUEL,
+                  label: 'Fuel split three ways',
+                  parts: `6500 10%\n6100 20%\n${kept!.code} 30%\n6000`,
+                })
+              ).html,
+            );
+            await put('6100', true);
+            assert.match(
+              said,
+              new RegExp(
+                `This company has no account 6500\\. Account 6100 is not in use in this company\\. Account ${kept!.code} is kept by papers of its own`,
+                'u',
+              ),
+              said,
+            );
+            assert.match(said, /The books would refuse it/u);
           },
         );
 

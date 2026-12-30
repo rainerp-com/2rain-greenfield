@@ -20,7 +20,7 @@ import {
 } from '../../../canonical-model/src/row-rule.js';
 import { applyRowRule, journalBinding } from '../apply/declare-row-rule.js';
 import { takeWritten } from '../row-rule-parts.js';
-import { fieldsWritten } from '../row-rule-learnt.js';
+import { fieldsWritten, saidOfWhole } from '../row-rule-learnt.js';
 import { shortOf } from '../row-rule-words.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId, draftName } from './draft-ids.js';
@@ -127,6 +127,10 @@ export function rowRuleOffers(
                       `${fields.flatMap(({ fieldId, value }) => (fieldId === binding.roles.account && value.from === 'fixed' ? [value.value] : [])).join('')}${takeWritten(take)}`,
                   )
                   .join('\n'),
+            // What it says of the whole entry, or a change would lose it.
+            fields:
+              source &&
+              fieldsWritten(saidOfWhole(rule, binding, source), source.carries),
           }
         : {
             fields: fieldsWritten(make.fields, source?.carries),
@@ -274,7 +278,7 @@ export const rowRuleKind = defineChangeKind({
       {
         name: 'fields',
         label:
-          'For another record: its fields, one on each line, such as Place = Words, or Kind = "Visit"',
+          'For another record its fields, one on each line, such as Place = Words, or Kind = "Visit"; for an entry only what the whole of it says beside its accounts',
         control: 'textarea',
         maxLength: 4_000,
         now: now('fields'),

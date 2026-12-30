@@ -1,6 +1,6 @@
 # BANK-RULES-1: a row of a source fits this condition, so make this
 
-Status: BUILDING (slices 1 and 2 are CODE FINAL; slice 1 is accepted at f77ef3ea0b; slice 3 waits and is not begun)
+Status: BUILDING (slices 1 and 2 are accepted, at f77ef3ea0b and 3c6934b4e1; the seven shoulds of the read of slice 2 are in; slice 3 is being built)
 CI tier: pull request
 Branch `packet/BANK-RULES-1` from packet/BANK-LINES-1 at 7319b5eefe, with packet/BANK-MATCH-1 at 3e98d7139e (its slice 2) and packet/CHOICE-MEMORY-1 at fa38b65abe (both accepted). Critical: money, one migration (0415, behind the 0413 and 0414 of BANK-MATCH-1; those of CHOICE-MEMORY-1 are 0416 and 0417 here, its reader 307). The design read (claude/review-BANK-RULES-1-design) is binding above what stands here.
 **A company adds this by** placing "Rules for bank lines" where it wants them, or by saying a rule in one sentence, **sees then** its rules and, on a line, "Book", **and without it** a line can only be matched, and nothing asks about rules.
@@ -13,6 +13,7 @@ Branch `packet/BANK-RULES-1` from packet/BANK-LINES-1 at 7319b5eefe, with packet
 | `platform.row_make_keep` | `north_star_runtime` | writes such a note, only for a record this person made in this very step, in this company |
 | `platform.row_make_undo` | the same | reads one note, or marks it undone; only for who may read what was made. At the end of the step the record must be taken back |
 | `platform.bank_row_hold` | the same | holds one bank line while it is booked, and reads what is left of it; asks the right to match (`bank_reconcile`) |
+| `platform.row_rule_accounts` | the same | what the accounts of these numbers are called in this company, and whether an entry may be booked on them by hand; only for who posts entries there. For the 31 days before the yes |
 | `north_star_internal.row_makes_source` | `north_star_module_runtime` | the list of what was made; leaves out every type this person may not read. **Slice 2:** it also tells to which accounts, and how much, a person said each part goes; that stands in the record too, which this person may read |
 
 - **Slice 2 adds no function, table, login or right.** No new right, role or login. **What `bank_reconcile` can do does not grow:** booking takes the journal's own right beside it.
@@ -54,6 +55,11 @@ All of it is for every list a rule can stand on; each part is proven on the harb
 - **"Rows and their rules"** (`northstar.rows:source.fits`): the rows not done of every list with a rule, the rule that fits, almost fits or several, and why; "Book" stands on it. Rows with a day are of the last 92 days. Its rights are those of the lists it reads.
 - **The four shoulds of the read:** the last rule goes and the list stands nowhere: the approver is told to place it first; a paper posted for good "stands and holds its row"; `row-undo-without-a-rule` names the missing button; a change of the design after which the undo of a rule would not run is refused by the rule's name (one that was so before stops nothing, a recorded change is not asked).
 - **At the opening:** the sign-in's own Customize and Decisions do not show the 31 days yet (`draftedRules`, `ruleTrial` are wired in the local app alone); `declareRowRule` is closed there.
+
+## After the read of slice 2: its seven shoulds
+1 a rule by hand that says something of the whole entry (`fields`): the rule it becomes says it too, and the form shows it again. 2 a booking that went elsewhere, however old, and nothing is proposed; the form says how many went which way. 3 the 31 days name each account and say if it is not there, not in use or kept by its own papers; a record is told with its fields; every company the person opens stands there by itself. 4 a booking takes the company as the record after it does (control `row-two-lines-two-people`). 5 a list that holds too much or takes too long is named and the others are told; the hint "Could be a rule" never takes the list with it. **Measured with 5,000 bookings: "What was made from rows" was not shown at all (10.6 s, the right was asked once for each booking); now 2 s, of it 0.7 s for the hint.** 6 said in the refusal and to the approver. 7 a row is told the rules of all its lists, and stands once.
+Tests: new `row-rule-lists` 4; `row-make-edges` 10, `row-rule-look-back` 7.
+**Found on the way, not mine:** a role that holds only one company cannot match a line with the bank, so it cannot book one either (`bookkeeping_bank_match` is refused at the press, though the button is offered).
 
 ## What is left
 **Slice 3**, not begun: exact proof, "Book what the rules know", musts 4 and 6. Until then `alone` is kept in a rule and does nothing.

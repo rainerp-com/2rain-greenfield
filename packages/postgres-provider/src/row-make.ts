@@ -69,8 +69,9 @@ import {
   placesOf,
   readRow,
   shownCents,
-  sizeOf,
   splitRow,
+  storedCents,
+  valueFor,
   type RowRead,
 } from './row-rule-judge.js';
 import type {
@@ -110,15 +111,6 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
   reason,
   ...(sentence && { sentence }),
 });
-/** As a field of a record takes it: 850, 12.5. */
-function storedCents(cents: bigint, places: number): string {
-  const digits = sizeOf(cents)
-    .toString()
-    .padStart(places + 1, '0');
-  const part = places ? digits.slice(-places).replace(/0+$/u, '') : '';
-  const whole = digits.slice(0, digits.length - places);
-  return part ? `${whole}.${part}` : whole;
-}
 const isLink = (id: string) => id.includes(':relation.');
 
 const CLOSED_WORDS = 'The books are closed through ';
@@ -286,7 +278,6 @@ export function rowMakeEngines(options: {
     day: string | null,
   ): Promise<(fields: readonly RowField[]) => Record<string, string>> => {
     const storage = (await storageOf(pool, view)) as StorageTargetPayloadV1;
-    const places = placesOf(row.currency);
     const bounds = new Map(
       storage.entities.flatMap(({ columns }) =>
         columns.map(
@@ -302,24 +293,8 @@ export function rowMakeEngines(options: {
       fieldId,
       value,
     }: RowField): readonly [string, string][] => {
-      const of = (): string | null => {
-        switch (value.from) {
-          case 'column':
-            return row.values[value.columnId] || (value.or ?? null);
-          case 'fixed':
-            return value.value;
-          case 'direction':
-            return row.cents !== null && row.cents < 0n ? value.out : value.in;
-          case 'day':
-            return day;
-          case 'size':
-            return row.cents === null || places === null
-              ? null
-              : storedCents(row.cents, places);
-        }
-      };
-      const found = of();
-      if (found === null || found === '') return [];
+      const found = valueFor(row, value, day);
+      if (found === null) return [];
       const most = bounds.get(fieldId);
       // Words of a row may be longer than the field that keeps them.
       return [

@@ -18,6 +18,7 @@ import {
   type RowPart,
   type RowRule,
   type RowTake,
+  type RowValue,
 } from '../../canonical-model/src/row-rule.js';
 import {
   fittingRule,
@@ -67,6 +68,40 @@ export function shownCents(cents: bigint, places: number): string {
     .slice(0, digits.length - places)
     .replaceAll(/\B(?=(?:\d{3})+$)/gu, ',');
   return places ? `${whole}.${digits.slice(-places)}` : whole;
+}
+/** As a field of a record takes it: 850, 12.5. */
+export function storedCents(cents: bigint, places: number): string {
+  const digits = sizeOf(cents)
+    .toString()
+    .padStart(places + 1, '0');
+  const part = places ? digits.slice(-places).replace(/0+$/u, '') : '';
+  const whole = digits.slice(0, digits.length - places);
+  return part ? `${whole}.${part}` : whole;
+}
+/** What a rule puts into a field for this row; null: nothing. */
+export function valueFor(
+  row: RowRead,
+  value: RowValue,
+  day: string | null,
+): string | null {
+  const places = placesOf(row.currency);
+  const found = (() => {
+    switch (value.from) {
+      case 'column':
+        return row.values[value.columnId] || (value.or ?? null);
+      case 'fixed':
+        return value.value;
+      case 'direction':
+        return row.cents !== null && row.cents < 0n ? value.out : value.in;
+      case 'day':
+        return day;
+      case 'size':
+        return row.cents === null || places === null
+          ? null
+          : storedCents(row.cents, places);
+    }
+  })();
+  return found === '' ? null : found;
 }
 export const dayMoved = (day: string, by: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000)

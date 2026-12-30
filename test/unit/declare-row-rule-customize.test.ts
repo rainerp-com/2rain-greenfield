@@ -261,6 +261,23 @@ test('what was booked the same way twice is said as a rule a person could have t
   assert.equal(learntRule(by, carries!, learnt, [forOne], 2, []), null);
 });
 
+test('what a rule for an entry says of the whole of it is shown again where it is changed', () => {
+  const memo = 'northstar.app:field.bookkeeping_draft_memo';
+  const said = authored({ ...RENT, fields: 'Memo = "The yard"' });
+  const offer = rowRuleOffers(said).find(({ now }) => now !== null)!;
+  assert.equal(offer.said.fields, `${memo} = "The yard"`);
+  // Sent as it was shown, it is the same rule.
+  const same = apply(
+    { ...RENT, fields: 'Memo = "The yard"' },
+    JSON.parse(JSON.stringify({ ...RENT, rule: RENT_ID, ...offer.said })),
+  );
+  assert.match(JSON.stringify(same), /says so already/u);
+  assert.equal(
+    rowRuleOffers(authored(RENT)).find(({ now }) => now !== null)!.said.fields,
+    '',
+  );
+});
+
 test('all rows and their rules is a list as soon as a rule fits rows, of whichever lists', () => {
   const sourceOf = (...chain: readonly unknown[]) =>
     engineCatalogue(authored(...chain)).sources.get(ROW_FITS_SOURCE);

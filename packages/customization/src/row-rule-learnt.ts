@@ -28,6 +28,46 @@ export const fieldsWritten = (
     )
     .join('\n');
 
+/** How an entry is bound that is posted by itself: its fields by what they are. */
+export interface EntryBinding {
+  readonly roles: Readonly<Record<string, string>>;
+  readonly options: Readonly<Record<string, string>>;
+}
+/**
+ * What a rule says of the whole entry beside what every entry of a row has (its
+ * day, currency, words and kind): a job, say. Whoever makes one rule of another
+ * takes it along, or the entry lacks it from then on.
+ */
+export const saidOfWhole = (
+  { make, label }: Pick<RowRule, 'make' | 'label'>,
+  { roles, options }: EntryBinding,
+  source: Pick<EngineSourceDeclaration, 'columns' | 'carries'>,
+): readonly RowField[] => {
+  const amount = source.columns.find(
+    ({ columnId }) => columnId === source.carries?.amount?.columnId,
+  )?.value;
+  const currency = amount?.kind === 'money' ? amount.currency : undefined;
+  const words = source.carries?.words?.columnId;
+  return make.fields.filter(({ fieldId, value }) => {
+    switch (fieldId) {
+      case roles.date:
+        return value.from !== 'day';
+      case roles.kind:
+        return !(value.from === 'fixed' && value.value === options.manual);
+      case roles.currency:
+        return !(typeof currency === 'string'
+          ? value.from === 'fixed' && value.value === currency
+          : value.from === 'column' && value.columnId === currency?.columnId);
+      case roles.memo:
+        return !(words === undefined
+          ? value.from === 'fixed' && value.value === label
+          : value.from === 'column' && value.columnId === words);
+      default:
+        return true;
+    }
+  });
+};
+
 /** A name of its own: "RENT UNIT" is "Rent unit", or "Rent unit 2". */
 function nameOf(words: string, taken: readonly string[]): string {
   const said = words.toLowerCase().slice(0, 70).trim();
@@ -62,6 +102,8 @@ export function learntRule(
   parts: readonly RowPart[] | null,
   places: number | null,
   taken: readonly string[],
+  /** What the rule by hand says of the whole entry (`saidOfWhole`). */
+  whole: readonly RowField[] = [],
 ): LearntRule | null {
   const { make } = by;
   const { words, direction, currency, cents, days, once } = learnt;
@@ -82,6 +124,7 @@ export function learntRule(
     });
     if (lines.length !== parts.length) return null;
     said.parts = lines.join('\n');
+    if (whole.length) said.fields = fieldsWritten(whole, carries);
   } else {
     if (make.fields.some(({ value }) => value.from === 'direction'))
       return null;
@@ -122,6 +165,9 @@ export function learntRule(
       ...(once ? ['once a month'] : []),
       ...(typeof said.parts === 'string'
         ? [`to ${said.parts.replaceAll('\n', ' and ')}`]
+        : []),
+      ...(whole.length
+        ? [`with what “${by.label}” says of the whole entry`]
         : []),
     ].join(', '),
     patch: {

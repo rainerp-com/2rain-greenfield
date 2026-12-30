@@ -118,6 +118,22 @@ const optionIn = (def: unknown, value: string): string => {
   return value;
 };
 
+/** What the fields, links and choices that these rules fill in are called. */
+export const rowRuleLabels = (
+  def: unknown,
+  rules: readonly RowRule[],
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    rules.flatMap(({ make }) =>
+      make.fields.flatMap(({ fieldId, value }) => [
+        [fieldId, labelIn(def, fieldId)],
+        ...(value.from === 'fixed' && /:option\./u.test(value.value)
+          ? [[value.value, optionIn(def, value.value)]]
+          : []),
+      ]),
+    ),
+  ) as Record<string, string>;
+
 /** One rule as a person reads it, whole. */
 export function rowRuleWords(def: unknown, rule: RowRule): string {
   const source = engineSourceIndex(def, () => engineCatalogue(def)).of(
@@ -199,7 +215,7 @@ export const rulesWithoutUndo = (
       ? [
           {
             ruleId: rule.ruleId,
-            says: `Your rule “${rule.label}” for rows would lose its undo by this. ${why} Or change the rule first, or take it off.`,
+            says: `Your rule “${rule.label}” for rows would lose its undo by this. ${why} Or change the rule first. If you take it off instead, what it made before cannot be undone in one press any more.`,
           },
         ]
       : [];
@@ -223,7 +239,7 @@ export function rowRuleSentences(from: unknown, to: unknown): string[] {
       .filter((rule) => !of(now, rule.ruleId))
       .map(
         (rule) =>
-          `The rule “${rule.label}” is taken off. What it made stays, and can still be undone.`,
+          `The rule “${rule.label}” is taken off. What it made stays, and can still be undone in one press, until a later change takes away the step that takes it back, such as Remove.`,
       ),
     // The list is offered while there is a rule; a list that stands, for good.
     ...(was.length && !now.length && !rowMakesListed(rows(to, 'surfaces'))

@@ -18,8 +18,13 @@ import {
   learnCondition,
   type LearntRow,
 } from '../../canonical-model/src/row-rule-learn.js';
-import { learntRule } from '../../customization/src/row-rule-learnt.js';
+import {
+  type EntryBinding,
+  learntRule,
+  saidOfWhole,
+} from '../../customization/src/row-rule-learnt.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { companyDays } from './condition-sql.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import {
@@ -39,6 +44,33 @@ export const DAYS_LOOKED_BACK = 31;
 export const rowRulesOf = (view: RequestRuntimeView): readonly RowRule[] =>
   ((view.projections.query.payload as { readonly rowRules?: unknown })
     .rowRules ?? []) as readonly RowRule[];
+
+/** How a type is posted by itself, if it is: which field is its day, its account. */
+export const entryBindingOf = (
+  view: RequestRuntimeView,
+  entityId: string,
+): EntryBinding | null => {
+  for (const one of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const binding = (
+      one as {
+        readonly documentPosting?: Partial<EntryBinding> & {
+          readonly header?: { readonly entity?: string };
+        };
+      }
+    ).documentPosting;
+    if (
+      one.lifecycle !== 'retired' &&
+      binding?.header?.entity === entityId &&
+      binding.roles?.account &&
+      binding.roles.side &&
+      binding.options
+    )
+      return { roles: binding.roles, options: binding.options };
+  }
+  return null;
+};
 
 /** The company's day now. */
 export const dayIn = async (
@@ -65,6 +97,8 @@ interface Made {
   readonly said: readonly RowPart[] | null;
 }
 
+/** So many of them are looked at; beyond it no rule is proposed. */
+const MADE_MOST = 5000;
 /** What was booked by hand by these rules and stands, the newest first. */
 const madeByHand = async (
   pool: Pool,
@@ -81,7 +115,7 @@ const madeByHand = async (
           `SELECT row_id AS "makeId", thing, row_key AS "rowKey", rule_id AS "ruleId", said
              FROM north_star_internal.row_makes_source($1,$2)
             WHERE stands='stands' AND by_itself='no' AND rule_id = ANY($3::text[])
-            ORDER BY made_on DESC, row_id LIMIT 5000`,
+            ORDER BY made_on DESC, row_id LIMIT ${String(MADE_MOST)}`,
           [company, view.release.releaseId, ruleIds],
         )
       ).rows,
@@ -147,6 +181,8 @@ export async function bookedBefore(
     (a.one.day ?? '') < (b.one.day ?? '') ? 1 : -1,
   );
   if (!last) return null;
+  const way = JSON.stringify(last.said);
+  const same = alike.filter(({ said }) => JSON.stringify(said) === way).length;
   const beside: string[] = [];
   const fills: Record<string, string> = {};
   last.said.forEach(({ take, fields }, at) => {
@@ -168,7 +204,7 @@ export async function bookedBefore(
   return {
     fills,
     beside,
-    says: `Filled in as a row with the same words was booked${last.one.day === null ? ' before' : ` on ${last.one.day}`}${alike.length > 1 ? `, ${String(alike.length)} times so far` : ''}. Change it where this is something else.`,
+    says: `Filled in as a row with the same words was booked${last.one.day === null ? ' before' : ` on ${last.one.day}`}${same < alike.length ? `. Rows with these words did not all go the same way: ${String(same)} of ${String(alike.length)} went as this one` : same > 1 ? `, ${String(same)} times so far` : ''}. Change it where this is something else.`,
   };
 }
 
@@ -272,8 +308,40 @@ export async function learntRules(
     for (const { rowId, values } of seen?.rows ?? [])
       booked.set(`${id} ${rowId}`, readRow(source, rowId, values));
   }
+  /** The rows of a source that a person booked, whatever way; read once, and only
+   * where a rule could be proposed. */
+  const byPerson = new Map<
+    string,
+    Promise<readonly { readonly way: string; readonly row: RowRead }[] | null>
+  >();
+  const wayOf = ({ ruleId, said }: Made) => JSON.stringify([ruleId, said]);
+  const byPersonOf = (source: ProvidedSource) => {
+    const known = byPerson.get(source.sourceId);
+    if (known) return known;
+    const own = new Map(
+      makes
+        .filter(({ thing }) => thing === source.carries!.thing)
+        .map((made) => [made.rowKey, wayOf(made)]),
+    );
+    const read = rowsOf(view, {
+      sourceId: source.sourceId,
+      company,
+      rowIds: [...own.keys()],
+      most: own.size,
+    }).then((seen) =>
+      seen && makes.length < MADE_MOST
+        ? seen.rows.map(({ rowId, values }) => ({
+            way: own.get(rowId)!,
+            row: readRow(source, rowId, values),
+          }))
+        : null,
+    );
+    byPerson.set(source.sourceId, read);
+    return read;
+  };
   for (const group of groups) {
     const by = byHand.get(group[0]!.ruleId)!;
+    const binding = entryBindingOf(view, by.make.entityId);
     const source = sourceOf(by.sourceId);
     if (!source?.carries) continue;
     // One that is there already says it: another would only make two that fit.
@@ -307,6 +375,7 @@ export async function learntRules(
           made.said,
           placesOf(one.currency),
           all.map(({ label }) => label),
+          binding ? saidOfWhole(by, binding, source) : [],
         );
       if (!rule) continue;
       const fits = (any: RowRead) =>
@@ -318,6 +387,13 @@ export async function learntRules(
       if (together.length < 2 || together[0] !== made) continue;
       for (let at = left.length - 1; at >= 0; at -= 1)
         if (together.includes(left[at]!.made)) left.splice(at, 1);
+      // Another one went elsewhere, however long ago: no rule can say which.
+      const booked = await byPersonOf(source);
+      if (
+        !booked ||
+        booked.some(({ way, row }) => way !== wayOf(made) && fits(row))
+      )
+        continue;
       today ??= await dayIn(pool, view, company);
       const others = await latelyOf(source, today);
       if (!others || others.some((any) => !same.has(any.key) && fits(any)))

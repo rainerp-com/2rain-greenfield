@@ -136,9 +136,10 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
               third.release();
             }
           })();
+          const written = await entries();
           for (const one of said)
             assert.match(one, /It is made and booked/u, one.slice(-1500));
-          assert.equal((await entries()).length, 2);
+          assert.equal(written.length, 2);
         },
       );
 

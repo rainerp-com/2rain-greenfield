@@ -6118,13 +6118,17 @@ async function rulesTried(
     const rules = await service.draftedRules(patchId, actor);
     if (!rules)
       return not('This change makes no rule, or the design changed since.');
-    const { company, tried } = await tryRules(rules);
-    if (!tried) return not('You may open no company, so it has no rows.');
+    const { shown, left } = await tryRules(rules);
+    if (!shown.length)
+      return not('You may open no company, so it has no rows.');
     return panel(
-      `<p role="status">With the rows of ${h(company)} as you may see them. A rule holds in every company of yours. Nothing is kept of this.</p>${tried
+      `<p role="status">With the rows of ${shown.length === 1 ? h(shown[0]!.company) : `${String(shown.length)} companies`} as you may see them. A rule holds in every company of yours. Nothing is booked by looking.</p>${left.length ? `<p role="alert">Not shown on this page: ${h(left.join(', '))}. The rule holds there too.</p>` : ''}${shown
+        .flatMap(({ company, tried }) =>
+          tried.map((one) => ({ ...one, company })),
+        )
         .map(
-          ({ label, says, rows }) =>
-            `<section data-rule-tried="${h(label)}"><h3>${h(label)}</h3>${says.map((one) => `<p>${h(one)}</p>`).join('')}${
+          ({ label, says, rows, company }) =>
+            `<section data-rule-tried="${h(label)}" data-rule-company="${h(company)}"><h3>${h(shown.length === 1 ? label : `${label}, ${company}`)}</h3>${says.map((one) => `<p>${h(one)}</p>`).join('')}${
               rows.length
                 ? `<table><thead><tr><th scope="col">Day</th><th scope="col">Row</th><th scope="col">Amount</th><th scope="col">What it would have done</th></tr></thead><tbody>${rows
                     .map(
@@ -11117,10 +11121,14 @@ export type QueryTrial = (block: LogicBlockDefinition) => Promise<{
   /** The one company it was tried in, by name. */
   readonly company: string;
 }>;
-/** BANK-RULES-1: with the rows of one company, by name; no rows: none is open. */
+/** BANK-RULES-1: with the rows of each company this person opens, by name. */
 export type RuleTrial = (rules: DraftedRules) => Promise<{
-  readonly company: string;
-  readonly tried: readonly RuleTried[] | null;
+  readonly shown: readonly {
+    readonly company: string;
+    readonly tried: readonly RuleTried[];
+  }[];
+  /** Companies that are not on this page, by name. */
+  readonly left: readonly string[];
 }>;
 const TRIAL_ROWS = 10;
 const trialRefused = (words: string) =>
