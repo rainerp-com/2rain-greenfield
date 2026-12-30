@@ -22,7 +22,7 @@ import {
   sideFields,
   twoSided,
 } from '../../packages/postgres-provider/src/two-sided-amount.js';
-import { entriesPage } from '../helpers/books-in-world.js';
+import { entriesPage } from '../helpers/books-in-designs.js';
 import {
   BILL_TYPE,
   booksAuthored,

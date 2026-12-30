@@ -3,18 +3,9 @@
  * Customize form offers it, and the pages that bring one in. Accounts, names and
  * amounts are invented.
  */
-import assert from 'node:assert/strict';
-
-import {
-  fileImportOffers,
-  type FileImportOffer,
-} from '../../packages/customization/src/change-kinds/declare-file-import.js';
-import { asDrafted } from './as-drafted.js';
 import { visibleText } from './visible-text.js';
 import { jobsOf } from './file-jobs-world.js';
 import {
-  booksAuthored,
-  DRAFT,
   NS,
   withMonthlyBooks,
   type Json,
@@ -22,55 +13,7 @@ import {
 } from './monthly-books-world.js';
 import { COMPANY } from '../agent/agent-world.js';
 
-export const JOURNAL = 'bookkeeping_draft';
-
-/** The page an offer starts with, as the form of Customize sends it back. */
-export function pageFrom(offer: FileImportOffer, more: Json = {}): Json {
-  const { starts, entityId, step, columns } = offer;
-  assert.ok(starts, `${entityId} starts with no page`);
-  const label = (id: string) => columns.find((c) => c.column === id)!;
-  return {
-    kind: 'declareFileImport',
-    entity: entityId,
-    take: true,
-    ...(step && { step: step.operationId }),
-    title: starts.title,
-    buttonText: starts.button,
-    columns: starts.columns!.map(({ column }) => column),
-    names: starts
-      .columns!.flatMap(({ column, label: own }) =>
-        own ? [`${label(column).label} = ${own}`] : [],
-      )
-      .join('\n'),
-    same: starts.same!.columns,
-    ifSame: starts.same!.then,
-    ...(starts.lines && { lineType: starts.lines.entityId }),
-    ...(starts.sides && {
-      sideAmount: starts.sides.amount,
-      side: starts.sides.side,
-    }),
-    ...(starts.fixed && {
-      every: starts.fixed
-        .map(
-          ({ column, value }) =>
-            `${label(column).label} = ${label(column).options!.find(({ optionId }) => optionId === value)!.label}`,
-        )
-        .join('\n'),
-    }),
-    ...more,
-  };
-}
-export function entriesPage(
-  chain: readonly Json[] = [],
-  more: Json = {},
-): Json {
-  const authored = booksAuthored(chain);
-  const offer = fileImportOffers(authored).find(
-    (one) => one.entityId === DRAFT && one.step && !one.page,
-  );
-  assert.ok(offer, 'journals take no list');
-  return asDrafted(authored, pageFrom(offer, more));
-}
+export { entriesPage, JOURNAL } from './books-in-designs.js';
 
 export type BooksInWorld = MonthlyBooksWorld &
   ReturnType<typeof jobsOf> &
