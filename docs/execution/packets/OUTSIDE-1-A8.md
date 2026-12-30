@@ -1,6 +1,6 @@
 # OUTSIDE-1-A8 — one component draws the pages for people outside
 
-Status: STOP (the owner moves the work to another account; the parts are built, a few closing checks are open)
+Status: BUILT (the closing checks are green; the read comes next)
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A8` from `packet/BATCH-289` 5345c15e1d.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** "Outside page", "Show outside" and "Look", as Customize has them; no new block, page, engine or kind of change. The shared part knows kinds of parts and kinds of fields only.
@@ -23,9 +23,13 @@ No new right, login, address, process or migration. No bill changes. Everything 
 ## Red
 Four architecture cases, which stop at "docker ps failed" in this sandbox: three "matrix pre-lock guard / refuses to start" in `dependency-boundaries`, one "matrix lock and legacy-process waits" in `repository-hygiene`.
 
+## Closing checks, run on the last text (30 December, at 25374bf674, Node 22.22.2)
+- Green: lint whole; prettier of all changed files; new document names (115 files); `regen-shared --check`; `check-expected-red.sh` (8,851 texts in 736 lists).
+- The control `a8-unknown-choice-prints-its-id`, run again where the function stands now: red for its own reason, then back with 21 passing.
+- Language coverage by `preflight-language-coverage.ts`: green. `check:language-coverage` itself needs the receipts of all suites, so it runs on GitHub only.
+
 ## Not run on the last text
-- `check-expected-red.sh`: passed at 826ffe605e (8,850 texts), not since. The control for the unknown choice names `field-value-format.ts` now and was not run again there.
-- Lint whole, prettier of all changed files, new document names, `regen-shared --check` and language coverage after `eaeec39ff7`. The files it changed were linted.
+- The files under "Before the last move of one function" were not run again after `eaeec39ff7`.
 - Left to GitHub by order: all else.
 
 ## Known, not changed
@@ -35,4 +39,4 @@ Four architecture cases, which stop at "docker ps failed" in this sandbox: three
 - A look with a screen reader by a person.
 
 ## Next
-Run what stands under "Not run on the last text"; if green, `Status: BUILT` and a commit CODE FINAL OUTSIDE-1-A8. Then the read, and C1 of `OUTSIDE-1-SITE.md`.
+The read, then C1 of `OUTSIDE-1-SITE.md`.
