@@ -1,7 +1,7 @@
 # OUTSIDE-1, slice 6 · The public site, guests, requests, checkout and "Make the order"
 
-Status: DESIGN, 29 December 2026. Nothing here is built and nothing was run. Tier: **Critical** (strangers, money, company separation). Read on `packet/BATCH-289` 0966c3a1b7; MAIL-1 at ef287d805e, MAIL-2 at
-a4a29c2b14 and DOOR-1 at 2870fe2b82 by git only, for they are not merged. `cm` = `packages/canonical-model/src`, `pp` = `packages/postgres-provider/src`, `cu` = `packages/customization/src`, `web` = `apps/web/src`, `api` = `apps/api/src`;
+Status: DESIGN, 29 December 2026, corrected the same day after two independent reads (`docs/execution/packets/OUTSIDE-1-SITE.md` says what stands where). Nothing here is built and nothing was run. Tier: **Critical** (strangers, money, company separation). Read on `packet/BATCH-289` 0966c3a1b7; MAIL-1 at ef287d805e, MAIL-2 at
+a4a29c2b14 and DOOR-1 at 2870fe2b82, its slice 4 at dc2388958f, by git only, for they are not merged. `cm` = `packages/canonical-model/src`, `pp` = `packages/postgres-provider/src`, `cu` = `packages/customization/src`, `web` = `apps/web/src`, `api` = `apps/api/src`;
 four digits and a line = `db/migrations`. A sentence with a file and a line was **read**. *Inferred* is what I conclude from it. *Not tried* is what nobody has run. Numbers of limits, sizes and days are proposals.
 
 ## For the owner
@@ -10,14 +10,12 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 2. At checkout they give a name, make a sign-in and see exactly what your company asks of them in this case; what they send is a request in a list of your own, and a person of yours presses "Make the order" after reading every difference in price and dates.
 3. You set all of it with blocks: what is shown, what is asked and when, how long things are kept, what the button makes, your terms and your privacy page.
 4. The first pieces serve your own staff and need no yes, and all the rest is built and tested behind the closed door, for opening a real site stays a yes of its own.
-5. **May three more database logins be built, closed:** one that keeps baskets, one that answers questions and saves requests, one that only cleans up pictures, none of them reaching a table?
-   *Advice: yes.*
-6. **May two emails with fixed words go out without a person's press,** the code to sign in and "we received your request", only to the address somebody typed a moment ago and with limits for each day?
-   *Advice: yes, and nothing else goes by itself.*
-7. **Until email works, may somebody whose device has no passkey still send a request,** with name and phone, marked "Not proven"?
-   *Advice: yes, for otherwise they cannot reach you there at all.*
-8. **May the words and files of a request really be erased after a time you set,** which the application does for no record today and which needs a written decision of its own?
-   *Advice: yes, 180 days for requests nobody answered and 30 days for a photo of an identity paper; until then no company can ask strangers for such a photo.*
+5. *"May three more database logins be built, closed? One keeps baskets and one only cleans up pictures: neither reaches a table. The third answers questions and saves requests. It is not on the internet, it can read what its company's prices and bookings rest on, and it can write only a new request."* Advice: yes.
+6. *"May two emails go out without a person's press: a code to an address somebody just typed, and 'we received your request' to an address that was proven by such a code? Both have fixed words, nothing the sender wrote, and at most five a day to one mailbox."* Advice: yes. The yes of 29 December was for customers and staff. This one is about strangers, so it is asked.
+7. *"Until email works, may somebody without a passkey send a request with name and phone, marked 'Not proven'?"* Advice: yes, without files and with a smaller daily number.
+8. *"May what strangers send really be erased after a time you set? Until that is built, no real form is opened to them."* Advice: yes, 180 days for requests nobody answered, 30 for a photo of an identity paper.
+
+Opening a real site stays a yes of its own.
 
 ## 1. What exists and what is missing
 
@@ -30,7 +28,7 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 | What does it come to | "Price of the time" of a **saved** record (`cm/time-price-source.ts`, `pp/price-of-time.ts`) | Time that is not saved, goods, and both together |
 | What a step needs | `guardMove`: texts, numbers, files, signature, lines, credit, bills paid, "when, then" (`cu/guard-move.ts:135-205`) | `when` only between fields, so no "photo of the insurance only when ..."; at most 4 looked-at things on a step (`cm/move-condition.ts:107`); nobody can read beforehand what is still missing |
 | Header and lines at once | `documentGenerations` `create`: header and **one** list of lines, all or nothing, once for each source under a lock (`pp/docgen-capability-executor.ts:1177`, `:1283`) | Choices and addresses are not copied (`cm/document-generation.ts:324-329`), a date with a time only where the target has no lines (`:310`), no files, no second list of lines, no comparing with what was said before |
-| Who saves what a stranger sent | Nobody. An app of a company may make a draft by one database function (DOOR-1, `DOOR-2-SLICE-2.md`) | The site as such a program |
+| Who saves what a stranger sent | Nobody. An app of a company may make a draft by one database function (DOOR-1, `DOOR-2-SLICE-2.md`) | A function of the site's own that makes a whole request, and a guard of its own (section 8) |
 | A contact who signs in | An account stands for one contact **record** (0116:15-23), made when staff send something | A person who has no record yet |
 | Email | One mailbox for each company, one yes for each email, always with a paper (MAIL-1) | A message without a paper is its slice 3, not built |
 
@@ -40,12 +38,14 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 
 - **Logins.** `north_star_visitor` reads, `north_star_guest` (new, section 6) keeps what a guest began. At the start it checks that each is itself, in no group and without special power, as the contact process does (`api/staff-main.ts:680-694`). It joins
   `SERVICE_DATABASE_SETTINGS` and the list of those that face the internet (`api/staff-services.ts`), so the supervisor keeps it from privileged logins. Customers' pages (slice 7) get a second process with `north_star_customer`, not a third login here.
+- **It saves no record.** A request is made by the desk (section 7), a process that is not on the internet, by one function that only makes, `site_request_make`, under a guard of its own, `site_desk_never_writes` (section 8).
 - **Its address.** One host for each company's site, on a registrable domain that is neither the staff's nor the contacts': a passkey belongs to a domain **and all hosts below it**, so a shop below that domain could ask for one. The start refuses such a
   setting. Several companies never share a host, for they would share cookies.
 - **How it finds the site.** New table `outside_sites`: host, tenant, environment, company, language. An installer's command writes it. `outside_site(host, restore number)` gives the company's name, language, look, the first page and one of `open`, `shortly`,
   `none`; `outside_page(host, address)` gives title and parts of a page, from the plan (`outside_out`), never from the design. An unknown host gets an empty answer. The restore number is asked here, for the three functions of today are not given one.
 - **What it may never load or call:** the staff application, its gateways, the runtime or reading logins, a key file but its own, company code, any address outside. A test walks its imports and compares them with a closed list. A page loads nothing from
-  elsewhere: `default-src 'none'`, and `'self'` for styles, fonts, pictures, script and forms; no frame, no referrer, `nosniff` (as `secureResponse`, `api/staff-protocol.ts`). Every page works **without script**, a passkey alone needs one; one small script may make the rest quicker.
+  elsewhere: `default-src 'none'`, and `'self'` for styles, fonts, pictures, script and forms; no frame, `nosniff` (as `secureResponse`, `api/staff-protocol.ts:173`). A page without a form has `referrer-policy: no-referrer`; **a page with one has `same-origin`**, for otherwise a browser sends `Origin: null` with an ordinary form (as `api/staff-erp-transport.ts:234`). Every page works **without script**, a passkey alone needs one; one small script may make the rest quicker.
+- **Every press** (keep, ask, send, hand over, empty) is checked to come from this very host, by `sameOriginPost` (`api/staff-protocol.ts:157`): two shops under one domain are one site for a browser, so `SameSite=Lax` does not part them.
 
 | Away | A visitor meets | Nobody loses |
 |---|---|---|
@@ -63,17 +63,20 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 
 ## 3. Addresses, the key, and a backup that is put back
 
-- **An address** holds the record enciphered: `HMAC(key1, host, view, record)` cut to 16 bytes, then the record's ID by AES-256 in counter mode with those 16 bytes as its start; reading it back checks the first half. So the same record keeps the same address, a
-  changed one is nothing, and one of another view or host is nothing. Before it stands the number of the key. Also `after` goes this way. Everything needed is in Node's own `crypto`. *Not tried.*
+- **An address** holds the record enciphered. From the one key file come **two derived keys** (HKDF, two labels): one marks, one enciphers. The mark is HMAC-SHA-256 over **the purpose** (`record`, `next page`, `picture`), host, view and record, for a picture also door and field,
+  **each part with its length before it**, cut to 16 bytes. What follows is enciphered by AES-256 in counter mode with that mark as its start. Reading back makes the mark again and compares it **in constant time** (`timingSafeEqual`). So the same record keeps the same address, and a changed one, or one of another
+  purpose, view or host, is nothing. Before it stands the number of the key. Everything needed is in Node's own `crypto`. *Not tried.* **A wrong address and a hidden record get the same page.**
+- **"More"** has an address of the purpose `next page` that holds the last record alone, never a value the list is ordered by. The reader looks up the place of that record now. Is it not shown any more: "This list has changed", from the beginning.
 - **An address opens nothing.** Each read asks again whether the record is shown. The key only keeps the ID to ourselves (that of an imported record is a digest of its row, `OUTSIDE-1-WINDOW.md`, section 3). A lost key is changed; it lets nobody in.
-- **The key** is a file on the server of the site, 32 random bytes, never in the database or a backup. **To change it:** the new one writes, the old one still reads for 90 days and leads to the new address; then old addresses are "not here".
+- **The key** is a file on the server of the site, 32 random bytes, never in the database or in a backup of it. **One sealed copy is kept elsewhere,** or a lost server ends every address people have saved; the installation guide says where. **Changed on schedule:** the new one writes, the old one still reads for 90 days and
+  leads to the new address; then old addresses are "not here". **Stolen:** the old one stops at once, without the 90 days.
 
 | After a backup is put back, with a new restore number | |
 |---|---|
 | The site | Closed until an owner opens it again: the door carries the old number (0408:158) |
 | Addresses | Good again once it is open: the key is not in the backup |
 | Guests, baskets, codes, sign-ins | Ended. Each row carries the number, and each question asks it. The visitor starts empty and reads "We had to start again" |
-| Requests sent after the backup | Gone, with every other record of that time. Whoever sent one may press again: the mark that it was sent is gone too, so it is made anew |
+| Requests sent after the backup | Gone, with every other record of that time. The guest ended too, so whoever sent one begins again. The guide for restoring says to the office: people may hold a word that nobody can find |
 | Numbers | A number can be given a second time. So the sender is never told the record's number but **a random word of 8 letters**, kept with the request |
 | Emails | What was already handed over is never sent again by itself (MAIL-1, section 2) |
 
@@ -81,7 +84,7 @@ With the old number nothing above ends. So the site's process also gets the numb
 
 ## 4. Pictures
 
-- `/p/<key number>.<door, view, record and name of the field, enciphered>`; no file name, no company. The name is the one the reader gives out (`outside_picture_marks`, 0411:163), not the field's ID. Always a JPEG we made, at most 512 KB (0411:19).
+- `/p/<key number>.<door, view, record and name of the field, enciphered as in section 3>`; no file name, no company. The name is the one the reader gives out (`outside_picture_marks`, 0411:163), not the field's ID. Always a JPEG we made, at most 512 KB (0411:19).
 - **For everyone:** `private, max-age=300` with a digest of the copy as its mark: the browser keeps it for five minutes, then asks, and gets "unchanged" only after door, record and field were asked again. Never a shared store between us and them, for it would go on
   showing what was taken off. **For customers: `no-store`,** always: the session is not in the address, so the next person at the same computer would see it. `OUTSIDE-1-WINDOW.md`, section 9, is corrected. Pages themselves are `no-store` for both.
 - One size (800 points) is enough on a phone. *Inferred:* a page of 24 cards can weigh over 2 MB, so only the first two load at once and the rest while scrolling; a second size is made only if section 14 cannot be met.
@@ -91,18 +94,24 @@ With the old number nothing above ends. So the site's process also gets the numb
 Counted at the site before the database is asked, by address (an IPv6 network of 64 bits is one, as `sourceOf` in DOOR-1), and in the database for guest, company and all. The address comes from the connection, or from the one server in front that is named in the
 settings (`clientAddress`, `api/staff-protocol.ts:135`), never from a header a visitor can write.
 
-| First figures, to be measured in the piece | One guest | One address | One company | In all |
-|---|---|---|---|---|
-| Pages | 60 a minute | 120 a minute without a guest | none | 4 at once, 50 waiting 1 second |
-| Pictures | 300 a minute | 600 a minute | none | 2 at once |
-| Questions (section 7) | 30 in 10 minutes | 200 an hour | 2,000 an hour | 3 at once |
-| New guests | | 20 an hour | 2,000 a day | |
-| Sent requests | 5 a day | 20 a day | 200 a day; the company sets it | |
-| Codes by email | 3 an hour for one mailbox | 10 an hour | 200 a day, apart from the company's papers | |
-| Files | 5, together 25 MB | 50 MB a day | 500 MB kept, apart from staff's room | |
+| First figures, to be measured in the piece | One guest | One address | An IPv6 network of 48 bits | One company | In all |
+|---|---|---|---|---|---|
+| Pages | 60 a minute | 120 a minute without a guest | 600 a minute | none | 4 at once, 50 waiting 1 second |
+| Pictures | 300 a minute | 600 a minute | 3,000 a minute | none | 2 at once |
+| Questions (section 7) | 30 in 10 minutes | 400 an hour | 1,200 an hour | 2,000 an hour | 3 at once |
+| New guests | | 20 an hour | 60 an hour | 2,000 a day | |
+| Sent requests | 5 a day; "Not proven" 2 | 40 a day | 80 a day | 200 a day, never empty; "Not proven" 50 of them; the company sets both | |
+| New sign-ins, and codes of the hand-over (section 6) | 5 a day | 30 a day | 90 a day | 1,000 a day | |
+| Codes by email | 3 an hour and **5 a day for one mailbox, over all companies of the installation**, the confirmation counted with them | 10 an hour | 30 an hour | 200 a day, apart from the company's papers | |
+| Files | 5, together 25 MB | 50 MB a day | 150 MB a day | 500 MB kept, apart from staff's room | |
+| Everything else kept for guests | 50 lines, 64 KB | 2 MB | 6 MB | 256 MB | |
+| One call | 64 KB, a file apart; arrived within 10 seconds | | | | an answer within 2 seconds |
 
+- **Nobody can use up a company's figure for all.** Above half of it, the rest is kept for people with a proven sign-in and for addresses that used less than a tenth of their own figure. Staff are told at half, on every page, with "Raise it" and "Close the form" beside it.
+- **How sending is counted:** by requests, for guest, address, network and company, under a lock in the database and in the transaction that saves. What is refused or sent again is not counted.
+- **Files count against the outsiders' room also after sending,** until a person of the company takes the request on; then they count as the company's.
 - **Over it:** status 429 with `Retry-After` and one sentence, "Too many at once. Try again in a minute." For sending it adds how to reach the company. Nobody is shut out for good, and no puzzle of an outside service is used.
-- **Behind a shared address** (an office, a phone network): whoever has a guest key is counted by it and no longer by the address. A guest is made by a press on our own page, so reading robots have none. Twenty new guests an hour are the narrow place; over it
+- **Behind a shared address** (an office, a phone network): for pages and pictures whoever has a guest key is counted by it and no longer by the address. **Questions, keeping and sending count for both,** or twenty guests of one address would have twenty times the limit; so there the address has the wider figure. A guest is made by a press on our own page, so reading robots have none. Twenty new guests an hour are the narrow place; over it
   looking goes on, and keeping waits.
 - **A scraper** can copy what is public, page by page, and we say so in the owner's terms. It gets no IDs, no number of records and no unlisted record. **A flood** that fills the line itself belongs to the server in front; the installation guide says so.
 - **Staff stay fast** because outside work has connections of its own (6 to read, 4 for guests, 4 for the desk), ends after 2 seconds, takes no lock staff wait for, and is ended by the server's own job when it stands open (0409:237). **Proof:** 10,000 calls in a
@@ -113,13 +122,23 @@ settings (`clientAddress`, `api/staff-protocol.ts:135`), never from a header a v
 - **Begins** with the first thing somebody **keeps**: a line, dates, an answer in a form. Looking makes none; asking whether something is free keeps the dates, so it makes one. (A talk with the assistant will be one more, slice 9.)
 - **What it is:** a random key of 256 bits in a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days) and one row in `outside_guests` with only its digest, company, restore number and last visit. What was begun stands in `outside_begun`: which form, its
   answers, its lines, a revision; at most 50 lines and 64 KB. No price is taken from the browser, ever.
-- **`north_star_guest`**, a new login without a table: `guest_begin`, `guest_keep`, `guest_kept`, `guest_empty`, later `guest_file` and `guest_hand_over`. Each takes host and key and finds company and guest itself. The visitor's login stays one that never writes.
+- **`north_star_guest`**, a new login without a table: `guest_begin`, `guest_keep`, `guest_kept`, `guest_empty`, later `guest_file`, `guest_hand_over` and `guest_return`. Each takes host and key and finds company and guest itself. The visitor's login stays one that never writes.
 - **Never a principal.** A guest is in no list of people, roles or memberships, and no function that takes a person takes a guest. A trail row never names one: a request is written by the site (section 8) and names its random word. *Control:* a guest's ID handed to
   every function that takes a principal gives nothing.
 - **A guest sees what everyone sees,** also after typing an email the company knows.
-- **Over to the sign-in, once.** `guest_hand_over` makes a code of 256 bits, good for five minutes, for this guest, this form and the one address it goes to; only its digest is kept. It travels behind the `#`, which no server log sees, as invitations do today. It is
-  used up in the commit that moves what was begun to the signed-in person, and the guest ends in the same commit. Taken twice, late or elsewhere: nothing, and the basket stays where it was. The person reads what came along before anything is sent.
-- **After 30 days without a visit** the worker empties answers, lines, files and digest; the bare row stays with its dates. This is no record of the company, so it needs no new decision on erasing.
+- **Over to the sign-in and back, in one browser.** `guest_hand_over` makes a code of 256 bits, good for five minutes, for this guest, this form and the one address it goes to; only its digest is kept. It travels behind the `#`, which no server log sees, as invitations do today. **It moves nothing and tells nothing
+  of the basket;** it only says to which site the way leads back. After the sign-in the contacts' address gives a second code, tied to the first, and `guest_return` takes it together with **the guest's cookie**: only when both belong to the guest who began does the session start, and in that same commit what was begun
+  moves to the signed-in person and the guest ends. Good once. Without that cookie, late, twice or elsewhere: "Begin again", **nothing moves, no session starts**, and the basket stays where it was. So a link that somebody sends on leads nobody into another person's basket, in neither direction. The person reads what came along before anything is sent.
+- **How long things are kept,** each row emptied by the worker:
+
+| What | Until |
+|---|---|
+| Answers, lines and digest of a guest | 30 days after the last visit; the bare row, only dates, goes after 90 days |
+| A name, phone, email or file typed at checkout and not sent | **24 hours**, for the next person at that computer would read it |
+| Somebody who signed in at checkout (`outside_people`, section 10) | 30 days after the last visit, like a guest, unless a person of the company linked them to a customer |
+| A visitor's internet address | Only in memory, and as a keyed digest in the database for one day, for the limits. **Never in a log** |
+
+- **"Empty and forget me"** stands on every page after the first thing kept: it does all of this at once for this browser. None of it is a record of the company, so it needs no new decision on erasing.
 
 ## 7. The two questions with a live answer
 
