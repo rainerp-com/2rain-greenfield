@@ -25,7 +25,22 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 **Tests (PostgreSQL):** `home-currency`, `currency-acts`, `currency-money`, `currency-uses`, `currency-settle`, `currency-bank`, `currency-readers`, `currency-month-end`: the figures of section 10, both ways, with the walls. **The wall of readers:** `test/architecture/books-readers.test.ts`; a new function that reads the books and is not on its list fails.
 **Tests that held another currency in books at home in CAD** set it up first, or prove its refusal: goods, equipment and tax in USD are refused now (`company-moves-refused`, `asset-lines`, `sales-tax-amounts`, `tax-report`). Seven report tests keep their old expectations on a company without a home currency.
 
-@@RAN@@
+**What ran**
+- PostgreSQL: 183 files (all of the bank, of open items, of the ledger, the reports, closing, tax, credits, payment runs, and every file that has another currency beside the books), each once on the join; what was red and of this lane is cured and ran green again. The eight files of this part ran again on the last code.
+- The whole unit and architecture suite once; a file that ran out of time or memory beside others ran again by itself. Both type checks on the last code: 0 and 0. Lint and format of the touched files, `regen-shared`, `check-expected-red.sh`, the check of the release files.
+- **Controls:** all 195 whose text stands in 0414 to 0418 were run red and put back (34 of this packet, 161 older ones). 194 are red as they say; most ran before the last small changes, which touch none of their texts but one (the order of two questions in `open_item_settle`). **One is not:** `plan-series-key-beside-issue` (LEDGER-ENTRIES-1) stops two of its three tests; it is the same at BANK-MATCH-1's 1f70cd21c3. The restored run was measured once for each set of test files, not once for each control.
+- **What the controls found:** two tests of JOB-PROFITABILITY were green for a wrong reason since the home amounts came (their forged entry no longer reached the wall); they forge the whole of it now.
+
+**What the full run found, and is cured here:** the list of open amounts asked for a part of a list where it must ask for the whole; Customize walked a design twice (`engine-part-plan.ts` takes what was read); a company without other currencies was told another refusal for a use that is not in order; the first question to the assistant was 4 bytes over its limit after the join (one sentence of BANK-MATCH-1's is shorter); the kinds of entry were not answered in `entry-take-back-reasons` and in the register of equipment; the part of the bank was not yet tried with every other part (`part-pairs.json`: 184 orders, each works).
+**Tests changed on purpose:** the pinned texts of `company-rule` and `rows-pages-replay` (new offers, no design changed); `line-accounts` and `credit-limit` set dollars up first; `ledger-dimensions`, `home-currency`, `tax-report-size` and `ledger-record-profitability` know the new columns.
+
+**Red here, not of this lane;** each was run at the merged commit and is red there too.
+- BOOKS-PARTS-1 at 6d55fb11a6 (an act of the books is no Task of the company's page any more): `bill-first-clicks`, `bought-cost-bill`, `credit-accounts-closed`, `credit-frees-work`, `credit-line-accounts`, `credit-line-accounts-taxed`, `money-asks-deposit`, `money-asks-hire`, `sections-job-credits`; `supplier-money` 9, `task-dismiss-edit` 1 and 2, `task-sections` 2, `staff-review-kinds` 2, `link-set-later` 7 (`company-act-step.ts`).
+- BANK-MATCH-1 at 1f70cd21c3, with what it merged: `books-gaps-money` 5 (it takes back a journal that is matched), `refusal-words` 1 and 4 (`bank.differenceWithoutMatch`, `bank.matchNotWhole`, `bank.partCrosses` have no sentence), `preflight` 8 and `language-coverage-recursion` 5 (no decision for `amountMatching`), `link-set-later` 7 (`match-steps.ts`), `record-names` 1 (`record-with-lines.ts`), `g16-linked-reads-s2` 28 (`file-row-records.ts`), `role-shared-tables` 1 (`bulk_job_records`), `test-reachability` 12 and `pack-postgres-shards` 9 (the parts of the tests are packed anew at a join).
+- Both: `unit-parts` 2 (new unit files without a time).
+- In this machine only: `dependency-boundaries` 12 to 15 and `repository-hygiene` 10 (they need Docker), `test-lock-observability` 8 and 20 (they need a user who is not root).
+**For whoever keeps the controls:** where a replaced text holds `$$`, the runner writes `$`. The migration then breaks instead of changing, and the control is red for that. 24 older controls have such a text; the one of this lane is written another way now.
+**Did not run:** the browser by hand; a filled database of a real size.
 
 **Otherwise than the design says**
 - **A plan of its own for a paper** (section 4 and 6): a paper with its use, or with the two entries of its money, writes under a plan that names those papers (`ledger_entry_plans.currency_papers`). The class "the consequence" is the reason `settlement.%` with its stored rows; the class "pair" is the row in `currency_exchanges`.
@@ -236,6 +251,15 @@ Never a rate without its gain and loss, and never a refusal without the way to s
 
 **Controls, one red each:** two sums that disagree; a home amount sent by the caller; a missing and an old rate; tax in USD; an entry outside the closed list; a use without its row; a part that leaves a cent; a take-back worked out again; a consequence without its use; one half of a pair; a rate typed without the right; a rate or a use of another company; the month's end twice, and by two at once; a loan turned back; two currencies added for a company without home currency; a rate changed since the review; two payments on one bill at once.
 **Order with others:** the one writer is changed by LOCK-PARTS-1 too, so not side by side. Slice 2 merges packet/BANK-MATCH-1 when its slice 1 is accepted; until then its arithmetic stands with unit tests. BANK-LINES-1 keeps the currency on the account's lines.
+
+## For the joiner: BANK-MATCH-1's slice 2 (3e98d7139e) is not merged here
+The order names its slice 1. Of all functions, triggers and tables of its 0414 and of 0414 to 0418 here only one is written by both, and git reports no conflict: **`ledger_entry_planned`** (there 0414, here 0415). The later number wins without a word, so state it once, behind both, from the text of 0415 with these lines of theirs:
+1. In the branch `cardinality(s.mirrors) > 0`: `ledger_mirror_planned(...)` **or** `bank_difference_planned(s, kind, lines, provenance, original)`, both within the company of the plan.
+2. At the head of the last branch: `(s.company_id = company AND bank_difference_planned(...)) OR coalesce(...)`.
+3. Their line for a customer's payment (money in against what customers owe, two lines) says the same as the first of the two added here: keep one.
+
+The two branches of this packet (`currency.%` and `settlement.%`; `openItem.void` of a paper in `currency_papers`) stay as they are, the first before all others. Then its number moves behind, and `bank-match`, `currency-settle`, `currency-bank` and `ledger-entry-plans` run together.
+**The finder of slice 2 does not see a paper in another currency,** also where the text of the bank names it. Before such papers are offered there, its check of number and name has to see them all.
 
 ## Limits
 - What a paper carries is read from its uses, one index for each side; the whole list of open amounts reads every paper in another currency of the company. Not measured on a filled database.
