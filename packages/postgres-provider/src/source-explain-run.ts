@@ -80,7 +80,8 @@ export async function explainLines(
       explain,
       over,
       found,
-      passedOver: passedOver && over.length > 0,
+      // Where nothing is left to ask each line says so itself.
+      passedOver: passedOver && asked.length > 0 && over.length > 0,
       name: label,
       said,
     });

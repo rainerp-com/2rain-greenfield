@@ -245,15 +245,19 @@ test('what changed, taken apart by the database', async (t) => {
           }),
           relation(rows),
         );
-        assert.deepEqual(told(explained), [
+        assert.deepEqual(
+          told(explained),
           [
-            '760.74 CAD 58.1',
-            'driver',
-            'Weir 650.50',
-            'Moss 210.25',
-            'rest 3 -100.01',
+            [
+              '760.74 CAD 58.1',
+              'driver',
+              'Weir 650.50',
+              'Moss 210.25',
+              'rest 3 -100.01',
+            ],
           ],
-        ]);
+          'the causes do not make the change',
+        );
         assert.equal(explained.lines[0]!.unknown, 1);
         assert.deepEqual(explained.said, [
           '“Sold” has no limit in USD, so no change in it is taken apart.',
@@ -315,15 +319,19 @@ test('what changed, taken apart by the database', async (t) => {
             compared({ explain: rest }),
             relation(rows),
           );
-          assert.deepEqual(told(explained), [
+          assert.deepEqual(
+            told(explained),
             [
-              '505.00 CAD null',
-              'buyer+pit',
-              'Weir/North 300.00',
-              'Weir/North 200.00',
-              'rest 1 5.00',
+              [
+                '505.00 CAD null',
+                'buyer+pit',
+                'Weir/North 300.00',
+                'Weir/North 200.00',
+                'rest 1 5.00',
+              ],
             ],
-          ]);
+            'the causes do not make the change',
+          );
           const [line] = explained.lines;
           assert.ok(line!.why.kind === 'causes');
           assert.notEqual(
@@ -433,7 +441,11 @@ test('what changed, taken apart by the database', async (t) => {
             explain: explainOf({ try: [c('driver'), c('pit')] }),
           });
           const one = await times(client, choices, rows, [c('driver')]);
-          assert.deepEqual(told(one.explained)[0]![1], 'pit');
+          assert.equal(
+            told(one.explained)[0]![1],
+            'pit',
+            'a cause was told without its right',
+          );
           assert.equal(one.explained.passedOver, true);
           assert.doesNotMatch(
             JSON.stringify(one.explained),

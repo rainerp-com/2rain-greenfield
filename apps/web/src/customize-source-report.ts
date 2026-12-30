@@ -429,7 +429,13 @@ export function sourceReportChoices(
         ]
       : [];
   });
-  const explain = explainChoices(source, form, figures, theirs);
+  const explain = explainChoices(
+    source,
+    form,
+    figures,
+    form.rows === 'lines' ? [] : by.map(({ columnId }) => columnId),
+    theirs,
+  );
   const unsaid = unsaidChoice(source, { chosen }, theirs);
   if (unsaid !== null) throw new Error(unsaid);
   const parsed = SourceReportChoicesSchema.safeParse({

@@ -81,7 +81,7 @@ export function explainFields(
     })
     .join(
       '',
-    )}<small class="form-hint">A figure without a limit is not taken apart. An amount counts for the currency or unit you write after it. Where nothing stood before, there is no percent.</small><fieldset><legend>By what it is taken apart</legend><p>The first of these that explains at least half of what moved is used. Some stand on few rows only, such as a job on the lines that carry one; the others are then “Not given”.</p>${select(
+    )}<small class="form-hint">A figure without a limit is not taken apart. An amount counts for the currency or unit you write after it. Where nothing stood before, there is no percent.</small><fieldset><legend>By what it is taken apart</legend><p>The first of these that explains at least half of what moved is used. Some stand on few rows only, such as a job on the lines that carry one; the others are then “Not given”. A column that is a row of this report is left out.</p>${select(
     'causes',
     'Use them',
     [
@@ -114,6 +114,8 @@ export function explainChoices(
     readonly show: string;
     readonly label: string;
   }[],
+  /** The columns the rows are made of: by those nothing is taken apart. */
+  rows: readonly string[],
   theirs?: EngineSource,
 ): unknown {
   if (form.explain === undefined) return undefined;
@@ -169,7 +171,7 @@ export function explainChoices(
   const causes = places(together ? 3 : MOST_TRIED).flatMap((i) => {
     const at = `cause${String(i)}`;
     const columnId = form[`${at}.column`];
-    if (!columnId) return [];
+    if (!columnId || rows.includes(columnId)) return [];
     const on = form[`${at}.on`];
     const by = form[`${at}.how`];
     if (theirs && !on)
@@ -188,7 +190,9 @@ export function explainChoices(
     ];
   });
   if (!causes.length)
-    throw new Error('Say by what a line is taken apart: at least one column.');
+    throw new Error(
+      'Say by what a line is taken apart: at least one column that is no row of the report.',
+    );
   return {
     limits,
     [together ? 'by' : 'try']: causes.map(({ columnId }) => columnId),

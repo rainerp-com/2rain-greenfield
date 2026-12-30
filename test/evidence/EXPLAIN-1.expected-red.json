@@ -113,6 +113,55 @@
           "expected": "two hidden names were taken for one"
         }
       ]
+    },
+    {
+      "name": "xp1-rest-loses-a-cause",
+      "claim": "The causes and the rest make the change to the last place, or nothing of them is told. The mutant loses the largest cause of the rest.",
+      "file": "packages/postgres-provider/src/source-explain-sql.ts",
+      "original": "coalesce(sum(d) FILTER (WHERE place>${String(explain.most)}),0)",
+      "replacement": "coalesce(sum(d) FILTER (WHERE place>${String(explain.most + 1)}),0)",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "worked out by hand",
+          "expected": "the causes do not make the change"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two of one name stay two, and columns go together",
+          "expected": "the causes do not make the change"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "drawn loads agree with a model of each row",
+          "expected": "a line is not taken apart: doNotAddUp"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: drawn loads against the same model",
+          "expected": "a line is not taken apart: doNotAddUp"
+        }
+      ]
+    },
+    {
+      "name": "xp1-cause-without-a-right",
+      "claim": "A line is never taken apart by a column that is kept from the reader; it is said that one was passed over. The mutant asks nobody.",
+      "file": "packages/canonical-model/src/source-explain.ts",
+      "original": "no: kept(id, at) }));",
+      "replacement": "no: kept(id, at) && false }));",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "a column that is kept is passed over, and said",
+          "expected": "a cause was told without its right"
+        }
+      ]
     }
   ]
 }
