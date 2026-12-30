@@ -178,7 +178,7 @@
         {
           "file": "test/postgres/outside-more.test.ts",
           "name": "a field that does not go out orders nothing, finds nothing and is not offered; another order needs no yes",
-          "expected": "Size of it"
+          "expected": "\\+\\s+label: 'Size'"
         }
       ]
     },
