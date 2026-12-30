@@ -233,8 +233,10 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         error instanceof WorkflowEffectRefusal &&
         error.message === 'current-policy-refused'
       ) {
-        // Whatever moved a right since the rights were loaded also gives no: it
-        // is asked anew, and only an answer of no as they stand now stops it.
+        // Some right of somebody that moved since the rights were loaded, before
+        // the question or between it and the write, also gives no: for a run by
+        // the clock it is asked anew, and only an answer of no as they stand now
+        // stops it.
         const now = await this.loadView({
           tenantId: run.tenant_id,
           environmentId: run.environment_id,
@@ -715,12 +717,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         error instanceof SemanticOperationPolicyDeniedError
       )
         throw new WorkflowEffectRefusal('current-policy-refused');
-      // Some right of somebody moved since the question: for a run by the clock
-      // it is asked anew, and only an answer of no stops it.
       if (
         error instanceof ModuleRuntimeInterpreterError &&
-        (error.code === 'WORKFLOW_PERSON_BUSY' ||
-          (error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))
+        error.code === 'WORKFLOW_PERSON_BUSY'
       )
         throw new WorkflowTryLater(error.message, { cause: error });
       if (
