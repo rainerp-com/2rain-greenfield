@@ -40,7 +40,7 @@
       "name": "paper-never-says-where-money-goes",
       "claim": "No link by which money goes somewhere is asked of a paper.",
       "file": "packages/postgres-provider/src/paper-record.ts",
-      "original": "              !isNeverFilled(relationId, linkLabel(relationId)),",
+      "original": "              (allowed.has(relationId) ||\n                !isNeverFilled(relationId, linkLabel(relationId))),",
       "replacement": "              relationId !== '',",
       "test": {
         "files": ["test/unit/paper-lines.test.ts"]

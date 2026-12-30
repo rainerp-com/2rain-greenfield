@@ -108,7 +108,7 @@
       "name": "x42-s2-workflow-definition",
       "claim": "Dispatch admits only calls present in the pinned definition grants.",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "if (!declared.includes(call.id))\n      throw new WorkflowEffectRefusal('definition-grant-refused');",
+      "original": "if (call.kind === 'readPaper' ? !fill : !declared.includes(call.id))\n      throw new WorkflowEffectRefusal('definition-grant-refused');",
       "replacement": "void declared;",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
