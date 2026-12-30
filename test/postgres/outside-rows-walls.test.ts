@@ -452,7 +452,8 @@ test('the walls of a connection', { timeout: 600_000 }, async (t) => {
             (await w.feed(c.id, feed)).missing,
             (await w.feed(c.id, feed)).lacks,
           ],
-          ['0', '0.00'],
+          // One balance has nothing beside it yet.
+          ['0', null],
         );
         assert.equal((await w.feed(c.id, feed)).not_shown, '0');
       },

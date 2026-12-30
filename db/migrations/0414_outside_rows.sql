@@ -1076,12 +1076,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND r.day BETWEEN greatest(first, x.from_day) AND last;
   IF k.take_function IS NOT NULL THEN EXECUTE format('SELECT north_star_internal.%I($1,$2)', k.take_function) USING f.connection_id, x.fetch_id;
   ELSE UPDATE platform.outside_rows r SET taken_version = r.version WHERE (r.tenant_id, r.environment_id, r.connection_id) = (t, e, f.connection_id) AND r.taken_version < r.version; END IF;
-  -- The balance less every settled row the service ever sent stays one figure.
+  -- The balance less every settled row the service ever sent stays one figure. The first
+  -- one has nothing beside it: what it lacks stays empty, and is not told as nothing.
   SELECT total - coalesce(sum(r.amount), 0) INTO held FROM platform.outside_rows r
     WHERE (r.tenant_id, r.environment_id, r.connection_id, r.state) = (t, e, f.connection_id, 'settled');
   lacks := held - f.balance_start;
   UPDATE platform.outside_feeds y SET last_good_at = now_at, broken_since = NULL, broken_why = NULL, broken_detail = NULL,
-      balance_start = coalesce(y.balance_start, held), balance_lacks = CASE WHEN total IS NULL THEN y.balance_lacks ELSE coalesce(lacks, 0) END,
+      balance_start = coalesce(y.balance_start, held), balance_lacks = CASE WHEN total IS NULL THEN y.balance_lacks ELSE lacks END,
       balance_since = CASE WHEN total IS NULL THEN y.balance_since WHEN coalesce(lacks, 0) = 0 THEN NULL ELSE coalesce(y.balance_since, now_at) END,
       ask_all = coalesce(lacks, 0) <> 0 AND NOT y.asked_all, asked_all = coalesce(lacks, 0) <> 0,
       -- Every six hours, spread over the hour.

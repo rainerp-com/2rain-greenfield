@@ -192,7 +192,7 @@ registerEngineSourceProvider({
         label: 'Connections that bring rows',
         row: 'One connection to an outside service that brings rows by itself, or did.',
         explains:
-          'It only reads. What is missing is said and never made up. While one brings nothing, a file does it.',
+          'It only reads. What is missing is said and never made up. While one brings nothing, a file does it. Where nothing stands under its balance, there was none, or nothing yet to compare it with.',
         limits: { rows: 1_000 },
         columns: [
           column(F.label, 'Connection', TEXT, false),

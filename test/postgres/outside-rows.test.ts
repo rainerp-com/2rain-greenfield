@@ -190,6 +190,21 @@ test('lines that come by a connection', { timeout: 600_000 }, async (t) => {
         });
         await w.pass(feed);
         assert.equal((await standing(c.id)).length, 5);
+        // So is one that was seen as pending before an equal one settled.
+        const hold = {
+          number: 'f-6',
+          day: dayOf(6),
+          value: -950,
+          words: 'Card shop',
+        };
+        c.service.put({ ...hold, state: 'pending' });
+        await w.pass(feed);
+        c.service.put({ ...hold, number: 'f-7' });
+        await w.pass(feed);
+        assert.equal((await standing(c.id)).length, 6);
+        c.service.put(hold);
+        await w.pass(feed);
+        assert.equal((await standing(c.id)).length, 7);
         assert.deepEqual(await w.lost(), []);
       },
     );
