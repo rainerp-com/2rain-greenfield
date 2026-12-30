@@ -111,6 +111,7 @@ import {
   type RecordWriterMode,
   rowPastOthers,
 } from './record-writer-transaction.js';
+import { ownLookup } from '../../runtime/src/named-records.js';
 import { recordNamed } from './record-by-name.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import {
