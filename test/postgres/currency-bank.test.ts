@@ -143,7 +143,10 @@ test('an account in another currency beside the bank', async (t) => {
               between,
             ],
           );
-          const told = { reasonCode: 'currency.exchange', exchangeId: exchange };
+          const told = {
+            reasonCode: 'currency.exchange',
+            exchangeId: exchange,
+          };
           const first = await write(
             client,
             'CAD',

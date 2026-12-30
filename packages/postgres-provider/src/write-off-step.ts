@@ -368,10 +368,9 @@ export function writeOffEngine(options: {
     // carries at home. The books check at the end that it was used there, whole.
     const usedOn = (invoice: string) =>
       withRecordWrite(pool, inScope(view), (client) =>
-        client.query(
-          "SELECT set_config('north_star.credit_used_on',$1,true)",
-          [invoice],
-        ),
+        client.query("SELECT set_config('north_star.credit_used_on',$1,true)", [
+          invoice,
+        ]),
       );
     await usedOn(row.recordId);
     const review = await step('issue', async (invoke, child) => {
