@@ -71,7 +71,7 @@
     {
       "name": "bg1-bank-lines-of-another-company",
       "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
-      "file": "db/migrations/0402_books_gaps.sql",
+      "file": "db/migrations/0408_look_only.sql",
       "original": "(a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
       "replacement": "(a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "bg1-matched-line-still-waits",
       "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
-      "file": "db/migrations/0402_books_gaps.sql",
+      "file": "db/migrations/0408_look_only.sql",
       "original": "          = (t, e, r.reconciliation_id, s.line_number) AND m.live)",
       "replacement": "          = (t, e, r.reconciliation_id, s.line_number) AND NOT m.live)",
       "test": {
