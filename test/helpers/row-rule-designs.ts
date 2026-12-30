@@ -129,19 +129,23 @@ export const CHECK_BY_HAND: Json = {
   label: 'Have it looked at',
   source: CHECKS.source,
   make: CHECKS.make,
-  fields: 'Berth = Place\nReason = "Somebody asked"',
+  fields: 'Berth = Place',
 };
-/** The account of a line of an entry starts from what was chosen for these words. */
-export const REMEMBERS: Json = {
-  kind: 'declareStartingValue',
-  entity: `${NS}:entity.bookkeeping_draft_line`,
-  fieldId: `${NS}:field.bookkeeping_draft_line_account`,
-  from: 'chosenBefore',
-  same: [
-    `${NS}:relation.bookkeeping_draft_line_draft ${NS}:field.bookkeeping_draft_memo`,
-  ],
-  suggest: 'yes',
-};
+/** Who looks at a berth starts from who was chosen for the same one before. */
+export const REMEMBERS: readonly Json[] = [
+  {
+    kind: 'addField',
+    entity: CHECKS.make,
+    field: { label: 'Who looks', type: 'text' },
+  },
+  {
+    kind: 'declareStartingValue',
+    entity: CHECKS.make,
+    fieldId: `${NS}:field.${CHECK}_who_looks`,
+    from: 'chosenBefore',
+    same: [`${NS}:field.${CHECK}_berth`],
+  },
+];
 /** The list of all rows a rule is for, as Customize offers it. */
 export const fitsList = (chain: readonly Json[]): Json =>
   readyList(ROW_FITS_SOURCE)(booksAuthored(chain) as never);

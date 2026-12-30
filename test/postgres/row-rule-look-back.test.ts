@@ -1,0 +1,200 @@
+// postgres-suite: postgres-873 (estimate 120 s)
+/**
+ * BANK-RULES-1: before anybody agrees to a rule for rows, the review shows what it
+ * would have done with the rows of the last 31 days, with the rights of who looks;
+ * looking makes and books nothing. A rule on a harbour log, which no code names and
+ * no list of the live design reads yet, is tried as well. Everything is invented.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
+import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
+import {
+  NS,
+  type Json,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+import { rowMakePages } from '../helpers/row-make-pages.js';
+import {
+  BY_HAND,
+  CHECKS,
+  engineButton,
+  FUEL,
+  LINES,
+  LOAN,
+  LOG,
+  MADE,
+  RENT,
+  rowRuleChain,
+} from '../helpers/row-rule-designs.js';
+
+const ago = (days: number) =>
+  new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+test(
+  'a rule says what it would have done before anybody agrees to it',
+  { timeout: 900_000 },
+  async (t) => {
+    // Only a rule at a row is live: nothing of the log is read by the design.
+    const chain = rowRuleChain([BY_HAND, LOAN]);
+    const book = engineButton(chain, LINES, 'makeFromRow');
+    const undo = engineButton(chain, MADE, 'undoMake');
+    await withMonthlyBooks(
+      'row-rule-look-back',
+      [...chain, ...([book, undo] as unknown as Json[])],
+      async (w) => {
+        const f = await ledgerFileWorld(w);
+        const other = await f.company('ROWS2', 'Second company');
+        const p = await rowMakePages(w, { book, undo });
+        const { line, http, text } = p;
+        const draft = async (change: Json, actor = 'manager') => {
+          const { html, status } = await http(actor).post('/?customize', {
+            action: 'draft',
+            suggested: JSON.stringify(change),
+          });
+          return { html, status, text: text(html) };
+        };
+        const trial = (html: string) =>
+          text(
+            /<section class="panel" aria-label="What it would have done"[\s\S]*?<\/section>(?=<form|<p>|<a|$)/u.exec(
+              html,
+            )?.[0] ?? '',
+          );
+        const counts = async () =>
+          (
+            await w.asOwner<{ entries: string; makes: string }>(
+              'SELECT (SELECT count(*) FROM platform.ledger_entries)::text AS entries, (SELECT count(*) FROM platform.row_makes)::text AS makes',
+            )
+          )[0]!;
+        await line(ago(3), -10_001, 'FUEL DOCK 9');
+        await line(ago(5), -12_000, 'FUEL DOCK 9');
+        await line(ago(6), -90_000, 'FUEL DOCK 9');
+        await line(ago(7), 4_000, 'FUEL REFUND');
+        await line(ago(40), -1_500, 'FUEL DOCK 1');
+        await line(ago(4), -7_700, 'FUEL DOCK 9', other);
+
+        let patch = '';
+        await t.test(
+          'the split, the row that almost fits and the largest amount are shown, and nothing is made',
+          async () => {
+            const before = await counts();
+            const seen = await draft(FUEL);
+            assert.equal(seen.status, 200, seen.text.slice(-2000));
+            const said = trial(seen.html);
+            assert.match(said, /it fits 2 and almost fits 2/u, said);
+            assert.match(
+              said,
+              /100\.01 CAD It would book 80\.01 to 6000, 20\.00 to 6100/u,
+            );
+            assert.match(
+              said,
+              /900\.00 CAD Almost fits: the rule says at most 200\.00, this is 900\.00/u,
+            );
+            assert.match(
+              said,
+              /Almost fits: the rule is for money out, and this came in/u,
+            );
+            assert.match(
+              said,
+              /largest amount it would have booked is 120\.00 CAD/u,
+            );
+            // Older than the days, and another company.
+            assert.doesNotMatch(said, /15\.00|77\.00/u);
+            assert.deepEqual(await counts(), before);
+            patch = /data-patch-id="([^"]+)"/u.exec(seen.html)![1]!;
+          },
+        );
+
+        await t.test(
+          'whoever is asked to agree sees it again, on their own rows',
+          async () => {
+            const page = await fetch(
+              new URL(`/?customize&ruleRows=${patch}`, w.app.baseUrl),
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+            );
+            assert.match(trial(await page.text()), /it fits 2/u);
+            const theirs = await fetch(
+              new URL(`/?customize&ruleRows=${patch}`, w.app.baseUrl),
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+            );
+            const said = text(await theirs.text());
+            assert.match(said, /not shown to you|cannot be looked at/u, said);
+            assert.doesNotMatch(said, /100\.01/u);
+            const none = await fetch(
+              new URL(`/?customize&ruleRows=${randomUUID()}`, w.app.baseUrl),
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+            );
+            assert.match(text(await none.text()), /makes no rule/u);
+          },
+        );
+
+        await t.test(
+          'two that fit one row in a month are told, and what another rule says too',
+          async () => {
+            await line(ago(2), -85_000, 'RENT UNIT 4');
+            await line(ago(2), -85_000, 'RENT UNIT 5');
+            const seen = await draft({
+              kind: 'changeSet',
+              patches: [
+                { ...RENT, fromDay: '1', toDay: '31' },
+                { ...RENT, label: 'Office', fromDay: '1', toDay: '31' },
+              ],
+            });
+            const said = trial(seen.html);
+            assert.match(
+              said,
+              /Another rule fits it too, so a person is asked: “Office”/u,
+              said || seen.text.slice(-2000),
+            );
+            assert.match(said, /fits another one in the same month too/u);
+          },
+        );
+
+        await t.test(
+          'a rule of a list of records that no rule read before',
+          async () => {
+            const done = await w.world.invoke(`${LOG}_create`, {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              relations: {},
+              values: { [`${NS}:field.${LOG}_place`]: 'North pier 7' },
+            } as never);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            const seen = await draft(CHECKS);
+            const said = trial(seen.html);
+            assert.match(
+              said,
+              /they have no day, so all were looked at, it fits 1/u,
+              said || seen.text.slice(-2000),
+            );
+            assert.match(said, /North pier 7 It would make one/u);
+          },
+        );
+
+        await t.test(
+          'agreed to, it is live, and the first row it fits is told so',
+          async () => {
+            for (const action of ['approve', 'activate']) {
+              const { html } = await http().post('/?customize', {
+                action,
+                patchId: patch,
+              });
+              assert.doesNotMatch(
+                html,
+                /data-customize-result="refused"/u,
+                text(html).slice(-1500),
+              );
+            }
+            const row = await line(ago(1), -5_000, 'FUEL DOCK 9');
+            assert.match(
+              text((await http().open(p.lines, book.actionId, row)).html),
+              /Your rule “Fuel” fits/u,
+            );
+          },
+        );
+      },
+    );
+  },
+);

@@ -7,6 +7,7 @@
  */
 import type { Pool } from 'pg';
 
+import { plainWords } from '../../canonical-model/src/condition.js';
 import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
 import {
   fitsRows,
@@ -27,6 +28,7 @@ import {
   placesOf,
   readRow,
   type RowRead,
+  wordsOf,
 } from './row-rule-judge.js';
 import { ROWS_LOOKED_THROUGH } from './row-rule-waits.js';
 import { moduleRead } from './stock-numbers-read.js';
@@ -61,6 +63,111 @@ interface Made {
   readonly rowKey: string;
   readonly ruleId: string;
   readonly said: readonly RowPart[] | null;
+}
+
+/** What was booked by hand by these rules and stands, the newest first. */
+const madeByHand = async (
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  ruleIds: readonly string[],
+): Promise<readonly Made[]> =>
+  moduleRead(
+    pool,
+    view,
+    async (client) =>
+      (
+        await client.query<Made>(
+          `SELECT row_id AS "makeId", thing, row_key AS "rowKey", rule_id AS "ruleId", said
+             FROM north_star_internal.row_makes_source($1,$2)
+            WHERE stands='stands' AND by_itself='no' AND rule_id = ANY($3::text[])
+            ORDER BY made_on DESC, row_id LIMIT 5000`,
+          [company, view.release.releaseId, ruleIds],
+        )
+      ).rows,
+  );
+
+/** Its words without the numbers, which are others each time. */
+const wordsAlone = (row: RowRead) =>
+  plainWords(wordsOf(row))
+    .split(' ')
+    .filter((one) => !/^\d+$/u.test(one))
+    .join(' ');
+const BEFORE_MOST = 500;
+/** How a row with the same words was booked by hand last, as the answers of the
+ * form: a person reads it, changes it and says yes. Null: no such row. The memory
+ * of CHOICE-MEMORY-1 cannot say it: what the ledger reads whole takes no field of
+ * a company beside it (plan 10.6), so the notes of what was made are asked. */
+export async function bookedBefore(
+  {
+    pool,
+    rowsOf,
+  }: { readonly pool: Pool; readonly rowsOf: SourceRowsOfRecord },
+  view: RequestRuntimeView,
+  company: string,
+  row: RowRead,
+  rule: RowRule,
+): Promise<{
+  readonly fills: Readonly<Record<string, string>>;
+  /** Records a part was for. */
+  readonly beside: readonly string[];
+  readonly says: string;
+} | null> {
+  const { asks } = rule.make.lines ?? {};
+  const words = wordsAlone(row);
+  if (!asks || !words) return null;
+  const makes = (await madeByHand(pool, view, company, [rule.ruleId]))
+    .filter(({ said, thing }) => said && thing === row.thing)
+    .slice(0, BEFORE_MOST);
+  if (!makes.length) return null;
+  const seen = await rowsOf(view, {
+    sourceId: row.source.sourceId,
+    company,
+    rowIds: makes.map(({ rowKey }) => rowKey),
+    most: BEFORE_MOST,
+  });
+  const rows = new Map(
+    (seen?.rows ?? []).map(({ rowId, values }) => [
+      rowId,
+      readRow(row.source, rowId, values),
+    ]),
+  );
+  const alike = makes.flatMap(({ rowKey, said }) => {
+    const one = rows.get(rowKey);
+    return one &&
+      one.currency === row.currency &&
+      (one.cents ?? 0n) < 0n === (row.cents ?? 0n) < 0n &&
+      wordsAlone(one) === words
+      ? [{ one, said: said! }]
+      : [];
+  });
+  const [last] = alike.sort((a, b) =>
+    (a.one.day ?? '') < (b.one.day ?? '') ? 1 : -1,
+  );
+  if (!last) return null;
+  const beside: string[] = [];
+  const fills: Record<string, string> = {};
+  last.said.forEach(({ take, fields }, at) => {
+    const fixed = (fieldId: string) => {
+      const value = fields.find((field) => field.fieldId === fieldId)?.value;
+      return value?.from === 'fixed' ? value.value : undefined;
+    };
+    const on = `parts.${String(at)}`;
+    fills[`${on}.to`] = fixed(asks.fieldId) ?? '';
+    fills[`${on}.how`] = take.kind;
+    if (take.kind === 'amount') fills[`${on}.much`] = take.amount;
+    if (take.kind === 'share') fills[`${on}.much`] = take.percent;
+    const record = asks.linkIds?.map(fixed).find(Boolean);
+    if (record) {
+      fills[`${on}.beside`] = record;
+      beside.push(record);
+    }
+  });
+  return {
+    fills,
+    beside,
+    says: `Filled in as a row with the same words was booked${last.one.day === null ? ' before' : ` on ${last.one.day}`}${alike.length > 1 ? `, ${String(alike.length)} times so far` : ''}. Change it where this is something else.`,
+  };
 }
 
 /** The texts of a row a rule can go by: the usual one, or else all it has. */
@@ -101,20 +208,7 @@ export async function learntRules(
   if (!byHand.size) return [];
   const sourceOf = (id: string): ProvidedSource | undefined =>
     (view.engines?.sources ?? []).find((one) => one.sourceId === id);
-  const makes = await moduleRead(
-    pool,
-    view,
-    async (client) =>
-      (
-        await client.query<Made>(
-          `SELECT row_id AS "makeId", thing, row_key AS "rowKey", rule_id AS "ruleId", said
-             FROM north_star_internal.row_makes_source($1,$2)
-            WHERE stands='stands' AND by_itself='no' AND rule_id = ANY($3::text[])
-            ORDER BY made_on DESC, row_id LIMIT 5000`,
-          [company, view.release.releaseId, [...byHand.keys()]],
-        )
-      ).rows,
-  );
+  const makes = await madeByHand(pool, view, company, [...byHand.keys()]);
   const alike = new Map<string, Made[]>();
   for (const made of makes) {
     const key = JSON.stringify([made.ruleId, made.said]);

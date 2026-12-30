@@ -27,6 +27,7 @@ import {
   ROW_FITS_SOURCE,
   ROW_MAKES_SOURCE,
 } from '../../canonical-model/src/row-make-ids.js';
+import { startingValues } from '../../canonical-model/src/starting-value-schema.js';
 import { chosenWords } from '../../canonical-model/src/starting-value.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -57,7 +58,7 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
-import { learntRules } from './row-rule-learnt.js';
+import { bookedBefore, learntRules } from './row-rule-learnt.js';
 import { readsBalance, waitsOf, type RowWait } from './row-rule-waits.js';
 import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
 import {
@@ -334,54 +335,35 @@ export function rowMakeEngines(options: {
       Object.fromEntries(fields.flatMap(valueFrom));
   };
 
-  /** CHOICE-MEMORY-1: what the company lets start from what was chosen before,
-   * asked for the one part a person begins with. It is theirs to change. */
-  const chosenBefore = async (
+  /** CHOICE-MEMORY-1: what the company lets start from what was chosen before and
+   * this rule says nothing of: the record gets it as it is made, so it is read
+   * before the yes. A field that is only suggested stays empty here. */
+  const remembered = async (
     view: RequestRuntimeView,
     company: string,
-    row: RowRead,
-    { make }: RowRule,
-  ): Promise<{
-    readonly to: string;
-    readonly beside?: string;
-    readonly says: string;
-  } | null> => {
-    const { lines } = make;
-    const entityId =
-      lines &&
-      (await storageOf(pool, view)).relations.find(
-        ({ relationId }) => relationId === lines.relationId,
-      )?.sourceEntityId;
-    if (!lines?.asks || !entityId) return null;
-    const values = await valuesOf(view, row, row.day);
-    const known = {
-      ...values(make.fields),
-      ...values(lines.parts.at(-1)!.fields),
-    };
-    const ask = async (fieldId: string, more: Record<string, string> = {}) =>
-      (
-        await operationGateway.proposeChoices(view as View, {
-          entityId,
-          fieldId,
-          company,
-          same: [{ ...known, ...more }],
-        })
-      )[0] ?? null;
-    const to = await ask(lines.asks.fieldId);
-    if (typeof to?.value !== 'string' || !to.value) return null;
-    let beside: string | undefined;
-    for (const linkId of lines.asks.linkIds ?? []) {
-      const found = await ask(linkId, { [lines.asks.fieldId]: to.value });
-      if (typeof found?.value === 'string' && found.value) {
-        beside = found.value;
-        break;
-      }
+    plan: RowPlan,
+  ): Promise<Readonly<Record<string, { value: string; says: string }>>> => {
+    const create = catalogOf(view).find(
+      ({ operationId }) =>
+        operationId === createOf(asJson(view), plan.entityId),
+    );
+    const found: Record<string, { value: string; says: string }> = {};
+    const contract =
+      create && 'inputContract' in create ? create.inputContract : undefined;
+    for (const { fieldId, remembers, suggest } of startingValues(
+      contract?.resolvedValues,
+    )) {
+      if (!remembers || suggest || plan.fields[fieldId] !== undefined) continue;
+      const [one] = await operationGateway.proposeChoices(view as View, {
+        entityId: plan.entityId,
+        fieldId,
+        company,
+        same: [plan.fields],
+      });
+      if (one && !one.onlySuggested && typeof one.value === 'string')
+        found[fieldId] = { value: one.value, says: chosenWords(one) };
     }
-    return {
-      to: to.value,
-      ...(beside && { beside }),
-      says: `“${to.value}” was ${chosenWords(to)} for the same. Change it where this is something else.`,
-    };
+    return found;
   };
 
   /** Every value of what this rule makes of this row, or why it cannot. */
@@ -711,6 +693,7 @@ export function rowMakeEngines(options: {
     company: string,
     row: RowRead,
     plan: RowPlan,
+    starts: Awaited<ReturnType<typeof remembered>>,
   ): Promise<readonly StepPart[]> => {
     const { lines, entityId } = plan.rule.make;
     const names = new Map<string, string>();
@@ -727,7 +710,10 @@ export function rowMakeEngines(options: {
         : (fieldLabel(view, id) ?? plainName(id, types));
     const linked = plan.lines
       .flatMap(({ fields }) => Object.entries(fields))
-      .concat(Object.entries(plan.fields))
+      .concat(
+        Object.entries(plan.fields),
+        Object.entries(starts).map(([id, { value }]) => [id, value]),
+      )
       .filter(([id]) => isLink(id));
     for (const [id, record] of linked) {
       const to = relations.find(
@@ -755,6 +741,10 @@ export function rowMakeEngines(options: {
           ...Object.entries(plan.fields).map(([id, value]) => ({
             label: labelOf(id),
             value: shown(value),
+          })),
+          ...Object.entries(starts).map(([id, { value, says }]) => ({
+            label: labelOf(id),
+            value: `${shown(value)} (${says})`,
           })),
         ],
       },
@@ -888,12 +878,11 @@ export function rowMakeEngines(options: {
           : on.entityId);
       if (!on.company) return false;
       // Over the list of all rows, before one is chosen: any of them.
-      const things =
-        thing
-          ? [thing]
-          : on.sourceId === ROW_FITS_SOURCE && !pressed
-            ? thingsOf(view)
-            : [];
+      const things = thing
+        ? [thing]
+        : on.sourceId === ROW_FITS_SOURCE && !pressed
+          ? thingsOf(view)
+          : [];
       for (const one of things)
         if (await mayThing(view, one, on.company))
           for (const rule of rulesFor(view, one))
@@ -984,13 +973,19 @@ export function rowMakeEngines(options: {
       // Asked while nobody said a part yet; what a person emptied stays empty.
       const before =
         asks && !Object.keys(answers).some((id) => id.startsWith('parts.'))
-          ? await chosenBefore(view, company, rows.get(rule.sourceId)!, rule)
+          ? await bookedBefore(
+              { pool, rowsOf },
+              view,
+              company,
+              rows.get(rule.sourceId)!,
+              rule,
+            )
           : null;
       const chosen = [
         ...Object.entries(answers)
           .filter(([id, value]) => /^parts\.\d+\.beside$/u.test(id) && value)
           .map(([, value]) => value),
-        ...(before?.beside ? [before.beside] : []),
+        ...(before?.beside ?? []),
       ];
       // Everything of any type a part can be for, and by which link.
       const beside = new Map<string, { linkId: string; label: string }>();
@@ -1026,11 +1021,7 @@ export function rowMakeEngines(options: {
         parts: [{ kind: 'facts', rows: factsOf(row) }],
         starts: { rule: starts, day: row.day ?? '' },
         ...(before && {
-          fills: {
-            'parts.0.to': before.to,
-            'parts.0.how': 'rest',
-            ...(before.beside && { 'parts.0.beside': before.beside }),
-          },
+          fills: before.fills,
         }),
         choices: {
           rule: rules.map(({ ruleId, label }) => ({ id: ruleId, label })),
@@ -1088,6 +1079,7 @@ export function rowMakeEngines(options: {
           parts?.parts ?? null,
         );
         const waits = await besideOf(view, company, of, rule);
+        const starts = await remembered(view, company, plan);
         const proof = {
           row: of.values,
           fits: fit.fits,
@@ -1102,6 +1094,7 @@ export function rowMakeEngines(options: {
           plan: plainPlan(plan),
           row: of.values,
           waits,
+          starts,
         };
         const stillSo = async () => {
           const again = await rowIn(view, company, of.source, of.key);
@@ -1121,6 +1114,7 @@ export function rowMakeEngines(options: {
               ),
               row: again.values,
               waits: await besideOf(view, company, again, rule),
+              starts: await remembered(view, company, plan),
             }) === digestOf(agreed)
           );
         };
@@ -1136,7 +1130,7 @@ export function rowMakeEngines(options: {
         return {
           kind: 'review',
           parts: [
-            ...(await partsOf(view, company, of, plan)),
+            ...(await partsOf(view, company, of, plan, starts)),
             {
               kind: 'follows',
               sentences: [

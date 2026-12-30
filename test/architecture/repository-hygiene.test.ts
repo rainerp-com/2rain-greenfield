@@ -553,6 +553,7 @@ const suiteDefinitions = [
       'test/unit/role-shared-tables.test.ts',
       'test/unit/role-shared.test.ts',
       'test/unit/rollups-nested.test.ts',
+      'test/unit/row-rule-learn.test.ts',
       'test/unit/row-rule-waits.test.ts',
       'test/unit/row-rules.test.ts',
       'test/unit/rows-pages-replay.test.ts',

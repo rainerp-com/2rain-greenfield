@@ -38,14 +38,13 @@ export async function rowMakePages(
     const [coming] = await w.asOwner<{ id: string }>(
       `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
          first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-       SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$6,'file',$3,repeat(replace(gen_random_uuid()::text,'-',''),2),$4,$4,false,
-           1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$5 RETURNING import_id AS id`,
+       SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$5,'file',$3,repeat(replace(gen_random_uuid()::text,'-',''),2),$4,$4,false,
+           1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p RETURNING import_id AS id`,
       [
         company,
         w.accounts.get(`${company} ${account}`),
         `${randomUUID()}.csv`,
         day,
-        w.releaseId,
         currency,
       ],
     );
