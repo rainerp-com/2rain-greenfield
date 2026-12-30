@@ -435,6 +435,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'postingRules',
       'quantityEntries',
       'queries',
+      'readySets',
       'resolvedValues',
       'roleReads',
       'schemaVersion',

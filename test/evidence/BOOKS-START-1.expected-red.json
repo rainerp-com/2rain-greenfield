@@ -3,19 +3,121 @@
   "packet": "BOOKS-START-1",
   "entries": [
     {
-      "name": "declare-ready-set-first-party-refused",
-      "claim": "declareReadySet never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-ready-set.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "bs1-answers-without-every-right",
+      "claim": "Who lacks one of the rights of a set reads no answer and no amount. The mutant answers them as anybody.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL); END IF;\n",
+      "replacement": "  missing:='{}';\n",
       "test": {
-        "files": ["test/unit/declare-ready-set-customize.test.ts"]
+        "files": ["test/postgres/ready-set-people.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/declare-ready-set-customize.test.ts",
-          "name": "declareReadySet refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "who lacks a right learns which, and no answer",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-step-under-anothers-yes",
+      "claim": "A step is done only by the person whose yes it is. The mutant lets anybody with the rights go on under it.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "    IF v.state NOT IN ('agreed','back') OR v.principal_id<>me THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
+      "replacement": "    IF v.state NOT IN ('agreed','back') THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "a second person gives an own yes to what is left",
+          "expected": "Somebody else gave the yes"
+        }
+      ]
+    },
+    {
+      "name": "bs1-an-assistant-says-yes",
+      "claim": "An AI employee never says yes to a set, whatever rights it holds.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  IF platform.is_ai_employee(tn,en,me) OR EXISTS",
+      "replacement": "  IF false OR EXISTS",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "onlyAPerson"
+        }
+      ]
+    },
+    {
+      "name": "bs1-what-is-done-rewritten",
+      "claim": "A new yes carries on what is done, all of it and unchanged. The mutant takes a rewritten step.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n",
+      "replacement": "        OR false AND EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-other-than-agreed",
+      "claim": "An act that says something else than before the yes is not done: it stops and shows both.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      if (agreed && digest !== agreed.digest)",
+      "replacement": "      if (agreed && digest === '')",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a taking back that is cut off is put back",
+          "expected": "not what was agreed to"
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-yes-to-something-else",
+      "claim": "A yes is to exactly what was read. The mutant does not compare it.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      if (review.problems.length || review.digest !== digest)",
+      "replacement": "      if (review.problems.length)",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "all it does is read before the one yes",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "bs1-another-companys-run",
+      "claim": "What was filled in and done in one company is not there in another.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),company,wanted) AND",
+      "replacement": "    WHERE (r.tenant_id,r.environment_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),wanted) AND",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "another company sees and gets nothing of it",
+          "expected": "began this"
         }
       ]
     }

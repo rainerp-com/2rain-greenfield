@@ -1,10 +1,37 @@
 # BOOKS-START-1: the first day of the books
 
-Status: DESIGN (mended after its read at c9369cb254: three musts, all rulings; slice 1 is being built)
+Status: BUILDING (slice 1; the design was mended after its read at c9369cb254, three musts and all rulings)
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Provisional migration 0438. What is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 6d55fb11a6. What is said of the code was read in it.
 
 **A company adds this by** nothing: it is offered once, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## Slice 1, as it is built
+**New for the owner, nothing else:** three functions for the login `north_star_runtime` (`ready_set_read`, `ready_set_keep`, `ready_set_go`, migration `0408_ready_sets.sql`, provisional) and four tables no login may read or write. No right, role or login. All closed in the real sign-in: the pages are wired in the local app only (`readySets` is absent from `pilot-composition-root.ts`), and `declareReadySet` waits for its own review (`staff-review-kinds.ts`).
+**A company makes one itself** in Customize, "New set", or by a sentence to the assistant: it picks acts, and the set asks what they need. Its design holds it (`readySets`), and it is changed and taken off there. Nothing of ours is shipped yet: "Start the books" is slice 2.
+| Where | What |
+|---|---|
+| `ready-set-schema.ts`, `ready-set.ts` | What a set is, why one cannot be used, what its answers come to, how it goes back |
+| `step-catalog.ts` `inSet` | An act says itself that it may stand in a set, what it says there, and how it is taken back. Two do: `setBooksStart`, `putAccount` |
+| `ready-set-run.ts`, `ready-set-screen.ts` | The one runner and the one page, at the address `readySet` |
+
+**Decided while building**
+- **A rehearsal before the yes.** All steps are done for real in one transaction that is undone. So a refusal is known before the yes, also of a step that rests on another.
+- **Done is told by the receipt** the act itself left under the one key of its step; no row of ours says it. The step is let through in the same transaction that writes it.
+- **Everything an act says is compared**, not only its figures: also a changed company name stops it, and both are shown.
+- **First day:** until slice 2 can take it off, it stays, and so do the accounts of the same set (must 2). That is said before the yes. An account by itself is switched off, and switched on again when the set is done anew.
+
+**Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). `needs` is said to the database by the program, as for file imports (0377); each act asks its own right again.
+
+## Test it yourself
+1. Customize, "New set": "Open the yard", acts "Set books start" and "Put account", offered while there are no records of a type you have none of. Publish.
+2. Today offers it. Fill in half, "Save for later", close the browser, come back: it is there.
+3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back".
+
+## Gates
+@@GATES@@
+
+# The design
 
 **RULE ZERO: which blocks make this, and can a company build the same without us?** One block is widened, the ready-made set (`starters`, `starter-parts.ts`). Today it holds parts of a design. It learns to hold **questions, acts of the step catalogue, and rows for a page of "Records from a file"**, to be kept half filled, to be agreed to once and to be taken back. "Start the books" is one such set, as data. A company makes its own under "New set" in Customize (new change kind `declareReadySet`, closed in the real sign-in), or copies and changes ours. The proof is a made-up set, "Open the berth yard", with a made-up part, act and type. No engine learns of a set, and no page is made by hand.
 

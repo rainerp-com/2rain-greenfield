@@ -44,6 +44,7 @@ export function readySetAt(
 
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
+const heading = (title: string) => `<header><h1>${h(title)}</h1></header>`;
 const names = (all: readonly string[]) =>
   all.map((one) => `“${one}”`).join(' and ');
 
@@ -161,7 +162,7 @@ function open(shown: ReadySetShown, drawing: Drawing, editing: boolean): Page {
   const whole = (html: string): Page => ({
     title: set.label,
     status: 200,
-    html: `<header><h1>${h(set.label)}</h1></header><p>${h(set.about)}</p>${begun ? `<p data-ready-set-begun>${h(begun.by ?? 'Somebody')} began this on ${h(begun.at.slice(0, 10))}.</p>` : ''}${html}`,
+    html: `${heading(set.label)}<p>${h(set.about)}</p>${begun ? `<p data-ready-set-begun>${h(begun.by ?? 'Somebody')} began this on ${h(begun.at.slice(0, 10))}.</p>` : ''}${html}`,
   });
   if (state === 'asking' || editing)
     return whole(
@@ -239,7 +240,7 @@ function review(
   return {
     title: set.label,
     status: problems.length ? 422 : 200,
-    html: `<header><h1>${h(set.label)}</h1></header><p>${choose ? 'This is all it does, one after the other. Untick what you do not want.' : 'This is what is taken back, last first, and what stays.'}</p>${say}${form(
+    html: `${heading(set.label)}<p>${choose ? 'This is all it does, one after the other. Untick what you do not want.' : 'This is what is taken back, last first, and what stays.'}</p>${say}${form(
       drawing,
       choose ? 'yes' : 'yesBack',
       revision,
@@ -257,12 +258,12 @@ function other(
     ? {
         title: answer.label,
         status: 403,
-        html: `<header><h1>${h(answer.label)}</h1></header><p role="alert" data-ready-set-lacks>To do this you also need the right to ${h(names(answer.acts))}. Ask whoever gives out rights here.${answer.begun ? ' Somebody began it.' : ''}</p>`,
+        html: `${heading(answer.label)}<p role="alert" data-ready-set-lacks>To do this you also need the right to ${h(names(answer.acts))}. Ask whoever gives out rights here.${answer.begun ? ' Somebody began it.' : ''}</p>`,
       }
     : {
         title,
         status: 409,
-        html: `<header><h1>${h(title)}</h1></header><p role="alert" data-ready-set-refused>${h(answer.sentence)}</p>`,
+        html: `${heading(title)}<p role="alert" data-ready-set-refused>${h(answer.sentence)}</p>`,
       };
 }
 const isOther = <T extends object>(
@@ -286,7 +287,7 @@ export async function readySetPage(
     return {
       title,
       status: 200,
-      html: `<header><h1>${h(title)}</h1></header>${all.length ? `<ul>${all.map((one) => `<li><a href="${h(readySetHref(one.setId, company))}">${h(one.label)}</a><br>${h(one.about)}</li>`).join('')}</ul>` : '<p role="status">There is none here that you may do.</p>'}`,
+      html: `${heading(title)}${all.length ? `<ul>${all.map((one) => `<li><a href="${h(readySetHref(one.setId, company))}">${h(one.label)}</a><br>${h(one.about)}</li>`).join('')}</ul>` : '<p role="status">There is none here that you may do.</p>'}`,
     };
   }
   const draw = (

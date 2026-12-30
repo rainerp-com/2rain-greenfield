@@ -65,7 +65,8 @@ test('every act that may stand in a set leaves a receipt under its own key and s
 
 test('a set is saved, changed and taken off, and nothing else of the design moves', () => {
   const saved = save(base, YARD);
-  const { readySets: _sets, ...rest } = saved;
+  const rest: Json = { ...saved };
+  delete rest.readySets;
   assert.equal(readySetsOf(saved)[0]?.setId, YARD_ID);
   assert.deepEqual(Object.keys(rest), Object.keys(base));
   assert.deepEqual(rest, base);
