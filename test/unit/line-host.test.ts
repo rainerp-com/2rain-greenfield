@@ -4,6 +4,7 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { EXPECTED_OPERATION_READER } from '../../packages/canonical-model/src/expected.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
@@ -554,6 +555,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_PAGE_SURFACE_READER,
     FORM_PART_SURFACE_READER,
     SIDE_PAGE_SURFACE_READER,
+    // ACCRUE-1: what is expected and not here.
+    EXPECTED_OPERATION_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

@@ -118,6 +118,10 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
+    'draftExpected',
+  'what a person says of something expected is kept by the engine, never on a record':
+    'answerExpected sayExpected',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack',
   'the clock says it': 'clockIn clockOut',

@@ -1,6 +1,6 @@
 # ACCRUE-1: expected and not here
 
-Status: BUILDING (slice 1)
+Status: BUILDING (slice 1 built; 2 and 3 are not)
 CI tier: pull request
 Base: `packet/BOOKS-ASK-1` at 157364665e, merged again at 3c77403a71 (accepted). Critical: money, rights, company separation, one migration. Design read: REVISE at d27c82fc0b (`claude/review-ACCRUE-1-design`), its five musts and its rulings are written in below.
 
@@ -78,3 +78,9 @@ Six months of 380.00 to 440.00, average 410.00. December: 410.00. 1 January: -41
 
 ## Left out, and known limits
 Rhythms other than the month; a part of a month that is still running; posting by itself; several companies in one list; income; the missing part of a monthly bill (a paper came, so the row goes). A bill posted in the same second as our entry is caught afterwards by "Both are in this month"; the Post takes no lock for it. Until the way back is posted the row says "waits to be turned back".
+
+## Where this stands (30 December 2026)
+- **Slice 1 is built and green:** `expected`, `expected-twice`, `expected-carry` on PostgreSQL; `expected-work` and `declare-expected-customize` without; ten controls red and restored; both type projects; `ledger-document-post`, `ledger-cost-objects`, `books-gaps-journals`, `repeating-journals`, `source-report-books`.
+- **Owed:** the other unit files the change can reach (running), `source-rights-everywhere` (it ran out of time beside others), the measurement, clicks on the pages, ticked rows (each row has its own button today).
+- **Red, not ours:** `link-set-later` "only the listed doors": `agent-trail-action.ts` of BOOKS-PROOF-1 is not on that list.
+- **Next:** slice 2 (Done by link, the paper's period), then hours.
