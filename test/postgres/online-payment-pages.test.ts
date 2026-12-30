@@ -428,7 +428,7 @@ test(
                   '-5.00 CAD',
                   '2',
                   waits,
-                  'Its payments are not booked yet',
+                  'A payment in it is not booked yet',
                 ],
               ].sort((a, b) => a[0]!.localeCompare(b[0]!)),
             );
