@@ -18,6 +18,33 @@ interface Offered {
   readonly id: string;
   readonly words: string;
 }
+/** What the browser sends of the form as it stands: every box, menu and tick. */
+export function sentBy(html: string): Readonly<Record<string, string>> {
+  const form = /<form method="post" data-step-ask[^>]*>.*?<\/form>/su.exec(
+    html,
+  )?.[0];
+  assert.ok(form, 'there is no form that asks');
+  return Object.fromEntries([
+    ...[...form.matchAll(/<input[^>]*>/gu)].flatMap(([box]) => {
+      const name = attribute(box, 'name');
+      return !name || (/ type="checkbox"/u.test(box) && !/ checked/u.test(box))
+        ? []
+        : [[name, attribute(box, 'value')]];
+    }),
+    ...[...form.matchAll(/(<select[^>]*>)(.*?)<\/select>/gsu)].map(
+      ([, menu, options]) => [
+        attribute(menu!, 'name'),
+        attribute(
+          /<option[^>]* selected[^>]*>/u.exec(options!)?.[0] ?? '',
+          'value',
+        ),
+      ],
+    ),
+    ...[...form.matchAll(/(<textarea[^>]*>)(.*?)<\/textarea>/gsu)].map(
+      ([, box, text]) => [attribute(box!, 'name'), plain(text!)],
+    ),
+  ]) as Record<string, string>;
+}
 /** The menu of a question. */
 export function choicesIn(html: string, ask: string): readonly Offered[] {
   const [, menu] =

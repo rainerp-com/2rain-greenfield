@@ -53,6 +53,8 @@ export interface BooksAsked {
   readonly hints: readonly StepHint[];
   /** Questions whose choices are not all there are: another answer is written. */
   readonly partly?: readonly string[];
+  /** Without this answer the ledger cannot know what is meant: no review yet. */
+  readonly needs?: { readonly ask: string; readonly says: string };
   /** What a person has to read before the yes. */
   readonly notices?: readonly string[];
   /** Papers that are not in the books yet, for an act that goes on without them
@@ -308,26 +310,35 @@ async function booksAsked(
   const openStatements = async (at: At) => {
     const all = (await accounts(at, 'cash')) ?? (await withLines(at));
     if (!all) return null;
-    const read = (bankAccountId: string) =>
+    const read = (bankAccountId: string, currency?: string) =>
       told<MatchReview>(
         at,
         'platform.bank_match_review($1,$2,$3,$4)',
         [
           JSON.stringify({
             bankAccountId,
-            ...(at.answers.currency &&
-              at.answers.bankAccountId === bankAccountId && {
-                currency: at.answers.currency,
-              }),
+            ...(currency && { currency }),
           }),
         ],
         true,
       );
-    const open: { choice: StepChoice; review: MatchReview }[] = [];
+    const open: {
+      choice: StepChoice;
+      review: MatchReview;
+      /** It has more than one open, each in a currency of its own. */
+      several: boolean;
+    }[] = [];
+    const { bankAccountId: chosen, currency } = at.answers;
     for (const choice of all) {
       const review = await read(choice.id);
-      if (review && review.refused !== 'bank.reconciliationUnavailable')
-        open.push({ choice, review });
+      if (!review || review.refused === 'bank.reconciliationUnavailable')
+        continue;
+      const several = review.refused === 'bank.reconciliationAmbiguous';
+      const meant =
+        several && currency && chosen === choice.id
+          ? await read(choice.id, currency)
+          : null;
+      open.push({ choice, review: meant ?? review, several });
     }
     return open;
   };
@@ -344,10 +355,26 @@ async function booksAsked(
         starts: { bankAccountId: chosen?.choice.id ?? '' },
         choices: { bankAccountId: open.map(({ choice }) => choice) },
         known: {
-          ...(review?.currency && {
-            currency: { value: '', says: `In ${review.currency}.` },
-          }),
+          // Known only where one is open; else it stays asked, with its answer.
+          ...(review?.currency &&
+            !chosen?.several && {
+              currency: { value: '', says: `In ${review.currency}.` },
+            }),
         },
+        ...(chosen?.several &&
+          !review && {
+            needs: {
+              ask: 'currency',
+              says: at.answers.currency
+                ? `This account has no open statement in ${at.answers.currency}. Choose another currency.`
+                : 'This account has open statements in more than one currency. Choose the currency.',
+            },
+            hints: act.asks.flatMap(({ id, after }) =>
+              after === 'bankAccountId'
+                ? [{ ask: id, says: 'Choose the currency first.' }]
+                : [],
+            ),
+          }),
         ...(!open.length && {
           hints: [
             'No bank account has a statement that waits. Bring one in first.',
@@ -834,6 +861,14 @@ async function booksAsked(
         ...NONE,
         // The books take them one after the other.
         starts: { month: first && first < last ? first : last },
+        // The last month of a thing that is worn out may be older than all.
+        partly: ['month'],
+        hints: [
+          {
+            ask: 'month',
+            says: 'An older month is written as year and month, such as 2024-03.',
+          },
+        ],
         choices: {
           month: months.map((month) => ({
             id: month,

@@ -588,6 +588,21 @@ export function companyActEngines(options: {
           [company],
         ).then((all) => all.filter(({ id }) => id === company));
         const now = act.proposed ? null : await known(company);
+        // One pick that names an entry and its line names both, once.
+        if (act.splits) {
+          const { of, as } = act.splits;
+          const given = answers[of] ?? '';
+          const [, line] = /^\d+:(\d+)$/u.exec(given) ?? [];
+          if (given.includes(':') && (!line || (answers[as] || line) !== line))
+            return asking(
+              line
+                ? `“${given}” says line ${line} and “${answers[as]!}” stands beside it. Choose again.`
+                : `“${given}” is no entry and line. Write it such as 12:3.`,
+              {},
+              of,
+            );
+        }
+        if (now?.needs) return asking(now.needs.says, {}, now.needs.ask);
         if (act.oneOf?.every((id) => !answers[id]))
           return asking(
             'Tick at least one line, or go back.',

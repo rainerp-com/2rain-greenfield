@@ -435,6 +435,17 @@ test(
               const other = await form(fresh);
               assert.match(other, /<option value="1000 Cash on hand">/u);
               assert.doesNotMatch(other, /1000 Till|3900 Opening balances/u);
+              // A row of two companies is saved in none: nothing is offered.
+              const { html } = await w.visit(
+                `${w.app.baseUrl}/?${new URLSearchParams([
+                  ['surface', `${NS}:surface.${BUDGET_ROW}_form`],
+                  ...[COMPANY, fresh].map((owner) => [
+                    `${NS}:parameter.${BUDGET_ROW}_get_legal_entity_scope`,
+                    owner,
+                  ]),
+                ]).toString()}`,
+              );
+              assert.doesNotMatch(html, /1000 Till|1000 Cash on hand/u);
             },
           );
           await t.test(
@@ -470,6 +481,46 @@ test(
                 await j.press('Save');
                 await said(says);
               }
+            },
+          );
+          await t.test(
+            'a wrong number is refused in words, whatever name has it',
+            async () => {
+              for (const [code, name, active] of [
+                ['6200', 'Rent of 1099 Main Street', true],
+                ['1099', 'Old bank', false],
+              ] as const)
+                await w.asOwner(
+                  'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,$6)',
+                  [
+                    COMPANY,
+                    randomUUID(),
+                    code,
+                    'northstar.ledger:role.expense',
+                    name,
+                    active,
+                  ],
+                );
+              const j = new Job(page);
+              const save = async (words: string) => {
+                await list(BUDGET_ROW);
+                await j.press('New');
+                await j.type('Account', words);
+                await j.day('Month', THIS);
+                await j.type('Amount', '77');
+                await j.press('Save');
+              };
+              await save('1099');
+              await said(/Nothing on the list has “1099”/u);
+              await save('620');
+              await said(
+                /Nothing on the list is “620”\. If you mean 6200 Rent of 1099 Main Street/u,
+              );
+              await list(BUDGET_ROW);
+              assert.doesNotMatch(
+                await page.locator('main').innerText(),
+                /6200|77\.00/u,
+              );
             },
           );
           await t.test(

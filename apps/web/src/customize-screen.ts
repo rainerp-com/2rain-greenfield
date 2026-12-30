@@ -304,7 +304,7 @@ import {
   actsWithoutButton,
   addPlainButtons,
 } from '../../../packages/customization/src/engine-button-draft.js';
-import { pickedByWords } from '../../../packages/canonical-model/src/ask-list.js';
+import { pickedOne } from '../../../packages/canonical-model/src/ask-list.js';
 import {
   popupCommand,
   popupOptionId,
@@ -7235,8 +7235,8 @@ function pickOffers({ lists }: Pick<PopupOption, 'lists'>) {
       within?: string,
     ): (typeof answers)[number] {
       const some = by[what].filter(({ list }) => !within || list === within);
-      const having = pickedByWords(some, words);
-      if (having.length === 1) return having[0]!;
+      const { one, having } = pickedOne(some, words);
+      if (one) return one;
       throw new Error(
         having.length
           ? `${String(having.length)} columns have “${words}”: ${having

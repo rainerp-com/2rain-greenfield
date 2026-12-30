@@ -7,7 +7,7 @@
  * whoever reads it, as it always was.
  */
 import {
-  pickedByWords,
+  pickedOne,
   pickWords,
   type Pickable,
 } from '../../../packages/canonical-model/src/ask-list.js';
@@ -68,18 +68,21 @@ export function pickedValue(
 ): { readonly value: string } | { readonly says: string } {
   const words = typed.trim();
   if (!choices || !words) return { value: typed };
-  const having = pickedByWords(choices, words);
-  return having.length === 1
-    ? { value: having[0]!.id }
+  const { one, having } = pickedOne(choices, words);
+  return one
+    ? { value: one.id }
     : {
-        says: having.length
-          ? `${String(having.length)} have “${words}”: ${having
-              .slice(0, 5)
-              .map(({ label }) => label)
-              .join(
-                ', ',
-              )}${having.length > 5 ? ' and more' : ''}. Choose one of them.`
-          : `Nothing on the list has “${words}”. Choose from the list.`,
+        says:
+          having.length === 1
+            ? `Nothing on the list is “${words}”. If you mean ${having[0]!.label}, choose it from the list.`
+            : having.length
+              ? `${String(having.length)} have “${words}”: ${having
+                  .slice(0, 5)
+                  .map(({ label }) => label)
+                  .join(
+                    ', ',
+                  )}${having.length > 5 ? ' and more' : ''}. Choose one of them.`
+              : `Nothing on the list has “${words}”. Choose from the list.`,
       };
 }
 

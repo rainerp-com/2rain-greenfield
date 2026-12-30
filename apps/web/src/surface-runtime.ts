@@ -2855,9 +2855,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     await picksOfForm(
       view,
       gateways.rowsOfRecord,
-      legalEntitySelection.length === 1
-        ? legalEntitySelection[0]
-        : workspaceContext?.selectedRecordId,
+      companyOfForm(binding, url),
       formFieldIds(selection.selected),
     );
   if (binding.query.legalEntityScope && legalEntitySelection.length === 0) {
@@ -11799,7 +11797,7 @@ async function submitSurfaceRuntimeIntentInContext(
   }
   // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
   // however it was typed.
-  const [ownCompany] = legalEntitySelectionForSurface(
+  const ownCompany = companyOfForm(
     binding,
     new URL(requestUrl, 'http://surface-runtime.local'),
   );
@@ -13816,6 +13814,16 @@ function legalEntitySelectionForSurface(
 ): readonly string[] {
   const scope = binding.query.legalEntityScope;
   return scope ? url.searchParams.getAll(scope.operand.parameterId) : [];
+}
+
+/** BOOKS-EASE-1: the company a form of a record is drawn for and saved in, the
+ * same for both; none for a record of no company, or of more than one. */
+function companyOfForm(
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): string | undefined {
+  const all = legalEntitySelectionForSurface(binding, url);
+  return all.length === 1 ? all[0] : undefined;
 }
 
 /** The landing launcher's company, for a page that has none of its own. */

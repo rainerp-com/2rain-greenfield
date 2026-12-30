@@ -50,6 +50,7 @@ import {
 } from '../../canonical-model/src/button-link.js';
 import {
   pickedByWords,
+  pickedOne,
   tickedIn,
   tickedWords,
 } from '../../canonical-model/src/ask-list.js';
@@ -1656,12 +1657,13 @@ export function createStepButtonGateway(options: {
         (!choices.length || seen.partly?.includes(offeredAs) === true);
       // A number that is not on a list of a part is that number: no other one
       // that begins like it is taken in its place.
-      const having =
+      const same = choices.find(({ id }) => id === words);
+      const { one, having } =
         partly && /^\d[\d:-]*$/u.test(words)
-          ? choices.filter(({ id }) => id === words)
-          : pickedByWords(choices, words);
-      if (having.length === 1 || (partly && !having.length)) {
-        next = { ...next, [key]: having[0]?.id ?? words };
+          ? { one: same, having: [] }
+          : pickedOne(choices, words);
+      if (one || (partly && !having.length)) {
+        next = { ...next, [key]: one?.id ?? words };
         // What hangs on it is offered anew.
         if (top.some(({ ask: one }) => 'after' in one && one.after === ask.id))
           seen = null;
@@ -1670,9 +1672,12 @@ export function createStepButtonGateway(options: {
       letters[key] = words;
       problem ??= {
         at: key,
-        says: having.length
-          ? `${String(having.length)} have “${words}”. Choose “${label}” from them.`
-          : `Nothing on the list has “${words}”. Choose “${label}” from the list.`,
+        says:
+          having.length === 1
+            ? `Nothing on the list is “${words}”. If you mean ${having[0]!.label}, choose it.`
+            : having.length
+              ? `${String(having.length)} have “${words}”. Choose “${label}” from them.`
+              : `Nothing on the list has “${words}”. Choose “${label}” from the list.`,
       };
     }
     return { answers: next, letters, problem };

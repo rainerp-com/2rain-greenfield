@@ -222,6 +222,23 @@
           "expected": "there is no menu for bankAccountId"
         }
       ]
+    },
+    {
+      "name": "be-only-a-number",
+      "claim": "Only digits are looked up among the numbers alone. The mutant brings the old search back, and a wrong number finds an account by its name.",
+      "file": "packages/canonical-model/src/ask-list.ts",
+      "original": "if (ONLY_DIGITS.test(typed) && all.some((one) => numbersOf(one).length)) {",
+      "replacement": "if (ONLY_DIGITS.test(typed) && all.length === -1) {",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "a wrong number in a form is said, and no other one stands in its place",
+          "expected": "Nothing on the list has"
+        }
+      ]
     }
   ]
 }

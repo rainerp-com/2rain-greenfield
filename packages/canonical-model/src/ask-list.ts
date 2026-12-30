@@ -45,6 +45,8 @@ export const boxWords = (one: Pickable, all: readonly Pickable[]): string =>
  * Those the typed words mean, in the order of the list: the one that is called
  * exactly so; else those with a word of their name beginning with each of them;
  * else those that hold them anywhere; and only then by what stands beside a name.
+ * Only digits are a number: they are looked for among the numbers alone, never in
+ * a name that happens to have them, wherever the list has numbers at all.
  */
 export function pickedByWords<T extends Pickable>(
   all: readonly T[],
@@ -60,6 +62,17 @@ export function pickedByWords<T extends Pickable>(
       ),
   );
   if (exact.length) return exact;
+  if (ONLY_DIGITS.test(typed) && all.some((one) => numbersOf(one).length)) {
+    const among = (has: (number: string) => boolean) =>
+      all.filter((one) => numbersOf(one).some(has));
+    for (const found of [
+      among((number) => number === typed),
+      among((number) => number.startsWith(typed)),
+      among((number) => number.includes(typed)),
+    ])
+      if (found.length) return found;
+    return [];
+  }
   const parts = typed.split(' ');
   const having = (
     name: (one: T) => string,
@@ -80,6 +93,33 @@ export function pickedByWords<T extends Pickable>(
   ])
     if (found.length) return found;
   return [];
+}
+
+const ONLY_DIGITS = /^\d+$/u;
+const OPAQUE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
+/** The numbers one is known by: its own, where that is no ID of the platform,
+ * and the one its name begins with, such as 1010 or INV-0012. */
+const numbersOf = ({ id, label }: Pickable): readonly string[] =>
+  [OPAQUE.test(id) ? '' : id, label].flatMap((name) => {
+    const first = plain(name).split(' ')[0]!;
+    return /\d/u.test(first) ? [first] : [];
+  });
+/** The one that is meant and no other; or those a person has to choose from. A
+ * number that only begins like the one that was typed is another number: it is
+ * offered and never taken. */
+export function pickedOne<T extends Pickable>(
+  all: readonly T[],
+  words: string,
+): { readonly one?: T; readonly having: readonly T[] } {
+  const having = pickedByWords(all, words);
+  const typed = plain(words);
+  const [only] = having;
+  return having.length === 1 &&
+    (!ONLY_DIGITS.test(typed) ||
+      !numbersOf(only!).length ||
+      numbersOf(only!).includes(typed))
+    ? { one: only!, having }
+    : { having };
 }
 
 /** What is ticked, by its ID: a comma stands between two. */

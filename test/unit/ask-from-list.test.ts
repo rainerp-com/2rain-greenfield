@@ -10,8 +10,10 @@ import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
+import { pickedValue } from '../../apps/web/src/field-picks.js';
 import {
   pickedByWords,
+  pickedOne,
   tickedWords,
 } from '../../packages/canonical-model/src/ask-list.js';
 import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
@@ -618,6 +620,69 @@ test('letters mean the one they name, whatever else has them', () => {
   assert.deepEqual(ids(' '), []);
   assert.equal(tickedWords(all, ['1', '9']), '1 ticked.');
 });
+
+/** 1010 is switched off, and another account has that number in its name. */
+const RENT = { id: '6200', label: '6200 Rent of 1010 Main Street' };
+
+test('only digits are a number, and no name that has them is taken', () => {
+  const all = [
+    RENT,
+    { id: '1020', label: '1020 Savings' },
+    { id: '10100', label: '10100 Bank of clay' },
+    { id: '0197c7a0-0000-7000-8000-000000001030', label: 'INV-0012 Quay' },
+  ];
+  const ids = (words: string) => pickedByWords(all, words).map(({ id }) => id);
+  const one = (words: string) => pickedOne(all, words).one?.id;
+  assert.equal(one('6200'), '6200');
+  assert.equal(one('main street'), '6200');
+  assert.equal(one('1010 main'), '6200');
+  // A longer number that begins like it is offered and never taken.
+  assert.deepEqual([ids('1010'), one('1010')], [['10100'], undefined]);
+  assert.deepEqual([ids('10'), one('10')], [['1020', '10100'], undefined]);
+  assert.deepEqual([ids('0012').length, one('0012')], [1, undefined]);
+  // Nobody types a part of an ID of ours.
+  assert.deepEqual(ids('1030'), []);
+  // A list without any number is looked through by its words, as before.
+  const berths = [
+    { id: 'Berth 12', label: 'Berth 12' },
+    { id: 'Berth 13', label: 'Berth 13' },
+  ];
+  assert.equal(pickedOne(berths, '12').one?.id, 'Berth 12');
+  // A field of a record says it in words.
+  assert.deepEqual(pickedValue([RENT], '6200'), { value: '6200' });
+  assert.deepEqual(pickedValue([RENT], '1010'), {
+    says: 'Nothing on the list has “1010”. Choose from the list.',
+  });
+  assert.deepEqual(pickedValue(all, '1010'), {
+    says: 'Nothing on the list is “1010”. If you mean 10100 Bank of clay, choose it from the list.',
+  });
+});
+
+test('a wrong number in a form is said, and no other one stands in its place', () =>
+  withShelves(
+    [SHELF],
+    reader({
+      [NORTH]: [
+        row('6200', 'Rent of 1010 Main Street', 'dry', '1.00'),
+        ...MANY,
+      ],
+    }),
+    async (made) => {
+      const press = (words: string) =>
+        send(made, { stepStage: 'review', 'find:shelf': words });
+      const wrong = await press('1010');
+      assert.equal(wrong.answer.kind, 'ask');
+      assert.match(wrong.html, /Nothing on the list has “1010”/u);
+      const part = await press('620');
+      assert.equal(part.answer.kind, 'ask');
+      assert.match(
+        part.html,
+        /Nothing on the list is “620”\. If you mean 6200 Rent of 1010 Main Street, choose it/u,
+      );
+      assert.match(part.html, /<select name="ask:shelf"/u);
+      assert.equal((await press('6200')).answer.kind, 'review');
+    },
+  ));
 
 // ---- Said in Customize -------------------------------------------------------
 

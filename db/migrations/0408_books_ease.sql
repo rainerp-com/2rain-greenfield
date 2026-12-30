@@ -57,7 +57,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- things that are kept, newest first, but for one that is in use already or whose
 -- entry was taken back. For who may read the journals and choose such things: the
 -- same two rights that putting one in use asks (0344). At most 500; that more
--- stand is said.
+-- stand is said. Whether an entry still stands is asked from the newest on, and
+-- only until there are enough: OFFSET 0 keeps that question outside the sort.
 CREATE FUNCTION platform.ledger_bought_things(company uuid, released uuid, pinned_fence bigint, epoch text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -65,7 +66,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.assets_configure','northstar.ledger:capability.fixed_assets')
     THEN RETURN NULL; END IF;
   RETURN (WITH those AS (
-      SELECT x.entry_number,l.line_number,x.accounting_date,a.account_code,a.label,l.currency_code,l.amount,u.minor_unit
+      SELECT * FROM (SELECT x.entry_id,x.entry_number,l.line_number,x.accounting_date,a.account_code,a.label,l.currency_code,l.amount,u.minor_unit
         FROM platform.ledger_accounts a
         JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.account_id)=(a.tenant_id,a.environment_id,a.company_id,a.account_id)
         JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=(l.tenant_id,l.environment_id,l.company_id,l.entry_id)
@@ -73,8 +74,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)=(t,e,company,'northstar.ledger:role.fixed_asset') AND l.side='D'
           AND NOT EXISTS (SELECT FROM platform.fixed_assets f
             WHERE (f.tenant_id,f.environment_id,f.source_entry_id,f.source_line_number)=(t,e,l.entry_id,l.line_number) AND f.withdrawn_at IS NULL)
-          AND north_star_internal.fixed_asset_entry_stands(company,x.entry_id)
-        ORDER BY x.entry_number DESC,l.line_number LIMIT 501), shown AS (
+        ORDER BY x.entry_number DESC,l.line_number OFFSET 0) newest
+        WHERE north_star_internal.fixed_asset_entry_stands(company,newest.entry_id)
+        ORDER BY newest.entry_number DESC,newest.line_number LIMIT 501), shown AS (
       SELECT * FROM those ORDER BY entry_number DESC,line_number LIMIT 500)
     SELECT jsonb_build_object('more',(SELECT count(*)>500 FROM those),'lines',(SELECT coalesce(jsonb_agg(jsonb_build_object(
         'entry',s.entry_number,'line',s.line_number,'day',to_char(s.accounting_date,'YYYY-MM-DD'),'account',s.account_code||' '||s.label,

@@ -13,7 +13,7 @@ import test from 'node:test';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { boxOf, pick, wordsOf } from '../helpers/ask-boxes.js';
+import { boxOf, pick, sentBy, wordsOf } from '../helpers/ask-boxes.js';
 import {
   bookButton,
   booksGaps,
@@ -28,6 +28,7 @@ const KINDS = [
   'putAccount',
   'voidDeposit',
   'startReconciliation',
+  'matchBankLines',
   'postBankLine',
   'completeReconciliation',
   'discardReconciliation',
@@ -147,10 +148,11 @@ test('no question of the books is without a way to answer it', async (t) => {
       opening: string,
       closing: string,
       lines: string,
+      currency = 'CAD',
     ) =>
       send('startReconciliation', {
         bankAccountId: bank,
-        currency: 'CAD',
+        currency,
         periodStart: from,
         periodEnd: till,
         openingBalance: opening,
@@ -293,6 +295,88 @@ test('no question of the books is without a way to answer it', async (t) => {
       },
     );
 
+    await t.test(
+      'two open statements on one account, each in its own currency',
+      async () => {
+        // The till has one in CAD already, with “Something else” of -9.00.
+        const till = w.accounts.get(`${COMPANY} 1000`)!;
+        await done(
+          'startReconciliation',
+          await statement(
+            till,
+            early,
+            earlyEnd,
+            '0.00',
+            '-3.00',
+            `${early},-3.00,Fee in dollars\n`,
+            'USD',
+          ),
+        );
+        for (const kind of ['postBankLine', 'matchBankLines'] as const) {
+          // What the form holds goes back, with what a person changes in it.
+          const press = async (
+            form: string,
+            change: Readonly<Record<string, string>>,
+            stepStage: 'edit' | 'review',
+          ) => {
+            const sent = await at(kind).send({
+              ...sentBy(form),
+              ...change,
+              stepStage,
+            });
+            assert.equal(sent.status, 200, sent.text.slice(0, 900));
+            return sent;
+          };
+          const first = await open(kind);
+          const account = pick(first.html, 'bankAccountId', /Till/u);
+          const which = await press(first.html, account, 'edit');
+          assert.match(which.text, /Choose the currency first/u);
+          assert.doesNotMatch(which.text, /Nothing is listed here for you/u);
+          // No review of a bare number: which statement is not known yet.
+          const early = await press(which.html, {}, 'review');
+          assert.match(
+            early.text,
+            /open statements in more than one currency\. Choose the currency\./u,
+          );
+          const none = await press(
+            which.html,
+            { 'ask:currency': 'EUR' },
+            'edit',
+          );
+          assert.match(none.text, /Choose the currency first/u);
+          const chosen = await press(
+            which.html,
+            { 'ask:currency': 'USD' },
+            'edit',
+          );
+          assert.equal(sentBy(chosen.html)['ask:currency'], 'USD');
+          assert.match(chosen.text, /Fee in dollars/u);
+          assert.doesNotMatch(chosen.text, /Something else|In USD\./u);
+          if (kind === 'postBankLine') {
+            const seen = review(
+              await press(
+                chosen.html,
+                {
+                  ...pick(chosen.html, 'statementLine', /Fee in dollars/u),
+                  ...pick(chosen.html, 'accountId', /Bank fees/u),
+                },
+                'review',
+              ),
+            );
+            assert.match(seen.text, /Fee in dollars, -3\.00 USD/u);
+            assert.doesNotMatch(seen.text, /Something else|CAD/u);
+          }
+          const other = await press(
+            chosen.html,
+            { 'ask:currency': 'CAD' },
+            'edit',
+          );
+          assert.match(other.text, /Something else/u);
+          assert.doesNotMatch(other.text, /Fee in dollars/u);
+        }
+      },
+    );
+
     await t.test('an account behind the first thousand', async () => {
       await f.manyAccounts(COMPANY, 1_050);
       const last = review(
@@ -374,6 +458,27 @@ test('no question of the books is without a way to answer it', async (t) => {
         ),
       );
       assert.match(newer.text, /debit 1\.00 CAD.*Its line there200/u);
+      // One pick names one line, and says it once.
+      for (const [entryNumber, lineNumber, says] of [
+        ['4:200', '3', /“4:200” says line 200 and “3” stands beside it/u],
+        ['4:200:1', '', /“4:200:1” is no entry and line/u],
+        ['4:', '3', /“4:” is no entry and line/u],
+      ] as const) {
+        const twice = await send(
+          'putAssetInService',
+          { ...thing, entryNumber, lineNumber },
+          old,
+        );
+        assert.match(twice.text, says);
+        assert.doesNotMatch(twice.html, /name="stepYes"|value="confirm"/u);
+      }
+      review(
+        await send(
+          'putAssetInService',
+          { ...thing, entryNumber: '4:200', lineNumber: '200' },
+          old,
+        ),
+      );
       // With the right to choose such things, and none to read the journals.
       await g.holds('buyer', null, only('configure'));
       const bare = await open('putAssetInService', old, 'buyer');
@@ -402,6 +507,19 @@ test('no question of the books is without a way to answer it', async (t) => {
         await send('depreciateAssets', { month }, old, 'buyer'),
         old,
         'buyer',
+      );
+      // It is older than all that are listed now, and is taken back all the same.
+      const later = await open('depreciateAssets', old);
+      assert.ok(!wordsOf(later.html, 'month').includes(named));
+      assert.match(later.text, /An older month is written as year and month/u);
+      await done(
+        'depreciateAssets',
+        await send(
+          'depreciateAssets',
+          { 'find:month': month, reverseAssetNumber: '1' },
+          old,
+        ),
+        old,
       );
     });
 
