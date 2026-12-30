@@ -32,31 +32,27 @@
       "in": "decimalUnits",
       "says": "^`not a decimal: \\$\\{value\\}`$",
       "guard": "^!match$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "decimalUnits",
       "says": "^`too precise: \\$\\{value\\}`$",
       "guard": "^fraction\\.length > SCALE$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record while you were raising it; try again\\.$",
       "guard": "^held === undefined$",
-      "kind": "moment",
-      "value": "| archived meanwhile"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
@@ -71,16 +67,14 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "previewTaskStep",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^creditOf\\(request\\.view, generation\\.operationId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
@@ -95,40 +89,35 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!isTakeBack\\(generation\\) && !isLineMove\\(generation\\) && \\['arguments', TAKE_BACK_READ\\]\\.some\\(\\(key\\) => Object\\.hasOwn\\(i, key\\)\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!company$",
-      "kind": "moment",
-      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+      "kind": "moment"
     },
     {
       "in": "execute",
@@ -143,48 +132,42 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "execute",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "conditionHolds",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^columnOf\\(entity, id\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "prepared",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record, its returns or its invoices\\. Look at it again and press once more; nothing was drafted\\.$",
       "guard": "^plan\\.revision !== expectedRevision$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "prepared",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^refused\\(problem\\)$",
       "guard": "^problem$",
-      "kind": "moment",
-      "value": "| the stage"
+      "kind": "moment"
     },
     {
       "in": "prepared",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^No invoiced time of this record was corrected to less, so there is nothing to credit\\.$",
       "guard": "^!plan\\.anythingBack$",
-      "kind": "moment",
-      "value": "| nothing came back, was unused or was corrected"
+      "kind": "moment"
     },
     {
       "in": "prepared",
@@ -199,236 +182,203 @@
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Nothing is drafted\\.$",
       "guard": "^!plan\\.drafts\\.length$",
-      "kind": "moment",
-      "value": "| nothing is left to credit, and why (hand rows below)"
+      "kind": "moment"
     },
     {
       "in": "prepared",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`This would make more than \\$\\{String\\(DOCGEN_CREDIT_CAP\\)\\} credit notes, or one with more than \\$\\{String\\(DOCGEN_LINE_CAP\\)\\} lines\\. Enter these credits by hand\\.`$",
       "guard": "^plan\\.drafts\\.length > DOCGEN_CREDIT_CAP \\|\\| plan\\.drafts\\.some\\(\\(draft\\) => draft\\.lines\\.length > DOCGEN_LINE_CAP\\)$",
-      "kind": "moment",
-      "value": "| too many at once"
+      "kind": "moment"
     },
     {
       "in": "executeCredit",
       "says": "^unbound\\(\\)$",
       "guard": "^!raisedCreate \\|\\| !create \\|\\| !createRead$",
-      "kind": "guard",
-      "value": "| the stored design; the engine's own order"
+      "kind": "guard"
     },
     {
       "in": "executeCredit",
       "says": "^unbound\\(\\)$",
       "guard": "^!lines \\|\\| !header$",
-      "kind": "guard",
-      "value": "| the stored design; the engine's own order"
+      "kind": "guard"
     },
     {
       "in": "executeCredit",
       "says": "^unbound\\(\\)$",
       "guard": "^!first$",
-      "kind": "guard",
-      "value": "| the stored design; the engine's own order"
+      "kind": "guard"
     },
     {
       "in": "executeCredit",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record, its returns or its invoices\\. Look at it again and press once more; nothing was drafted\\.$",
       "guard": "^again\\.revision !== expectedRevision \\|\\| stateProblem\\(binding, again\\) \\|\\| drawn\\(again\\.drafts\\) !== planned$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeCredit",
       "says": "^unbound\\(\\)$",
       "guard": "^!held$",
-      "kind": "guard",
-      "value": "| the stored design; the engine's own order"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer transaction belongs to a different request$",
       "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer children must run in order$",
       "guard": "^writer\\.pending$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "at",
       "says": "^column\\(entity, key\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "lineCredits",
       "says": "^credit for returns: unknown credit type$",
       "guard": "^!item$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "lineCredits",
       "says": "^cents\\(line\\.amount \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "backOf",
       "says": "^column\\(r\\.storage\\.entity\\(stock\\.host\\.lineEntity\\), number\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(slipLine, binding\\.slipNumber\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(ownLine, own\\.quantityFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(slipLine, quantityField\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(slip, machines\\.slip\\.stateFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(back, machines\\.back\\.stateFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "partsBack",
       "says": "^column\\(back, returnedAt\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedOn",
       "says": "^credit for returns: unknown invoice type$",
       "guard": "^!issuedType$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "billedOn",
       "says": "^cents\\(row\\.total \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "billedOn",
       "says": "^cents\\(line\\.amount \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "takenOffInvoice",
       "says": "^cents\\(line\\.amount \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "takenOffInvoice",
       "says": "^cents\\(use\\.amount \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "fitWithTax",
       "says": "^cents\\(fit\\.room\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "fitWithTax",
       "says": "^cents\\(fit\\.whole\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "fitWithTax",
       "says": "^cents\\(fit\\.tax\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "fitWithTax",
       "says": "^cents\\(fit\\.total\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "fitWithTax",
       "says": "^cents\\(amount\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "typedCredits",
       "says": "^cents\\(note\\.total \\?\\? null\\)$",
       "guard": "^credit for returns: not an amount in cents$",
-      "kind": "guard",
-      "value": "| stored amounts and types"
+      "kind": "guard"
     },
     {
       "in": "planUnusedTime",
       "says": "^credit for time: no price rule$",
       "guard": "^!quoted\\?\\.drafts$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "planUnusedTime",
       "code": "BILLING_DRAFT_TARGET_INVALID",
       "says": "^receivableIssue\\(view, invoice\\.entityId\\)$",
       "guard": "^Billing requires a bound plan with drafts and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "planUnusedTime",
       "code": "BILLING_DRAFT_TARGET_INVALID",
       "says": "^quoteBindings\\(view, group, recordId, company\\)$",
       "guard": "^Billing requires a bound plan with drafts and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -453,64 +403,88 @@
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "unknown",
-      "value": "| the line was changed after it was billed: by hand",
-      "note": ""
+      "value": "",
+      "note": "the line was changed after it was billed: by hand"
     },
     {
       "at": "packages/postgres-provider/src/return-credit-plan.ts:1311",
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "unbilled",
-      "value": "| nothing was billed for it, or it is on a draft",
-      "note": ""
+      "value": "",
+      "note": "nothing was billed for it, or it is on a draft"
     },
     {
       "at": "packages/postgres-provider/src/return-credit-plan.ts:1322",
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "outAgain",
-      "value": "| it was sent again",
-      "note": ""
+      "value": "",
+      "note": "it was sent again"
     },
     {
       "at": "packages/postgres-provider/src/return-credit-plan.ts:1334",
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "credited already",
-      "value": "| on a credit note already",
-      "note": ""
+      "value": "",
+      "note": "on a credit note already"
     },
     {
       "at": "packages/postgres-provider/src/return-credit-plan.ts:1530",
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "open draft credit",
-      "value": "| \"Issue or remove it first\"",
-      "note": ""
+      "value": "",
+      "note": "\"Issue or remove it first\""
     },
     {
       "at": "packages/postgres-provider/src/return-credit-plan.ts:1548",
       "kind": "moment",
       "in": "planReturnCredit",
       "code": "room",
-      "value": "| the invoice has less left",
-      "note": ""
+      "value": "",
+      "note": "the invoice has less left"
     },
     {
       "at": "packages/postgres-provider/src/unused-time-plan.ts:355",
       "kind": "moment",
       "in": "planUnusedTime",
       "code": "Nothing can be credited",
-      "value": "| HAND-OVER: what the billing engine refuses when it works the time out again, as a sentence",
-      "note": ""
+      "value": "",
+      "note": "HAND-OVER: what the billing engine refuses when it works the time out again, as a sentence"
     },
     {
       "at": "packages/postgres-provider/src/unused-time-plan.ts:494",
       "kind": "moment",
       "in": "planUnusedTime",
       "code": "open draft credit",
-      "value": "| issue it or remove it first",
-      "note": ""
+      "value": "",
+      "note": "issue it or remove it first"
+    },
+    {
+      "at": "packages/postgres-provider/src/unused-time-plan.ts:395",
+      "kind": "moment",
+      "in": "planUnusedTime",
+      "code": "still a draft",
+      "value": "",
+      "note": "the invoice is a draft yet"
+    },
+    {
+      "at": "packages/postgres-provider/src/unused-time-plan.ts:402",
+      "kind": "moment",
+      "in": "planUnusedTime",
+      "code": "not ended yet",
+      "value": "",
+      "note": "the time still runs"
+    },
+    {
+      "at": "packages/postgres-provider/src/unused-time-plan.ts:406",
+      "kind": "moment",
+      "in": "planUnusedTime",
+      "code": "another quantity",
+      "value": "",
+      "note": "the record has another quantity now: by hand"
     }
   ]
 }

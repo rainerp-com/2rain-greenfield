@@ -14,50 +14,43 @@
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "call",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "runs",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -66,32 +59,32 @@
       "kind": "guard",
       "in": "onRun",
       "code": "notFound",
-      "value": "| not told of the run",
-      "note": ""
+      "value": "",
+      "note": "not told of the run"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:483",
       "kind": "moment",
       "in": "onRun",
       "code": "nothing",
-      "value": "| \"This run has ended already.\" / \"This run did not stop because of a changed design ...\"",
-      "note": ""
+      "value": "",
+      "note": "\"This run has ended already.\" / \"This run did not stop because of a changed design ...\""
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:501",
       "kind": "moment",
       "in": "onRun",
       "code": "changed",
-      "value": "| the database said no: also when the person has no right, which is then told as \"something changed\"",
-      "note": ""
+      "value": "",
+      "note": "the database said no: also when the person has no right, which is then told as \"something changed\""
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:514",
       "kind": "guard",
       "in": "answerFailed",
       "code": "notFound",
-      "value": "| the list of what failed",
-      "note": ""
+      "value": "",
+      "note": "the list of what failed"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:529",
@@ -106,32 +99,40 @@
       "kind": "moment",
       "in": "answerFailed",
       "code": "changed",
-      "value": "| as 501",
-      "note": ""
+      "value": "",
+      "note": "as 501"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:1075",
       "kind": "guard",
       "in": "workflow_stop_run",
       "code": "false",
-      "value": "| a person; and never in a signed-in store: F5",
-      "note": ""
+      "value": "",
+      "note": "a person"
+    },
+    {
+      "at": "db/migrations/0418_workflow_clock.sql:1076",
+      "kind": "set-up",
+      "in": "workflow_stop_run",
+      "code": "false",
+      "value": "as workflow-acts.ts:332",
+      "note": "never in a signed-in store: F5"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:1084",
       "kind": "moment",
       "in": "workflow_stop_run",
       "code": "false",
-      "value": "| ended already",
-      "note": ""
+      "value": "",
+      "note": "ended already"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:1085",
       "kind": "guard",
       "in": "workflow_stop_run",
       "code": "false",
-      "value": "| who may approve releases, or whose failed run it is",
-      "note": ""
+      "value": "",
+      "note": "who may approve releases, or whose failed run it is"
     }
   ]
 }

@@ -27,38 +27,33 @@
       "in": "platform\\.hold_business_write_fence",
       "code": "business write fence requires the trusted session scope",
       "guard": "^t IS NULL OR e IS NULL OR nullif\\(current_setting\\('north_star\\.principal_id', true\\), ''\\) IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "rowOf",
       "says": "^an approved amount is asked of two companies$",
       "guard": "^rows\\.length > 1$",
-      "kind": "guard",
-      "value": "| companies apart"
+      "kind": "guard"
     },
     {
       "in": "requireAmountAsApproved",
       "says": "^changed\\.refusal$",
       "guard": "^changed$",
-      "kind": "moment",
-      "value": "| the amount is another one than was approved"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record while you were raising it; try again\\.$",
       "guard": "^held === undefined$",
-      "kind": "moment",
-      "value": "| archived meanwhile"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
@@ -81,40 +76,35 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!isTakeBack\\(generation\\) && !isLineMove\\(generation\\) && \\['arguments', TAKE_BACK_READ\\]\\.some\\(\\(key\\) => Object\\.hasOwn\\(i, key\\)\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!company$",
-      "kind": "moment",
-      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+      "kind": "moment"
     },
     {
       "in": "execute",
@@ -129,8 +119,7 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "dueRefused",
@@ -143,8 +132,7 @@
     {
       "in": "dueRefused",
       "says": "^error$",
-      "kind": "guard",
-      "value": "| passes an error on"
+      "kind": "guard"
     },
     {
       "in": "headerLike",
@@ -158,235 +146,198 @@
       "in": "entityOf",
       "says": "^unbound\\(\\)$",
       "guard": "^!entity$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^unbound\\(\\)$",
       "guard": "^!found$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^!isOpenItemIssue\\(issue\\) \\|\\| !issue\\.item\\.lines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^entityOf\\(item\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^!invoice\\.legalEntity$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, item\\.stateFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, item\\.counterpartyRelationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, item\\.currencyFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, collect\\.periodFromFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, collect\\.periodToFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^entityOf\\(src\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^!entity\\.legalEntity$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^stateFieldId === undefined$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^!relation$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^entityOf\\(relation\\.targetEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, relation\\.relationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.quantity\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.quantity\\.endFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.quantity\\.startFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^entityOf\\(decl\\.tableEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(target, hop\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(priced\\.entity, \\(src\\.price as \\{ fieldId: string \\}\\)\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, \\(src\\.price as \\{ fieldId: string \\}\\)\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, id\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, decl\\.band\\.measureFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, m\\.recordKey\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.earnedFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, taxFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, m\\.from\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, key\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, stateFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.counterpartyRelationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(entity, src\\.currency\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^entityOf\\(item\\.lines!\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^unbound\\(\\)$",
       "guard": "^!\\(await holdBusinessWriteFence\\(client, \\{ \\.\\.\\.r\\.view\\.pointer, releaseId: r\\.view\\.release\\.releaseId, \\}\\)\\)$",
-      "kind": "moment",
-      "value": "| the version of the design at the write"
+      "kind": "moment"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were collecting; try again\\.$",
       "guard": "^!head \\|\\| Number\\(head\\.revision\\) !== expectedRevision$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`\\$\\{generation\\.label\\} only fills a draft invoice; this one is issued or void\\.`$",
       "guard": "^head\\.cells\\.state !== item\\.states\\.draft$",
-      "kind": "moment",
-      "value": "| the invoice is issued or void"
+      "kind": "moment"
     },
     {
       "in": "executeCollect",
@@ -407,64 +358,54 @@
     {
       "in": "executeCollect",
       "says": "^column\\(invoice, issue\\.tax\\.taxPointFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sameHeader",
       "says": "^column\\(invoice, item\\.counterpartyRelationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sameHeader",
       "says": "^column\\(invoice, item\\.currencyFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sameHeader",
       "says": "^column\\(invoice, item\\.stateFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sameHeader",
       "says": "^column\\(invoice, collect\\.periodFromFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sameHeader",
       "says": "^column\\(invoice, collect\\.periodToFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(table, m\\.tableKey\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(table, decl\\.band\\.fromFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "says": "^column\\(table, decl\\.valueFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`A rate table holds more than \\$\\{String\\(BAND_TABLE_ROW_CAP\\)\\} rows; split it before collecting\\.`$",
       "guard": "^read\\.rows\\.length > BAND_TABLE_ROW_CAP$",
-      "kind": "moment",
-      "value": "| a table of rates that is too large"
+      "kind": "moment"
     },
     {
       "in": "refuseWith",
@@ -476,61 +417,53 @@
     {
       "in": "executeCollect",
       "says": "^entityOf\\(binding\\.item\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`\\$\\{String\\(pending\\.length\\)\\} records are open for this customer and period; collect at most \\$\\{String\\(DOCGEN_COLLECT_CAP\\)\\} at a time by shortening the period\\.`$",
       "guard": "^pending\\.length > DOCGEN_COLLECT_CAP$",
-      "kind": "moment",
-      "value": "| too many records at once: shorten the period"
+      "kind": "moment"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were collecting; try again\\.$",
       "guard": "^held\\.rows\\.length !== mineHere\\.length \\|\\| held\\.rows\\.some\\(\\(row\\) => read\\.get\\(row\\.record_id\\) !== row\\.revision\\)$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeCollect",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were collecting; try again\\.$",
       "guard": "^header\\.rowCount !== 1$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "conditionHolds",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^columnOf\\(entity, id\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
       "says": "^entityOf\\(storage, fields\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
       "says": "^columnOf\\(entity, fields\\.daysFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
       "says": "^columnOf\\(entity, fields\\.endOfNextMonthFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
@@ -557,15 +490,13 @@
       "in": "aboveOf",
       "says": "^entityOf\\(storage, above\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "aboveOf",
       "says": "^linkOf\\(storage, above\\.entityId, above\\.relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "dueAnswers",
@@ -578,113 +509,97 @@
       "in": "draftHeader",
       "says": "^entityOf\\(storage, item\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^columnOf\\(document, due\\.documentDateFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^columnOf\\(document, due\\.dueDateFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^linkOf\\(storage, item\\.entityId, item\\.counterpartyRelationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^linkOf\\(storage, item\\.entityId, relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^Days to pay need the draft$",
       "guard": "^!row$",
-      "kind": "moment",
-      "value": "| the draft is there no more"
+      "kind": "moment"
     },
     {
       "in": "billedOn",
       "says": "^entityOf\\(storage, item\\.lines\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedOn",
       "says": "^linkOf\\(storage, item\\.lines\\.entityId, item\\.lines\\.relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "dueReaders",
       "says": "^entityOf\\(storage, fields\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer transaction belongs to a different request$",
       "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer children must run in order$",
       "guard": "^writer\\.pending$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^Unknown field for the words of a line\\.$",
       "guard": "^!name$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(billed, words\\.ownFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(linked, joined\\.nameFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(linked!, joined\\.codeFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "holdBusinessWriteFence",
       "says": "^write fence must be a non-negative safe integer$",
       "guard": "^!Number\\.isSafeInteger\\(generation\\.fence\\) \\|\\| generation\\.fence < 0$",
-      "kind": "guard",
-      "value": "| the engine's own number"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -765,8 +680,8 @@
       "kind": "moment",
       "in": "executeCollect",
       "code": "too large",
-      "value": "| the price does not fit",
-      "note": ""
+      "value": "",
+      "note": "the price does not fit"
     },
     {
       "at": "packages/postgres-provider/src/docgen-collect.ts:899",
@@ -829,24 +744,24 @@
       "kind": "moment",
       "in": "executeCollect",
       "code": "0.00",
-      "value": "| all of it comes to nothing",
-      "note": ""
+      "value": "",
+      "note": "all of it comes to nothing"
     },
     {
       "at": "packages/postgres-provider/src/docgen-collect.ts:1299",
       "kind": "moment",
       "in": "executeCollect",
       "code": "nothing new",
-      "value": "| with what stands on other drafts",
-      "note": ""
+      "value": "",
+      "note": "with what stands on other drafts"
     },
     {
       "at": "packages/postgres-provider/src/docgen-collect.ts:1048",
       "kind": "moment",
       "in": "executeCollect",
       "code": "stays there",
-      "value": "| on another draft already",
-      "note": ""
+      "value": "",
+      "note": "on another draft already"
     }
   ]
 }

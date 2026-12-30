@@ -22,99 +22,85 @@
       "in": "platform\\.lock_current_policy_epoch",
       "code": "current policy epoch scope must be the trusted session scope",
       "guard": "^nullif\\(current_setting\\('north_star\\.principal_id', true\\), ''\\)::uuid IS NULL OR requested_tenant_id IS DISTINCT FROM nullif\\(current_setting\\('north_star\\.tenant_id', true\\), ''\\)::uuid OR requested_environment_id IS DISTINCT FROM nullif\\(current_setting\\('north_star\\.environment_id', true\\), ''\\)::uuid$",
-      "kind": "guard",
-      "value": "| the session names its own customer and person"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.ai_refuse_ai_decider",
       "code": "ai_employee\\.notADecider",
       "guard": "^platform\\.is_ai_employee\\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.decided_by\\)$",
-      "kind": "guard",
-      "value": "| an assistant's account decides nothing"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.staff_consume_workflow",
       "code": "decision scope refused",
       "guard": "^proof\\.outcome IS NULL OR proof\\.outcome NOT IN \\('approve','decline'\\)$",
-      "kind": "guard",
-      "value": "| the outcome is `approve` or `decline`, set by the button"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.staff_consume_workflow",
       "code": "reviewed workflow step is unavailable",
       "guard": "^NOT platform\\.workflow_decide_approval\\(\\(step->>'run'\\)::uuid,\\(step->>'cursor'\\)::integer,\\(step->>'fence'\\)::bigint, step->>'planDigest',CASE proof\\.outcome WHEN 'approve' THEN 'APPROVED' ELSE 'DECLINED' END\\)$",
-      "kind": "moment",
-      "value": "| answered, stopped or changed since it was read"
+      "kind": "moment"
     },
     {
       "in": "north_star_internal\\.staff_bind_workflow_decision",
       "code": "a decided workflow step never changes",
       "guard": "^TG_OP='UPDATE' AND \\(OLD\\.status<>'PENDING' OR \\(NEW\\.tenant_id,NEW\\.environment_id,NEW\\.run_id,NEW\\.cursor,NEW\\.fence,NEW\\.plan,NEW\\.plan_digest\\) IS DISTINCT FROM \\(OLD\\.tenant_id,OLD\\.environment_id,OLD\\.run_id,OLD\\.cursor,OLD\\.fence,OLD\\.plan,OLD\\.plan_digest\\)\\)$",
-      "kind": "guard",
-      "value": "| a given answer is history"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.staff_bind_workflow_decision",
       "code": "workflow decision requires its current staff proof",
       "guard": "^NEW\\.staff_proof_id IS NULL$",
-      "kind": "guard",
-      "value": "| signed-in store alone: an answer needs the signature of this very press; the page asks for it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "call",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "rowsOf",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "no",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -123,48 +109,48 @@
       "kind": "moment",
       "in": "decide",
       "code": "changed",
-      "value": "| the database took it no more",
-      "note": ""
+      "value": "",
+      "note": "the database took it no more"
     },
     {
       "at": "packages/postgres-provider/src/workflow-asked.ts:299",
       "kind": "moment",
       "in": "decide",
       "code": "answered",
-      "value": "| told, nothing done twice",
-      "note": ""
+      "value": "",
+      "note": "told, nothing done twice"
     },
     {
       "at": "packages/postgres-provider/src/workflow-asked.ts:297",
       "kind": "guard",
       "in": "decide",
       "code": "null",
-      "value": "| not told of it",
-      "note": ""
+      "value": "",
+      "note": "not told of it"
     },
     {
       "at": "db/migrations/0043_workflow_approval_scope.sql:165",
       "kind": "guard",
       "in": "workflow_decide_approval",
       "code": "false",
-      "value": "| yes or no, by a person, with a request of its own",
-      "note": ""
+      "value": "",
+      "note": "yes or no, by a person, with a request of its own"
     },
     {
       "at": "db/migrations/0043_workflow_approval_scope.sql:171",
       "kind": "moment",
       "in": "workflow_decide_approval",
       "code": "false",
-      "value": "| the design changed meanwhile",
-      "note": ""
+      "value": "",
+      "note": "the design changed meanwhile"
     },
     {
       "at": "db/migrations/0043_workflow_approval_scope.sql:182",
       "kind": "moment",
       "in": "workflow_decide_approval",
       "code": "false",
-      "value": "| the run waits no more, or the question is another one",
-      "note": ""
+      "value": "",
+      "note": "the run waits no more, or the question is another one"
     },
     {
       "at": "db/migrations/0043_workflow_approval_scope.sql:182",
@@ -187,32 +173,32 @@
       "kind": "guard",
       "in": "workflow_approval_worklist",
       "code": "no row",
-      "value": "| no robot decides",
-      "note": ""
+      "value": "",
+      "note": "no robot decides"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:679",
       "kind": "guard",
       "in": "workflow_approval_worklist",
       "code": "no row",
-      "value": "| only what was checked and approved",
-      "note": ""
+      "value": "",
+      "note": "only what was checked and approved"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:685",
       "kind": "guard",
       "in": "workflow_approval_worklist",
       "code": "no row",
-      "value": "| companies apart",
-      "note": ""
+      "value": "",
+      "note": "companies apart"
     },
     {
       "at": "db/migrations/0046_workflow_approval_target_scope.sql:17",
       "kind": "guard",
       "in": "workflow_approval_target_scope",
       "code": "no row",
-      "value": "| the shape of the stored type",
-      "note": ""
+      "value": "",
+      "note": "the shape of the stored type"
     },
     {
       "at": "db/migrations/0046_workflow_approval_target_scope.sql:20",
@@ -227,24 +213,24 @@
       "kind": "moment",
       "in": "workflow_decide_approval",
       "code": "false",
-      "value": "| somebody was first",
-      "note": ""
+      "value": "",
+      "note": "somebody was first"
     },
     {
       "at": "db/migrations/0276_staff_workflow_decisions.sql:124",
       "kind": "moment",
       "in": "staff_workflow_target",
       "code": "null",
-      "value": "| signed-in store: the step waits no more",
-      "note": ""
+      "value": "",
+      "note": "signed-in store: the step waits no more"
     },
     {
       "at": "db/migrations/0276_staff_workflow_decisions.sql:127",
       "kind": "guard",
       "in": "staff_workflow_target",
       "code": "null",
-      "value": "| signed-in store: company, right and reading of whoever signs",
-      "note": ""
+      "value": "",
+      "note": "signed-in store: company, right and reading of whoever signs"
     },
     {
       "at": "db/migrations/0276_staff_workflow_decisions.sql:38",
@@ -259,32 +245,32 @@
       "kind": "guard",
       "in": "sayNo",
       "code": "notFound",
-      "value": "| not told of it",
-      "note": ""
+      "value": "",
+      "note": "not told of it"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:350",
       "kind": "moment",
       "in": "sayNo",
       "code": "nothing",
-      "value": "| answered already",
-      "note": ""
+      "value": "",
+      "note": "answered already"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:392",
       "kind": "moment",
       "in": "sayNo",
       "code": "refused",
-      "value": "| answered by somebody else",
-      "note": ""
+      "value": "",
+      "note": "answered by somebody else"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:393",
       "kind": "moment",
       "in": "sayNo",
       "code": "changed",
-      "value": "| as above",
-      "note": ""
+      "value": "",
+      "note": "as above"
     }
   ]
 }

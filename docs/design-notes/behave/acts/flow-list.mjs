@@ -2,7 +2,7 @@
 /**
  * LIST-FLOW-1: joins what `refusals.mjs` finds with what a hand opened.
  *   node docs/design-notes/behave/acts/flow-list.mjs <engine> [act ...]   writes the .json `sorted`, `byHand` and the .tsv
- *   node docs/design-notes/behave/acts/flow-list.mjs --draw <engine> [seed]   30 of its refusals with the lines around, unsorted
+ *   node docs/design-notes/behave/acts/flow-list.mjs --draw <engine> [seed] [told]   30 of its refusals with the lines around, unsorted
  * `<engine>/opened.txt` holds each refusal once, whoever reaches it:
  *   kind | file:line[,line] | value | note                 one the script finds
  *   + acts | kind | file:line | in | code | value | note   one the script cannot see (an answer, a status, a CHECK)
@@ -24,6 +24,8 @@ if (args[0] === '--draw') {
   for (const f of readdirSync(resolve(here, args[1])).filter((n) => n.endsWith('.tsv')))
     for (const l of readFileSync(resolve(here, args[1], f), 'utf8').trim().split('\n').slice(1)) {
       const c = l.split('\t');
+      // A third word leaves out what is only the stored design, a table or column that is always there.
+      if (args[3] && c[6]?.startsWith('the stored design')) continue;
       all.set(`${c[3]} ${c[5]}`, [f, ...c]);
     }
   const list = [...all.values()];
@@ -43,14 +45,14 @@ const hand = [];
 const alike = [];
 for (const [n, raw] of readFileSync(resolve(dir, 'opened.txt'), 'utf8').split('\n').entries()) {
   if (!raw.trim() || raw.startsWith('#')) continue;
-  const c = raw.replace(/^\+/u, '').split(' | ').map((x) => x.trim());
+  const c = raw.replace(/^\+/u, '').split(/ \|(?= |$)/u).map((x) => x.trim());
   if (raw.startsWith('+')) {
     const [acts, kind, at, where, code, value = '', note = ''] = c;
     hand.push({ acts: acts.split(','), kind, at, in: where, code, value, note });
     continue;
   }
   if (raw.startsWith('~')) {
-    const [kind, file, words, value = '', note = ''] = raw.slice(1).split(' | ').map((x) => x.trim());
+    const [kind, file, words, value = '', note = ''] = raw.slice(1).split(/ \|(?= |$)/u).map((x) => x.trim());
     alike.push({ kind, file, words: new RegExp(words, 'u'), value, note, used: 0 });
     continue;
   }

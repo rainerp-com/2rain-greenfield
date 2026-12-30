@@ -26,8 +26,7 @@
       "in": "north_star_internal\\.inventory_business_period",
       "code": "INVENTORY_TRUSTED_SCOPE_MISMATCH",
       "guard": "^session_user IN \\('north_star_runtime', 'north_star_module_runtime'\\) AND requested_tenant_id IS DISTINCT FROM nullif\\(current_setting\\('north_star\\.tenant_id', true\\), ''\\)::uuid$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.inventory_business_period",
@@ -40,22 +39,19 @@
       "in": "platform\\.hold_business_write_fence",
       "code": "business write fence requires the trusted session scope",
       "guard": "^t IS NULL OR e IS NULL OR nullif\\(current_setting\\('north_star\\.principal_id', true\\), ''\\) IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.time_entries_read",
       "code": "timeClock\\.readRefused",
       "guard": "^p IS NULL OR NOT north_star_internal\\.time_holds\\(t,e,p,company,permission,entity\\)$",
-      "kind": "guard",
-      "value": "| the right to read clocked time"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.time_entries_read",
       "code": "timeClock\\.readRefused",
       "guard": "^records IS NULL AND platform\\.is_ai_employee\\(t,e,p\\) AND NOT EXISTS \\(SELECT FROM platform\\.ai_employee_issuances i WHERE \\(i\\.tenant_id,i\\.environment_id,i\\.issuance_id\\)=\\(t,e,nullif\\(current_setting\\('north_star\\.ai_issuance_id',true\\),''\\)::uuid\\) AND platform\\.ai_employee_may_act\\(i\\.issuance_id,i\\.human_id,company\\) AND north_star_internal\\.time_holds\\(t,e,i\\.human_id,company,permission,entity\\)\\)$",
-      "kind": "guard",
-      "value": "| the right to read clocked time"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.time_entries_read",
@@ -68,470 +64,403 @@
       "in": "decimalUnits",
       "says": "^`not a decimal: \\$\\{value\\}`$",
       "guard": "^!match$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "decimalUnits",
       "says": "^`too precise: \\$\\{value\\}`$",
       "guard": "^fraction\\.length > SCALE$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "rowOf",
       "says": "^an approved amount is asked of two companies$",
       "guard": "^rows\\.length > 1$",
-      "kind": "guard",
-      "value": "| companies apart"
+      "kind": "guard"
     },
     {
       "in": "requireAmountAsApproved",
       "says": "^changed\\.refusal$",
       "guard": "^changed$",
-      "kind": "moment",
-      "value": "| the amount is another one than was approved"
+      "kind": "moment"
     },
     {
       "in": "standingOf",
       "says": "^entityOf\\(storage, storage\\.relations\\.find\\(\\(r\\) => r\\.relationId === relationId\\)! \\.\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standingOf",
       "says": "^columnOf\\(storage, lines, marks\\.fieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standingOf",
       "says": "^columnOf\\(storage, lines, amountFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standingOf",
       "says": "^columnOf\\(storage, lines, relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftLinesOf",
       "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftLinesOf",
       "says": "^columnOf\\(storage, lines, link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "holdDraftsOf",
       "says": "^entityOf\\(storage, item\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedBeforeTotal",
       "says": "^entityOf\\(storage, item\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedBeforeTotal",
       "says": "^columnOf\\(storage, type!, item\\.numberFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^columnOf\\(storage, lines, link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^entityOf\\(storage, otherId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^columnOf\\(storage, other, stage\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^columnOf\\(storage, entityOf\\(storage, from\\.entityId\\), link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^entityOf\\(storage, from\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stillWaits",
       "says": "^columnOf\\(storage, other, link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^entityOf\\(storage, record\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^entityOf\\(storage, storage\\.relations\\.find\\(\\(r\\) => r\\.relationId === parent\\)!\\.targe\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, source, parent\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, holder, deposit\\.fieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, holder, deposit\\.currencyFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^entityOf\\(storage, storage\\.relations\\.find\\(\\(r\\) => r\\.relationId === relationId\\)!\\.s\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, source, stage\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, lines, amountFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "followingDeposit",
       "says": "^columnOf\\(storage, lines, relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "stageBook",
       "says": "^entityOf\\(storage, entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^entityOf\\(storage, item\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^entityOf\\(storage, item\\.lines!\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^columnOf\\(storage, lines, item\\.lines!\\.amountFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^columnOf\\(storage, header, item\\.stateFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^columnOf\\(storage, lines, item\\.lines!\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "whatStandsOf",
       "says": "^columnOf\\(storage, lines, item\\.credits!\\.lineRelationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedLines",
       "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standing",
       "says": "^entityOf\\(storage, waits\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standing",
       "says": "^columnOf\\(storage, linked, waits\\.stateFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "standing",
       "says": "^columnOf\\(storage, linked, waits\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedLines",
       "says": "^entityOf\\(storage, from\\?\\.sourceEntityId \\?\\? ''\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, amountFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, marked\\.fieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtReads",
       "says": "^boughtOrder\\(scope, rule\\)$",
       "guard": "^The release has no such ordered lines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^entityOf\\(storage, paper\\.lineEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^entityOf\\(storage, paper\\.entityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "of",
       "says": "^columnOf\\(storage, line, id\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^columnOf\\(storage, head, paper\\.currencyFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^columnOf\\(storage, line, paper\\.parentRelationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^quotedIdentifier\\(head\\.legalEntity!\\.column\\)$",
       "guard": "^Invalid storage identifier$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "paperLines",
       "says": "^columnOf\\(storage, head, paper\\.stateFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "othersToo",
       "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "othersToo",
       "says": "^columnOf\\(storage, from, link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^boughtOrder\\(scope, rule\\)$",
       "guard": "^The release has no such ordered lines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^The release has no such lines$",
       "guard": "^!parent$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^entityOf\\(storage, parent\\.sourceEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^entityOf\\(storage, bound\\.lineEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^entityOf\\(storage, bound\\.orderEntityId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^columnOf\\(storage, names \\? line : bought, link\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "b",
       "says": "^columnOf\\(storage, bought, id\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^columnOf\\(storage, line, parent\\.relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^columnOf\\(storage, head, bound\\.currencyFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^columnOf\\(storage, head, bound\\.stateFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^columnOf\\(storage, bought, bound\\.parentRelationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "boughtCosts",
       "says": "^quotedIdentifier\\(head\\.legalEntity!\\.column\\)$",
       "guard": "^Invalid storage identifier$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "refused",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Object\\.assign\\(new Error\\(reason\\), \\{ code: 'SEMANTIC_OPERATION_INPUT_INVALID', \\}\\)$",
-      "kind": "guard",
-      "value": "| no refusal of its own: it makes or passes on one"
+      "kind": "guard"
     },
     {
       "in": "dueRefused",
@@ -544,8 +473,7 @@
     {
       "in": "dueRefused",
       "says": "^error$",
-      "kind": "guard",
-      "value": "| no refusal of its own: it makes or passes on one"
+      "kind": "guard"
     },
     {
       "in": "typedShares",
@@ -575,179 +503,151 @@
       "in": "billKey",
       "says": "^billKeyPrefix\\(decl, bill, sourceId\\)$",
       "guard": "^Clocked time has its own supply key\\.$",
-      "kind": "guard",
-      "value": "| the engine's own key"
+      "kind": "guard"
     },
     {
       "in": "entityOf",
       "says": "^unbound\\(\\)$",
       "guard": "^!entity\\?\\.legalEntity$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^unbound\\(\\)$",
       "guard": "^!found$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^!lineRelation$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^entityOf\\(lineRelation\\.sourceEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^issue\\?\\.item\\.entityId !== bill\\.documentEntityId \\|\\| !issue\\.item\\.lines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^entityOf\\(item\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^!documentLines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^!sourceLineRules$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, rules\\.marks\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, rules\\.difference\\.expectedFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, rules\\.difference\\.actualFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, id\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, share\\.depositFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, bill\\.lines\\.amountFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, roleFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, taxFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, earnedFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(lineEntity, m\\.from\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, key\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, taxFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, earnedFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, bill\\.currency\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, bill\\.counterpartyRelationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^column\\(source, currency\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^!\\(await holdBusinessWriteFence\\(client, \\{ \\.\\.\\.r\\.view\\.pointer, releaseId: r\\.view\\.release\\.releaseId, \\}\\)\\)$",
-      "kind": "guard",
-      "value": "| the version of the design at the write"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^!head \\|\\| Number\\(head\\.revision\\) !== expectedRevision$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "refuseWith",
@@ -760,42 +660,36 @@
       "in": "nothingToBill",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Object\\.assign\\( new Error\\( oneSentenceEach\\(said, \\[recordName, \\.\\.\\.read\\.lines\\.map\\(shownName\\)\\]$",
-      "kind": "moment",
-      "value": "| nothing to bill, and why"
+      "kind": "moment"
     },
     {
       "in": "executeBill",
       "says": "^entityOf\\(item\\.lines!\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^billKeyPrefix\\(generation, bill, sourceId\\)$",
       "guard": "^Clocked time has its own supply key\\.$",
-      "kind": "guard",
-      "value": "| the engine's own key"
+      "kind": "guard"
     },
     {
       "in": "billName",
       "says": "^column\\(document, item\\.numberFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "says": "^unbound\\(\\)$",
       "guard": "^\\(holdStates\\?\\.length \\|\\| generation\\.gateStateIds\\?\\.length\\) && !stateColumn$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBill",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^typed && \\[\\.\\.\\.typed\\.keys\\(\\)\\]\\.some\\(\\(id\\) => !liveLines\\.has\\(id\\)\\)$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeBill",
@@ -818,61 +712,53 @@
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`Nothing new to bill on \\$\\{recordName\\}\\.`$",
       "guard": "^!lines\\.length && !withdraw\\.length$",
-      "kind": "moment",
-      "value": "| nothing new to bill"
+      "kind": "moment"
     },
     {
       "in": "executeBill",
       "says": "^onDraft \\? Object\\.assign\\(error as Error, \\{ onDraft \\}\\) : error$",
       "guard": "^!lines\\.length && !withdraw\\.length$",
-      "kind": "moment",
-      "value": "| nothing new to bill"
+      "kind": "moment"
     },
     {
       "in": "executeBill",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^lineRows\\.rows\\.length !== ids\\.length \\|\\| lineRows\\.rows\\.some\\( \\(row\\) => liveLines\\.get\\(row\\.record_id\\)\\?\\.revision !== row\\.revision, \\)$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeBill",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^header\\.rowCount !== 1$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "afterReceipt",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^refused\\(sentence\\)$",
       "guard": "^sentence$",
-      "kind": "moment",
-      "value": "| the draft writer's own last look"
+      "kind": "moment"
     },
     {
       "in": "afterReceipt",
       "says": "^error$",
-      "kind": "guard",
-      "value": "| no refusal of its own: it makes or passes on one"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record while you were raising it; try again\\.$",
       "guard": "^held === undefined$",
-      "kind": "moment",
-      "value": "| archived meanwhile"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
@@ -895,40 +781,35 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!isTakeBack\\(generation\\) && !isLineMove\\(generation\\) && \\['arguments', TAKE_BACK_READ\\]\\.some\\(\\(key\\) => Object\\.hasOwn\\(i, key\\)\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!company$",
-      "kind": "moment",
-      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+      "kind": "moment"
     },
     {
       "in": "execute",
@@ -943,309 +824,264 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "conditionHolds",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^columnOf\\(entity, id\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "missing",
       "says": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "entity",
       "says": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
       "guard": "^!\\(found\\?\\.legalEntity\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "handTypedBills",
       "says": "^entity\\(sourceEntityId\\)$",
       "guard": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "handTypedBills",
       "says": "^entity\\(item\\.entityId\\)$",
       "guard": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "handTypedBills",
       "says": "^entity\\(item\\.lines\\?\\.entityId \\?\\? item\\.entityId\\)$",
       "guard": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^`hand-typed bills: storage is missing \\$\\{id\\}`$",
       "guard": "^of\\.columns\\.find\\(\\(c\\) => c\\.canonicalFieldId === id\\)\\?\\.physicalName \\?\\? of\\.derivedStateFields\\.find\\(\\(d\\) => d\\.fieldId === id\\)\\?\\.physicalName \\?\\? storage\\.relations\\.find\\( \\(r\\) => r\\.relationId === id && r\\.sourceEntityId === of\\.entityId, \\)\\?\\.relationColumn\\.physicalName$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "recordNumbers",
       "says": "^`credits: storage is missing \\$\\{item\\.entityId\\}`$",
       "guard": "^!entity \\|\\| !number$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "missing",
       "says": "^`open drafts: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "entityOf",
       "says": "^`open drafts: storage is missing \\$\\{id\\}`$",
       "guard": "^storage\\.entities\\.find\\(\\(e\\) => e\\.entityId === id\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^`open drafts: storage is missing \\$\\{id\\}`$",
       "guard": "^entity\\.columns\\.find\\(\\(c\\) => c\\.canonicalFieldId === fieldId\\) \\?\\.physicalName$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftWords",
       "says": "^`open drafts: storage is missing \\$\\{id\\}`$",
       "guard": "^item\\.lines$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftWords",
       "says": "^`open drafts: storage is missing \\$\\{id\\}`$",
       "guard": "^storage\\.relations\\.find\\(\\(x\\) => x\\.relationId === lines\\.relationId\\) \\?\\.relationColumn\\.physicalName$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "openShareDraft",
       "says": "^column\\(document, item\\.currencyFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "openShareDraft",
       "says": "^column\\(document, item\\.stateFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^unbound\\(\\)$",
       "guard": "^!binding$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^unbound\\(\\)$",
       "guard": "^!issue \\|\\| !slipLineEntityId$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^column\\(slip, machines\\.slip\\.nameFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^column\\(slipLine, issue\\.roles\\.unit!\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^column\\(slip, machines\\.slip\\.takenAtFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^column\\(slip, machines\\.slip\\.stateFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenUnits",
       "says": "^column\\(slipLine, `\\$\\{slipLineEntityId\\.replace\\(':entity\\.', ':field\\.'\\)\\}_line_num\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^unbound\\(\\)$",
       "guard": "^binding\\.host\\.lines !== lines\\.relationId$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^unbound\\(\\)$",
       "guard": "^!item \\|\\| !policy$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^column\\(host, lines\\.priceFieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^column\\(host, binding\\.host\\.quantity\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^column\\(host, binding\\.host\\.unit\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^column\\(host, fieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "takenSource",
       "says": "^column\\(host, currency\\.fieldId\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "compareDecimal",
       "says": "^aligned\\(a, b\\)$",
       "guard": "^`not a decimal: \\$\\{value\\}`$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "combined",
       "says": "^aligned\\(a, b\\)$",
       "guard": "^`not a decimal: \\$\\{value\\}`$",
-      "kind": "guard",
-      "value": "| stored numbers"
+      "kind": "guard"
     },
     {
       "in": "entityOf",
       "says": "^unbound\\(\\)$",
       "guard": "^!entity$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^unbound\\(\\)$",
       "guard": "^name === undefined$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^unbound\\(\\)$",
       "guard": "^!source\\.legalEntity \\|\\| !isOpenItemIssue\\(issue\\) \\|\\| !issue\\.item\\.lines \\|\\| !blockId \\|\\| !timeRead \\|\\| !timeQuery\\?\\.queryId$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^entityOf\\(issue\\.item\\.lines\\.entityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^unbound\\(\\)$",
       "guard": "^\\(gate\\?\\.length \\|\\| holdStates\\?\\.length \\|\\| time\\.approvedStateIds\\?\\.length\\) && !stateFieldId$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(source, key\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(source, stateFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(source, rate\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(source, rate\\.relationId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(source, m\\.recordKey\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^unbound\\(\\)$",
       "guard": "^!\\(await holdBusinessWriteFence\\(client, \\{ \\.\\.\\.r\\.view\\.pointer, releaseId: r\\.view\\.release\\.releaseId, \\}\\)\\)$",
-      "kind": "guard",
-      "value": "| the version of the design at the write"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^!head \\|\\| Number\\(head\\.revision\\) !== expectedRevision$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "executeBillTime",
@@ -1260,65 +1096,55 @@
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^You may not see the time on this record, so you cannot bill it\\.$",
       "guard": "^error instanceof Error && error\\.message === 'timeClock\\.readRefused'$",
-      "kind": "guard",
-      "value": "| the right to read clocked time"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^error$",
-      "kind": "guard",
-      "value": "| the right to read clocked time"
+      "kind": "guard"
     },
     {
       "in": "partyName",
       "says": "^entityOf\\(partyEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^entityOf\\(storage\\.relations\\.find\\(\\(x\\) => x\\.relationId === rate\\.relationId\\) \\?\\.targ\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(holder, rate\\.fieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^entityOf\\(rate\\.tableEntityId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(table, rate\\.valueFieldId\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "says": "^column\\(table, key\\)$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^`The rate table holds more than \\$\\{String\\(BAND_TABLE_ROW_CAP\\)\\} rows; split it before billing\\.`$",
       "guard": "^read\\.rows\\.length > BAND_TABLE_ROW_CAP$",
-      "kind": "moment",
-      "value": "| a table of rates that is too large"
+      "kind": "moment"
     },
     {
       "in": "executeBillTime",
       "says": "^unbound\\(\\)$",
       "guard": "^cents === undefined$",
-      "kind": "guard",
-      "value": "| the engine's own sum"
+      "kind": "guard"
     },
     {
       "in": "executeBillTime",
@@ -1333,29 +1159,25 @@
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed while you were billing; try again\\.$",
       "guard": "^still\\.rowCount !== 1$",
-      "kind": "moment",
-      "value": "| something changed meanwhile"
+      "kind": "moment"
     },
     {
       "in": "answersOf",
       "says": "^entityOf\\(storage, fields\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
       "says": "^columnOf\\(entity, fields\\.daysFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
       "says": "^columnOf\\(entity, fields\\.endOfNextMonthFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "answersOf",
@@ -1382,15 +1204,13 @@
       "in": "aboveOf",
       "says": "^entityOf\\(storage, above\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "aboveOf",
       "says": "^linkOf\\(storage, above\\.entityId, above\\.relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "dueAnswers",
@@ -1403,127 +1223,109 @@
       "in": "draftHeader",
       "says": "^entityOf\\(storage, item\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^columnOf\\(document, due\\.documentDateFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^columnOf\\(document, due\\.dueDateFieldId\\)$",
       "guard": "^Days to pay need their field$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^linkOf\\(storage, item\\.entityId, item\\.counterpartyRelationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^linkOf\\(storage, item\\.entityId, relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "draftHeader",
       "says": "^Days to pay need the draft$",
       "guard": "^!row$",
-      "kind": "moment",
-      "value": "| the draft is there no more"
+      "kind": "moment"
     },
     {
       "in": "billedOn",
       "says": "^entityOf\\(storage, item\\.lines\\.entityId\\)$",
       "guard": "^Days to pay need their record type$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "billedOn",
       "says": "^linkOf\\(storage, item\\.lines\\.entityId, item\\.lines\\.relationId\\)$",
       "guard": "^Days to pay need their link$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "linesWithoutItem",
       "says": "^column\\(line, `\\$\\{host\\.lineEntity\\.replace\\(':entity\\.', ':field\\.'\\)\\}_line_number`\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "linesWithoutItem",
       "says": "^column\\(line, host\\.itemLater!\\.words\\)$",
       "guard": "^`line-stock storage is missing \\$\\{fieldId\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "recordTable",
       "says": "^quotedIdentifier\\(entity\\.physicalTableName\\)$",
       "guard": "^Invalid storage identifier$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer transaction belongs to a different request$",
       "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer children must run in order$",
       "guard": "^writer\\.pending$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "column",
       "says": "^Unknown field for the words of a line\\.$",
       "guard": "^!name$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(billed, words\\.ownFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(linked, joined\\.nameFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "wordsOfRows",
       "says": "^column\\(linked!, joined\\.codeFieldId\\)$",
       "guard": "^Unknown field for the words of a line\\.$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "holdBusinessWriteFence",
       "says": "^write fence must be a non-negative safe integer$",
       "guard": "^!Number\\.isSafeInteger\\(generation\\.fence\\) \\|\\| generation\\.fence < 0$",
-      "kind": "guard",
-      "value": "| the engine's own number"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -1668,8 +1470,8 @@
       "kind": "moment",
       "in": "executeBill",
       "code": "cannotBill",
-      "value": "| it came in higher, and that cannot stand on such an invoice",
-      "note": ""
+      "value": "",
+      "note": "it came in higher, and that cannot stand on such an invoice"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:1878",
@@ -1684,8 +1486,8 @@
       "kind": "moment",
       "in": "executeBill",
       "code": "reason",
-      "value": "| billed in full elsewhere, or it came back",
-      "note": ""
+      "value": "",
+      "note": "billed in full elsewhere, or it came back"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:1888",
@@ -1700,24 +1502,24 @@
       "kind": "moment",
       "in": "executeBill",
       "code": "billedBefore",
-      "value": "| a part was billed before the total was agreed",
-      "note": ""
+      "value": "",
+      "note": "a part was billed before the total was agreed"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:2140",
       "kind": "moment",
       "in": "executeBill",
       "code": "shut",
-      "value": "| its work is gone, or an agreed price stands for it",
-      "note": ""
+      "value": "",
+      "note": "its work is gone, or an agreed price stands for it"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:2141",
       "kind": "moment",
       "in": "executeBill",
       "code": "stopped",
-      "value": "| the stage",
-      "note": ""
+      "value": "",
+      "note": "the stage"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:2004",
@@ -1732,16 +1534,16 @@
       "kind": "moment",
       "in": "executeBill",
       "code": "taken off by hand",
-      "value": "| a line of an open draft was removed by hand",
-      "note": ""
+      "value": "",
+      "note": "a line of an open draft was removed by hand"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:2601",
       "kind": "moment",
       "in": "executeBill",
       "code": "waiting",
-      "value": "| lines that stay on their draft",
-      "note": ""
+      "value": "",
+      "note": "lines that stay on their draft"
     },
     {
       "at": "packages/postgres-provider/src/docgen-time.ts:954",
@@ -1764,32 +1566,32 @@
       "kind": "moment",
       "in": "executeBillTime",
       "code": "not approved",
-      "value": "| time that ended after the approval",
-      "note": ""
+      "value": "",
+      "note": "time that ended after the approval"
     },
     {
       "at": "packages/postgres-provider/src/docgen-time.ts:1123",
       "kind": "moment",
       "in": "executeBillTime",
       "code": "beside",
-      "value": "| an agreed price stands for it",
-      "note": ""
+      "value": "",
+      "note": "an agreed price stands for it"
     },
     {
       "at": "packages/postgres-provider/src/docgen-time.ts:1128",
       "kind": "moment",
       "in": "executeBillTime",
       "code": "stop",
-      "value": "| the stage",
-      "note": ""
+      "value": "",
+      "note": "the stage"
     },
     {
       "at": "packages/postgres-provider/src/docgen-time.ts:1135",
       "kind": "moment",
       "in": "executeBillTime",
       "code": "too many lines",
-      "value": "| one press drafts at most a number of lines",
-      "note": ""
+      "value": "",
+      "note": "one press drafts at most a number of lines"
     },
     {
       "at": "packages/postgres-provider/src/docgen-bill.ts:2759",
@@ -1798,6 +1600,54 @@
       "code": "openItem.*",
       "value": "customer, currency, company; of each line amount, what is sold, tax code, day earned, words and copies",
       "note": "HAND-OVER to the writer of draft papers. Handed over blank: `party ?? ''` and `currency ?? ''` when only lines are taken off. The day of the paper, its number and its tax point are asked later, at Issue"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:519",
+      "kind": "set-up",
+      "in": "executeBill",
+      "code": "Billing what was taken needs permission to read its stock slips",
+      "value": "the right to read stock slips, for a button that bills what was taken",
+      "note": "staff page; \"Ask whoever manages roles\". The refusal is handed over as a function (docgen-taken.ts:253), so the script misses it"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:1487",
+      "kind": "moment",
+      "in": "executeBill",
+      "code": "never, covered, waits",
+      "value": "",
+      "note": "a line left out by the owner's rules: marked \"never\", covered by the total, or waiting until what is booked is back"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:1562",
+      "kind": "moment",
+      "in": "executeBill",
+      "code": "billed another way",
+      "value": "",
+      "note": "already billed, whole or in shares"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:1655",
+      "kind": "moment",
+      "in": "executeBill",
+      "code": "on an issued invoice",
+      "value": "",
+      "note": "the line changed after it was issued"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:1828",
+      "kind": "moment",
+      "in": "executeBill",
+      "code": "billed on another bill",
+      "value": "",
+      "note": "already on another"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-bill.ts:2571",
+      "kind": "must",
+      "in": "executeBill",
+      "code": "not from stock",
+      "value": "a line that comes from stock, for a button that bills what was taken",
+      "note": "the item of the line, or its \"from stock\" box; a note, the line is never billed by this button"
     }
   ]
 }

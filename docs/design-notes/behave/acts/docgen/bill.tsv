@@ -1,139 +1,144 @@
 kind	value	sorted by	at	in	code	note
-guard	| customers apart	script, a hand agrees	db/migrations/0073_business_calendar.sql:192	inventory_business_period	INVENTORY_TRUSTED_SCOPE_MISMATCH	
+guard		script, a hand agrees	db/migrations/0073_business_calendar.sql:192	inventory_business_period	INVENTORY_TRUSTED_SCOPE_MISMATCH	customers apart
 set-up	a calendar of the CUSTOMER, for all its companies together	hand	db/migrations/0073_business_calendar.sql:202	inventory_business_period	INVENTORY_TENANT_CALENDAR_UNDECLARED	asked only to put the day into the draft's name (supplied-line-words.ts:597). A company's own calendar is not looked at: with that alone the whole bill is refused: F13
-guard	| customers apart	script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope	
-guard	| the right to read clocked time	script, a hand agrees	db/migrations/0399_engine_rows.sql:18	time_entries_read	timeClock.readRefused	
-guard	| the right to read clocked time	script, a hand agrees	db/migrations/0399_engine_rows.sql:23	time_entries_read	timeClock.readRefused	
+guard		script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope	customers apart
+guard		script, a hand agrees	db/migrations/0399_engine_rows.sql:18	time_entries_read	timeClock.readRefused	the right to read clocked time
+guard		script, a hand agrees	db/migrations/0399_engine_rows.sql:23	time_entries_read	timeClock.readRefused	the right to read clocked time
 set-up	the rules of the time clock	hand, against the script	db/migrations/0399_engine_rows.sql:25	time_entries_read	timeClock.rulesUndeclared	Customize, on the block "Time clock"
-guard	| stored numbers	hand, against the script	packages/canonical-model/src/line-stock.ts:2416	decimalUnits	`not a decimal: ${value}`	
-guard	| stored numbers	hand	packages/canonical-model/src/line-stock.ts:2418	decimalUnits	`too precise: ${value}`	
-guard	| companies apart	hand	packages/postgres-provider/src/approved-amount.ts:149	rowOf	an approved amount is asked of two companies	
-moment	| the amount is another one than was approved	hand	packages/postgres-provider/src/approved-amount.ts:636	requireAmountAsApproved	changed.refusal	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:131	standingOf	entityOf(storage, storage.relations.find((r) => r.relationId === relationId)! .)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:144	standingOf	columnOf(storage, lines, marks.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:145	standingOf	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:147	standingOf	columnOf(storage, lines, relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:359	draftLinesOf	entityOf(storage, link.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:364	draftLinesOf	columnOf(storage, lines, link.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:395	holdDraftsOf	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:436	billedBeforeTotal	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:440	billedBeforeTotal	columnOf(storage, type!, item.numberFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:466	stillWaits	entityOf(storage, link.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:469	stillWaits	columnOf(storage, lines, link.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:495	stillWaits	entityOf(storage, otherId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:500	stillWaits	columnOf(storage, other, stage)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:504	stillWaits	columnOf(storage, entityOf(storage, from.entityId), link.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:504	stillWaits	entityOf(storage, from.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:505	stillWaits	entityOf(storage, from.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:506	stillWaits	columnOf(storage, other, stage)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:507	stillWaits	columnOf(storage, other, link.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:551	followingDeposit	entityOf(storage, record.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:554	followingDeposit	entityOf(storage, storage.relations.find((r) => r.relationId === parent)!.targe)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:562	followingDeposit	columnOf(storage, source, parent)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:571	followingDeposit	columnOf(storage, holder, deposit.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:572	followingDeposit	columnOf(storage, holder, deposit.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:592	followingDeposit	entityOf(storage, storage.relations.find((r) => r.relationId === relationId)!.s)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:603	followingDeposit	columnOf(storage, source, stage)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:603	followingDeposit	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:607	followingDeposit	columnOf(storage, lines, relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:611	followingDeposit	columnOf(storage, source, parent)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/billed-stands.ts:195	stageBook	entityOf(storage, entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:310	whatStandsOf	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:311	whatStandsOf	entityOf(storage, item.lines!.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:317	whatStandsOf	columnOf(storage, lines, item.lines!.amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:318	whatStandsOf	columnOf(storage, header, item.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:322	whatStandsOf	columnOf(storage, lines, item.lines!.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:337	whatStandsOf	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:338	whatStandsOf	entityOf(storage, item.lines!.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:339	whatStandsOf	columnOf(storage, lines, item.credits!.lineRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:341	whatStandsOf	columnOf(storage, lines, item.lines!.amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:345	whatStandsOf	columnOf(storage, lines, item.lines!.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:350	whatStandsOf	columnOf(storage, header, item.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:402	billedLines	entityOf(storage, link.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:806	standing	entityOf(storage, waits.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:812	standing	columnOf(storage, linked, waits.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:815	standing	columnOf(storage, linked, waits.relationId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/billed-stands.ts:1062	agreedLines	entityOf(storage, from?.sourceEntityId ?? '')	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1101	agreedPriceOf	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1103	agreedPriceOf	columnOf(storage, lines, relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1108	agreedPriceOf	columnOf(storage, lines, marked.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1109	agreedPriceOf	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:165	boughtReads	boughtOrder(scope, rule)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:231	paperLines	entityOf(storage, paper.lineEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:232	paperLines	entityOf(storage, paper.entityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:233	of	columnOf(storage, line, id)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:243	paperLines	columnOf(storage, head, paper.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:249	paperLines	columnOf(storage, line, paper.parentRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:252	paperLines	quotedIdentifier(head.legalEntity!.column)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:253	paperLines	columnOf(storage, head, paper.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:286	othersToo	entityOf(storage, link.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:287	othersToo	columnOf(storage, from, link.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:317	boughtCosts	boughtOrder(scope, rule)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:324	boughtCosts	The release has no such lines	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:325	boughtCosts	entityOf(storage, parent.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:326	boughtCosts	entityOf(storage, bound.lineEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:327	boughtCosts	entityOf(storage, bound.orderEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:328	boughtCosts	columnOf(storage, names ? line : bought, link.relationId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:329	b	columnOf(storage, bought, id)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:341	boughtCosts	columnOf(storage, line, parent.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:347	boughtCosts	columnOf(storage, head, bound.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:349	boughtCosts	columnOf(storage, head, bound.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:356	boughtCosts	columnOf(storage, bought, bound.parentRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:359	boughtCosts	quotedIdentifier(head.legalEntity!.column)	
-guard	| no refusal of its own: it makes or passes on one	hand	packages/postgres-provider/src/docgen-bill.ts:218	refused	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand, against the script	packages/canonical-model/src/line-stock.ts:2416	decimalUnits	`not a decimal: ${value}`	stored numbers
+guard		hand	packages/canonical-model/src/line-stock.ts:2418	decimalUnits	`too precise: ${value}`	stored numbers
+guard		hand	packages/postgres-provider/src/approved-amount.ts:149	rowOf	an approved amount is asked of two companies	companies apart
+moment		hand	packages/postgres-provider/src/approved-amount.ts:636	requireAmountAsApproved	changed.refusal	the amount is another one than was approved
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:131	standingOf	entityOf(storage, storage.relations.find((r) => r.relationId === relationId)! .)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:144	standingOf	columnOf(storage, lines, marks.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:145	standingOf	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:147	standingOf	columnOf(storage, lines, relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:359	draftLinesOf	entityOf(storage, link.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:364	draftLinesOf	columnOf(storage, lines, link.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:395	holdDraftsOf	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:436	billedBeforeTotal	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:440	billedBeforeTotal	columnOf(storage, type!, item.numberFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:466	stillWaits	entityOf(storage, link.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:469	stillWaits	columnOf(storage, lines, link.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:495	stillWaits	entityOf(storage, otherId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:500	stillWaits	columnOf(storage, other, stage)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:504	stillWaits	columnOf(storage, entityOf(storage, from.entityId), link.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:504	stillWaits	entityOf(storage, from.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:505	stillWaits	entityOf(storage, from.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:506	stillWaits	columnOf(storage, other, stage)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:507	stillWaits	columnOf(storage, other, link.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:551	followingDeposit	entityOf(storage, record.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:554	followingDeposit	entityOf(storage, storage.relations.find((r) => r.relationId === parent)!.targe)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:562	followingDeposit	columnOf(storage, source, parent)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:571	followingDeposit	columnOf(storage, holder, deposit.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:572	followingDeposit	columnOf(storage, holder, deposit.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:592	followingDeposit	entityOf(storage, storage.relations.find((r) => r.relationId === relationId)!.s)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:603	followingDeposit	columnOf(storage, source, stage)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:603	followingDeposit	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:607	followingDeposit	columnOf(storage, lines, relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bill-rules-read.ts:611	followingDeposit	columnOf(storage, source, parent)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/billed-stands.ts:195	stageBook	entityOf(storage, entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:310	whatStandsOf	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:311	whatStandsOf	entityOf(storage, item.lines!.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:317	whatStandsOf	columnOf(storage, lines, item.lines!.amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:318	whatStandsOf	columnOf(storage, header, item.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:322	whatStandsOf	columnOf(storage, lines, item.lines!.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:337	whatStandsOf	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:338	whatStandsOf	entityOf(storage, item.lines!.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:339	whatStandsOf	columnOf(storage, lines, item.credits!.lineRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:341	whatStandsOf	columnOf(storage, lines, item.lines!.amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:345	whatStandsOf	columnOf(storage, lines, item.lines!.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:350	whatStandsOf	columnOf(storage, header, item.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:402	billedLines	entityOf(storage, link.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:806	standing	entityOf(storage, waits.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:812	standing	columnOf(storage, linked, waits.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:815	standing	columnOf(storage, linked, waits.relationId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/billed-stands.ts:1062	agreedLines	entityOf(storage, from?.sourceEntityId ?? '')	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1101	agreedPriceOf	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1103	agreedPriceOf	columnOf(storage, lines, relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1108	agreedPriceOf	columnOf(storage, lines, marked.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1109	agreedPriceOf	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:165	boughtReads	boughtOrder(scope, rule)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:231	paperLines	entityOf(storage, paper.lineEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:232	paperLines	entityOf(storage, paper.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:233	of	columnOf(storage, line, id)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:243	paperLines	columnOf(storage, head, paper.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:249	paperLines	columnOf(storage, line, paper.parentRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:252	paperLines	quotedIdentifier(head.legalEntity!.column)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:253	paperLines	columnOf(storage, head, paper.stateFieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:286	othersToo	entityOf(storage, link.sourceEntityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:287	othersToo	columnOf(storage, from, link.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:317	boughtCosts	boughtOrder(scope, rule)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:324	boughtCosts	The release has no such lines	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:325	boughtCosts	entityOf(storage, parent.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:326	boughtCosts	entityOf(storage, bound.lineEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:327	boughtCosts	entityOf(storage, bound.orderEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:328	boughtCosts	columnOf(storage, names ? line : bought, link.relationId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/bought-cost-read.ts:329	b	columnOf(storage, bought, id)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:341	boughtCosts	columnOf(storage, line, parent.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:347	boughtCosts	columnOf(storage, head, bound.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:349	boughtCosts	columnOf(storage, head, bound.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:356	boughtCosts	columnOf(storage, bought, bound.parentRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/bought-cost-read.ts:359	boughtCosts	quotedIdentifier(head.legalEntity!.column)	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-bill.ts:218	refused	SEMANTIC_OPERATION_INPUT_INVALID	no refusal of its own: it makes or passes on one
 must	the days to pay (docgen-collect.ts:181)	hand	packages/postgres-provider/src/docgen-bill.ts:225	dueRefused	SEMANTIC_OPERATION_INPUT_INVALID	see due-terms.ts
-guard	| no refusal of its own: it makes or passes on one	hand	packages/postgres-provider/src/docgen-bill.ts:226	dueRefused	error	
+guard		hand	packages/postgres-provider/src/docgen-bill.ts:226	dueRefused	error	no refusal of its own: it makes or passes on one
 must	the percent of each line, for a button that bills in shares	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:291	typedShares	SEMANTIC_OPERATION_INPUT_INVALID	a box on the button's own page; "Say up to which percent each line is billed"
 must	a percent above 0 and up to 100, at most 4 decimals	hand	packages/postgres-provider/src/docgen-bill.ts:299	typedShares	SEMANTIC_OPERATION_INPUT_INVALID	the same box
 must	each line once	hand	packages/postgres-provider/src/docgen-bill.ts:304	typedShares	SEMANTIC_OPERATION_INPUT_INVALID	the page
-guard	| the engine's own key	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:368	billKey	billKeyPrefix(decl, bill, sourceId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:476	entityOf	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:491	column	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:494	executeBill	entityOf(generation.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:498	executeBill	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:499	executeBill	entityOf(lineRelation.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:527	executeBill	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:529	executeBill	entityOf(item.entityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:636	executeBill	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:641	executeBill	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:652	executeBill	column(lineEntity, rules.marks.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:658	executeBill	column(lineEntity, rules.difference.expectedFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:662	executeBill	column(lineEntity, rules.difference.actualFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:667	executeBill	column(lineEntity, id)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:672	executeBill	column(lineEntity, share.depositFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:677	executeBill	column(lineEntity, bill.lines.amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:680	executeBill	column(lineEntity, roleFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:683	executeBill	column(lineEntity, taxFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:686	executeBill	column(lineEntity, earnedFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:689	executeBill	column(lineEntity, m.from)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:695	executeBill	column(source, key)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:699	executeBill	column(source, taxFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:702	executeBill	column(source, earnedFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:707	executeBill	column(source, bill.currency.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:710	executeBill	column(source, bill.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:714	executeBill	column(source, currency.fieldId)	
-guard	| the version of the design at the write	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:804	executeBill	unbound()	
-moment	| something changed meanwhile	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:880	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:368	billKey	billKeyPrefix(decl, bill, sourceId)	the engine's own key
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:476	entityOf	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:491	column	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:494	executeBill	entityOf(generation.sourceEntityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:498	executeBill	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:499	executeBill	entityOf(lineRelation.sourceEntityId)	the stored design: a table or column that every live design has
+set-up	the right to read stock slips, for a button that bills what was taken	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:519	executeBill	Billing what was taken needs permission to read its stock slips	staff page; "Ask whoever manages roles". The refusal is handed over as a function (docgen-taken.ts:253), so the script misses it
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:527	executeBill	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:529	executeBill	entityOf(item.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:636	executeBill	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:641	executeBill	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:652	executeBill	column(lineEntity, rules.marks.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:658	executeBill	column(lineEntity, rules.difference.expectedFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:662	executeBill	column(lineEntity, rules.difference.actualFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:667	executeBill	column(lineEntity, id)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:672	executeBill	column(lineEntity, share.depositFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:677	executeBill	column(lineEntity, bill.lines.amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:680	executeBill	column(lineEntity, roleFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:683	executeBill	column(lineEntity, taxFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:686	executeBill	column(lineEntity, earnedFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:689	executeBill	column(lineEntity, m.from)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:695	executeBill	column(source, key)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:699	executeBill	column(source, taxFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:702	executeBill	column(source, earnedFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:707	executeBill	column(source, bill.currency.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:710	executeBill	column(source, bill.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:714	executeBill	column(source, currency.fieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:804	executeBill	unbound()	the version of the design at the write
+moment		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:880	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
 must	what the hand rows below name, line by line	hand	packages/postgres-provider/src/docgen-bill.ts:906	refuseWith	SEMANTIC_OPERATION_INPUT_INVALID	all refusals are said together, at most 600 letters
-moment	| nothing to bill, and why	hand	packages/postgres-provider/src/docgen-bill.ts:915	nothingToBill	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:937	executeBill	entityOf(item.lines!.entityId)	
-guard	| the engine's own key	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:956	executeBill	billKeyPrefix(generation, bill, sourceId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:1016	billName	column(document, item.numberFieldId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:1210	executeBill	unbound()	
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-bill.ts:1360	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	
+moment		hand	packages/postgres-provider/src/docgen-bill.ts:915	nothingToBill	SEMANTIC_OPERATION_INPUT_INVALID	nothing to bill, and why
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:937	executeBill	entityOf(item.lines!.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:956	executeBill	billKeyPrefix(generation, bill, sourceId)	the engine's own key
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:1016	billName	column(document, item.numberFieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:1210	executeBill	unbound()	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/docgen-bill.ts:1360	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1487	executeBill	never, covered, waits	a line left out by the owner's rules: marked "never", covered by the total, or waiting until what is booked is back
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1562	executeBill	billed another way	already billed, whole or in shares
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1655	executeBill	on an issued invoice	the line changed after it was issued
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1828	executeBill	billed on another bill	already on another
 must	the unit of the line, equal to the unit of what was taken	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1878	executeBill	cannotBill	on the line
-moment	| billed in full elsewhere, or it came back	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1883	executeBill	reason	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1883	executeBill	reason	billed in full elsewhere, or it came back
 must	the item of a line that was written in words	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:1888	executeBill	chooseItemFirst	on the line; told as a note, the line is on no bill until then
 must	what a line did cost, typed by a person, when the order cannot say it	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2004	executeBill	byHand	on the line; a note
 must	at most one line marked as the agreed total	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2103	executeBill	twoTotals	on the lines; refused when two are
-moment	| a part was billed before the total was agreed	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2117	executeBill	billedBefore	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2117	executeBill	billedBefore	a part was billed before the total was agreed
 must	the amount of the line marked as the agreed total	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2136	executeBill	totalEmpty	on that line; told as a note, and nothing else of the record is billed
-moment	| its work is gone, or an agreed price stands for it	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2140	executeBill	shut	
-moment	| the stage	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2141	executeBill	stopped	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2140	executeBill	shut	its work is gone, or an agreed price stands for it
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2141	executeBill	stopped	the stage
 must	customer and currency of the record	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2143	executeBill	no customer or currency	the record's own form; may be empty, no mark says a bill needs them. The sentence does not say which of the two: F14
 must	a percent higher than was billed, and a deposit from 0 to the agreed amount	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2160	executeBill	shareRefusal	the box of the button; the deposit is a box of the line
 must	for the rest of a line: the customer and currency it was billed in before	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2214	executeBill	other customer or currency	the record
-moment	| it came in higher, and that cannot stand on such an invoice	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2232	executeBill	cannotBill	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2232	executeBill	cannotBill	it came in higher, and that cannot stand on such an invoice
 must	the price of each line, when goods taken are billed	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2241	executeBill	has no price to bill	on the line
 must	what the invoice line works its amount out from: quantity, price, discount	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2258	executeBill	priced.reason	copied from the line
 must	the amount on the line equals the amount the invoice works out	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2273	executeBill	differs	on the line
@@ -146,117 +151,118 @@ must	a tax code in the right form	hand, the script does not see it	packages/post
 must	the day it was earned, of the line or of the record	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2389	executeBill	has no date it was earned	a date box; may be empty
 must	every must of the invoice line that is copied from the line	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2401	executeBill	has no value for ...	named by its label, unlike the create (F11)
 must	the words of the line, when the invoice line demands them	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2417	executeBill	has no words for ...	own words, or the name of what the line links to; refused also when this person may not read that name
-moment	| a line of an open draft was removed by hand	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2519	executeBill	taken off by hand	
-moment	| lines that stay on their draft	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2601	executeBill	waiting	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2519	executeBill	taken off by hand	a line of an open draft was removed by hand
+must	a line that comes from stock, for a button that bills what was taken	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2571	executeBill	not from stock	the item of the line, or its "from stock" box; a note, the line is never billed by this button
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2601	executeBill	waiting	lines that stay on their draft
 must	the customer, when it is the only thing missing	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:2610	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	the link on the record; may be empty; "has no customer or currency to bill", said as "nothing to bill" so that a list of actions goes on
 must	as 291	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:2619	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	in a stage that says no percent
-moment	| nothing new to bill	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:2635	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| nothing new to bill	hand, against the script	packages/postgres-provider/src/docgen-bill.ts:2646	executeBill	onDraft ? Object.assign(error as Error, { onDraft }) : error	
+moment		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:2635	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	nothing new to bill
+moment		hand, against the script	packages/postgres-provider/src/docgen-bill.ts:2646	executeBill	onDraft ? Object.assign(error as Error, { onDraft }) : error	nothing new to bill
 must	customer, currency, company; of each line amount, what is sold, tax code, day earned, words and copies	hand, the script does not see it	packages/postgres-provider/src/docgen-bill.ts:2759	writeSuppliedDraft	openItem.*	HAND-OVER to the writer of draft papers. Handed over blank: `party ?? ''` and `currency ?? ''` when only lines are taken off. The day of the paper, its number and its tax point are asked later, at Issue
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:2778	executeBill	entityOf(item.entityId)	
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-bill.ts:2844	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-bill.ts:2852	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| the draft writer's own last look	hand	packages/postgres-provider/src/docgen-bill.ts:2957	afterReceipt	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| no refusal of its own: it makes or passes on one	hand	packages/postgres-provider/src/docgen-bill.ts:2958	afterReceipt	error	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
-moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-bill.ts:2778	executeBill	entityOf(item.entityId)	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/docgen-bill.ts:2844	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand	packages/postgres-provider/src/docgen-bill.ts:2852	executeBill	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand	packages/postgres-provider/src/docgen-bill.ts:2957	afterReceipt	SEMANTIC_OPERATION_INPUT_INVALID	the draft writer's own last look
+guard		hand	packages/postgres-provider/src/docgen-bill.ts:2958	afterReceipt	error	no refusal of its own: it makes or passes on one
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	archived meanwhile
 must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
-moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-hand-typed.ts:53	missing	`hand-typed bills: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-hand-typed.ts:57	entity	`hand-typed bills: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:59	handTypedBills	entity(sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:60	handTypedBills	entity(item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:61	handTypedBills	entity(item.lines?.entityId ?? item.entityId)	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-hand-typed.ts:69	column	`hand-typed bills: storage is missing ${id}`	
-guard	| the stored design	hand, against the script	packages/postgres-provider/src/docgen-open-drafts.ts:259	recordNumbers	`credits: storage is missing ${item.entityId}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-open-drafts.ts:344	missing	`open drafts: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-open-drafts.ts:347	entityOf	`open drafts: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-open-drafts.ts:351	column	`open drafts: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-open-drafts.ts:354	draftWords	`open drafts: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-open-drafts.ts:358	draftWords	`open drafts: storage is missing ${id}`	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-open-drafts.ts:556	openShareDraft	column(document, item.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-open-drafts.ts:557	openShareDraft	column(document, item.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-taken.ts:82	takenUnits	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-taken.ts:98	takenUnits	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:124	takenUnits	column(slip, machines.slip.nameFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:125	takenUnits	column(slipLine, issue.roles.unit!)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:127	takenUnits	column(slip, machines.slip.takenAtFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:136	takenUnits	column(slip, machines.slip.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:137	takenUnits	column(slip, machines.slip.takenAtFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:138	takenUnits	column(slipLine, `${slipLineEntityId.replace(':entity.', ':field.')}_line_num)	
-guard	| the stored design: a table or column that every live design has	hand	packages/postgres-provider/src/docgen-taken.ts:180	takenSource	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-taken.ts:190	takenSource	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:195	takenSource	column(host, lines.priceFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:197	takenSource	column(host, binding.host.quantity)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:199	takenSource	column(host, binding.host.unit)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:202	takenSource	column(host, fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:204	takenSource	column(host, currency.fieldId)	
-guard	| stored numbers	hand, against the script	packages/postgres-provider/src/docgen-taken.ts:277	compareDecimal	aligned(a, b)	
-guard	| stored numbers	hand, against the script	packages/postgres-provider/src/docgen-taken.ts:284	combined	aligned(a, b)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-time.ts:269	entityOf	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-time.ts:280	column	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:285	executeBillTime	entityOf(generation.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-time.ts:341	executeBillTime	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:360	executeBillTime	entityOf(issue.item.lines.entityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-time.ts:370	executeBillTime	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:390	executeBillTime	column(source, key)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:391	executeBillTime	column(source, stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:394	executeBillTime	column(source, rate.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:396	executeBillTime	column(source, rate.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:399	executeBillTime	column(source, m.recordKey)	
-guard	| the version of the design at the write	hand, against the script	packages/postgres-provider/src/docgen-time.ts:447	executeBillTime	unbound()	
-moment	| something changed meanwhile	hand, against the script	packages/postgres-provider/src/docgen-time.ts:479	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	the stored design
+guard		hand	packages/postgres-provider/src/docgen-hand-typed.ts:53	missing	`hand-typed bills: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-hand-typed.ts:57	entity	`hand-typed bills: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:59	handTypedBills	entity(sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:60	handTypedBills	entity(item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-hand-typed.ts:61	handTypedBills	entity(item.lines?.entityId ?? item.entityId)	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-hand-typed.ts:69	column	`hand-typed bills: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-open-drafts.ts:259	recordNumbers	`credits: storage is missing ${item.entityId}`	the stored design
+guard		hand	packages/postgres-provider/src/docgen-open-drafts.ts:344	missing	`open drafts: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-open-drafts.ts:347	entityOf	`open drafts: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-open-drafts.ts:351	column	`open drafts: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-open-drafts.ts:354	draftWords	`open drafts: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-open-drafts.ts:358	draftWords	`open drafts: storage is missing ${id}`	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-open-drafts.ts:556	openShareDraft	column(document, item.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-open-drafts.ts:557	openShareDraft	column(document, item.stateFieldId)	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-taken.ts:82	takenUnits	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-taken.ts:98	takenUnits	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:124	takenUnits	column(slip, machines.slip.nameFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:125	takenUnits	column(slipLine, issue.roles.unit!)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:127	takenUnits	column(slip, machines.slip.takenAtFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:136	takenUnits	column(slip, machines.slip.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:137	takenUnits	column(slip, machines.slip.takenAtFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:138	takenUnits	column(slipLine, `${slipLineEntityId.replace(':entity.', ':field.')}_line_num)	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/docgen-taken.ts:180	takenSource	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-taken.ts:190	takenSource	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:195	takenSource	column(host, lines.priceFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:197	takenSource	column(host, binding.host.quantity)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:199	takenSource	column(host, binding.host.unit)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:202	takenSource	column(host, fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-taken.ts:204	takenSource	column(host, currency.fieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-taken.ts:277	compareDecimal	aligned(a, b)	stored numbers
+guard		hand, against the script	packages/postgres-provider/src/docgen-taken.ts:284	combined	aligned(a, b)	stored numbers
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:269	entityOf	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:280	column	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:285	executeBillTime	entityOf(generation.sourceEntityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:341	executeBillTime	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:360	executeBillTime	entityOf(issue.item.lines.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:370	executeBillTime	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:390	executeBillTime	column(source, key)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:391	executeBillTime	column(source, stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:394	executeBillTime	column(source, rate.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:396	executeBillTime	column(source, rate.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:399	executeBillTime	column(source, m.recordKey)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:447	executeBillTime	unbound()	the version of the design at the write
+moment		hand, against the script	packages/postgres-provider/src/docgen-time.ts:479	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
 must	customer and currency of the record	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:488	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	the record's own form; may be empty; "has no customer or currency to bill"
-guard	| the right to read clocked time	hand	packages/postgres-provider/src/docgen-time.ts:525	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the right to read clocked time	hand	packages/postgres-provider/src/docgen-time.ts:528	executeBillTime	error	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:573	partyName	entityOf(partyEntityId)	
-moment	| time that ended after the approval	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:834	executeBillTime	not approved	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:861	executeBillTime	entityOf(storage.relations.find((x) => x.relationId === rate.relationId) ?.targ)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:869	executeBillTime	column(holder, rate.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:877	executeBillTime	entityOf(rate.tableEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:884	executeBillTime	column(table, rate.valueFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:885	executeBillTime	column(table, key)	
-moment	| a table of rates that is too large	hand	packages/postgres-provider/src/docgen-time.ts:893	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand	packages/postgres-provider/src/docgen-time.ts:525	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	the right to read clocked time
+guard		hand	packages/postgres-provider/src/docgen-time.ts:528	executeBillTime	error	the right to read clocked time
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:573	partyName	entityOf(partyEntityId)	the stored design: a table or column that every live design has
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:834	executeBillTime	not approved	time that ended after the approval
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:861	executeBillTime	entityOf(storage.relations.find((x) => x.relationId === rate.relationId) ?.targ)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:869	executeBillTime	column(holder, rate.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:877	executeBillTime	entityOf(rate.tableEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:884	executeBillTime	column(table, rate.valueFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:885	executeBillTime	column(table, key)	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/docgen-time.ts:893	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	a table of rates that is too large
 must	the tax code of the record, in the right form	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:954	executeBillTime	no tax code from the tax catalog	a box of the record; may be empty
 must	a selling rate for each person (or their kind of work): one row that fits, not two, 0 or more	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:979	executeBillTime	no selling rate is set	ANOTHER RECORD: the table of rates or the customer, page of that type; by who may edit it. The sentence names the person, not the table: F15
-guard	| the engine's own sum	hand, against the script	packages/postgres-provider/src/docgen-time.ts:1004	executeBillTime	unbound()	
-moment	| an agreed price stands for it	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1123	executeBillTime	beside	
-moment	| the stage	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1128	executeBillTime	stop	
-moment	| one press drafts at most a number of lines	hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1135	executeBillTime	too many lines	
+guard		hand, against the script	packages/postgres-provider/src/docgen-time.ts:1004	executeBillTime	unbound()	the engine's own sum
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1123	executeBillTime	beside	an agreed price stands for it
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1128	executeBillTime	stop	the stage
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-time.ts:1135	executeBillTime	too many lines	one press drafts at most a number of lines
 must	what the hand rows below name; or nothing new to bill	script, a hand agrees	packages/postgres-provider/src/docgen-time.ts:1222	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	all said together
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-time.ts:1336	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:100	answersOf	entityOf(storage, fields.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:103	answersOf	columnOf(entity, fields.daysFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:104	answersOf	columnOf(entity, fields.endOfNextMonthFieldId)	
+moment		hand	packages/postgres-provider/src/docgen-time.ts:1336	executeBillTime	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:100	answersOf	entityOf(storage, fields.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:103	answersOf	columnOf(entity, fields.daysFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:104	answersOf	columnOf(entity, fields.endOfNextMonthFieldId)	the stored design: a table or column that every live design has
 must	the record the days to pay stand on	hand	packages/postgres-provider/src/due-terms.ts:112	answersOf	`A ${fields.name} this is made from cannot be read any more, so its days to pay are not known. Type the due date on the draft.`	it is archived. "Type the due date on the draft"
 must	on the customer: a number of days OR the end of next month, not both	hand	packages/postgres-provider/src/due-terms.ts:118	answersOf	`The ${fields.name} says two things: a number of days to pay, and the end of the next month. Keep one of them there, or type the due date on the draft.`	the customer's own form, two boxes, neither says so. ANOTHER RECORD
 must	on the customer: days to pay, a whole number in the limit	hand	packages/postgres-provider/src/due-terms.ts:122	answersOf	`The days to pay on the ${fields.name} are not a whole number from 0 to ${String(DUE_DAYS_LIMIT)}. Correct them there, or type the due date on the draft.`	the customer's own form. ANOTHER RECORD
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:138	aboveOf	entityOf(storage, above.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:139	aboveOf	linkOf(storage, above.entityId, above.relationId)	
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:138	aboveOf	entityOf(storage, above.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:139	aboveOf	linkOf(storage, above.entityId, above.relationId)	the stored design: a table or column that every live design has
 must	the same days to pay on all records it is made from	hand	packages/postgres-provider/src/due-terms.ts:229	dueAnswers	It links to records with different days to pay. Correct one of them, or type the due date on the draft.	other records; or the due date on the draft
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:250	draftHeader	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:256	draftHeader	columnOf(document, due.documentDateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:257	draftHeader	columnOf(document, due.dueDateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:258	draftHeader	linkOf(storage, item.entityId, item.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:259	draftHeader	linkOf(storage, item.entityId, relationId)	
-moment	| the draft is there no more	hand	packages/postgres-provider/src/due-terms.ts:266	draftHeader	Days to pay need the draft	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:292	billedOn	entityOf(storage, item.lines.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:293	billedOn	linkOf(storage, item.lines.entityId, item.lines.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/line-item-later.ts:46	linesWithoutItem	column(line, `${host.lineEntity.replace(':entity.', ':field.')}_line_number`)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/line-item-later.ts:52	linesWithoutItem	column(line, host.itemLater!.words)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/record-table.ts:8	recordTable	quotedIdentifier(entity.physicalTableName)	
-guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
-guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/supplied-line-words.ts:480	column	Unknown field for the words of a line.	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:499	wordsOfRows	column(billed, words.ownFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:500	wordsOfRows	column(linked, joined.nameFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:501	wordsOfRows	column(linked!, joined.codeFieldId)	
-guard	| the engine's own number	hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer	
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:250	draftHeader	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:256	draftHeader	columnOf(document, due.documentDateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:257	draftHeader	columnOf(document, due.dueDateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:258	draftHeader	linkOf(storage, item.entityId, item.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:259	draftHeader	linkOf(storage, item.entityId, relationId)	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/due-terms.ts:266	draftHeader	Days to pay need the draft	the draft is there no more
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:292	billedOn	entityOf(storage, item.lines.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:293	billedOn	linkOf(storage, item.lines.entityId, item.lines.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/line-item-later.ts:46	linesWithoutItem	column(line, `${host.lineEntity.replace(':entity.', ':field.')}_line_number`)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/line-item-later.ts:52	linesWithoutItem	column(line, host.itemLater!.words)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/record-table.ts:8	recordTable	quotedIdentifier(entity.physicalTableName)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	one transaction, one request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	one transaction, one request
+guard		hand, against the script	packages/postgres-provider/src/supplied-line-words.ts:480	column	Unknown field for the words of a line.	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:499	wordsOfRows	column(billed, words.ownFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:500	wordsOfRows	column(linked, joined.nameFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:501	wordsOfRows	column(linked!, joined.codeFieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer	the engine's own number

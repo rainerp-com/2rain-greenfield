@@ -30,59 +30,51 @@
       "in": "platform\\.lines_move_facts",
       "code": "linesMove\\.unbound",
       "guard": "^t IS NULL OR e IS NULL OR company IS NULL OR cardinality\\(entities\\) IS DISTINCT FROM cardinality\\(records\\) OR cardinality\\(records\\) > 2000$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.lines_move_cost",
       "code": "linesMove\\.unbound",
       "guard": "^north_star_internal\\.trusted_tenant_id\\(\\) IS NULL OR company IS NULL OR cardinality\\(lines\\) > 2000 OR slip_table !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$' OR slip_column !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$'$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.lines_stand_elsewhere",
       "code": "linesMove\\.unbound",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, amountFieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, relationId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "agreedPriceOf",
       "says": "^columnOf\\(storage, lines, marked\\.fieldId\\)$",
       "guard": "^`billed: storage is missing \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record while you were raising it; try again\\.$",
       "guard": "^held === undefined$",
-      "kind": "moment",
-      "value": "| archived meanwhile"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
@@ -97,8 +89,7 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
@@ -113,32 +104,28 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!company$",
-      "kind": "moment",
-      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+      "kind": "moment"
     },
     {
       "in": "execute",
@@ -153,88 +140,76 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "execute",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "conditionHolds",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^columnOf\\(entity, id\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "readHeaders",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`line move: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "openRecords",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`line move: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "look",
       "says": "^tablesOf\\(asked, view\\)$",
       "guard": "^line move: storage misses a line table$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "lineNames",
       "says": "^error$",
       "guard": "^query$",
-      "kind": "guard",
-      "value": "| passes an error on"
+      "kind": "guard"
     },
     {
       "in": "creation",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`line move: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "recordLineMove",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`line move: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "recordLineMove",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed since you read this\\. Look at it again; nothing was moved\\.$",
       "guard": "^!moved \\|\\| !plan\\?\\.kept$",
-      "kind": "moment",
-      "value": "| something changed since it was read"
+      "kind": "moment"
     },
     {
       "in": "join",
       "says": "^Record writer transaction belongs to a different request$",
       "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer children must run in order$",
       "guard": "^writer\\.pending$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -251,8 +226,8 @@
       "kind": "moment",
       "in": "planMove",
       "code": "stage",
-      "value": "| the stage of the record",
-      "note": ""
+      "value": "",
+      "note": "the stage of the record"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1238",
@@ -267,16 +242,16 @@
       "kind": "moment",
       "in": "planMove",
       "code": "too many",
-      "value": "| more lines than the page shows",
-      "note": ""
+      "value": "",
+      "note": "more lines than the page shows"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1246",
       "kind": "moment",
       "in": "planMove",
       "code": "not on this record any more",
-      "value": "| meanwhile",
-      "note": ""
+      "value": "",
+      "note": "meanwhile"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1254",
@@ -291,8 +266,8 @@
       "kind": "guard",
       "in": "planMove",
       "code": "UNSEEN",
-      "value": "| lines this person may not see",
-      "note": ""
+      "value": "",
+      "note": "lines this person may not see"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1267",
@@ -307,32 +282,32 @@
       "kind": "moment",
       "in": "planMove",
       "code": "stay as they are",
-      "value": "| signed, asked, waiting for a yes, billed or an agreed price",
-      "note": ""
+      "value": "",
+      "note": "signed, asked, waiting for a yes, billed or an agreed price"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1295",
       "kind": "moment",
       "in": "planMove",
       "code": "stops",
-      "value": "| something stands on a line; each named",
-      "note": ""
+      "value": "",
+      "note": "something stands on a line; each named"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1318",
       "kind": "moment",
       "in": "planMove",
       "code": "maximumLines",
-      "value": "| the other record would have too many",
-      "note": ""
+      "value": "",
+      "note": "the other record would have too many"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1332",
       "kind": "guard",
       "in": "planMove",
       "code": "cannot be edited",
-      "value": "| the design gives no edit of these lines",
-      "note": ""
+      "value": "",
+      "note": "the design gives no edit of these lines"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1642",
@@ -363,40 +338,40 @@
       "kind": "moment",
       "in": "planBack",
       "code": "backProblem",
-      "value": "| the last move cannot be taken back; eight reasons (927 to 975)",
-      "note": ""
+      "value": "",
+      "note": "the last move cannot be taken back; eight reasons (927 to 975)"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1682",
       "kind": "guard",
       "in": "planBack",
       "code": "not yours to see",
-      "value": "| the other record",
-      "note": ""
+      "value": "",
+      "note": "the other record"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1689",
       "kind": "moment",
       "in": "planBack",
       "code": "held",
-      "value": "| as 1273",
-      "note": ""
+      "value": "",
+      "note": "as 1273"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1692",
       "kind": "moment",
       "in": "planBack",
       "code": "Something has happened",
-      "value": "| as 1295",
-      "note": ""
+      "value": "",
+      "note": "as 1295"
     },
     {
       "at": "packages/postgres-provider/src/lines-moved.ts:1074",
       "kind": "moment",
       "in": "offerLineMove",
       "code": "refusal",
-      "value": "| what the page says before anything is chosen",
-      "note": ""
+      "value": "",
+      "note": "what the page says before anything is chosen"
     }
   ]
 }

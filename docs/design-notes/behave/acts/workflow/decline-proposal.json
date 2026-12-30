@@ -16,57 +16,49 @@
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "call",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "rowsOf",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "no",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -75,8 +67,8 @@
       "kind": "guard",
       "in": "toldOf",
       "code": "null",
-      "value": "| the right to the act, asked of this person in this company, and whether they may touch the record",
-      "note": ""
+      "value": "",
+      "note": "the right to the act, asked of this person in this company, and whether they may touch the record"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:196",
@@ -91,56 +83,56 @@
       "kind": "guard",
       "in": "workflow_answerable",
       "code": "refused",
-      "value": "| a person, no robot and no assistant",
-      "note": ""
+      "value": "",
+      "note": "a person, no robot and no assistant"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:202",
       "kind": "guard",
       "in": "workflow_answerable",
       "code": "refused",
-      "value": "| another customer's",
-      "note": ""
+      "value": "",
+      "note": "another customer's"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:204",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "its status",
-      "value": "| answered already",
-      "note": ""
+      "value": "",
+      "note": "answered already"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:206",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "lapsed",
-      "value": "| the run ended or the design changed",
-      "note": ""
+      "value": "",
+      "note": "the run ended or the design changed"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:207",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "changed",
-      "value": "| another plan than was read",
-      "note": ""
+      "value": "",
+      "note": "another plan than was read"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:348",
       "kind": "guard",
       "in": "sayNo",
       "code": "notFound",
-      "value": "| not told of it",
-      "note": ""
+      "value": "",
+      "note": "not told of it"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:350",
       "kind": "moment",
       "in": "sayNo",
       "code": "nothing",
-      "value": "| answered already",
-      "note": ""
+      "value": "",
+      "note": "answered already"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:388",
@@ -155,32 +147,32 @@
       "kind": "moment",
       "in": "sayNo",
       "code": "refused",
-      "value": "| answered by somebody else",
-      "note": ""
+      "value": "",
+      "note": "answered by somebody else"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:393",
       "kind": "moment",
       "in": "sayNo",
       "code": "changed",
-      "value": "| as above",
-      "note": ""
+      "value": "",
+      "note": "as above"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1163",
-      "kind": "moment",
+      "kind": "set-up",
       "in": "no",
       "code": "closed",
-      "value": "| see workflow-acts.ts:388",
-      "note": ""
+      "value": "as workflow-acts.ts:332",
+      "note": "the store"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1175",
       "kind": "moment",
       "in": "no",
       "code": "changed",
-      "value": "| the plan moved",
-      "note": ""
+      "value": "",
+      "note": "the plan moved"
     }
   ]
 }

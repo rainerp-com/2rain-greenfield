@@ -48,7 +48,7 @@ moment | workflow-answers.ts:1108 | | the figures are others than the person rea
 + press-proposal | must | workflow-answers.ts:1068 | read | the act's own code | what the act asks for | HAND-OVER, see workflow-acts.ts:191
 + press-proposal | must | workflow-answers.ts:1136 | yes | the act's own code | what the act asks for | HAND-OVER, see workflow-acts.ts:191
 + press-proposal | guard | workflow-answers.ts:1133 | yes | withheld | | as above
-+ press-proposal | guard | workflow-answers.ts:1135 | yes | closed | | see workflow-acts.ts:332
++ press-proposal | set-up | workflow-answers.ts:1135 | yes | closed | as workflow-acts.ts:332 | the store
 + say-yes,say-no | guard | 0043_workflow_approval_scope.sql:165 | workflow_decide_approval | false | | yes or no, by a person, with a request of its own
 + say-yes,say-no | moment | 0043_workflow_approval_scope.sql:171 | workflow_decide_approval | false | | the design changed meanwhile
 + say-yes,say-no | moment | 0043_workflow_approval_scope.sql:182 | workflow_decide_approval | false | | the run waits no more, or the question is another one
@@ -74,7 +74,7 @@ moment | workflow-answers.ts:1108 | | the figures are others than the person rea
 + decline-proposal | set-up | workflow-acts.ts:388 | sayNo | closed | as workflow-acts.ts:332 | the store
 + say-no,decline-proposal | moment | workflow-acts.ts:392 | sayNo | refused | | answered by somebody else
 + say-no,decline-proposal | moment | workflow-acts.ts:393 | sayNo | changed | | as above
-+ decline-proposal | moment | workflow-answers.ts:1163 | no | closed | | see workflow-acts.ts:388
++ decline-proposal | set-up | workflow-answers.ts:1163 | no | closed | as workflow-acts.ts:332 | the store
 + decline-proposal | moment | workflow-answers.ts:1175 | no | changed | | the plan moved
 # --- stop and go on
 + stop-run,go-on | guard | workflow-acts.ts:482 | onRun | notFound | | not told of the run
@@ -83,10 +83,11 @@ moment | workflow-answers.ts:1108 | | the figures are others than the person rea
 + stop-run,go-on | guard | workflow-acts.ts:514 | answerFailed | notFound | | the list of what failed
 + stop-run,go-on | must | workflow-acts.ts:529 | answerFailed | problem | what should happen (go on, or put away) | the box "What should happen", marked, starts filled with the first that can
 + stop-run,go-on | moment | workflow-acts.ts:552 | answerFailed | changed | | as 501
-+ stop-run | guard | 0418_workflow_clock.sql:1075 | workflow_stop_run | false | | a person; and never in a signed-in store: F5
++ stop-run | guard | 0418_workflow_clock.sql:1075 | workflow_stop_run | false | | a person
++ stop-run | set-up | 0418_workflow_clock.sql:1076 | workflow_stop_run | false | as workflow-acts.ts:332 | never in a signed-in store: F5
 + stop-run | moment | 0418_workflow_clock.sql:1084 | workflow_stop_run | false | | ended already
 + stop-run | guard | 0418_workflow_clock.sql:1085 | workflow_stop_run | false | | who may approve releases, or whose failed run it is
-+ go-on | guard | 0418_workflow_clock.sql:1046 | workflow_try_again | false | | not in a signed-in store: F5
++ go-on | set-up | 0418_workflow_clock.sql:1046 | workflow_try_again | false | as workflow-acts.ts:332 | not in a signed-in store; there a signed decision "Retry" does it (0092:43), and for a changed design alone: F5
 + go-on | set-up | 0418_workflow_clock.sql:1049 | workflow_try_again | false | the person whose clock began it, in the company | staff page, by the owner; else put it away and somebody else sets the clock. The page says so (run-ends.ts:119)
 + go-on | guard | 0418_workflow_clock.sql:1051 | workflow_try_again | false | | a person
 + go-on | moment | 0418_workflow_clock.sql:1056 | workflow_try_again | false | | goes on already, or the design is another
@@ -114,7 +115,7 @@ guard | 0097_scheduled_field_registrations.sql:408,481 | | customers apart
 guard | 0097_scheduled_field_registrations.sql:409 | | made by the engine itself
 guard | 0098_condition_trigger_states.sql:165,170,173,178,285,590,656 | | history: one start for each time a condition turned true
 guard | 0098_condition_trigger_states.sql:439,483,544,683,702 | | customers apart
-guard | 0418_workflow_clock.sql:372 | | customers apart; and no clock in a signed-in store: F5
+set-up | 0418_workflow_clock.sql:372 | as workflow-acts.ts:332 | customers apart (guard), and no clock in a signed-in store: F5
 moment | 0418_workflow_clock.sql:383 | | the clock was changed or its time is over
 set-up | 0418_workflow_clock.sql:385 | whose clock it is: still in the company, and may have a clock | staff page, or "Set the clock" by somebody else. The clock is suspended with `holder` (0418:899) and its list says so
 moment | 0418_workflow_clock.sql:405 | | choice "if the last one still runs: leave it out"
@@ -261,3 +262,7 @@ must | workflow-sdk.ts:698 | the company of the read | the program
 + wait-wake | moment | 0067_workflow_start_limits.sql:77 | workflow_limit_run | CAPACITY_WAIT | | 200 runs at work: it takes its turn
 + wait-wake | moment | workflow-execution.ts:379 | #wakeWaiting | stale-release-pin | | as workflow-execution.ts:459: F9
 + wait-wake | guard | workflow-execution.ts:761 | #flowFacts | not changed | | a record the workflow may no longer read counts as "not changed": it waits on without a word
+# --- go on in a signed-in store: a signed decision
+guard | 0092_staff_decision_kinds.sql:46 | | the outcome, set by the button
+moment | 0092_staff_decision_kinds.sql:52 | | the run moved since it was read
++ go-on | moment | 0418_workflow_clock.sql:757 | staff_retry_terms | no row | | signed-in store: it stands still because of a changed design, and that design is live again; else it is not among the decisions

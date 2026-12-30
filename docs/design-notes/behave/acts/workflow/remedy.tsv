@@ -1,25 +1,25 @@
 kind	value	sorted by	at	in	code	note
-guard	| signed-in store: its own signed decision	hand	db/migrations/0055_staff_decision_proofs.sql:394	staff_bind_retry_decision	workflow Retry requires its current staff decision	
-guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
-guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
-guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
-guard	| an assistant's account decides nothing	hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	
-guard	| retry or cancel, by a person	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:281	workflow_apply_remedy	false	
-guard	| who may approve releases; no design reviewer, no robot	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:290	workflow_apply_remedy	false	
-moment	| moved since it was read	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:300	workflow_apply_remedy	false	
-moment	| only a run that a changed design stopped goes on here	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:303	workflow_apply_remedy	false	
+guard		hand	db/migrations/0055_staff_decision_proofs.sql:394	staff_bind_retry_decision	workflow Retry requires its current staff decision	signed-in store: its own signed decision
+guard		hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	signed-in store alone: a run moves to a new version only by its own signed decision
+guard		hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	the kind of transaction; nobody chooses it
+guard		script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	customers apart
+guard		hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	an assistant's account decides nothing
+guard		hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:281	workflow_apply_remedy	false	retry or cancel, by a person
+guard		hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:290	workflow_apply_remedy	false	who may approve releases; no design reviewer, no robot
+moment		hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:300	workflow_apply_remedy	false	moved since it was read
+moment		hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:303	workflow_apply_remedy	false	only a run that a changed design stopped goes on here
 set-up	the very version the run began in, live again	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:304	workflow_apply_remedy	false	Customize, by who approves releases. A newer design never lets it go on, though the words say "once that design is live again"
-guard	| only what was checked and approved	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:306	workflow_apply_remedy	false	
-guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
-moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
-guard	| the login of the worker	hand	packages/postgres-provider/src/workflow-consumer.ts:1686	assertWorkerRole	Workflow scheduler requires the scoped worker login	
-guard	| who asks	script, a hand agrees	packages/postgres-provider/src/workflow-execution.ts:847	remedy	assertTrustedRequestContext(operator)	
+guard		hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:306	workflow_apply_remedy	false	only what was checked and approved
+guard		hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	a yes that did nothing is undone; a person can meet it only when the act left no receipt
+moment		hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	a record it rests on was saved during the press; told as `changed`
+guard		hand	packages/postgres-provider/src/workflow-consumer.ts:1686	assertWorkerRole	Workflow scheduler requires the scoped worker login	the login of the worker
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-execution.ts:847	remedy	assertTrustedRequestContext(operator)	who asks
 must	the runs, at most 100	hand	packages/postgres-provider/src/workflow-execution.ts:849	remedy	Select at most 100 workflow runs	the operator's call, no page
-moment	| there is no such run	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:869	remedy	ineligible	
-moment	| it does not stand still	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:881	remedy	ineligible	
-moment	| retry alone: another version is live, or it stopped for another reason	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:911	remedy	ineligible	
-moment	| it moved meanwhile	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:922	remedy	ineligible	
-guard	| passes on what is no refusal of the right	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:940	remedy	error	
-guard	| once only	hand	packages/postgres-provider/src/workflow-execution.ts:1231	#readReceipt	Workflow operation receipt input digest mismatch	
-guard	| the engine's own order	hand	packages/postgres-provider/src/workflow-execution.ts:1650	setStatus	Workflow worker status transition refused	
-guard	| the right to approve releases (`${action}-refused`)	hand	packages/postgres-provider/src/workflow-gateway.ts:152	withRemedyAuthority	Workflow remedy permission refused	
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:869	remedy	ineligible	there is no such run
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:881	remedy	ineligible	it does not stand still
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:911	remedy	ineligible	retry alone: another version is live, or it stopped for another reason
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:922	remedy	ineligible	it moved meanwhile
+guard		hand, against the script	packages/postgres-provider/src/workflow-execution.ts:940	remedy	error	passes on what is no refusal of the right
+guard		hand	packages/postgres-provider/src/workflow-execution.ts:1231	#readReceipt	Workflow operation receipt input digest mismatch	once only
+guard		hand	packages/postgres-provider/src/workflow-execution.ts:1650	setStatus	Workflow worker status transition refused	the engine's own order
+guard		hand	packages/postgres-provider/src/workflow-gateway.ts:152	withRemedyAuthority	Workflow remedy permission refused	the right to approve releases (`${action}-refused`)

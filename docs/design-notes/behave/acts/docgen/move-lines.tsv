@@ -1,50 +1,50 @@
 kind	value	sorted by	at	in	code	note
-guard	| customers apart	hand	db/migrations/0360_lines_move.sql:31	lines_move_facts	linesMove.unbound	
-guard	| customers apart	hand	db/migrations/0360_lines_move.sql:110	lines_move_cost	linesMove.unbound	
-guard	| customers apart	hand	db/migrations/0360_lines_move.sql:129	lines_stand_elsewhere	linesMove.unbound	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1101	agreedPriceOf	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1103	agreedPriceOf	columnOf(storage, lines, relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1108	agreedPriceOf	columnOf(storage, lines, marked.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1109	agreedPriceOf	columnOf(storage, lines, amountFieldId)	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
-moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand	db/migrations/0360_lines_move.sql:31	lines_move_facts	linesMove.unbound	customers apart
+guard		hand	db/migrations/0360_lines_move.sql:110	lines_move_cost	linesMove.unbound	customers apart
+guard		hand	db/migrations/0360_lines_move.sql:129	lines_stand_elsewhere	linesMove.unbound	customers apart
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1101	agreedPriceOf	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1103	agreedPriceOf	columnOf(storage, lines, relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1108	agreedPriceOf	columnOf(storage, lines, marked.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/billed-stands.ts:1109	agreedPriceOf	columnOf(storage, lines, amountFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	archived meanwhile
 must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
 must	the lines, and where they go	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:307	lineMove.plan	Tick the lines and choose where they go	the page: ticks and a choice. RAN by the existing tests
-guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
-moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:317	readHeaders	entityOf(storage, generation.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:377	openRecords	entityOf(storage, generation.sourceEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:743	look	tablesOf(asked, view)	
-guard	| passes an error on	hand	packages/postgres-provider/src/lines-moved.ts:843	lineNames	error	
-moment	| what the page says before anything is chosen	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1074	offerLineMove	refusal	
-moment	| the stage of the record	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1233	planMove	stage	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	the stored design
+guard		script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:317	readHeaders	entityOf(storage, generation.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:377	openRecords	entityOf(storage, generation.sourceEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:743	look	tablesOf(asked, view)	the stored design: a table or column that every live design has
+guard		hand	packages/postgres-provider/src/lines-moved.ts:843	lineNames	error	passes an error on
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1074	offerLineMove	refusal	what the page says before anything is chosen
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1233	planMove	stage	the stage of the record
 must	the lines	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1238	planMove	tick at least one line	ticks on the page
-moment	| more lines than the page shows	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1240	planMove	too many	
-moment	| meanwhile	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1246	planMove	not on this record any more	
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1240	planMove	too many	more lines than the page shows
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1246	planMove	not on this record any more	meanwhile
 must	fewer lines in one press	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1254	planMove	at most	ticks on the page. Doubt: moment
-guard	| lines this person may not see	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1258	planMove	UNSEEN	
+guard		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1258	planMove	UNSEEN	lines this person may not see
 must	the other record: same company, customer, currency and all that both must have alike	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1267	planMove	that record is not open for these lines	a choice on the page, which offers only those that fit
-moment	| signed, asked, waiting for a yes, billed or an agreed price	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1273	planMove	stay as they are	
-moment	| something stands on a line; each named	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1295	planMove	stops	
-moment	| the other record would have too many	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1318	planMove	maximumLines	
-guard	| the design gives no edit of these lines	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1332	planMove	cannot be edited	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/lines-moved.ts:1639	creation	entityOf(storage, generation.sourceEntityId)	
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1273	planMove	stay as they are	signed, asked, waiting for a yes, billed or an agreed price
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1295	planMove	stops	something stands on a line; each named
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1318	planMove	maximumLines	the other record would have too many
+guard		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1332	planMove	cannot be edited	the design gives no edit of these lines
+guard		hand, against the script	packages/postgres-provider/src/lines-moved.ts:1639	creation	entityOf(storage, generation.sourceEntityId)	the stored design: a table or column that every live design has
 must	a type that can be added by hand	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1642	creation	no new record	only when "a new one" is chosen; the page offers it then only. Doubt: guard
 must	the name of the new record	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1644	creation	give the new one a name	a box on the page, shown when "a new one" is chosen
 must	every must of the new record; copied from this one	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1654	creation	the create of that type	HAND-OVER. A must that this record leaves empty (made before the box became a must) is not handed over: as F11
-moment	| the last move cannot be taken back; eight reasons (927 to 975)	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1676	planBack	backProblem	
-guard	| the other record	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1682	planBack	not yours to see	
-moment	| as 1273	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1689	planBack	held	
-moment	| as 1295	hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1692	planBack	Something has happened	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:1912	recordLineMove	entityOf(storage, generation.sourceEntityId)	
-moment	| something changed since it was read	hand, against the script	packages/postgres-provider/src/lines-moved.ts:1937	recordLineMove	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
-guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1676	planBack	backProblem	the last move cannot be taken back; eight reasons (927 to 975)
+guard		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1682	planBack	not yours to see	the other record
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1689	planBack	held	as 1273
+moment		hand, the script does not see it	packages/postgres-provider/src/lines-moved.ts:1692	planBack	Something has happened	as 1295
+guard		script, a hand agrees	packages/postgres-provider/src/lines-moved.ts:1912	recordLineMove	entityOf(storage, generation.sourceEntityId)	the stored design: a table or column that every live design has
+moment		hand, against the script	packages/postgres-provider/src/lines-moved.ts:1937	recordLineMove	SEMANTIC_OPERATION_INPUT_INVALID	something changed since it was read
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	one transaction, one request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	one transaction, one request

@@ -1,65 +1,68 @@
 kind	value	sorted by	at	in	code	note
-guard	| stored numbers	hand, against the script	packages/canonical-model/src/line-stock.ts:2416	decimalUnits	`not a decimal: ${value}`	
-guard	| stored numbers	hand	packages/canonical-model/src/line-stock.ts:2418	decimalUnits	`too precise: ${value}`	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
-moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand, against the script	packages/canonical-model/src/line-stock.ts:2416	decimalUnits	`not a decimal: ${value}`	stored numbers
+guard		hand	packages/canonical-model/src/line-stock.ts:2418	decimalUnits	`too precise: ${value}`	stored numbers
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	archived meanwhile
 must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
-guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:378	previewTaskStep	DOCGEN_TARGET_INVALID	
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:378	previewTaskStep	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
-moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-credit.ts:240	prepared	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| the stage	hand	packages/postgres-provider/src/docgen-credit.ts:242	prepared	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| nothing came back, was unused or was corrected	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:244	prepared	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	the stored design
+moment		hand	packages/postgres-provider/src/docgen-credit.ts:240	prepared	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand	packages/postgres-provider/src/docgen-credit.ts:242	prepared	SEMANTIC_OPERATION_INPUT_INVALID	the stage
+moment		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:244	prepared	SEMANTIC_OPERATION_INPUT_INVALID	nothing came back, was unused or was corrected
 set-up	the right to read the invoice, its lines and their amounts	hand	packages/postgres-provider/src/docgen-credit.ts:260	prepared	SEMANTIC_OPERATION_INPUT_INVALID	staff page, by the owner; "You need the right to read the invoice and its amounts"
-moment	| nothing is left to credit, and why (hand rows below)	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:268	prepared	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| too many at once	hand	packages/postgres-provider/src/docgen-credit.ts:280	prepared	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the stored design; the engine's own order	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:383	executeCredit	unbound()	
-guard	| the stored design; the engine's own order	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:390	executeCredit	unbound()	
+moment		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:268	prepared	SEMANTIC_OPERATION_INPUT_INVALID	nothing is left to credit, and why (hand rows below)
+moment		hand	packages/postgres-provider/src/docgen-credit.ts:280	prepared	SEMANTIC_OPERATION_INPUT_INVALID	too many at once
+guard		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:383	executeCredit	unbound()	the stored design; the engine's own order
+guard		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:390	executeCredit	unbound()	the stored design; the engine's own order
 set-up	the calendar of the company	hand, the script does not see it	packages/postgres-provider/src/docgen-credit.ts:406	executeCredit	Company calendar unavailable	page "Calendar". A bare error, no sentence: F13
-guard	| the stored design; the engine's own order	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:491	executeCredit	unbound()	
+guard		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:491	executeCredit	unbound()	the stored design; the engine's own order
 must	whatever else the credit note demands (a reason, a box of the company's own)	hand, the script does not see it	packages/postgres-provider/src/docgen-credit.ts:494	executeCredit	the credit note's create	HAND-OVER: seven values are given (name, currency, day, customer, invoice, and of each line the amount, invoice line, quantity and words). Customize refuses a must it cannot fill when the button is saved
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-credit.ts:535	executeCredit	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the stored design; the engine's own order	hand, against the script	packages/postgres-provider/src/docgen-credit.ts:543	executeCredit	unbound()	
-guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
-guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:359	at	column(entity, key)	
-guard	| stored amounts and types	hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:412	lineCredits	credit for returns: unknown credit type	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:456	lineCredits	cents(line.amount ?? null)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:559	backOf	column(r.storage.entity(stock.host.lineEntity), number)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:614	partsBack	column(slipLine, binding.slipNumber)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:617	partsBack	column(ownLine, own.quantityFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:628	partsBack	column(slipLine, quantityField)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:639	partsBack	column(slip, machines.slip.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:640	partsBack	column(back, machines.back.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:641	partsBack	column(back, returnedAt)	
-guard	| stored amounts and types	hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:702	billedOn	credit for returns: unknown invoice type	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:778	billedOn	cents(row.total ?? null)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:825	billedOn	cents(line.amount ?? null)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:854	takenOffInvoice	cents(line.amount ?? null)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:868	takenOffInvoice	cents(use.amount ?? null)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:904	fitWithTax	cents(fit.room)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:905	fitWithTax	cents(fit.whole)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:906	fitWithTax	cents(fit.tax)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:907	fitWithTax	cents(fit.total)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:908	fitWithTax	cents(amount)	
-guard	| stored amounts and types	script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:1015	typedCredits	cents(note.total ?? null)	
-moment	| the line was changed after it was billed: by hand	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1300	planReturnCredit	unknown	
-moment	| nothing was billed for it, or it is on a draft	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1311	planReturnCredit	unbilled	
-moment	| it was sent again	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1322	planReturnCredit	outAgain	
-moment	| on a credit note already	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1334	planReturnCredit	credited already	
-moment	| "Issue or remove it first"	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1530	planReturnCredit	open draft credit	
-moment	| the invoice has less left	hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1548	planReturnCredit	room	
-guard	| the stored design	hand, against the script	packages/postgres-provider/src/unused-time-plan.ts:227	planUnusedTime	credit for time: no price rule	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/unused-time-plan.ts:319	planUnusedTime	BILLING_DRAFT_TARGET_INVALID	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/unused-time-plan.ts:344	planUnusedTime	BILLING_DRAFT_TARGET_INVALID	
-moment	| HAND-OVER: what the billing engine refuses when it works the time out again, as a sentence	hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:355	planUnusedTime	Nothing can be credited	
-moment	| issue it or remove it first	hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:494	planUnusedTime	open draft credit	
+moment		hand	packages/postgres-provider/src/docgen-credit.ts:535	executeCredit	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+guard		hand, against the script	packages/postgres-provider/src/docgen-credit.ts:543	executeCredit	unbound()	the stored design; the engine's own order
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	one transaction, one request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	one transaction, one request
+guard		hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:359	at	column(entity, key)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:412	lineCredits	credit for returns: unknown credit type	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:456	lineCredits	cents(line.amount ?? null)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:559	backOf	column(r.storage.entity(stock.host.lineEntity), number)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:614	partsBack	column(slipLine, binding.slipNumber)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:617	partsBack	column(ownLine, own.quantityFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:628	partsBack	column(slipLine, quantityField)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:639	partsBack	column(slip, machines.slip.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:640	partsBack	column(back, machines.back.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:641	partsBack	column(back, returnedAt)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/return-credit-plan.ts:702	billedOn	credit for returns: unknown invoice type	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:778	billedOn	cents(row.total ?? null)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:825	billedOn	cents(line.amount ?? null)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:854	takenOffInvoice	cents(line.amount ?? null)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:868	takenOffInvoice	cents(use.amount ?? null)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:904	fitWithTax	cents(fit.room)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:905	fitWithTax	cents(fit.whole)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:906	fitWithTax	cents(fit.tax)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:907	fitWithTax	cents(fit.total)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:908	fitWithTax	cents(amount)	stored amounts and types
+guard		script, a hand agrees	packages/postgres-provider/src/return-credit-plan.ts:1015	typedCredits	cents(note.total ?? null)	stored amounts and types
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1300	planReturnCredit	unknown	the line was changed after it was billed: by hand
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1311	planReturnCredit	unbilled	nothing was billed for it, or it is on a draft
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1322	planReturnCredit	outAgain	it was sent again
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1334	planReturnCredit	credited already	on a credit note already
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1530	planReturnCredit	open draft credit	"Issue or remove it first"
+moment		hand, the script does not see it	packages/postgres-provider/src/return-credit-plan.ts:1548	planReturnCredit	room	the invoice has less left
+guard		hand, against the script	packages/postgres-provider/src/unused-time-plan.ts:227	planUnusedTime	credit for time: no price rule	the stored design
+guard		script, a hand agrees	packages/postgres-provider/src/unused-time-plan.ts:319	planUnusedTime	BILLING_DRAFT_TARGET_INVALID	the stored design
+guard		script, a hand agrees	packages/postgres-provider/src/unused-time-plan.ts:344	planUnusedTime	BILLING_DRAFT_TARGET_INVALID	the stored design
+moment		hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:355	planUnusedTime	Nothing can be credited	HAND-OVER: what the billing engine refuses when it works the time out again, as a sentence
+moment		hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:395	planUnusedTime	still a draft	the invoice is a draft yet
+moment		hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:402	planUnusedTime	not ended yet	the time still runs
+moment		hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:406	planUnusedTime	another quantity	the record has another quantity now: by hand
+moment		hand, the script does not see it	packages/postgres-provider/src/unused-time-plan.ts:494	planUnusedTime	open draft credit	issue it or remove it first

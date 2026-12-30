@@ -17,64 +17,55 @@
       "in": "north_star_internal\\.staff_bind_retry_decision",
       "code": "workflow Retry requires its current staff decision",
       "guard": "^EXISTS \\(SELECT FROM north_star_internal\\.staff_store_mode WHERE mode='pilot'\\)$",
-      "kind": "guard",
-      "value": "| signed-in store: its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.ai_refuse_ai_decider",
       "code": "ai_employee\\.notADecider",
       "guard": "^platform\\.is_ai_employee\\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.decided_by\\)$",
-      "kind": "guard",
-      "value": "| an assistant's account decides nothing"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "assertWorkerRole",
       "says": "^Workflow scheduler requires the scoped worker login$",
       "guard": "^!role\\.rows\\[0\\]\\?\\.safe$",
-      "kind": "guard",
-      "value": "| the login of the worker"
+      "kind": "guard"
     },
     {
       "in": "remedy",
       "says": "^assertTrustedRequestContext\\(operator\\)$",
       "guard": "^trusted request context must be issued by AuthenticatedRequestEntryAdapter$",
-      "kind": "guard",
-      "value": "| who asks"
+      "kind": "guard"
     },
     {
       "in": "remedy",
@@ -87,29 +78,25 @@
       "in": "remedy",
       "says": "^error$",
       "guard": "^!\\(error instanceof WorkflowRemedyRefused\\)$",
-      "kind": "guard",
-      "value": "| passes on what is no refusal of the right"
+      "kind": "guard"
     },
     {
       "in": "#readReceipt",
       "says": "^Workflow operation receipt input digest mismatch$",
       "guard": "^receipt\\.input_digest !== sha256\\(canonicalize\\(call\\.input\\)\\)$",
-      "kind": "guard",
-      "value": "| once only"
+      "kind": "guard"
     },
     {
       "in": "setStatus",
       "says": "^Workflow worker status transition refused$",
       "guard": "^!rows\\[0\\]\\?\\.applied$",
-      "kind": "guard",
-      "value": "| the engine's own order"
+      "kind": "guard"
     },
     {
       "in": "withRemedyAuthority",
       "says": "^Workflow remedy permission refused$",
       "guard": "^!rows\\[0\\]\\?\\.eligible$",
-      "kind": "guard",
-      "value": "| the right to approve releases (`${action}-refused`)"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -118,32 +105,32 @@
       "kind": "guard",
       "in": "workflow_apply_remedy",
       "code": "false",
-      "value": "| retry or cancel, by a person",
-      "note": ""
+      "value": "",
+      "note": "retry or cancel, by a person"
     },
     {
       "at": "db/migrations/0192_staff_owner_seat.sql:290",
       "kind": "guard",
       "in": "workflow_apply_remedy",
       "code": "false",
-      "value": "| who may approve releases; no design reviewer, no robot",
-      "note": ""
+      "value": "",
+      "note": "who may approve releases; no design reviewer, no robot"
     },
     {
       "at": "db/migrations/0192_staff_owner_seat.sql:300",
       "kind": "moment",
       "in": "workflow_apply_remedy",
       "code": "false",
-      "value": "| moved since it was read",
-      "note": ""
+      "value": "",
+      "note": "moved since it was read"
     },
     {
       "at": "db/migrations/0192_staff_owner_seat.sql:303",
       "kind": "moment",
       "in": "workflow_apply_remedy",
       "code": "false",
-      "value": "| only a run that a changed design stopped goes on here",
-      "note": ""
+      "value": "",
+      "note": "only a run that a changed design stopped goes on here"
     },
     {
       "at": "db/migrations/0192_staff_owner_seat.sql:304",
@@ -158,40 +145,40 @@
       "kind": "guard",
       "in": "workflow_apply_remedy",
       "code": "false",
-      "value": "| only what was checked and approved",
-      "note": ""
+      "value": "",
+      "note": "only what was checked and approved"
     },
     {
       "at": "packages/postgres-provider/src/workflow-execution.ts:869",
       "kind": "moment",
       "in": "remedy",
       "code": "ineligible",
-      "value": "| there is no such run",
-      "note": ""
+      "value": "",
+      "note": "there is no such run"
     },
     {
       "at": "packages/postgres-provider/src/workflow-execution.ts:881",
       "kind": "moment",
       "in": "remedy",
       "code": "ineligible",
-      "value": "| it does not stand still",
-      "note": ""
+      "value": "",
+      "note": "it does not stand still"
     },
     {
       "at": "packages/postgres-provider/src/workflow-execution.ts:911",
       "kind": "moment",
       "in": "remedy",
       "code": "ineligible",
-      "value": "| retry alone: another version is live, or it stopped for another reason",
-      "note": ""
+      "value": "",
+      "note": "retry alone: another version is live, or it stopped for another reason"
     },
     {
       "at": "packages/postgres-provider/src/workflow-execution.ts:922",
       "kind": "moment",
       "in": "remedy",
       "code": "ineligible",
-      "value": "| it moved meanwhile",
-      "note": ""
+      "value": "",
+      "note": "it moved meanwhile"
     }
   ]
 }

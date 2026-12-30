@@ -1,23 +1,23 @@
 kind	value	sorted by	at	in	code	note
-guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
-guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
-guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+guard		hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	signed-in store alone: a run moves to a new version only by its own signed decision
+guard		hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	the kind of transaction; nobody chooses it
+guard		script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	customers apart
 set-up	as workflow-acts.ts:332	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:196	workflow_answerable	closed	the store
-guard	| a person, no robot and no assistant	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:197	workflow_answerable	refused	
-guard	| another customer's	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:202	workflow_answerable	refused	
-moment	| answered already	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:204	workflow_answerable	its status	
-moment	| the run ended or the design changed	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:206	workflow_answerable	lapsed	
-moment	| another plan than was read	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:207	workflow_answerable	changed	
-guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
-moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
-guard	| not told of it	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:348	sayNo	notFound	
-moment	| answered already	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:350	sayNo	nothing	
+guard		hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:197	workflow_answerable	refused	a person, no robot and no assistant
+guard		hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:202	workflow_answerable	refused	another customer's
+moment		hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:204	workflow_answerable	its status	answered already
+moment		hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:206	workflow_answerable	lapsed	the run ended or the design changed
+moment		hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:207	workflow_answerable	changed	another plan than was read
+guard		hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	a yes that did nothing is undone; a person can meet it only when the act left no receipt
+moment		hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	a record it rests on was saved during the press; told as `changed`
+guard		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:348	sayNo	notFound	not told of it
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:350	sayNo	nothing	answered already
 set-up	as workflow-acts.ts:332	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:388	sayNo	closed	the store
-moment	| answered by somebody else	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:392	sayNo	refused	
-moment	| as above	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:393	sayNo	changed	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:636	rowsOf	trustedContextForRequestRuntimeView(view)	
-guard	| the right to the act, asked of this person in this company, and whether they may touch the record	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:712	toldOf	null	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1153	no	trustedContextForRequestRuntimeView(view)	
-moment	| see workflow-acts.ts:388	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1163	no	closed	
-moment	| the plan moved	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1175	no	changed	
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:392	sayNo	refused	answered by somebody else
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:393	sayNo	changed	as above
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:636	rowsOf	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+guard		hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:712	toldOf	null	the right to the act, asked of this person in this company, and whether they may touch the record
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1153	no	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+set-up	as workflow-acts.ts:332	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1163	no	closed	the store
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1175	no	changed	the plan moved

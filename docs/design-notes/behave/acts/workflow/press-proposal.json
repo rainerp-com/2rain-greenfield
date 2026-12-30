@@ -21,120 +21,103 @@
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_take_proposal",
       "code": "workflow\\.oneYesOnePress",
       "guard": "^coalesce\\(current_setting\\('north_star\\.workflow_proposal',true\\),''\\) <> ''$",
-      "kind": "guard",
-      "value": "| one yes, one press"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_done",
       "code": "workflow\\.otherPress",
       "guard": "^NOT FOUND OR p\\.taken_xid IS DISTINCT FROM pg_current_xact_id\\(\\) OR p\\.answered_by IS DISTINCT FROM NEW\\.principal_id$",
-      "kind": "guard",
-      "value": "| the act is this person's own press of this proposal"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "call",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "rowsOf",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "pressed",
       "says": "^new SemanticOperationPolicyDeniedError\\(row\\.act, own\\)$",
       "guard": "^!definition \\|\\| !before$",
-      "kind": "moment",
-      "value": "| the act or the record is no longer there for this person"
+      "kind": "moment"
     },
     {
       "in": "pressed",
       "says": "^new SemanticOperationPolicyDeniedError\\(row\\.act, own\\)$",
       "guard": "^result\\.outcome !== 'succeeded'$",
-      "kind": "moment",
-      "value": "| the act answered `unsupported`; told as \"you do not have the right\""
+      "kind": "moment"
     },
     {
       "in": "pressed",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "pressed",
       "says": "^new Unseen\\(\\)$",
       "guard": "^!found$",
-      "kind": "guard",
-      "value": "| what it makes may not be read by whoever presses; told as `withheld`"
+      "kind": "guard"
     },
     {
       "in": "read",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "yes",
       "says": "^trustedContextForRequestRuntimeView\\(view\\)$",
       "guard": "^issued request runtime view is missing its trusted context binding$",
-      "kind": "guard",
-      "value": "| who asks is taken from the session"
+      "kind": "guard"
     },
     {
       "in": "yes",
       "says": "^new Standing\\(taken\\.answer\\)$",
       "guard": "^taken\\.answer !== 'taken'$",
-      "kind": "moment",
-      "value": "| how the proposal stands now: answered, lapsed, changed, or a signed-in store (`closed`)"
+      "kind": "moment"
     },
     {
       "in": "yes",
       "says": "^new FiguresChanged\\(\\)$",
       "guard": "^digestOf\\(view, row, taken\\.seen, done\\.agreed\\) !== digest$",
-      "kind": "moment",
-      "value": "| the figures are others than the person read; nothing is done"
+      "kind": "moment"
     }
   ],
   "byHand": [
@@ -143,32 +126,32 @@
       "kind": "guard",
       "in": "standing",
       "code": "notFound",
-      "value": "| not told of it: no right to the act or the record. \"This is not here for you to answer.\"",
-      "note": ""
+      "value": "",
+      "note": "not told of it: no right to the act or the record. \"This is not here for you to answer.\""
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:183",
       "kind": "moment",
       "in": "standing",
       "code": "nothing",
-      "value": "| answered already; says by which answer",
-      "note": ""
+      "value": "",
+      "note": "answered already; says by which answer"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:185",
       "kind": "guard",
       "in": "standing",
       "code": "withheld",
-      "value": "| it rests on something kept from this person",
-      "note": ""
+      "value": "",
+      "note": "it rests on something kept from this person"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:187",
       "kind": "moment",
       "in": "standing",
       "code": "gone",
-      "value": "| a record it rests on was archived or called off",
-      "note": ""
+      "value": "",
+      "note": "a record it rests on was archived or called off"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:191",
@@ -183,8 +166,8 @@
       "kind": "moment",
       "in": "sayYes",
       "code": "changed",
-      "value": "| \"Something changed since you looked. Nothing was done.\"",
-      "note": ""
+      "value": "",
+      "note": "\"Something changed since you looked. Nothing was done.\""
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:332",
@@ -199,16 +182,16 @@
       "kind": "moment",
       "in": "sayYes",
       "code": "refused",
-      "value": "| answered by somebody else during the press",
-      "note": ""
+      "value": "",
+      "note": "answered by somebody else during the press"
     },
     {
       "at": "packages/postgres-provider/src/workflow-acts.ts:336",
       "kind": "moment",
       "in": "sayYes",
       "code": "changed",
-      "value": "| as 331",
-      "note": ""
+      "value": "",
+      "note": "as 331"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1131",
@@ -223,32 +206,32 @@
       "kind": "guard",
       "in": "toldOf",
       "code": "null",
-      "value": "| the right to the act, asked of this person in this company, and whether they may touch the record",
-      "note": ""
+      "value": "",
+      "note": "the right to the act, asked of this person in this company, and whether they may touch the record"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:957",
       "kind": "guard",
       "in": "stopped",
       "code": "withheld",
-      "value": "| as at the page",
-      "note": ""
+      "value": "",
+      "note": "as at the page"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:963",
       "kind": "moment",
       "in": "stopped",
       "code": "gone",
-      "value": "| as at the page",
-      "note": ""
+      "value": "",
+      "note": "as at the page"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1067",
       "kind": "guard",
       "in": "read",
       "code": "withheld",
-      "value": "| what it makes may not be read",
-      "note": ""
+      "value": "",
+      "note": "what it makes may not be read"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1068",
@@ -271,16 +254,16 @@
       "kind": "guard",
       "in": "yes",
       "code": "withheld",
-      "value": "| as above",
-      "note": ""
+      "value": "",
+      "note": "as above"
     },
     {
       "at": "packages/postgres-provider/src/workflow-answers.ts:1135",
-      "kind": "guard",
+      "kind": "set-up",
       "in": "yes",
       "code": "closed",
-      "value": "| see workflow-acts.ts:332",
-      "note": ""
+      "value": "as workflow-acts.ts:332",
+      "note": "the store"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:196",
@@ -295,40 +278,40 @@
       "kind": "guard",
       "in": "workflow_answerable",
       "code": "refused",
-      "value": "| a person, no robot and no assistant",
-      "note": ""
+      "value": "",
+      "note": "a person, no robot and no assistant"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:202",
       "kind": "guard",
       "in": "workflow_answerable",
       "code": "refused",
-      "value": "| another customer's",
-      "note": ""
+      "value": "",
+      "note": "another customer's"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:204",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "its status",
-      "value": "| answered already",
-      "note": ""
+      "value": "",
+      "note": "answered already"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:206",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "lapsed",
-      "value": "| the run ended or the design changed",
-      "note": ""
+      "value": "",
+      "note": "the run ended or the design changed"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:207",
       "kind": "moment",
       "in": "workflow_answerable",
       "code": "changed",
-      "value": "| another plan than was read",
-      "note": ""
+      "value": "",
+      "note": "another plan than was read"
     }
   ]
 }

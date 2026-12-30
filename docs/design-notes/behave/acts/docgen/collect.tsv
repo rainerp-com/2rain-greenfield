@@ -1,75 +1,75 @@
 kind	value	sorted by	at	in	code	note
-guard	| customers apart	script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope	
-guard	| companies apart	hand	packages/postgres-provider/src/approved-amount.ts:149	rowOf	an approved amount is asked of two companies	
-moment	| the amount is another one than was approved	hand	packages/postgres-provider/src/approved-amount.ts:636	requireAmountAsApproved	changed.refusal	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
-moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope	customers apart
+guard		hand	packages/postgres-provider/src/approved-amount.ts:149	rowOf	an approved amount is asked of two companies	companies apart
+moment		hand	packages/postgres-provider/src/approved-amount.ts:636	requireAmountAsApproved	changed.refusal	the amount is another one than was approved
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	archived meanwhile
 must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| a value that this kind of button does not take; no box sends it	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
-moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+guard		hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	a value that this kind of button does not take; no box sends it
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
+moment		hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person
 must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
-guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	the stored design of this button; checked when it went live
 must	the days to pay	hand	packages/postgres-provider/src/docgen-collect.ts:181	dueRefused	SEMANTIC_OPERATION_INPUT_INVALID	see due-terms.ts
-guard	| passes an error on	hand	packages/postgres-provider/src/docgen-collect.ts:182	dueRefused	error	
+guard		hand	packages/postgres-provider/src/docgen-collect.ts:182	dueRefused	error	passes an error on
 must	the due date on this draft, when the days to pay differ and a draft must be made for each	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:235	headerLike	SEMANTIC_OPERATION_INPUT_INVALID	a box of the invoice
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:279	entityOf	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:294	column	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:307	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:325	executeCollect	entityOf(item.entityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:326	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:328	executeCollect	column(invoice, item.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:329	executeCollect	column(invoice, item.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:330	executeCollect	column(invoice, item.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:331	executeCollect	column(invoice, collect.periodFromFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:332	executeCollect	column(invoice, collect.periodToFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:338	executeCollect	entityOf(src.entityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:339	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:344	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:353	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:355	executeCollect	entityOf(relation.targetEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:356	executeCollect	column(entity, relation.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:362	executeCollect	column(entity, src.quantity.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:363	executeCollect	column(entity, src.quantity.endFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:363	executeCollect	column(entity, src.quantity.startFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:369	executeCollect	entityOf(decl.tableEntityId)	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:396	executeCollect	unbound()	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:397	executeCollect	entityOf(relation.targetEntityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:404	executeCollect	column(target, hop.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:407	executeCollect	column(entity, relation.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:423	executeCollect	column(priced.entity, (src.price as { fieldId: string }).fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:424	executeCollect	column(entity, (src.price as { fieldId: string }).fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:431	executeCollect	column(entity, id)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:439	executeCollect	column(entity, decl.band.measureFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:447	executeCollect	column(entity, m.recordKey)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:451	executeCollect	column(entity, src.earnedFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:453	executeCollect	column(entity, taxFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:457	executeCollect	column(entity, m.from)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:460	executeCollect	column(entity, key)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:470	executeCollect	column(entity, stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:471	executeCollect	column(entity, src.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:474	executeCollect	column(entity, src.currency.fieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:476	executeCollect	column(entity, src.earnedFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:510	executeCollect	entityOf(item.lines!.entityId)	
-moment	| the version of the design at the write	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:555	executeCollect	unbound()	
-moment	| something changed meanwhile	hand, against the script	packages/postgres-provider/src/docgen-collect.ts:577	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| the invoice is issued or void	hand	packages/postgres-provider/src/docgen-collect.ts:579	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:279	entityOf	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:294	column	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:307	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:325	executeCollect	entityOf(item.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:326	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:328	executeCollect	column(invoice, item.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:329	executeCollect	column(invoice, item.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:330	executeCollect	column(invoice, item.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:331	executeCollect	column(invoice, collect.periodFromFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:332	executeCollect	column(invoice, collect.periodToFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:338	executeCollect	entityOf(src.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:339	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:344	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:353	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:355	executeCollect	entityOf(relation.targetEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:356	executeCollect	column(entity, relation.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:362	executeCollect	column(entity, src.quantity.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:363	executeCollect	column(entity, src.quantity.endFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:363	executeCollect	column(entity, src.quantity.startFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:369	executeCollect	entityOf(decl.tableEntityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:396	executeCollect	unbound()	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:397	executeCollect	entityOf(relation.targetEntityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:404	executeCollect	column(target, hop.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:407	executeCollect	column(entity, relation.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:423	executeCollect	column(priced.entity, (src.price as { fieldId: string }).fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:424	executeCollect	column(entity, (src.price as { fieldId: string }).fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:431	executeCollect	column(entity, id)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:439	executeCollect	column(entity, decl.band.measureFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:447	executeCollect	column(entity, m.recordKey)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:451	executeCollect	column(entity, src.earnedFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:453	executeCollect	column(entity, taxFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:457	executeCollect	column(entity, m.from)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:460	executeCollect	column(entity, key)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:470	executeCollect	column(entity, stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:471	executeCollect	column(entity, src.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:474	executeCollect	column(entity, src.currency.fieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:476	executeCollect	column(entity, src.earnedFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:510	executeCollect	entityOf(item.lines!.entityId)	the stored design: a table or column that every live design has
+moment		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:555	executeCollect	unbound()	the version of the design at the write
+moment		hand, against the script	packages/postgres-provider/src/docgen-collect.ts:577	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand	packages/postgres-provider/src/docgen-collect.ts:579	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	the invoice is issued or void
 must	customer and currency of the invoice	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:587	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	two boxes of the invoice; may be empty, no mark says this button needs them. Says "first"
 must	first and last day of the period, in order	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:589	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	two boxes of the invoice; may be empty, no mark
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:596	executeCollect	column(invoice, issue.tax.taxPointFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:606	sameHeader	column(invoice, item.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:607	sameHeader	column(invoice, item.currencyFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:608	sameHeader	column(invoice, item.stateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:609	sameHeader	column(invoice, collect.periodFromFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:610	sameHeader	column(invoice, collect.periodToFieldId)	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:596	executeCollect	column(invoice, issue.tax.taxPointFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:606	sameHeader	column(invoice, item.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:607	sameHeader	column(invoice, item.currencyFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:608	sameHeader	column(invoice, item.stateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:609	sameHeader	column(invoice, collect.periodFromFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:610	sameHeader	column(invoice, collect.periodToFieldId)	the stored design: a table or column that every live design has
 must	the day it was earned, the customer and the currency of each record that is collected	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:657	executeCollect	not found	ANOTHER RECORD. Empty: the record is NOT collected and nobody is told: F16, RAN
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:692	executeCollect	column(table, m.tableKey)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:701	executeCollect	column(table, decl.band.fromFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:704	executeCollect	column(table, decl.valueFieldId)	
-moment	| a table of rates that is too large	hand	packages/postgres-provider/src/docgen-collect.ts:717	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:692	executeCollect	column(table, m.tableKey)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:701	executeCollect	column(table, decl.band.fromFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:704	executeCollect	column(table, decl.valueFieldId)	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/docgen-collect.ts:717	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	a table of rates that is too large
 must	what the hand rows below name	hand	packages/postgres-provider/src/docgen-collect.ts:757	refuseWith	SEMANTIC_OPERATION_INPUT_INVALID	all said together
 must	the box the rate is matched on	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:790	executeCollect	empty value its rate is matched on	ANOTHER RECORD: the one that is collected; named
 must	the measure (weight, distance ...)	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:801	executeCollect	no value to choose its rate by	ANOTHER RECORD, named
@@ -79,44 +79,44 @@ must	the price of that rate	hand, the script does not see it	packages/postgres-p
 must	the starting value of each rate	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:848	executeCollect	no starting value	the table of rates
 must	the quantity, or a start and an end	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:858	executeCollect	no quantity	ANOTHER RECORD, named
 must	a quantity and a price that are numbers	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:883	executeCollect	not a number	also what the owner's own formula cannot work out
-moment	| the price does not fit	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:894	executeCollect	too large	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:894	executeCollect	too large	the price does not fit
 must	the price	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:899	executeCollect	no price	on the record that is collected, or where it is read from
 must	as 883	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:908	executeCollect	not a number	as 883
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:960	executeCollect	entityOf(binding.item.entityId)	
-moment	| on another draft already	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1048	executeCollect	stays there	
-moment	| too many records at once: shorten the period	hand	packages/postgres-provider/src/docgen-collect.ts:1136	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-collect.ts:960	executeCollect	entityOf(binding.item.entityId)	the stored design: a table or column that every live design has
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1048	executeCollect	stays there	on another draft already
+moment		hand	packages/postgres-provider/src/docgen-collect.ts:1136	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	too many records at once: shorten the period
 must	an amount of 0 or more	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1183	executeCollect	negative	refused when less
 must	the tax code of the record that is collected	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1199	executeCollect	has no tax code	ANOTHER RECORD, named; may be empty there
 must	a tax code in the right form	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1203	executeCollect	not a code in the tax catalog	as above; whether it is known is asked at Issue
 must	the words of the line, when the invoice demands them	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1217	executeCollect	no words	the name of the record that is collected
-moment	| all of it comes to nothing	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1290	executeCollect	0.00	
-moment	| with what stands on other drafts	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1299	executeCollect	nothing new	
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1290	executeCollect	0.00	all of it comes to nothing
+moment		hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1299	executeCollect	nothing new	with what stands on other drafts
 must	as docgen-bill.ts:2759, onto THIS invoice	hand, the script does not see it	packages/postgres-provider/src/docgen-collect.ts:1359	executeCollect	openItem.*	HAND-OVER to the writer of draft papers
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-collect.ts:1446	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
-moment	| something changed meanwhile	hand	packages/postgres-provider/src/docgen-collect.ts:1463	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	
-guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:100	answersOf	entityOf(storage, fields.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:103	answersOf	columnOf(entity, fields.daysFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:104	answersOf	columnOf(entity, fields.endOfNextMonthFieldId)	
+moment		hand	packages/postgres-provider/src/docgen-collect.ts:1446	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+moment		hand	packages/postgres-provider/src/docgen-collect.ts:1463	executeCollect	SEMANTIC_OPERATION_INPUT_INVALID	something changed meanwhile
+guard		script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	the stored design
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:100	answersOf	entityOf(storage, fields.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:103	answersOf	columnOf(entity, fields.daysFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:104	answersOf	columnOf(entity, fields.endOfNextMonthFieldId)	the stored design: a table or column that every live design has
 must	the record the days to pay stand on	hand	packages/postgres-provider/src/due-terms.ts:112	answersOf	`A ${fields.name} this is made from cannot be read any more, so its days to pay are not known. Type the due date on the draft.`	it is archived. "Type the due date on the draft"
 must	on the customer: a number of days OR the end of next month, not both	hand	packages/postgres-provider/src/due-terms.ts:118	answersOf	`The ${fields.name} says two things: a number of days to pay, and the end of the next month. Keep one of them there, or type the due date on the draft.`	the customer's own form, two boxes, neither says so. ANOTHER RECORD
 must	on the customer: days to pay, a whole number in the limit	hand	packages/postgres-provider/src/due-terms.ts:122	answersOf	`The days to pay on the ${fields.name} are not a whole number from 0 to ${String(DUE_DAYS_LIMIT)}. Correct them there, or type the due date on the draft.`	the customer's own form. ANOTHER RECORD
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:138	aboveOf	entityOf(storage, above.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:139	aboveOf	linkOf(storage, above.entityId, above.relationId)	
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:138	aboveOf	entityOf(storage, above.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:139	aboveOf	linkOf(storage, above.entityId, above.relationId)	the stored design: a table or column that every live design has
 must	the same days to pay on all records it is made from	hand	packages/postgres-provider/src/due-terms.ts:229	dueAnswers	It links to records with different days to pay. Correct one of them, or type the due date on the draft.	other records; or the due date on the draft
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:250	draftHeader	entityOf(storage, item.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:256	draftHeader	columnOf(document, due.documentDateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:257	draftHeader	columnOf(document, due.dueDateFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:258	draftHeader	linkOf(storage, item.entityId, item.counterpartyRelationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:259	draftHeader	linkOf(storage, item.entityId, relationId)	
-moment	| the draft is there no more	hand	packages/postgres-provider/src/due-terms.ts:266	draftHeader	Days to pay need the draft	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:292	billedOn	entityOf(storage, item.lines.entityId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:293	billedOn	linkOf(storage, item.lines.entityId, item.lines.relationId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/due-terms.ts:332	dueReaders	entityOf(storage, fields.entityId)	
-guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
-guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	
-guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/supplied-line-words.ts:480	column	Unknown field for the words of a line.	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:499	wordsOfRows	column(billed, words.ownFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:500	wordsOfRows	column(linked, joined.nameFieldId)	
-guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:501	wordsOfRows	column(linked!, joined.codeFieldId)	
-guard	| the engine's own number	hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer	
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:250	draftHeader	entityOf(storage, item.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:256	draftHeader	columnOf(document, due.documentDateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:257	draftHeader	columnOf(document, due.dueDateFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:258	draftHeader	linkOf(storage, item.entityId, item.counterpartyRelationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:259	draftHeader	linkOf(storage, item.entityId, relationId)	the stored design: a table or column that every live design has
+moment		hand	packages/postgres-provider/src/due-terms.ts:266	draftHeader	Days to pay need the draft	the draft is there no more
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:292	billedOn	entityOf(storage, item.lines.entityId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:293	billedOn	linkOf(storage, item.lines.entityId, item.lines.relationId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/due-terms.ts:332	dueReaders	entityOf(storage, fields.entityId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	one transaction, one request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	one transaction, one request
+guard		hand, against the script	packages/postgres-provider/src/supplied-line-words.ts:480	column	Unknown field for the words of a line.	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:499	wordsOfRows	column(billed, words.ownFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:500	wordsOfRows	column(linked, joined.nameFieldId)	the stored design: a table or column that every live design has
+guard		script, a hand agrees	packages/postgres-provider/src/supplied-line-words.ts:501	wordsOfRows	column(linked!, joined.codeFieldId)	the stored design: a table or column that every live design has
+guard		hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer	the engine's own number

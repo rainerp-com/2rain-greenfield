@@ -29,31 +29,27 @@
       "in": "platform\\.press_touched",
       "code": "pressUndo\\.unbound",
       "guard": "^t IS NULL OR e IS NULL OR company IS NULL OR press !~ '\\^\\[0-9\\]\\{1,20\\}\\$' OR cardinality\\(entities\\) IS DISTINCT FROM cardinality\\(records\\) OR cardinality\\(records\\) > 10000$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.lines_stand_elsewhere",
       "code": "linesMove\\.unbound",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "requireGate",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed on this record while you were raising it; try again\\.$",
       "guard": "^held === undefined$",
-      "kind": "moment",
-      "value": "| archived meanwhile"
+      "kind": "moment"
     },
     {
       "in": "requireGate",
@@ -68,8 +64,7 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
@@ -84,32 +79,28 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
-      "kind": "guard",
-      "value": "| a value that this kind of button does not take; no box sends it"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "prepareAuthorization",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^Raise requires a declared generation and its exact record$",
       "guard": "^!company$",
-      "kind": "moment",
-      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+      "kind": "moment"
     },
     {
       "in": "execute",
@@ -124,66 +115,57 @@
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "execute",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design of this button; checked when it went live"
+      "kind": "guard"
     },
     {
       "in": "conditionHolds",
       "code": "DOCGEN_TARGET_INVALID",
       "says": "^columnOf\\(entity, id\\)$",
       "guard": "^Raise requires a declared generation and its exact record$",
-      "kind": "guard",
-      "value": "| the stored design"
+      "kind": "guard"
     },
     {
       "in": "sourcesOf",
       "says": "^take back: storage misses a link$",
       "guard": "^!relation$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "sourcesOf",
       "says": "^entityOf\\(storage, relation\\.sourceEntityId\\)$",
       "guard": "^`take back: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "readMade",
       "says": "^entityOf\\(storage, entityId\\)$",
       "guard": "^`take back: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "linesOf",
       "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
       "guard": "^`take back: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "linesOf",
       "says": "^take back: more lines than one undo reads$",
       "guard": "^out\\.length > RECORDS_CAP$",
-      "kind": "moment",
-      "value": "| more lines than one undo reads; a bare error, no sentence"
+      "kind": "moment"
     },
     {
       "in": "find",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`take back: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "reasonOf",
@@ -205,30 +187,26 @@
       "in": "recordTakeBack",
       "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
       "guard": "^`take back: storage misses \\$\\{id\\}`$",
-      "kind": "guard",
-      "value": "| the stored design: a table or column that every live design has"
+      "kind": "guard"
     },
     {
       "in": "recordTakeBack",
       "code": "SEMANTIC_OPERATION_INPUT_INVALID",
       "says": "^Something changed since you read this\\. Look at it again; nothing was undone\\.$",
       "guard": "^!taken$",
-      "kind": "moment",
-      "value": "| something changed since it was read"
+      "kind": "moment"
     },
     {
       "in": "join",
       "says": "^Record writer transaction belongs to a different request$",
       "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     },
     {
       "in": "join",
       "says": "^Record writer children must run in order$",
       "guard": "^writer\\.pending$",
-      "kind": "guard",
-      "value": "| one transaction, one request"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -237,56 +215,56 @@
       "kind": "moment",
       "in": "told",
       "code": "stage",
-      "value": "| the stage of the record",
-      "note": ""
+      "value": "",
+      "note": "the stage of the record"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:701",
       "kind": "guard",
       "in": "told",
       "code": "UNSEEN",
-      "value": "| something of it is not for this person to see",
-      "note": ""
+      "value": "",
+      "note": "something of it is not for this person to see"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:703",
       "kind": "moment",
       "in": "told",
       "code": "nothing stands",
-      "value": "| nothing that it made still stands",
-      "note": ""
+      "value": "",
+      "note": "nothing that it made still stands"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:707",
       "kind": "moment",
       "in": "told",
       "code": "partOfAnother",
-      "value": "| another action pressed it; undo that one",
-      "note": ""
+      "value": "",
+      "note": "another action pressed it; undo that one"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:711",
       "kind": "moment",
       "in": "told",
       "code": "more",
-      "value": "| the press did more than make records",
-      "note": ""
+      "value": "",
+      "note": "the press did more than make records"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:732",
       "kind": "moment",
       "in": "told",
       "code": "not in the stage",
-      "value": "| the record moved on; bring it back first",
-      "note": ""
+      "value": "",
+      "note": "the record moved on; bring it back first"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:795",
       "kind": "moment",
       "in": "told",
       "code": "held",
-      "value": "| something happened with what it made: each thing named",
-      "note": ""
+      "value": "",
+      "note": "something happened with what it made: each thing named"
     },
     {
       "at": "packages/postgres-provider/src/press-taken-back.ts:815",

@@ -37,7 +37,7 @@ moment | docgen-capability-executor.ts:1017 | | more than 100 lines
 set-up | docgen-capability-executor.ts:1238 | the right to make the new record, and its lines, in this company | staff page, by the owner. The button is shown without it: only asked for a type of the program itself
 moment | docgen-capability-executor.ts:1254 | | the last one that follows is not finished
 moment | docgen-capability-executor.ts:1284 | | once means once: it made one that still stands
-+ create | must | docgen-capability-executor.ts:1305 | raisedCreate | MODULE_REQUIRED_FIELD_MISSING | every must of the NEW record that is copied from a box here which may be empty (header, link or line) | HAND-OVER to the create of the target. An empty box is not handed over at all (1036). Customize asks only that something is copied into it (document-generation.ts:612), not that it is always there: F11, RAN. The words are "required operation input field is missing"
++ create | must | docgen-capability-executor.ts:1305 | raisedCreate | MODULE_REQUIRED_FIELD_MISSING | every must of the NEW record that is copied from a box here which may be empty (header, link or line) | HAND-OVER to the create of the target. An empty box is not handed over at all (1036). Customize asks only that something is copied into it (document-generation.ts:617), not that it is always there: F11, RAN. The words are "required operation input field is missing"
 + create | must | docgen-capability-executor.ts:1305 | raisedCreate | the target's checks | whatever the checks, `requiredWhen` and "one of a kind" of the new record ask of the copied values | HAND-OVER, as above
 + create | set-up | docgen-capability-executor.ts:716 | execute | none | the calendar of the company, for a moment that the button stamps on a type of the company's own | page "Calendar". Without it the moment is written in the server's form, which that box may refuse. READ, not met
 + create | must | docgen-copied-lines.ts:159 | unitProblem | item not found | the item of the line | see docgen-capability-executor.ts:797
@@ -201,3 +201,13 @@ moment | lines-moved.ts:1937 | | something changed since it was read
 + move-lines | moment | lines-moved.ts:1689 | planBack | held | | as 1273
 + move-lines | moment | lines-moved.ts:1692 | planBack | Something has happened | | as 1295
 + move-lines | moment | lines-moved.ts:1074 | offerLineMove | refusal | | what the page says before anything is chosen
+# --- found by comparing with the existing tests
++ bill | set-up | docgen-bill.ts:519 | executeBill | Billing what was taken needs permission to read its stock slips | the right to read stock slips, for a button that bills what was taken | staff page; "Ask whoever manages roles". The refusal is handed over as a function (docgen-taken.ts:253), so the script misses it
++ bill | moment | docgen-bill.ts:1487 | executeBill | never, covered, waits | | a line left out by the owner's rules: marked "never", covered by the total, or waiting until what is booked is back
++ bill | moment | docgen-bill.ts:1562 | executeBill | billed another way | | already billed, whole or in shares
++ bill | moment | docgen-bill.ts:1655 | executeBill | on an issued invoice | | the line changed after it was issued
++ bill | moment | docgen-bill.ts:1828 | executeBill | billed on another bill | | already on another
++ bill | must | docgen-bill.ts:2571 | executeBill | not from stock | a line that comes from stock, for a button that bills what was taken | the item of the line, or its "from stock" box; a note, the line is never billed by this button
++ credit | moment | unused-time-plan.ts:395 | planUnusedTime | still a draft | | the invoice is a draft yet
++ credit | moment | unused-time-plan.ts:402 | planUnusedTime | not ended yet | | the time still runs
++ credit | moment | unused-time-plan.ts:406 | planUnusedTime | another quantity | | the record has another quantity now: by hand

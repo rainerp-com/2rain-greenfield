@@ -15,190 +15,164 @@
       "in": "north_star_internal\\.staff_guard_workflow_retry",
       "code": "workflow run advance requires its current staff Retry decision",
       "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
-      "kind": "guard",
-      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_limit_run",
       "code": "workflow capacity scope mismatch",
       "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_resume_capacity",
       "code": "workflow capacity requires read committed",
       "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
-      "kind": "guard",
-      "value": "| the kind of transaction; nobody chooses it"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_date_registration_guard",
       "code": "a fired date registration never changes",
       "guard": "^TG_OP = 'UPDATE' AND OLD\\.status = 'fired'$",
-      "kind": "guard",
-      "value": "| history: one start for one day of one record"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_date_registration_guard",
       "code": "a date registration keeps its occurrence key",
       "guard": "^TG_OP = 'UPDATE' AND \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.registration_id, NEW\\.company_id, NEW\\.workflow_id, NEW\\.record_type, NEW\\.record_id, NEW\\.field_id, NEW\\.anchor_generation\\) IS DISTINCT FROM \\(OLD\\.tenant_id, OLD\\.environment_id, OLD\\.registration_id, OLD\\.company_id, OLD\\.workflow_id, OLD\\.record_type, OLD\\.record_id, OLD\\.field_id, OLD\\.anchor_generation\\)$",
-      "kind": "guard",
-      "value": "| history: one start for one day of one record"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_date_registration_guard",
       "code": "a date registration fires only through its occurrence",
       "guard": "^NEW\\.status = 'fired' AND NOT EXISTS \\( SELECT 1 FROM platform\\.record_creation_occurrences AS c WHERE \\(c\\.tenant_id, c\\.environment_id, c\\.registration_id\\) = \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.registration_id\\)\\)$",
-      "kind": "guard",
-      "value": "| history: one start for one day of one record"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_date_anchor_page",
       "code": "date registrations need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_date_anchor_page",
       "code": "schedule digest is not a sha256",
       "guard": "^schedule_digest !~ '\\^\\[0-9a-f\\]\\{64\\}\\$'$",
-      "kind": "guard",
-      "value": "| made by the engine itself"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_date_occurrence",
       "code": "date registrations need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_condition_state_guard",
       "code": "a fired condition state never changes",
       "guard": "^TG_OP = 'UPDATE' AND OLD\\.status = 'fired'$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_condition_state_guard",
       "code": "a condition state keeps its key",
       "guard": "^TG_OP = 'UPDATE' AND \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.state_id, NEW\\.company_id, NEW\\.workflow_id, NEW\\.record_type, NEW\\.record_id\\) IS DISTINCT FROM \\(OLD\\.tenant_id, OLD\\.environment_id, OLD\\.state_id, OLD\\.company_id, OLD\\.workflow_id, OLD\\.record_type, OLD\\.record_id\\)$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_condition_state_guard",
       "code": "a condition state only advances",
       "guard": "^TG_OP = 'UPDATE' AND \\(NEW\\.next_generation < OLD\\.next_generation OR NEW\\.cursor_revision < OLD\\.cursor_revision\\)$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_condition_state_guard",
       "code": "a condition generation is consumed only by its occurrence",
       "guard": "^NEW\\.next_generation > 0 AND NOT EXISTS \\( SELECT 1 FROM platform\\.record_creation_occurrences AS c WHERE \\(c\\.tenant_id, c\\.environment_id, c\\.condition_state_id, c\\.edge_generation, c\\.edge_revision\\) = \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.state_id, NEW\\.next_generation - 1, NEW\\.edge_revision\\)\\)$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_condition_occurrence_frozen",
       "code": "a condition occurrence keeps its edge and attribution",
       "guard": "^\\(NEW\\.kind, NEW\\.condition_state_id, NEW\\.edge_generation, NEW\\.edge_revision, NEW\\.source_change_document_id, NEW\\.record_id, NEW\\.company_id, NEW\\.record_type\\) IS DISTINCT FROM \\(OLD\\.kind, OLD\\.condition_state_id, OLD\\.edge_generation, OLD\\.edge_revision, OLD\\.source_change_document_id, OLD\\.record_id, OLD\\.company_id, OLD\\.record_type\\)$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_page",
       "code": "condition states need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_documents",
       "code": "condition states need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_commit",
       "code": "condition states need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_commit",
       "code": "condition edges out of order",
       "guard": "^\\(edge->>'generation'\\)::integer IS DISTINCT FROM generation OR edge_at <= previous_revision OR edge_at > stored_revision OR \\(source\\.rearm = 'once' AND generation > 0\\)$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_commit",
       "code": "condition gap past the stored revision",
       "guard": "^\\(gap->>'toRevision'\\)::bigint > stored_revision$",
-      "kind": "guard",
-      "value": "| history: one start for each time a condition turned true"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_close",
       "code": "condition states need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "platform\\.workflow_condition_definitions",
       "code": "condition states need a worker scope",
       "guard": "^t IS NULL OR e IS NULL$",
-      "kind": "guard",
-      "value": "| customers apart"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.ai_refuse_ai_decider",
       "code": "ai_employee\\.notADecider",
       "guard": "^platform\\.is_ai_employee\\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.decided_by\\)$",
-      "kind": "guard",
-      "value": "| an assistant's account decides nothing"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.nothingDone",
       "guard": "^p\\.status <> 'done'$",
-      "kind": "guard",
-      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.workflow_proposal_kept",
       "code": "workflow\\.changedMeanwhile",
       "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
-      "kind": "moment",
-      "value": "| a record it rests on was saved during the press; told as `changed`"
+      "kind": "moment"
     },
     {
       "in": "north_star_internal\\.workflow_clock_instance",
       "code": "schedule\\.startRefused",
       "guard": "^\\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\) OR EXISTS \\(SELECT FROM north_star_internal\\.staff_store_mode WHERE mode = 'pilot'\\)$",
-      "kind": "guard",
-      "value": "| customers apart; and no clock in a signed-in store: F5"
+      "kind": "set-up",
+      "value": "as workflow-acts.ts:332"
     },
     {
       "in": "north_star_internal\\.workflow_clock_instance",
       "code": "schedule\\.startRefused",
       "guard": "^o\\.state IS DISTINCT FROM 'claimed' OR s\\.kind IS DISTINCT FROM 'start\\.workflow' OR said #>> '\\{starts,kind\\}' IS DISTINCT FROM 'workflow' OR said #>> '\\{starts,id\\}' IS DISTINCT FROM NEW\\.workflow_id OR s\\.company_id IS DISTINCT FROM NEW\\.legal_entity_id$",
-      "kind": "moment",
-      "value": "| the clock was changed or its time is over"
+      "kind": "moment"
     },
     {
       "in": "north_star_internal\\.workflow_clock_instance",
@@ -211,50 +185,43 @@
       "in": "north_star_internal\\.workflow_clock_instance",
       "code": "schedule\\.stillRuns",
       "guard": "^said->>'overlap' = 'skip' AND EXISTS \\(SELECT FROM platform\\.workflow_instances b LEFT JOIN platform\\.workflow_runs r USING \\(tenant_id, environment_id, instance_id, workflow_id\\) LEFT JOIN platform\\.workflow_deferred_starts q USING \\(tenant_id, environment_id, instance_id, workflow_id\\) WHERE \\(b\\.tenant_id, b\\.environment_id, b\\.legal_entity_id, b\\.workflow_id\\) = \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.legal_entity_id, NEW\\.workflow_id\\) AND b\\.schedule_id IS NOT NULL AND \\(b\\.schedule_id, b\\.schedule_day\\) <> \\(NEW\\.schedule_id, NEW\\.schedule_day\\) AND \\(r\\.status IN \\('RUNNABLE','WAITING','CAPACITY_WAIT'\\) OR \\(r\\.run_id IS NULL AND q\\.disposition = 'deferred'\\)\\)\\)$",
-      "kind": "moment",
-      "value": "| choice \"if the last one still runs: leave it out\""
+      "kind": "moment"
     },
     {
       "in": "north_star_internal\\.record_move_approvals_immutable",
       "code": "a move approval is never deleted",
       "guard": "^TG_OP = 'DELETE'$",
-      "kind": "guard",
-      "value": "| reached by the name of a shared table alone; approvals of a move, not of a start"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.record_move_approvals_immutable",
       "code": "a requested approval is immutable",
       "guard": "^\\(OLD\\.tenant_id, OLD\\.environment_id, OLD\\.approval_id, OLD\\.approval_kind, OLD\\.record_type, OLD\\.record_id, OLD\\.legal_entity_id, OLD\\.operation_id, OLD\\.transition_id, OLD\\.target_type, OLD\\.target_id, OLD\\.target_digest, OLD\\.staged_input, OLD\\.arguments_digest, OLD\\.release_id, OLD\\.pointer_fence, OLD\\.decider_permission_id, OLD\\.decider_resource_id, OLD\\.requester_may_decide, OLD\\.image_digest, OLD\\.requested_by, OLD\\.requested_at, OLD\\.approver_role_key\\) IS DISTINCT FROM \\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.approval_id, NEW\\.approval_kind, NEW\\.record_type, NEW\\.record_id, NEW\\.legal_entity_id, NEW\\.operation_id, NEW\\.transition_id, NEW\\.target_type, NEW\\.target_id, NEW\\.target_digest, NEW\\.staged_input, NEW\\.arguments_digest, NEW\\.release_id, NEW\\.pointer_fence, NEW\\.decider_permission_id, NEW\\.decider_resource_id, NEW\\.requester_may_decide, NEW\\.image_digest, NEW\\.requested_by, NEW\\.requested_at, NEW\\.approver_role_key\\)$",
-      "kind": "guard",
-      "value": "| reached by the name of a shared table alone; approvals of a move, not of a start"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.record_move_approvals_immutable",
       "code": "a withdrawn approval is neither decided nor used",
       "guard": "^OLD\\.withdrawn_at IS NOT NULL$",
-      "kind": "guard",
-      "value": "| reached by the name of a shared table alone; approvals of a move, not of a start"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.record_move_approvals_immutable",
       "code": "a withdrawal changes nothing else",
       "guard": "^OLD\\.status NOT IN \\('PENDING', 'APPROVED'\\) OR \\(to_jsonb\\(NEW\\) - 'withdrawn_at'\\) IS DISTINCT FROM \\(to_jsonb\\(OLD\\) - 'withdrawn_at'\\)$",
-      "kind": "guard",
-      "value": "| reached by the name of a shared table alone; approvals of a move, not of a start"
+      "kind": "guard"
     },
     {
       "in": "north_star_internal\\.record_move_approvals_immutable",
       "code": "a move approval decision only moves forward",
       "guard": "^NOT \\(\\(OLD\\.status = 'PENDING' AND NEW\\.status IN \\('APPROVED', 'DECLINED', 'CONSUMED'\\)\\) OR \\(OLD\\.status = 'APPROVED' AND NEW\\.status IN \\('APPROVED', 'CONSUMED'\\)\\)\\)$",
-      "kind": "guard",
-      "value": "| reached by the name of a shared table alone; approvals of a move, not of a start"
+      "kind": "guard"
     },
     {
       "in": "processTzdbVersion",
       "says": "^The time-zone database version is unknown\\.$",
       "guard": "^!version$",
-      "kind": "guard",
-      "value": "| the server's own time zone data"
+      "kind": "guard"
     },
     {
       "in": "localWallInstant",
@@ -309,28 +276,24 @@
       "in": "startAll",
       "says": "^new DesignMoved\\(occurrenceKey\\)$",
       "guard": "^now\\?\\.pointer\\.fence !== seen\\.pointer\\.fence$",
-      "kind": "moment",
-      "value": "| a new version went live between two pages; the time is taken up again"
+      "kind": "moment"
     },
     {
       "in": "startAll",
       "says": "^`northstar\\.workflow-clock/v1:\\$\\{scope\\.tenant_id\\}/\\$\\{scope\\.environment_id\\}/\\$\\{companyId\\}/\\$\\{workflowId\\}`$",
-      "kind": "guard",
-      "value": "| takes its turn; ends after ten seconds and is tried again"
+      "kind": "guard"
     },
     {
       "in": "claim",
       "says": "^new WorkflowDateRowsDeferred\\(deferred, count\\)$",
       "guard": "^deferred\\.length$",
-      "kind": "moment",
-      "value": "| one row could not be stored now; tried in the next pass"
+      "kind": "moment"
     },
     {
       "in": "assertWorkerRole",
       "says": "^Workflow scheduler requires the scoped worker login$",
       "guard": "^!role\\.rows\\[0\\]\\?\\.safe$",
-      "kind": "guard",
-      "value": "| the login of the worker"
+      "kind": "guard"
     }
   ],
   "byHand": [
@@ -339,8 +302,8 @@
       "kind": "moment",
       "in": "claim",
       "code": "0",
-      "value": "| another worker is at it",
-      "note": ""
+      "value": "",
+      "note": "another worker is at it"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:327",
@@ -355,24 +318,24 @@
       "kind": "guard",
       "in": "claim",
       "code": "0",
-      "value": "| only what was checked and approved",
-      "note": ""
+      "value": "",
+      "note": "only what was checked and approved"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:367",
       "kind": "guard",
       "in": "claim",
       "code": "0",
-      "value": "| no workflow starts by a receipt",
-      "note": ""
+      "value": "",
+      "note": "no workflow starts by a receipt"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:400",
       "kind": "guard",
       "in": "claim",
       "code": "INELIGIBLE",
-      "value": "| the receipt is of an older version, or its chain is not whole; it starts nothing for ever and nobody is told",
-      "note": ""
+      "value": "",
+      "note": "the receipt is of an older version, or its chain is not whole; it starts nothing for ever and nobody is told"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:549",
@@ -387,32 +350,32 @@
       "kind": "moment",
       "in": "claimRecordCreations",
       "code": "INELIGIBLE",
-      "value": "| saved in an older version than is live now: it never starts and nobody is told: F6",
-      "note": ""
+      "value": "",
+      "note": "saved in an older version than is live now: it never starts and nobody is told: F6"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:1625",
       "kind": "guard",
       "in": "recordStartSkip",
       "code": "self-caused",
-      "value": "| a workflow does not start itself; kept in a table no page shows",
-      "note": ""
+      "value": "",
+      "note": "a workflow does not start itself; kept in a table no page shows"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:1627",
       "kind": "guard",
       "in": "recordStartSkip",
       "code": "depth-exceeded",
-      "value": "| a chain of workflows ends",
-      "note": ""
+      "value": "",
+      "note": "a chain of workflows ends"
     },
     {
       "at": "packages/postgres-provider/src/workflow-consumer.ts:1518",
       "kind": "moment",
       "in": "claimConditionState",
       "code": "record-archived",
-      "value": "| the record was archived",
-      "note": ""
+      "value": "",
+      "note": "the record was archived"
     },
     {
       "at": "packages/canonical-model/src/workflow-schedule.ts:408",
@@ -427,8 +390,8 @@
       "kind": "moment",
       "in": "deriveScheduleRegistration",
       "code": "archived",
-      "value": "| the record was archived",
-      "note": ""
+      "value": "",
+      "note": "the record was archived"
     },
     {
       "at": "packages/canonical-model/src/workflow-schedule.ts:299",
@@ -483,88 +446,88 @@
       "kind": "moment",
       "in": "fireDateRegistrations",
       "code": "fire.refused",
-      "value": "| a value the database cannot store",
-      "note": ""
+      "value": "",
+      "note": "a value the database cannot store"
     },
     {
       "at": "packages/canonical-model/src/workflow-schedule.ts:429",
       "kind": "moment",
       "in": "deriveScheduleRegistration",
       "code": "pre-activation",
-      "value": "| the day lay before the workflow went live",
-      "note": ""
+      "value": "",
+      "note": "the day lay before the workflow went live"
     },
     {
       "at": "packages/canonical-model/src/workflow-schedule.ts:436",
       "kind": "moment",
       "in": "deriveScheduleRegistration",
       "code": "already-past",
-      "value": "| the day was over when it was written down",
-      "note": ""
+      "value": "",
+      "note": "the day was over when it was written down"
     },
     {
       "at": "db/migrations/0097_scheduled_field_registrations.sql:502",
       "kind": "moment",
       "in": "workflow_date_occurrence",
       "code": "no row",
-      "value": "| the day or the record moved; worked out again",
-      "note": ""
+      "value": "",
+      "note": "the day or the record moved; worked out again"
     },
     {
       "at": "db/migrations/0098_condition_trigger_states.sql:547",
       "kind": "moment",
       "in": "workflow_condition_commit",
       "code": "definition",
-      "value": "| the design moved",
-      "note": ""
+      "value": "",
+      "note": "the design moved"
     },
     {
       "at": "db/migrations/0098_condition_trigger_states.sql:578",
       "kind": "moment",
       "in": "workflow_condition_commit",
       "code": "record",
-      "value": "| the record moved; next pass",
-      "note": ""
+      "value": "",
+      "note": "the record moved; next pass"
     },
     {
       "at": "db/migrations/0098_condition_trigger_states.sql:616",
       "kind": "guard",
       "in": "workflow_condition_commit",
       "code": "attribution",
-      "value": "| which save made it true must be known",
-      "note": ""
+      "value": "",
+      "note": "which save made it true must be known"
     },
     {
       "at": "db/migrations/0067_workflow_start_limits.sql:94",
       "kind": "moment",
       "in": "workflow_limit_run",
       "code": "started already",
-      "value": "| waits its turn, or had it",
-      "note": ""
+      "value": "",
+      "note": "waits its turn, or had it"
     },
     {
       "at": "db/migrations/0067_workflow_start_limits.sql:120",
       "kind": "moment",
       "in": "workflow_limit_run",
       "code": "deferred",
-      "value": "| 200 at work, 10,000 open, 600 an hour, 120 an hour of one workflow: it waits and is told in the list of runs",
-      "note": ""
+      "value": "",
+      "note": "200 at work, 10,000 open, 600 an hour, 120 an hour of one workflow: it waits and is told in the list of runs"
     },
     {
       "at": "db/migrations/0067_workflow_start_limits.sql:123",
       "kind": "moment",
       "in": "workflow_limit_run",
       "code": "rate-limit-overflow",
-      "value": "| 10,000 wait already: dropped, told in the list",
-      "note": ""
+      "value": "",
+      "note": "10,000 wait already: dropped, told in the list"
     },
     {
       "at": "db/migrations/0394_workflow_proposals.sql:354",
       "kind": "moment",
       "in": "workflow_limit_flow",
       "code": "deferred",
-      "value": "| 500 open runs of one workflow that waits for people; looked at again after 15 minutes",
-      "note": ""
+      "value": "",
+      "note": "500 open runs of one workflow that waits for people; looked at again after 15 minutes"
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:423",
@@ -579,16 +542,16 @@
       "kind": "moment",
       "in": "workflow_clock_turn",
       "code": "deferred",
-      "value": "| choice \"if the last one still runs: wait\"",
-      "note": ""
+      "value": "",
+      "note": "choice \"if the last one still runs: wait\""
     },
     {
       "at": "db/migrations/0418_workflow_clock.sql:397",
       "kind": "moment",
       "in": "workflow_clock_instance",
       "code": "null",
-      "value": "| choice \"once for a record\"",
-      "note": ""
+      "value": "",
+      "note": "choice \"once for a record\""
     },
     {
       "at": "packages/postgres-provider/src/workflow-clock.ts:140",

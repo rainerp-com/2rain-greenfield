@@ -1,36 +1,36 @@
 kind	value	sorted by	at	in	code	note
-guard	| the session names its own customer and person	script, a hand agrees	db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope	
-guard	| yes or no, by a person, with a request of its own	hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:165	workflow_decide_approval	false	
-moment	| the design changed meanwhile	hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:171	workflow_decide_approval	false	
-moment	| the run waits no more, or the question is another one	hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:182	workflow_decide_approval	false	
+guard		script, a hand agrees	db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope	the session names its own customer and person
+guard		hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:165	workflow_decide_approval	false	yes or no, by a person, with a request of its own
+moment		hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:171	workflow_decide_approval	false	the design changed meanwhile
+moment		hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:182	workflow_decide_approval	false	the run waits no more, or the question is another one
 set-up	somebody who may decide: "may approve releases", and the right to make that record in this company	hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:182	workflow_decide_approval	false	staff page, by the owner. Asked in 0418:674-716. With nobody the run waits for ever and no list says so: F3
-moment	| somebody was first	hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:189	workflow_decide_approval	false	
-guard	| the shape of the stored type	hand, the script does not see it	db/migrations/0046_workflow_approval_target_scope.sql:17	workflow_approval_target_scope	no row	
+moment		hand, the script does not see it	db/migrations/0043_workflow_approval_scope.sql:189	workflow_decide_approval	false	somebody was first
+guard		hand, the script does not see it	db/migrations/0046_workflow_approval_target_scope.sql:17	workflow_approval_target_scope	no row	the shape of the stored type
 must	the company in the new record (`legalEntityId`)	hand, the script does not see it	db/migrations/0046_workflow_approval_target_scope.sql:20	workflow_approval_target_scope	no row	given by the program. Left out: the question is in no list and the run waits for ever. The SDK refuses it first (workflow-sdk.ts:354), so READ, not met
-guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
-guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
-guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
-guard	| an assistant's account decides nothing	hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	
+guard		hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	signed-in store alone: a run moves to a new version only by its own signed decision
+guard		hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	the kind of transaction; nobody chooses it
+guard		script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	customers apart
+guard		hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	an assistant's account decides nothing
 set-up	signed-in store: "decisions of workflows" opened for this store	hand, the script does not see it	db/migrations/0276_staff_workflow_decisions.sql:38	staff_workflow_deciders	no row	a row of the operator, no page: F5
-moment	| signed-in store: the step waits no more	hand, the script does not see it	db/migrations/0276_staff_workflow_decisions.sql:124	staff_workflow_target	null	
-guard	| signed-in store: company, right and reading of whoever signs	hand, the script does not see it	db/migrations/0276_staff_workflow_decisions.sql:127	staff_workflow_target	null	
-guard	| the outcome is `approve` or `decline`, set by the button	script, a hand agrees	db/migrations/0276_staff_workflow_decisions.sql:163	staff_consume_workflow	decision scope refused	
-moment	| answered, stopped or changed since it was read	hand, against the script	db/migrations/0276_staff_workflow_decisions.sql:167	staff_consume_workflow	reviewed workflow step is unavailable	
-guard	| a given answer is history	hand	db/migrations/0276_staff_workflow_decisions.sql:325	staff_bind_workflow_decision	a decided workflow step never changes	
-guard	| signed-in store alone: an answer needs the signature of this very press; the page asks for it	hand	db/migrations/0276_staff_workflow_decisions.sql:337	staff_bind_workflow_decision	workflow decision requires its current staff proof	
-guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
-moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+moment		hand, the script does not see it	db/migrations/0276_staff_workflow_decisions.sql:124	staff_workflow_target	null	signed-in store: the step waits no more
+guard		hand, the script does not see it	db/migrations/0276_staff_workflow_decisions.sql:127	staff_workflow_target	null	signed-in store: company, right and reading of whoever signs
+guard		script, a hand agrees	db/migrations/0276_staff_workflow_decisions.sql:163	staff_consume_workflow	decision scope refused	the outcome is `approve` or `decline`, set by the button
+moment		hand, against the script	db/migrations/0276_staff_workflow_decisions.sql:167	staff_consume_workflow	reviewed workflow step is unavailable	answered, stopped or changed since it was read
+guard		hand	db/migrations/0276_staff_workflow_decisions.sql:325	staff_bind_workflow_decision	a decided workflow step never changes	a given answer is history
+guard		hand	db/migrations/0276_staff_workflow_decisions.sql:337	staff_bind_workflow_decision	workflow decision requires its current staff proof	signed-in store alone: an answer needs the signature of this very press; the page asks for it
+guard		hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	a yes that did nothing is undone; a person can meet it only when the act left no receipt
+moment		hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	a record it rests on was saved during the press; told as `changed`
 set-up	a second person who may decide, when a clock began the run	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:669	workflow_approval_worklist	no row	the one whose clock it is may not answer, also not with no. Told once when the clock is set (0418:1161)
-guard	| no robot decides	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:670	workflow_approval_worklist	no row	
-guard	| only what was checked and approved	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:679	workflow_approval_worklist	no row	
-guard	| companies apart	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:685	workflow_approval_worklist	no row	
-guard	| not told of it	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:348	sayNo	notFound	
-moment	| answered already	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:350	sayNo	nothing	
-moment	| answered by somebody else	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:392	sayNo	refused	
-moment	| as above	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:393	sayNo	changed	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:636	rowsOf	trustedContextForRequestRuntimeView(view)	
-guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1153	no	trustedContextForRequestRuntimeView(view)	
-guard	| not told of it	hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:297	decide	null	
-moment	| told, nothing done twice	hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:299	decide	answered	
-moment	| the database took it no more	hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:314	decide	changed	
+guard		hand, the script does not see it	db/migrations/0418_workflow_clock.sql:670	workflow_approval_worklist	no row	no robot decides
+guard		hand, the script does not see it	db/migrations/0418_workflow_clock.sql:679	workflow_approval_worklist	no row	only what was checked and approved
+guard		hand, the script does not see it	db/migrations/0418_workflow_clock.sql:685	workflow_approval_worklist	no row	companies apart
+guard		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:348	sayNo	notFound	not told of it
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:350	sayNo	nothing	answered already
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:392	sayNo	refused	answered by somebody else
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:393	sayNo	changed	as above
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:636	rowsOf	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+guard		script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1153	no	trustedContextForRequestRuntimeView(view)	who asks is taken from the session
+guard		hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:297	decide	null	not told of it
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:299	decide	answered	told, nothing done twice
+moment		hand, the script does not see it	packages/postgres-provider/src/workflow-asked.ts:314	decide	changed	the database took it no more
