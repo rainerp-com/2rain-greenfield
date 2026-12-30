@@ -123,6 +123,23 @@
           "expected": "The expression evaluated to a falsy value"
         }
       ]
+    },
+    {
+      "name": "rd1-example-without-right",
+      "claim": "What a list or an act is made of is shown only to who may use it. The mutant shows an example to everybody.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (!(await may())) throw new ToolInputError(DENIED);",
+      "replacement": "    if (!(await may())) void DENIED;",
+      "test": {
+        "files": ["test/postgres/books-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read.test.ts",
+          "name": "no example without the right to it",
+          "expected": "The input did not match the regular expression /denied/u"
+        }
+      ]
     }
   ]
 }

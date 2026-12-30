@@ -1,7 +1,8 @@
 // postgres-suite: postgres-862 (estimate 50 s)
 /**
  * BOOKS-READ-1: a row that came or went between two parts of an answer moves the
- * rest, so one would be left out or given twice. Every read that goes on by a mark
+ * rest, so one would be left out or given twice; one that changed was told as it
+ * is no more. Every read that goes on by a mark
  * holds the rows before it and begins again; a change behind them stops nothing.
  */
 import assert from 'node:assert/strict';
@@ -54,12 +55,13 @@ test(
         const rowsOf = ({ records, rows }: Bag): readonly Bag[] =>
           records ?? rows;
         const revisions = new Map<string, number>();
-        const change = async (operation: string, name: string) => {
+        const change = async (operation: string, name: string, patch?: Bag) => {
           const recordId = ids.get(name)!;
           assert.ok(recordId, `no barge ${name}`);
           const done = await w.world.invoke(`custom_barge_${operation}`, {
             recordId,
             expectedRevision: revisions.get(name) ?? 1,
+            ...(patch && { patch }),
           });
           revisions.set(name, (revisions.get(name) ?? 1) + 1);
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
@@ -117,6 +119,31 @@ test(
               JSON.stringify(content),
               /Begin again without a cursor/u,
             );
+            // And one that is still there, but is another now.
+            const still = await query(queryId, words, { limit: LIMIT });
+            const goesOnFrom = async () =>
+              (
+                await session.call('erp_query', {
+                  queryId,
+                  arguments: words,
+                  limit: LIMIT,
+                  cursor: still.nextCursor,
+                })
+              ).content as Bag;
+            assert.equal((await goesOnFrom()).outcome, 'exact');
+            const at = before.replace('Barge ', '');
+            await change('update', before, {
+              [barge('name')]: `Barge ${at} again`,
+              [barge('berth')]: `Berth ${at} again`,
+            });
+            assert.match(
+              JSON.stringify(await goesOnFrom()),
+              /Begin again without a cursor/u,
+            );
+            await change('update', before, {
+              [barge('name')]: before,
+              [barge('berth')]: `Berth ${String(Number(at) % 60)}`,
+            });
           });
       },
       false,

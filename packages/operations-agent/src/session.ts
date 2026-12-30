@@ -833,15 +833,25 @@ const isLedger = (query: QueryCatalogEntry): boolean => {
   };
   return Boolean(readModel?.resultFields?.generalLedger);
 };
+/** An example, and what a wrong shape says, name parts of the design: only who
+ * may use the thing is told, as with its contract. */
+const DENIED =
+  'denied: this person may not use this, so nothing was done and its shape is not shown.';
 /** What was refused in a wrong shape, with the example of what it was for. */
-async function withExample<T>(work: () => Promise<T>, right: () => unknown) {
+async function withExample<T>(
+  work: () => Promise<T>,
+  right: () => unknown,
+  may: () => Promise<boolean>,
+) {
   try {
     return await work();
   } catch (error) {
-    throw (error instanceof WrongShape && error.example === undefined) ||
-      error instanceof ReportWords
-      ? new WrongShape(error.message, rightExample(right()))
-      : error;
+    if (!(error instanceof WrongShape || error instanceof ReportWords))
+      throw error;
+    if (!(await may())) throw new ToolInputError(DENIED);
+    throw error instanceof WrongShape && error.example !== undefined
+      ? error
+      : new WrongShape(error.message, rightExample(right()));
   }
 }
 const DISCOVER_INPUT = new Set([
@@ -1134,6 +1144,42 @@ export class OperationsAgentSession {
     );
   }
 
+  /** The answers known by now of what this person may use here. */
+  #rights(view: RequestRuntimeView): Map<string, boolean> {
+    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${this.#options.companyId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
+    let known = this.#usable.get(key);
+    if (!known) {
+      known = new Map();
+      while (this.#usable.size >= 200)
+        this.#usable.delete(this.#usable.keys().next().value!);
+      this.#usable.set(key, known);
+    }
+    return known;
+  }
+
+  /** Whether this person may use one operation or query: the gateways' own
+   * answer. A question that fails is a no. */
+  async #mayUse(
+    view: RequestRuntimeView,
+    kind: 'operation' | 'query',
+    id: string,
+  ): Promise<boolean> {
+    const known = this.#rights(view);
+    const before = known.get(`${kind}|${id}`);
+    if (before !== undefined) return before;
+    const { operationGateway, queryGateway } = this.#options.runtime;
+    const company = this.#options.companyId;
+    const may = await (
+      kind === 'operation'
+        ? operationGateway.previewTaskEligibility(view as never, [id], company)
+        : queryGateway.previewEligibility(view as never, id, company)
+    )
+      .then((answer) => answer === 'eligible')
+      .catch(() => false);
+    known.set(`${kind}|${id}`, may);
+    return may;
+  }
+
   /**
    * Whether the acting person may use an operation or query under current
    * authorization (plan §9.2.1), asked of the gateways' own eligibility
@@ -1144,49 +1190,17 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
   ): Promise<{ operations: Set<string>; queries: Set<string> }> {
-    const company = this.#options.companyId;
-    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
-    let known = this.#usable.get(key);
-    if (!known) {
-      known = new Map();
-      while (this.#usable.size >= 200)
-        this.#usable.delete(this.#usable.keys().next().value!);
-      this.#usable.set(key, known);
-    }
-    const { operationGateway, queryGateway } = this.#options.runtime;
-    const pending: (() => Promise<void>)[] = [];
-    for (const operation of catalog.operations) {
-      const id = `operation|${operation.operationId}`;
-      if (!known.has(id))
-        pending.push(async () => {
-          known.set(
-            id,
-            await operationGateway
-              .previewTaskEligibility(
-                view as never,
-                [operation.operationId],
-                company,
-              )
-              .then((answer) => answer === 'eligible')
-              .catch(() => false),
-          );
-        });
-    }
-    for (const query of catalog.queries) {
-      const id = `query|${query.queryId}`;
-      if (!known.has(id))
-        pending.push(async () => {
-          known.set(
-            id,
-            await queryGateway
-              .previewEligibility(view as never, query.queryId, company)
-              .then((answer) => answer === 'eligible')
-              .catch(() => false),
-          );
-        });
-    }
+    const known = this.#rights(view);
+    const pending = [
+      ...catalog.operations.map((op) => ['operation', op.operationId] as const),
+      ...catalog.queries.map((query) => ['query', query.queryId] as const),
+    ].filter(([kind, id]) => !known.has(`${kind}|${id}`));
     for (let at = 0; at < pending.length; at += 8)
-      await Promise.all(pending.slice(at, at + 8).map((check) => check()));
+      await Promise.all(
+        pending
+          .slice(at, at + 8)
+          .map(([kind, id]) => this.#mayUse(view, kind, id)),
+      );
     return {
       operations: new Set(
         catalog.operations
@@ -3244,7 +3258,13 @@ export class OperationsAgentSession {
           ? pinnedCatalog(view).query(input.queryId)
           : undefined;
       const read = () => this.#queryOf(view, input);
-      return query ? withExample(read, () => exampleQuery(query)) : read();
+      return query
+        ? withExample(
+            read,
+            () => exampleQuery(query),
+            () => this.#mayUse(view, 'query', query.queryId),
+          )
+        : read();
     });
   }
 
@@ -3471,7 +3491,11 @@ export class OperationsAgentSession {
     const [only] = result.records;
     const entryNumber =
       query.queryType === 'get' && only && !selection
-        ? await this.#entryNumber(view, query.sourceEntityId, only)
+        ? // The journal is read by now: what cannot be read of its number
+          // costs the number alone.
+          await this.#entryNumber(view, query.sourceEntityId, only).catch(
+            () => null,
+          )
         : null;
     const { content, records } = this.#found(
       query,
@@ -4103,6 +4127,10 @@ export class OperationsAgentSession {
         const right = () => ({
           intents: [exampleIntent(catalog, known!)],
         });
+        const mayUse = async () =>
+          !known || this.#mayUse(view, 'operation', known.operationId);
+        if (strange.length && !(await mayUse()))
+          throw new ToolInputError(DENIED);
         if (strange.length)
           throw new WrongShape(
             `step ${String(step)}: an intent has no ${strange.join(', ')}`,
@@ -4146,7 +4174,8 @@ export class OperationsAgentSession {
         const built = await withExample(
           () =>
             this.#planStep(view, catalog, operation, intent, step, steps, pins),
-          () => ({ intents: [exampleIntent(catalog, operation)] }),
+          right,
+          mayUse,
         );
         steps.push(built.step);
         checks.push(built.check);
@@ -4459,6 +4488,25 @@ export class OperationsAgentSession {
           },
         })),
       };
+      const told = presentation.steps.map((step, index) => ({
+        ...step,
+        precondition: checks[index] ?? null,
+        readBackQueryId: steps[index]!.operation.readBackQueryId,
+      }));
+      // BOOKS-READ-1: what each step does is never left out, so a plan that is
+      // too long even without its details is refused before anybody sees it.
+      const most = this.#options.maximumResultCharacters ?? 16_000;
+      if (
+        steps.length > 1 &&
+        JSON.stringify(planThatFits({ planId, steps: told }, most - 500))
+          .length >
+          most - 500
+      )
+        return {
+          outcome: 'refused',
+          reason: `These ${String(steps.length)} steps are too much for one plan: what they do cannot all be told in one answer. Make two plans of them.`,
+          note: 'nothing was written; the plan was not created',
+        };
       // Act-then-undo is a host option: only a host that offers Undo (the
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
@@ -4570,11 +4618,7 @@ export class OperationsAgentSession {
             : approved
               ? 'approved by the person'
               : 'declined by the person',
-        steps: presentation.steps.map((step, index) => ({
-          ...step,
-          precondition: checks[index] ?? null,
-          readBackQueryId: steps[index]!.operation.readBackQueryId,
-        })),
+        steps: told,
         ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
         ...(approved
           ? {

@@ -176,6 +176,20 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       assert.equal(b.done.at(-1)!.entryNumber, numbered!.number);
       const itself = (await b.look(DRAFT, said.target)) as Json;
       assert.equal(itself.entryNumber, numbered!.number);
+      // Its number cannot be read just now: the journal is told without it.
+      const broken = assistantOf({
+        app: {
+          ...w.app,
+          runtime: Object.create(w.app.runtime, {
+            journalNumber: {
+              value: () => Promise.reject(new Error('canceling statement')),
+            },
+          }) as typeof w.app.runtime,
+        },
+      });
+      const alone = (await broken.look(DRAFT, said.target)) as Json;
+      assert.equal(alone.outcome, 'exact', JSON.stringify(alone));
+      assert.equal(alone.entryNumber, undefined);
       // A colleague is told no more of the books than they may read.
       const ledger = `${NS}:query.bookkeeping_gl_detail`;
       assert.ok(b.session.used().includes(ledger));
@@ -204,6 +218,13 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         ]),
         months.map(({ operationId }, at) => [at + 1, operationId, 'string']),
       );
+      // Too long even without its details: nobody is asked for a yes.
+      const tiny = assistantOf(w, { letters: 3_000 });
+      const none = await tiny.plan(...months);
+      assert.equal(none.outcome, 'refused', JSON.stringify(none));
+      assert.match(String(none.reason), /Make two plans/u);
+      assert.equal(none.planId, undefined);
+      assert.equal(tiny.cards.length, 0);
       const ran = await brief.call('erp_execute', {
         planId: long.planId,
         executionIdempotencyKey: 'months',

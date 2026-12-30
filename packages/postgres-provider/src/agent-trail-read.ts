@@ -630,12 +630,10 @@ function seesOnce({
   company,
   queryGateway,
 }: Pick<EngineShownAt, 'view' | 'company' | 'queryGateway'>) {
-  const known = new Map<
-    string,
-    ReturnType<EngineShownAt['queryGateway']['seesSource']>
-  >();
+  type Seen = ReturnType<EngineShownAt['queryGateway']['seesSource']>;
+  const known = new Map<string, Seen>();
   const gateways = { queryGateway, operationGateway: undefined as never };
-  const once = (key: string, ask: () => ReturnType<typeof seesRead>) => {
+  const once = (key: string, ask: () => Seen) => {
     const one = known.get(key) ?? ask();
     known.set(key, one);
     return one;

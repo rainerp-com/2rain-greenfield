@@ -22,13 +22,21 @@ export const BAD_MARK =
 export const MOVED_ON =
   'This cursor is of another question, or what was given before it has changed since. Begin again without a cursor, and use nothing of the parts before.';
 
+/** The same words in another order are the same question. (`canonicalize` does
+ * this too, but refuses a number with decimals, which a question may hold.) */
+const inOrder = (_: string, value: unknown): unknown =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+      )
+    : value;
 /** The check over a question and the rows that were given of it. */
 export const givenSoFar = (
   question: unknown,
   rows: readonly unknown[],
 ): string =>
   createHash('sha256')
-    .update(JSON.stringify([question, rows]))
+    .update(JSON.stringify([JSON.stringify(question, inOrder), rows]))
     .digest('hex')
     .slice(0, 32);
 
