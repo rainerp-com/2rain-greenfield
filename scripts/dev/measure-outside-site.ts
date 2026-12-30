@@ -3,7 +3,8 @@
  * and a search take in the database and from the site, one at a time and six at
  * once, with many records in one view. `staff`: how long a page of the staff
  * application takes while ten thousand calls a minute reach the site beside it,
- * from one address and from many. The site is a process of its own, as `staff
+ * from one address and from many, for its first page and for a search over five
+ * thousand records. The site is a process of its own, as `staff
  * site` starts it, and so is what calls it. Not in the suite.
  *   PATH=/tmp/fakebin:$PATH node --import tsx scripts/dev/measure-outside-site.ts pages [records] | staff [seconds]
  */
@@ -29,6 +30,7 @@ async function call(
   aMinute: number,
   addresses: number,
   seconds: number,
+  path: string,
 ) {
   const { hostname, port, host } = new URL(origin);
   const agent = new Agent({ keepAlive: true, maxSockets: 100 });
@@ -46,7 +48,7 @@ async function call(
             agent,
             host: '127.0.0.1',
             port,
-            path: '/',
+            path,
             servername: hostname,
             // A test's certificate, on this machine.
             rejectUnauthorized: false,
@@ -79,9 +81,16 @@ async function staff(seconds: number) {
     await import('../../test/helpers/outside-preview-world.js');
   const { installed } =
     await import('../../test/helpers/role-reads-fixture.js');
-  const { CHANGES_OF_PARTS, partShop } =
-    await import('../../test/helpers/outside-parts-world.js');
-  const { WEST, siteFiles } =
+  const {
+    CHANGES_OF_MORE,
+    moreShop,
+    PAGE_TITLE,
+    Z,
+    ZIBBET,
+    zibbetColumn,
+    zibbetTable,
+  } = await import('../../test/helpers/outside-more-world.js');
+  const { addressOf, WEST, siteFiles } =
     await import('../../test/helpers/outside-site-world.js');
   const { writeSiteHost } = await import('../../apps/api/src/site-host.js');
   const { COMPANY } = await import('../../test/agent/agent-world.js');
@@ -89,8 +98,8 @@ async function staff(seconds: number) {
     await import('../../test/helpers/outside-visitor-world.js');
   const w = await previewWorld(
     'measure-site-staff',
-    installed(((one: unknown) => one) as never, CHANGES_OF_PARTS),
-    partShop.design,
+    installed(((one: unknown) => one) as never, CHANGES_OF_MORE),
+    moreShop.design,
     'everyone',
   );
   let child: ChildProcess | undefined;
@@ -99,6 +108,23 @@ async function staff(seconds: number) {
     await writeSiteHost(w.admin, scope, COMPANY, WEST);
     for (let n = 0; n < 30; n += 1)
       await w.made(MACHINE, { name: `M ${String(n)}`, show_on_the_site: true });
+    const one = await w.made(ZIBBET, { name: 'Zib', currency: 'CAD' });
+    const table = `north_star_module."${zibbetTable.physicalTableName}"`;
+    const { rows: kept } = await w.admin.query<{ columns: string }>(
+      `SELECT string_agg(quote_ident(attname), ',') AS columns FROM pg_attribute
+        WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+      [table],
+    );
+    const { columns } = kept[0]!;
+    await w.admin.query(
+      `INSERT INTO ${table} (${columns}) SELECT ${columns} FROM generate_series(1,5000) n CROSS JOIN LATERAL (
+         SELECT (jsonb_populate_record(t, to_jsonb(t) || jsonb_build_object('record_id', gen_random_uuid(),
+             '${zibbetColumn(Z.name)}', 'Zib '||md5(n::text), '${zibbetColumn(Z.shown)}', true,
+             '${zibbetColumn(Z.note)}', 'Note '||repeat(md5((n*7)::text)||' ', 6)))).*
+           FROM ${table} t WHERE t.record_id=$1) x`,
+      [one],
+    );
+    await w.admin.query('ANALYZE');
     const { rows } = await w.admin.query<{ number: string }>(
       'SELECT restore_generation AS number FROM platform.contact_realms',
     );
@@ -159,17 +185,29 @@ async function staff(seconds: number) {
     };
     await alone();
     console.log(`the staff list alone: ${said(await alone())}`);
-    for (const addresses of [1, 1_000]) {
+    const search = `/${addressOf(moreShop.design, PAGE_TITLE)}?list=1&find=zib+abc+note`;
+    for (const [addresses, path] of [
+      [1, '/'],
+      [1_000, '/'],
+      [1_000, search],
+    ] as const) {
       const caller = fork(
         process.argv[1]!,
-        ['call', files.origin, '10000', String(addresses), String(seconds)],
+        [
+          'call',
+          files.origin,
+          '10000',
+          String(addresses),
+          String(seconds),
+          path,
+        ],
         { execArgv: process.execArgv, stdio: 'inherit' },
       );
       let answers: unknown;
       caller.on('message', (message) => (answers = message));
       const beside = await timed(() => answers !== undefined);
       console.log(
-        `beside 10,000 calls a minute from ${String(addresses)} addresses: ${said(beside)}; answers ${JSON.stringify(answers)}`,
+        `beside 10,000 calls a minute from ${String(addresses)} addresses for ${path === '/' ? 'the first page' : 'a search'}: ${said(beside)}; answers ${JSON.stringify(answers)}`,
       );
       console.log(`alone again: ${said(await alone())}`);
     }
@@ -250,11 +288,12 @@ async function pages(many: number) {
         /** Between six and the next six: without it they are a rush that lasts
          * (site-limits.ts). */
         quietMs = 0,
+        calls = 60,
       ) => {
         const all = [];
         for (const together of [1, 6]) {
           const times: number[] = [];
-          for (let n = 0; n < 60 / together + 1; n += 1) {
+          for (let n = 0; n < calls / together + 1; n += 1) {
             const round = await Promise.all(
               Array.from({ length: together }, async () => {
                 const from = performance.now();
@@ -314,8 +353,16 @@ async function pages(many: number) {
         'a page': page,
         'a next page': next,
         'a search': `${page}?list=1&find=zib+abc`,
-      }))
+      })) {
         await measured(`the site, ${name}`, () => get(path), 2_000);
+        // Long enough that nearly all of it is the rush that lasts.
+        await measured(
+          `the site without a pause, ${name}`,
+          () => get(path),
+          0,
+          300,
+        );
+      }
       await site.stop();
       await w.end();
     },
@@ -325,10 +372,14 @@ async function pages(many: number) {
 
 const [, , what, ...given] = process.argv;
 if (what === 'call') {
-  const [origin, aMinute, addresses, seconds] = given;
-  void call(origin!, Number(aMinute), Number(addresses), Number(seconds)).then(
-    (answers) => process.send!(answers, () => process.disconnect()),
-  );
+  const [origin, aMinute, addresses, seconds, path] = given;
+  void call(
+    origin!,
+    Number(aMinute),
+    Number(addresses),
+    Number(seconds),
+    path!,
+  ).then((answers) => process.send!(answers, () => process.disconnect()));
 } else if (what === 'pages') void pages(Number(given[0] ?? 5_000));
 else if (what === 'staff')
   void staff(Number(given[0] ?? 60)).then(() => process.exit());
