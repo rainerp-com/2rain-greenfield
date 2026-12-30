@@ -195,6 +195,142 @@
           "expected": "who may not post is asked for a yes to taking it back"
         }
       ]
+    },
+    {
+      "name": "moving-over-papers-agree",
+      "claim": "Balances come in only where open papers hold what the list says of them; else what is missing would vanish into opening balances.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "WHEN jsonb_path_exists(compared, '$[*] ? (@.listed != @.here)') THEN 'differs'\n    ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "without the open bills nothing is booked",
+          "expected": "Nothing to save"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-papers-once",
+      "claim": "What customers owe is in the books by its open papers and is not posted a second time.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "    WHERE north_star_internal.ledger_opening_holder(company, a.account_id) IS NULL;\n  -- What papers",
+      "replacement": "    WHERE true;\n  -- What papers",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the balances, held against the bills",
+          "expected": "New 1 record with 9 lines"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-one-opening",
+      "claim": "One list of balances stands in a currency; of two people at once the second is told.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "WHEN stands.entry_id IS NOT NULL THEN 'stands' ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "two people at once: one list stands",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-reads-the-books",
+      "claim": "Who may not read the books is not told what accounts hold by the page of balances.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "    AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_read', 'northstar.ledger:capability.journal')\n    AND EXISTS",
+      "replacement": "    AND EXISTS",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "who may, and in which company",
+          "expected": "Read the file"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-own-accounts",
+      "claim": "An account number of a list is one of that company alone.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)\n",
+      "replacement": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.account_code) = (t, e, g.code)\n",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "another company has its own accounts and balances",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-machine-not-twice",
+      "claim": "A machine that came in with its account is no new cost for the list of equipment, which would write off again what is worn already.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "     OR coalesce(x.reason_code, '') LIKE 'opening.%'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "a machine of old books is no new cost",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-matched-stays",
+      "claim": "Balances that a bank statement was matched with stay until that match is undone.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "        WHEN matched <> '[]' THEN 'matched' END)",
+      "replacement": "        END)",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "taken back, a row written twice counts once",
+          "expected": "A bank statement was matched"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-papers-stay-under",
+      "claim": "Open papers are not taken back from under the balances that were held against them.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "    if (held) return stays(held);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "Taken back: 0"
+        }
+      ]
     }
   ]
 }

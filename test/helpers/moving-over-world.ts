@@ -215,6 +215,8 @@ export function worldOf(w: Awaited<ReturnType<typeof moveInWorld>>) {
   return {
     ...w,
     start,
+    listUrl: (list: string) =>
+      `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.${list}_list` }).toString()}`,
     jobs,
     told,
     says,
