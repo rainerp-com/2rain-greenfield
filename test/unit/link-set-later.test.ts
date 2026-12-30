@@ -240,6 +240,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
+    // EXPLAIN-1: "It is right" makes the one record the company chose for it, by
+    // that type's own create step and right, with the mark and the reason the
+    // person read, spent at their own yes.
+    'packages/postgres-provider/src/odd-right-action.ts',
     // MADE-COST-1: the one stock document of a piece that becomes own equipment,
     // or comes back, bound to the digest of the amounts and accounts the person
     // read; resolved and asserted at their yes, in the transaction of the whole.
