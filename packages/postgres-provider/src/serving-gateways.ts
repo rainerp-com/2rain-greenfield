@@ -155,6 +155,7 @@ import {
   createStepButtonGateway,
   formReceipts,
   stepEngines,
+  type StepFiles,
 } from './step-engines.js';
 import {
   WORKFLOW_CLOCK_PART,
@@ -170,6 +171,8 @@ import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
+import { bankMatching } from './match-steps.js';
+import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -294,6 +297,7 @@ import { fulfillmentReadModel } from './fulfillment-read-model.js';
 import { unheldAtPlace } from './stock-numbers-read.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
+import { askedPaper, type PaperServices } from './asked-paper.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
 
@@ -337,6 +341,8 @@ export function composeServingGateways(
      * shares. A test names a type of its own with it, in the database as well;
      * production never passes it and has the contacts' list, and nothing else. */
     readonly sharedPressList?: SharedPressList;
+    /** BANK-LINES-1: what reads and scans a paper given to a button. */
+    readonly paperServices?: PaperServices;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1089,6 +1095,8 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Built below; a page asks only once all of this stands.
+    acts: (kind) => engines.of(kind),
     beside: {
       [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
         untold: 0,
@@ -1152,13 +1160,14 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  let filesOfButtons: StepFiles | null = null;
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
     /** EXCEL-IN-1: where jobs are open. */
     jobs?: BulkJobs | null,
-  ): RecordFileImportGateway =>
-    recordFileImport(
+  ): RecordFileImportGateway => {
+    const gateway = recordFileImport(
       runtimePool,
       operationGateway,
       queryGateway,
@@ -1174,6 +1183,9 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    if (gateway.jobs) filesOfButtons = gateway.jobs;
+    return gateway;
+  };
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
   const withLines: RecordWithLinesGateway = recordWithLines(
     runtimePool,
@@ -1266,6 +1278,12 @@ export function composeServingGateways(
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
+  // BANK-LINES-1: where a file of a button is held: with the jobs of files, so it
+  // is open where they are.
+  const heldFiles = (): StepFiles | null => filesOfButtons;
+  const paper = options.paperServices
+    ? askedPaper(options.paperServices)
+    : null;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
@@ -1283,6 +1301,12 @@ export function composeServingGateways(
     sender: NO_MAIL_SERVICE,
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
+  const matching = bankMatching({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    policy,
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1419,6 +1443,14 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...matching.engines,
+    ...statementEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      files: heldFiles,
+      papers: paper !== null,
+    }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
@@ -1427,6 +1459,8 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     engines,
+    files: heldFiles,
+    paper,
   });
   return {
     workflowAnswers,
@@ -1454,6 +1488,8 @@ export function composeServingGateways(
     engines,
     ledgerFiles,
     stepButtons,
+    // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
+    matchItself: matching.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,

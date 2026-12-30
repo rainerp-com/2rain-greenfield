@@ -90,7 +90,7 @@
     {
       "name": "mirror-both-or-neither",
       "claim": "At commit every named entry has its posted undo. The mutant lets the invoice be voided while the goods stay out.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0428_bank_match_papers.sql",
       "original": "  IF posted <> cardinality(NEW.mirrors) THEN",
       "replacement": "  IF posted > cardinality(NEW.mirrors) THEN",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "mirror-one-day",
       "claim": "All undos of one press have one day, the day of the press. The mutant takes the cost back on another day than the revenue.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0428_bank_match_papers.sql",
       "original": "  IF cardinality(days) <> 1 OR",
       "replacement": "  IF cardinality(days) = 0 AND",
       "test": {

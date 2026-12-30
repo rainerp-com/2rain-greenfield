@@ -119,6 +119,8 @@ const WORKED_OUT = [
  * reads through the one gateway, or is asked there first.
  */
 const OWN_PARTS: ReadonlySet<string> = new Set([
+  // BANK-MATCH-1: days, an amount and account numbers; it reads no record.
+  'amountMatching',
   'calculatedDisplayFields',
   'createOnlyFields',
   'dateTimeFields',

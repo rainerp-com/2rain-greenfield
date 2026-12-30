@@ -87,7 +87,7 @@ export async function withMonthlyBooks(
   run: (w: MonthlyBooksWorld) => Promise<void>,
   more: Pick<
     ComposedApplicationServerOptions,
-    'assistantModel' | 'assistantRunsAtOnce'
+    'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
   > = {},
 ) {
   const authored = booksAuthored(chain);

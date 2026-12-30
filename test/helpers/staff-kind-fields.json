@@ -41,6 +41,7 @@
   "declareBudget": "account across amountField button column columns entity entityId label lines links missing missing=make month must operationId remove remove=yes same then then=refuse then=replace title totals writes",
   "declareChangeHistory": "entity show",
   "declareFarDates": "days entity of",
+  "declareMatching": "account byItself=exact byItself=exactOrDifference days daysBefore differenceAccount most paperDaysAfter paperDaysBefore upTo",
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels lineType makeMissing months mustTotal mustTotal=yes page same take title totals",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",

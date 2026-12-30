@@ -73,6 +73,10 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'addDerivedValue $.**.rounding ? (@ == "towardZero")',
     'addValidation $.**.expression',
   ],
+  'BANK-MATCH-1': [
+    'declareMatching $.**.byItself',
+    'guardMove $.**.kind ? (@ == "bankMatched")',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],

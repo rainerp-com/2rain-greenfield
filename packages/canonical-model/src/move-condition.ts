@@ -47,6 +47,7 @@ export {
  *   as a reason, or a number of it, such as a price. It belongs to the one
  *   action that asks for it;
  * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line;
+ * - `bankMatched` (BANK-MATCH-1): the bank showed what linked records booked;
  * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
@@ -80,6 +81,10 @@ export const BILLS_PAID_OPERATION_READER = 278;
 
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
+
+/** BANK-MATCH-1: a move stops until the bank showed the money of its record.
+ * Provisional: renumbered at merge. */
+export const BANK_MATCHED_OPERATION_READER = 314;
 
 /** BILL-FIRST-1: no other record says the same. Provisional: renumbered at
  * merge. */
@@ -197,6 +202,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     ownRelationId: id,
     /** And at every save that sets or changes one of its two links. */
     saves: z.literal(true).optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('bankMatched'),
+    /** The link to what books the money, or its link to this record. */
+    relationId: id,
     otherwise,
   }),
   z.strictObject({
@@ -402,6 +413,20 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise: z.literal('refuse'),
   }),
   z.strictObject({
+    kind: z.literal('bankMatched'),
+    relationId: id,
+    entityId: id,
+    label: z.string().min(1).max(200),
+    here: z.boolean(),
+    readQueryId: id,
+    /** The stages from which no action leads to the one that posts: a record that
+     * stands there with nothing in the books never will book. */
+    over: z
+      .strictObject({ stateFieldId: id, stateIds: z.array(id) })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
     kind: z.literal('hasLine'),
     relationId: id,
     lineEntityId: id,
@@ -592,6 +617,16 @@ export const declaresHasLine = (revision: unknown): boolean =>
       ),
   );
 
+/** BANK-MATCH-1: does any move wait for the bank? */
+export const declaresBankMatched = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'bankMatched'),
+      ),
+  );
+
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
  * compiler's census of machines only a person's generic move moves.
@@ -627,7 +662,9 @@ export function moveConditionProblem(
                         ? c.fieldId
                         : c.kind === 'hasLine'
                           ? `any:${c.relationId}`
-                          : c.kind,
+                          : c.kind === 'bankMatched'
+                            ? `bank:${c.relationId}`
+                            : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -1058,6 +1095,19 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     `“${part}” on ${subject} is empty, so nobody can tell whether it was entered before. Fill it in first.`,
   /** JOB-GAPS-276: a named list that must not be empty. `may`: the person may
    * read its lines. */
+  /** BANK-MATCH-1: `open`: how many of `linked` the bank has not shown yet. */
+  notMatched: (
+    subject: string,
+    label: string,
+    linked: number,
+    open: number,
+    may: boolean,
+  ) =>
+    !may
+      ? `${subject} waits for something you cannot see.`
+      : linked === 0
+        ? `${subject} is linked with no ${label} yet, so no bank can show its money.`
+        : `${subject} waits for the bank: ${linked === 1 ? `its ${label} is` : `${String(open)} of its ${String(linked)} ${label} records are`} not matched with the bank yet.`,
   noLine: (subject: string, lines: string, may: boolean) =>
     may
       ? `${subject} has no line under “${lines}” yet. Add one first.`

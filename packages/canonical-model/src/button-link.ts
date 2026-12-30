@@ -53,6 +53,9 @@ const MAY_STAND: Readonly<Record<StepAskType, boolean>> = {
   minute: true,
   yesNo: true,
   text: true,
+  // A file is never in an address, and what is ticked is ticked by the person.
+  file: false,
+  several: false,
 };
 /** Whether the answer to an ask may stand in an address. */
 export const mayStandInLink = (ask: {

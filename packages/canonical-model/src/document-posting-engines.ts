@@ -1,4 +1,8 @@
 import {
+  AMOUNT_MATCHING_OPERATION_READER,
+  declaresAmountMatching,
+} from './amount-matching.js';
+import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
@@ -103,6 +107,8 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+  declaresBankMatched,
   declaresHasLine,
   declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
@@ -875,6 +881,11 @@ export function postingOperationReaderFloors(
     declared.push(CHANGE_HISTORY_OPERATION_READER);
   // GOING-OUT-1: a runtime below this rung would warn after a year only.
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
+  // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
+  if (declaresAmountMatching(revision))
+    declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  if (declaresBankMatched(revision))
+    declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);

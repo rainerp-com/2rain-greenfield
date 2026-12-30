@@ -159,7 +159,7 @@ async function rolesThatRead(
  * read is about. A table that no role of theirs reads (the mark-ups of last
  * year) tells them nothing, though no entry hides it. Not known: yes.
  */
-async function mayReadType(
+export async function mayReadType(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   entityId: string | undefined,

@@ -77,6 +77,7 @@ import {
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
+  BankMatchedRequirement,
   HasLineRequirement,
   LinkedActiveRequirement,
   LinkedHereRequirement,
@@ -190,6 +191,7 @@ export const GuardMovePatch = z.strictObject({
     /** JOB-GAPS-276: a number such as a price, a line in a named list. */
     NumberGivenRequirement,
     HasLineRequirement,
+    BankMatchedRequirement,
     /** BILL-FIRST-1: no other record of the type says the same. */
     NoOtherRequirement,
     filesRequirement,
@@ -1111,6 +1113,7 @@ function ownCondition(
     case 'linksAgree':
     case 'numberGiven':
     case 'hasLine':
+    case 'bankMatched':
     case 'noOther':
       return recordFactCondition(
         source,
@@ -1421,6 +1424,7 @@ export function moveConditionSentence(
     condition.kind === 'linkedActive' ||
     condition.kind === 'linksAgree' ||
     condition.kind === 'hasLine' ||
+    condition.kind === 'bankMatched' ||
     condition.kind === 'noOther'
   )
     return recordFactSentence(source, entityId, type, moves, condition);

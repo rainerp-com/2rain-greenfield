@@ -130,6 +130,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBudget',
   'declareChangeHistory',
   'declareFarDates',
+  // BANK-MATCH-1: what is booked with a match.
+  'declareMatching',
   'declareFileImport',
   'declareRecordCodes',
   'declareRecordCopy',
@@ -252,6 +254,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // IMPORT-BOOKS-1: a step on every record of a list, which may post.
     declareFileImport: ['step'],
     declareBudget: ['step'],
+    // BANK-MATCH-1: what is booked with nobody asked.
+    declareMatching: ['byItself'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
@@ -350,6 +354,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // BANK-MATCH-1: what waits until the bank showed its money.
+      'kind=bankMatched',
       // BILL-FIRST-1: the same one is never dealt with twice.
       'kind=noOther',
       'kind=numberGiven',
@@ -666,6 +672,9 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, 'lineAccounts'))) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
+        // BANK-MATCH-1: booked with nobody asked, or waiting for the bank.
+        (one.kind === 'declareMatching' && carries(one, 'byItself')) ||
+        (one.kind === 'guardMove' && carries(one, 'kind=bankMatched')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&

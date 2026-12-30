@@ -6,6 +6,12 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
@@ -373,6 +379,15 @@ DESIGNS.push(
     finishDesign() as Row,
   ),
 );
+// BANK-LINES-1 and BANK-MATCH-1: acts on a row of a list of the bank.
+DESIGNS.push(
+  applied(
+    kilns,
+    ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
+      (source) => readyList(source)(kilns as never),
+    ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -599,6 +614,8 @@ const GOOD: Readonly<Record<string, string>> = {
   choice: 'gate',
   record: RECORD,
   company: COMPANY,
+  file: `${randomUUID()} may.csv`,
+  several: 'one,two',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.

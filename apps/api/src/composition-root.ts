@@ -132,7 +132,8 @@ export interface ComposedApplicationServerOptions {
   /**
    * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
    * reads files yet, so nothing deployed passes it; absent, no form draws the
-   * button and the route does not exist.
+   * button and the route does not exist. BANK-LINES-1: a button that takes a
+   * file reads a PDF or a picture with the same two.
    */
   readonly formFill?: FormFillServices;
 }
@@ -621,6 +622,7 @@ export async function openComposedApplicationRuntime(
     | 'documentDemoScanner'
     | 'stagedScanner'
     | 'workflowScheduler'
+    | 'formFill'
   > & {
     /** Left out it stays unstated: a rule's read of a total fails closed. */
     readonly queryPolicyNarrowing?: 'none';
@@ -661,6 +663,7 @@ export async function openComposedApplicationRuntime(
       },
     },
     databaseUrl: options.databaseUrl,
+    ...(options.formFill && { paperServices: options.formFill }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner

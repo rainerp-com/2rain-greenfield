@@ -87,6 +87,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { amountMatchingSchemas } from './amount-matching.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
@@ -3985,6 +3986,7 @@ const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
+  ...amountMatchingSchemas,
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);

@@ -90,7 +90,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     agent: 'sequence',
     analysis: 'imageMismatch',
-    bank: 'reconciliationChanged reviewChanged',
+    bank: 'linesChanged reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -133,7 +133,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
-    bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
+    bank: 'depositUnavailable entryUnavailable importUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
     billClaim: 'entitlementUnavailable voidUnavailable',
     bulk: 'unavailable',
     calendar: 'readUnavailable',
@@ -733,6 +733,34 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line of the credit note goes to another account than the months of its invoice. Choose the account of the months on that line.',
   'recognition.creditAccounts':
     'The lines of this invoice go to more than one account, so a credit note that names it cannot say whose income it takes back. Make the credit note without naming the invoice, or void the invoice and issue it again.',
+  // BANK-LINES-1: lines and what brought them.
+  'bank.accountHasNoLines':
+    'An account can have statement lines if it is something the company has or owes, and no list of customers, suppliers or own companies keeps it. Choose another one.',
+  'bank.accountTakesNoLines':
+    'This account takes no statement lines. Say first that it does.',
+  'bank.balancesRequired':
+    'Lines that were read from a paper need both balances. Write them down.',
+  'bank.importCameAgain':
+    'A later statement brought lines that this one had changed or withdrawn, so they would stand twice. Take that one back first.',
+  'bank.importOfReconciliation':
+    'These lines were typed for a reconciliation. Discard that one, and they go with it.',
+  'bank.importReplacedSince':
+    'A later statement changed lines of this one. Take that one back first.',
+  'bank.importTakenBack': 'This statement was taken back already.',
+  'bank.lateLineRefused':
+    'One of the ticked lines is not one that came late. Read the list again.',
+  'bank.lateLines':
+    'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
+  'bank.lineBound':
+    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
+  'bank.linesBound':
+    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
+  'bank.linesUnsure':
+    'Some lines may be here already, and nobody can tell. Say which they are.',
+  'bank.noLines': 'This file has no lines of a statement. Choose another one.',
+  'bank.nothingNew': 'Every line of this file is here already.',
+  'bank.notYourImport':
+    'Somebody else brought this statement in. Your role takes back only its own.',
   'bank.accountRetired': `One of the accounts of this deposit is switched off. ${BOOKKEEPER} to switch it on.`,
   'bank.accountUnknown':
     'There is no account with that code in this company. Check the code.',
@@ -740,6 +768,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'An amount cannot be read, or has more decimals than its currency. Write it like 1200.50.',
   'bank.amountMismatch':
     'The entries and the line of the statement are not the same amount. Choose entries that add up to it.',
+  'bank.asksAPerson':
+    'Your company wants a person to say yes to this. Open the line and match it yourself.',
   'bank.currencyMismatch':
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
@@ -748,10 +778,37 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
   'bank.depositVoided': 'This deposit was made void already.',
+  'bank.differenceWithoutMatch':
+    'A difference is booked only together with its match. Nothing was booked. Look at the line again.',
   'bank.differenceNotZero':
     'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
   'bank.entryAfterPeriod':
     'That entry is later than the statement. Match it with a later one.',
+  'bank.entryLeft':
+    'Less than that is left of one of the entries. Look at what is left and choose again.',
+  'bank.entryMatched': 'It is matched with the bank. Undo the match first.',
+  'bank.entryFinished':
+    'It is matched with a bank statement that is finished. Take it back on a later day than that statement ends, or reopen the statement first.',
+  'bank.entryFinishedReopen':
+    'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
+  'bank.lineMatched':
+    'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineTaken': 'Somebody matched this line just now. Look again.',
+  'bank.lineUnavailable':
+    'That line of the bank is not there any more. Look again.',
+  'bank.matchNotWhole':
+    'A match has to account for the whole line. Choose what is still missing and match it again.',
+  'bank.matchUnavailable': 'That match is not there. Look again.',
+  'bank.matchUndone': 'That match was undone already.',
+  'bank.partCrosses':
+    'A line is matched only with entries of its own company, account and currency. Choose another entry.',
+  'bank.partsDoNotAddUp':
+    'What was chosen does not add up to the line, and the difference is more than your company allows.',
+  'bank.differenceOneLine':
+    'Only one line of a match can have a difference. Match the others by themselves.',
+  'bank.differenceNeedsRight': `A difference is written into the books. ${BOOKKEEPER} to match this line.`,
+  'bank.differenceAccount':
+    'The account your company named for differences is not in use, or is no account for income or costs. Say another one in Customize.',
   'bank.entryAlreadyMatched':
     'That entry is matched already. Choose another one.',
   'bank.entryReversed':

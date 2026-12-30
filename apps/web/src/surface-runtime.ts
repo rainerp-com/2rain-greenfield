@@ -9497,7 +9497,10 @@ async function ticksFor(
   const actions = await tickActionsHere(view, gateways, surface, company);
   // What a row stands for: itself, or the record its engine names.
   const source = sourceOfList(view, surface.list);
-  type Standing = Parameters<typeof tickBox>[0] & { readonly rowId: string };
+  type Standing = Omit<Parameters<typeof tickBox>[0], 'stands'> & {
+    readonly rowId: string;
+    readonly stands?: string;
+  };
   const stand = records.flatMap((record): readonly Standing[] => {
     if (!source) return [{ rowId: record.recordId, ...record }];
     const named = standsForRecord(source, record);
@@ -9509,6 +9512,10 @@ async function ticksFor(
             rowId: record.recordId,
             revision: 0,
             ...named,
+            ...(source.eachRow && {
+              recordId: record.recordId,
+              stands: named.recordId,
+            }),
             turn: turnInSource(source, record, records),
           },
         ]
@@ -14148,7 +14155,7 @@ async function submitStepButton(
   /** BUTTON-FORMS-1: a link opens the form, and this is what it fills in. */
   link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
-  const asked = readStepSubmission(submission);
+  let asked = readStepSubmission(submission);
   const steps = gateways.stepButtons;
   if (!asked || !steps)
     return renderApplicationDiagnostic(400, {
@@ -14169,7 +14176,25 @@ async function submitStepButton(
   const requestKey = UUID_PATTERN.test(asked.yes.requestKey)
     ? asked.yes.requestKey
     : randomUUID();
-  const answer = link
+  // BANK-LINES-1: a file is held first; what goes on is where, never the file.
+  let problem: { readonly problem: string; readonly problemAt: string } | null =
+    null;
+  for (const { ask, name, bytes } of asked.files ?? []) {
+    const held = await steps.hold(view, press, asked.answers, ask, {
+      name,
+      bytes,
+    });
+    if (!held) return missing();
+    if ('problem' in held) {
+      problem = { problem: held.problem, problemAt: ask };
+      asked = { ...asked, step: 'edit' };
+    } else
+      asked = {
+        ...asked,
+        answers: { ...asked.answers, [ask]: held.answer },
+      };
+  }
+  const read = link
     ? await steps.fill(view, press, link, asked.yes)
     : asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
@@ -14181,7 +14206,9 @@ async function submitStepButton(
           asked.yes.requestKey ? asked.yes : undefined,
           requestKey,
         );
-  if (!answer) return missing();
+  if (!read) return missing();
+  const answer =
+    problem && read.kind === 'ask' ? { ...read, ...problem } : read;
   if (answer.kind === 'opens') {
     // SCAN-1: nothing was written: the page itself opens.
     const { record, count } = answer;

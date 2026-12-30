@@ -324,6 +324,11 @@ export interface EngineSourceDeclaration {
    * row is only read.
    */
   readonly standsFor?: EngineColumnRef;
+  /** BANK-MATCH-1: many of its rows stand for one record (the lines of the bank,
+   * for their company), and an act is on the row: each has a box of its own and
+   * is done by itself. Without it two rows of one record are one box. Its rows
+   * are known by a UUID. */
+  readonly eachRow?: true;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;

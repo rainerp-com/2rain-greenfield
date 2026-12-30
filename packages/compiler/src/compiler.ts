@@ -151,6 +151,10 @@ import {
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
+import {
+  amountMatchingIn,
+  declaresAmountMatching,
+} from '../../canonical-model/src/amount-matching.js';
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
@@ -2798,6 +2802,10 @@ function decorateV3ProjectionPlans(
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
           ...(dimensions && { ledgerDimensions: dimensions }),
+          // BANK-MATCH-1: read by the database at each match.
+          ...(declaresAmountMatching(packageRevision) && {
+            amountMatching: amountMatchingIn(packageRevision),
+          }),
           ...(postingRules && { postingRules }),
           ...(roleReads && { roleReads }),
           queries: packageRevision.queries

@@ -131,6 +131,7 @@ const KIND_EFFECTS: Readonly<
   declareFarDates: NONE,
   // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
   declareTakenLimit: NONE,
+  declareMatching: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
@@ -301,6 +302,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says how far away a date may be',
   declareTakenLimit: 'Limits what other records take from a record',
+  declareMatching: 'Says what a match with the bank may miss',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareRecordCopy: 'Lets a record be copied with its lines',

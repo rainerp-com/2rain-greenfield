@@ -1,6 +1,7 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
+import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -35,6 +36,7 @@ import type { OpenAccountsGateway } from './open-accounts.js';
 import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
+import type { MatchItself } from './match-steps.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -195,6 +197,7 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -288,6 +291,8 @@ export type ComposedApplicationRuntimeOptions = (
     readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
+  /** BANK-LINES-1: see `composeServingGateways`. */
+  readonly paperServices?: PaperServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -408,6 +413,8 @@ export interface ComposedApplicationRuntime {
   readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
+  readonly matchItself: MatchItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
@@ -771,6 +778,7 @@ export async function createComposedApplicationRuntime(
       engines,
       ledgerFiles,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
     } = composeServingGateways(
@@ -895,6 +903,7 @@ export async function createComposedApplicationRuntime(
       workflowAnswers,
       engines,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
@@ -902,6 +911,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),

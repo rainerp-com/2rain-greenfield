@@ -830,6 +830,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // BANK-MATCH-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.amountMatching && {
+        amountMatching: [...authored.amountMatching].sort((left, right) =>
+          compareCodeUnits(left.account ?? '', right.account ?? ''),
+        ),
+      }),
     // BILL-FIRST-1: the same.
     ...(authored.languageVersion === 'v6' &&
       authored.stockBack && {

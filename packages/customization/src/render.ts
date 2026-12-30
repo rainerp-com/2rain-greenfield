@@ -283,6 +283,7 @@ import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { newBesideSentences } from './change-kinds/declare-new-beside.js';
+import { matchingSentences } from './change-kinds/declare-matching.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
@@ -1277,6 +1278,7 @@ export function renderReleaseDiff(input: {
   // GOING-OUT-1: how far ahead a date may lie without a word.
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
+    ...matchingSentences(from as unknown as Json, to as unknown as Json),
   );
   // TOTALS-RULE-1: what other records may take from a record.
   lines.push(

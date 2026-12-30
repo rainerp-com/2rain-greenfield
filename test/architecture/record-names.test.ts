@@ -41,6 +41,9 @@ const ADMITTED: readonly {
       'made-plan-read.ts': 3,
       // Many at once only for who may read the whole list, not only their own.
       'many-record-labels.ts': 1,
+      // Its papers, and the names of all parties of the type, are read only for who may
+      // read every one of them (`readsPapers`).
+      'match-papers.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
@@ -57,6 +60,9 @@ const ADMITTED: readonly {
     files: {
       'line-item-later.ts': 1,
       'lines-moved.ts': 1,
+      // The payment that is taken back, and the papers it comes off: told only to
+      // who may do both.
+      'match-steps.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,

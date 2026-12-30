@@ -18,6 +18,10 @@ export interface TickedRow {
   /** SOURCES-MORE-1: the row of an engine's source that was ticked. The act is on
    * it; the record is what it stands for. */
   readonly rowId?: string;
+  /** BANK-MATCH-1: of a source whose rows are each by themselves (`eachRow`):
+   * the record it stands for. `recordId` is then the row's own ID, because that
+   * is what tells it from the others. */
+  readonly stands?: string;
   readonly revision: number;
   /** Rows with the same turn go in the order they are given; once one of them is
    * not done, those after it wait. */
@@ -105,6 +109,12 @@ export interface TickRun {
   readonly rows: readonly TickedRow[];
   readonly answers: TickAnswers;
 }
+
+/** The record a row stands for: what its rights and its version are of. */
+export const standsForRow = ({
+  recordId,
+  stands,
+}: Pick<TickedRow, 'recordId' | 'stands'>): string => stands ?? recordId;
 
 /** What a row of this record type runs, or undefined where the action has
  * nothing for it. */

@@ -394,6 +394,7 @@ export * from './posted-charge-values.js';
 export * from './time-clock.js';
 export * from './change-history.js';
 export * from './far-dates.js';
+export * from './amount-matching.js';
 export * from './file-import.js';
 export * from './partner-codes.js';
 export * from './record-codes.js';

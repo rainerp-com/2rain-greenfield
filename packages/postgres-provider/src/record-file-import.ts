@@ -2696,6 +2696,7 @@ export function recordFileImport(
         isMine: files.isMine,
         keep: files.keep,
         kept: files.kept,
+        held: files.held,
         read: files.read,
       },
     }),
