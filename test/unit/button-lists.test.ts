@@ -247,7 +247,7 @@ void test('OUTSIDE-1-A5: an answer added later is named, and gets its partner', 
 
 void test('OUTSIDE-1-A5: only such a button asks for the new reader', () => {
   const asks = (authored: Authored) => {
-    const def = normalizeApplicationPackage(authored) as Parameters<
+    const def = normalizeApplicationPackage(authored) as unknown as Parameters<
       typeof declaresCreatedLists
     >[0];
     return declaresCreatedLists(def, documentGenerationsOf(def));
