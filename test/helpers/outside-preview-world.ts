@@ -127,7 +127,12 @@ export const NONE = 'Not available';
 export const LIKE_ID =
   'Left out for people outside: it looks like an internal ID, such as “shop.north:gate”';
 /** As the shared part of the pages words what a reader answers. */
-const saying = (part: Part) => outsideText(part) ?? '–';
+const saying = (part: Part) => {
+  const text = outsideText(part);
+  return text === undefined ? LEFT : (text ?? '–');
+};
+/** Nothing of it is shown, and nothing else moves into its place. */
+const LEFT = '';
 const clean = (html: string) =>
   html
     .replaceAll(/<[^>]*>/gu, '')
@@ -172,8 +177,8 @@ export const asRead = (seen: OneRecord) => {
     parts.map((part) => [part.label, saying(part)]);
   const [name, ...values] = said(seen.fields);
   return {
-    name: name![1] === '–' ? 'Without a name' : name![1],
-    values,
+    name: name![1] === '–' || name![1] === LEFT ? 'Without a name' : name![1],
+    values: values.filter(([, text]) => text !== LEFT),
     title: seen.lines?.label,
     lines: seen.lines?.lines.map(({ fields }) => said(fields)),
     more: seen.lines?.more,

@@ -68,6 +68,9 @@ export interface OutsideAnswer {
   readonly kind?: string;
   readonly value?: unknown;
   readonly unit?: string | null;
+  /** Of a date with a time: the day and the hour where it was entered. Without
+   * it only the moment is known. */
+  readonly local?: string | null;
   /** A link that names nothing, or something that is not shown. */
   readonly notAvailable?: boolean;
 }
@@ -79,7 +82,7 @@ export interface OutsideAnswer {
  * label; what they are kept by is never shown.
  */
 export function outsideText(
-  { kind, value, unit, notAvailable }: OutsideAnswer,
+  { kind, value, unit, local, notAvailable }: OutsideAnswer,
   language: OutsideLanguage = 'en',
 ): string | null | undefined {
   const say = OUTSIDE_WORDS[language];
@@ -117,6 +120,13 @@ export function outsideText(
       return Number.isFinite(at.getTime()) ? day(at) : value;
     }
     case 'dateTime': {
+      // The hour people come at is the one of the place, as it was entered.
+      if (local !== undefined) {
+        const there = new Date(`${String(local).slice(0, 19)}Z`);
+        return Number.isFinite(there.getTime())
+          ? `${day(there)}, ${there.toISOString().slice(11, 16)}`
+          : undefined;
+      }
       const at = new Date(value);
       if (!Number.isFinite(at.getTime())) return value;
       // Midnight is a moment as every other: only a `date` is a day alone.

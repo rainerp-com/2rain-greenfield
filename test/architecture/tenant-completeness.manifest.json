@@ -432,6 +432,12 @@
     },
     {
       "schema": "platform",
+      "table": "outside_sites",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "progress_allocations",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

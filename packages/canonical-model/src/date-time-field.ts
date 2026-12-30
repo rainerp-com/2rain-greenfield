@@ -533,6 +533,10 @@ const ADMITTED = new Set([
   // MADE-UNIT-1: a finished piece's record takes the civil day of the saved
   // capture; `openedRecordProblem` admits it into a date and nothing else.
   'operations.opens.header.from',
+  // OUTSIDE-1-C1: the reader for people outside gives the hour of the place
+  // where it was entered, on a record, on a line and through a link.
+  'outsideViews.parts.fieldId',
+  'outsideViews.parts.parts.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

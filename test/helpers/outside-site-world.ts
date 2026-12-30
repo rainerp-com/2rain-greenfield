@@ -1,0 +1,224 @@
+/**
+ * OUTSIDE-1, the public site: the shop with pictures, lines and links, a host
+ * for each of its two companies, written by the installer's command, and the
+ * site as `staff site` starts it, on a port of this machine. Hosts and words
+ * are made up. Nothing of it is ever started outside a test.
+ */
+import { execFile } from 'node:child_process';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request, type IncomingHttpHeaders } from 'node:https';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+import type pg from 'pg';
+
+import { writeSiteHost } from '../../apps/api/src/site-host.js';
+import { startSite } from '../../apps/api/src/site-main.js';
+import type { PageAnswer, SiteAnswer } from '../../apps/api/src/site-pages.js';
+import type { Json } from './outside-door-world.js';
+import { viewIdOf } from './outside-fixture.js';
+import { VIEW } from './outside-lines-world.js';
+import {
+  ALL_VIEW,
+  CHANGES_OF_PARTS,
+  partsWorld,
+} from './outside-parts-world.js';
+import { shopWith } from './outside-visitor-world.js';
+
+export const WEST = 'shop.harbour.test';
+export const EAST = 'shop.eastern.test';
+export const pageIdOf = (of: Json, title: string) =>
+  String(
+    (of.outsidePages as Json[]).find((one) => one.title === title)!.pageId,
+  );
+/** On top of it a page with its parts in an order of its own, words that stand
+ * twice among them, and a look. */
+export const siteShop = shopWith(
+  {
+    kind: 'declareCompanyLook',
+    accent: 'plum',
+    ground: 'warm',
+    corners: 'square',
+    rows: 'compact',
+    mode: 'light',
+  },
+  ...CHANGES_OF_PARTS,
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'What we do',
+    texts: ['# Work and machines', 'Call us before you come.'],
+    parts: [
+      'text 1',
+      'text 2',
+      `table ${ALL_VIEW}`,
+      `page ${pageIdOf(now, 'Our machines')}`,
+      `cards ${viewIdOf(now, 'What we rent')}`,
+      `cards ${VIEW}`,
+    ],
+  }),
+);
+export const addressOf = (of: Json, title: string) =>
+  String(
+    (of.outsidePages as Json[]).find((one) => one.title === title)!.address,
+  );
+
+const free = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
+export async function siteWorld(admin: pg.Pool, connection: pg.PoolConfig) {
+  const w = await partsWorld(admin, connection, siteShop);
+  // The tests share one database, and a host is of one company.
+  await admin.query('DELETE FROM platform.outside_sites');
+  await writeSiteHost(admin, w.scope, w.west, WEST);
+  await writeSiteHost(admin, w.scope, w.east, EAST);
+  const restoreNumber = async () =>
+    (
+      await admin.query<{ number: string }>(
+        'SELECT restore_generation AS number FROM platform.contact_realms WHERE (tenant_id,environment_id)=($1,$2)',
+        [w.scope.tenantId, w.scope.environmentId],
+      )
+    ).rows[0]!.number;
+  const number = await restoreNumber();
+  const one = async <T>(sql: string, values: readonly unknown[]) =>
+    (await w.visitor.query<{ answer: T }>(sql, [...values])).rows[0]!.answer;
+  return {
+    ...w,
+    number,
+    restoreNumber,
+    site: (host: string | null = WEST, of: string | null = number) =>
+      one<SiteAnswer | null>('SELECT platform.outside_site($1,$2) AS answer', [
+        host,
+        of,
+      ]),
+    page: (address: string | null, host: string | null = WEST) =>
+      one<PageAnswer | null>('SELECT platform.outside_page($1,$2) AS answer', [
+        host,
+        address,
+      ]),
+    /** A backup was put back, and whoever did it gave a new number. */
+    restored: async () => {
+      await admin.query(
+        'UPDATE platform.contact_realms SET restore_generation=gen_random_uuid() WHERE (tenant_id,environment_id)=($1,$2)',
+        [w.scope.tenantId, w.scope.environmentId],
+      );
+      return restoreNumber();
+    },
+  };
+}
+export type SiteWorld = Awaited<ReturnType<typeof siteWorld>>;
+
+export interface Got {
+  readonly status: number;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: Buffer;
+  readonly text: string;
+}
+/** The site as a process starts it, with its own files and its own login. */
+export async function startedSite(
+  connection: pg.PoolConfig,
+  restoreNumber: string,
+  { host = WEST, settings = {} as NodeJS.ProcessEnv } = {},
+) {
+  const dir = await mkdtemp(join(tmpdir(), 'site-'));
+  try {
+    const file = (name: string) => join(dir, name);
+    await promisify(execFile)('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      file('tls-key'),
+      '-out',
+      file('tls-cert'),
+      '-days',
+      '1',
+      '-subj',
+      `/CN=${host}`,
+      '-addext',
+      `subjectAltName=DNS:${host}`,
+    ]);
+    const key = randomBytes(32).toString('hex');
+    await writeFile(file('site-key'), `1 ${key}\n`, { mode: 0o600 });
+    const cert = await readFile(file('tls-cert'));
+    const port = await free();
+    const environment = {
+      SITE_ORIGIN: `https://${host}:${String(port)}`,
+      SITE_RESTORE_NUMBER: restoreNumber,
+      SITE_TLS_KEY_FILE: file('tls-key'),
+      SITE_TLS_CERT_FILE: file('tls-cert'),
+      SITE_KEY_FILE: file('site-key'),
+      SITE_VISITOR_DATABASE_URL: `postgresql://north_star_visitor@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+      STAFF_RP_ID: 'localhost',
+      CONTACT_RP_ID: 'door.test',
+      ...settings,
+    };
+    const started = await startSite(environment);
+    const origin = environment.SITE_ORIGIN;
+    return {
+      origin,
+      environment,
+      key,
+      spki: createHash('sha256')
+        .update(
+          new X509Certificate(cert).publicKey.export({
+            type: 'spki',
+            format: 'der',
+          }),
+        )
+        .digest('base64'),
+      get: (path: string, headers: Record<string, string> = {}) =>
+        new Promise<Got>((resolve, reject) => {
+          request(
+            {
+              host: '127.0.0.1',
+              port,
+              path,
+              ca: cert,
+              servername: host,
+              headers: { host: new URL(origin).host, ...headers },
+            },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on('data', (chunk: Buffer) => chunks.push(chunk));
+              res.on('error', reject);
+              res.on('end', () => {
+                const body = Buffer.concat(chunks);
+                resolve({
+                  status: res.statusCode!,
+                  headers: { ...res.headers, date: undefined },
+                  body,
+                  text: body.toString('utf8'),
+                });
+              });
+            },
+          )
+            .on('error', reject)
+            .end();
+        }),
+      stop: async () => {
+        await started.stop();
+        await rm(dir, { recursive: true });
+      },
+    };
+  } catch (error) {
+    await rm(dir, { recursive: true });
+    throw error;
+  }
+}
+export const linksIn = (html: string, kind: 'p' | 'r'): readonly string[] =>
+  [...html.matchAll(/(?:href|src)="([^"]*)"/gu)]
+    .map(([, to]) => to!)
+    .filter((to) => to.startsWith(`/${kind}/`));

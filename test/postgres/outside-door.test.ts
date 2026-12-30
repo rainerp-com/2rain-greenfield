@@ -149,7 +149,7 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   assert.equal(said!.amountsThatGoOut, 'Sell price in “What we rent”');
   assert.equal(
     said!.whatTheYesDoesNotCover,
-    'what people and the company’s own code write, the order of parts, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
+    'what people and the company’s own code write, the order of parts, the look, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
   );
   assert.doesNotMatch(JSON.stringify(said), /Worth of jobs|Purchase/u);
   await w.apply(await w.issue(w.ana, door));
@@ -1105,14 +1105,18 @@ test('each login may run its own few functions of the door, and touch no table',
       'north_star_runtime outside_door_prepare',
       'north_star_runtime outside_door_shown',
       'north_star_runtime outside_picture_preview',
+      'north_star_visitor outside_page',
       'north_star_visitor outside_picture',
       'north_star_visitor outside_record',
       'north_star_visitor outside_records',
+      'north_star_visitor outside_site',
       // Its owner may end that login's sessions, so it has that login's rights.
+      'north_star_visitor_sessions outside_page',
       'north_star_visitor_sessions outside_picture',
       'north_star_visitor_sessions outside_record',
       'north_star_visitor_sessions outside_records',
       'north_star_visitor_sessions outside_sessions_end',
+      'north_star_visitor_sessions outside_site',
       'north_star_workflow_worker outside_picture_due',
       'north_star_workflow_worker outside_picture_gone',
       'north_star_workflow_worker outside_picture_keep',

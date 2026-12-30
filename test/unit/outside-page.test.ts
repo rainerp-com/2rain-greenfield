@@ -4,12 +4,9 @@
  * made up in the test; the code names none of them.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
 import test from 'node:test';
 
-import ts from 'typescript';
-
+import { NOT_HERE, SHORTLY } from '../../apps/api/src/site-pages.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import {
   displayFieldValue,
@@ -46,6 +43,7 @@ import { outsidePageSentences } from '../../packages/customization/src/outside-p
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { overCompiled } from '../helpers/compiled-view.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
+import { loadedBy } from '../helpers/loaded-by.js';
 import {
   jobStage,
   jobsView,
@@ -526,54 +524,6 @@ test('the name of a record leads to it, and an address is only an address', () =
   assert.ok(page('table').includes('<td><a href="/?record=2">–</a></td>'));
 });
 
-/** All that the shared part loads when it runs, its own files first. */
-function loadedBy(entry: string): string[] {
-  const files = new Set<string>();
-  const others = new Set<string>();
-  const walk = (file: string) => {
-    if (files.has(file)) return;
-    files.add(file);
-    const load = (from: ts.Node | undefined) => {
-      // An address that is worked out is on no list.
-      const name =
-        from && ts.isStringLiteralLike(from) ? from.text : `? in ${file}`;
-      if (name.startsWith('.'))
-        walk(resolve(dirname(file), name.replace(/\.js$/u, '.ts')));
-      else others.add(name);
-    };
-    const visit = (node: ts.Node): void => {
-      if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly)
-        load(node.moduleSpecifier);
-      if (
-        ts.isExportDeclaration(node) &&
-        !node.isTypeOnly &&
-        node.moduleSpecifier
-      )
-        load(node.moduleSpecifier);
-      if (
-        ts.isCallExpression(node) &&
-        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          (ts.isIdentifier(node.expression) &&
-            node.expression.text === 'require'))
-      )
-        load(node.arguments[0]);
-      ts.forEachChild(node, visit);
-    };
-    visit(
-      ts.createSourceFile(
-        file,
-        readFileSync(file, 'utf8'),
-        ts.ScriptTarget.Latest,
-      ),
-    );
-  };
-  walk(resolve(entry));
-  return [
-    ...[...files].map((file) => relative('.', file).replaceAll('\\', '/')),
-    ...others,
-  ].sort();
-}
-
 test('the part that draws the pages for people outside loads what is on this list and nothing else', () => {
   assert.deepEqual(loadedBy('apps/web/src/outside-parts.ts'), [
     'apps/web/src/design-tokens.ts',
@@ -657,6 +607,25 @@ test('every answer of the readers has its words, and what is not known has none'
       { kind: 'dateTime', value: '2026-05-04T09:30:00+00:00' },
       'May 4, 2026, 9:30 AM UTC',
     ],
+    // The hour of the place where it was entered, on that day.
+    [
+      {
+        kind: 'dateTime',
+        value: '2026-12-11T00:00:00+00:00',
+        local: '2026-12-10T17:00:00',
+      },
+      'Dec 10, 2026, 17:00',
+    ],
+    [
+      {
+        kind: 'dateTime',
+        value: '2026-12-11T00:00:00+00:00',
+        local: null,
+      },
+      undefined,
+    ],
+    // A text offered as a choice, by a code that nobody gave words to.
+    [{ kind: 'text' }, undefined],
     [{ kind: 'time', value: '09:30:00' }, '09:30:00'],
     [{ kind: 'text', value: null }, null],
     [{ kind: 'enum', value: null }, null],
@@ -683,7 +652,7 @@ test('every answer of the readers has its words, and what is not known has none'
   assert.equal(outsideText({ kind: 'enum', value: null }), null);
 });
 
-test('a date with a time that a company made is answered by its moment alone, and no view can show one today', async () => {
+test('a date with a time that a company made says the hour of its place, and a view can show it', async () => {
   const DUE = `northstar.app:field.${JOB}_due_back`;
   const own = {
     kind: 'addDateTimeField',
@@ -707,7 +676,6 @@ test('a date with a time that a company made is answered by its moment alone, an
       tzdbVersion: '2026a',
       zoneSource: { kind: 'perRecordIana' },
     };
-    // Staff read their own hour elsewhere; the readers have only the moment.
     const record = { values: { [DUE]: value } } as never;
     assert.match(
       displayFieldValue(view, record, DUE, value),
@@ -716,9 +684,9 @@ test('a date with a time that a company made is answered by its moment alone, an
     assert.deepEqual(outsideAnswerOf(view, record, DUE, value), {
       kind: 'dateTime',
       value: value.instant,
+      local: value.civil,
     });
   });
-  // The day this is allowed, the readers must give its zone (OUTSIDE-1-C1).
   const { authored } = shop(own, (now: Json) => ({
     kind: 'declareOutsideView',
     entity: entity(JOB),
@@ -727,9 +695,11 @@ test('a date with a time that a company made is answered by its moment alone, an
     stages: [jobStage(now, 'Done')],
     fields: [`northstar.app:field.${JOB}_name`, DUE],
   }));
-  assert.throws(() => normalizeApplicationPackage(authored), {
-    message: /CANON_DATE_TIME_CONSUMER_UNSUPPORTED/u,
-  });
+  normalizeApplicationPackage(authored);
+  // Nothing else of the view may be one: it says yes or no by no moment.
+  const [view] = (authored as Json).outsideViews as Json[];
+  view!.only = { fieldId: DUE, value: true };
+  assert.throws(() => normalizeApplicationPackage(authored));
 });
 
 test('a choice, a stage and a unit that are not known are left out with their label wherever records stand', async () => {
@@ -966,7 +936,10 @@ test('the words of the platform stand in one list for each language, and none is
       read.filter((text) => !ours.has(text) && !/^\d+$/u.test(text)),
       [],
     );
-    // And each of them is read somewhere.
+    // And each of them is read somewhere, there or on a page of the site that
+    // stands in memory.
+    for (const page of [NOT_HERE, SHORTLY])
+      read.push(/<h1>([^<]+)<\/h1>/u.exec(page)![1]!);
     assert.deepEqual(
       Object.values(words).filter((word) => !read.includes(word)),
       [],

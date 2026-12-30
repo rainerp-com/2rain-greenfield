@@ -35,6 +35,8 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
+  // OUTSIDE-1: the public site, on the visitor's login (site-main.ts).
+  site: ['SITE_VISITOR_DATABASE_URL'],
 } as const);
 
 export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
@@ -51,6 +53,7 @@ export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'erp',
   'contact',
   'scanner',
+  'site',
 ]);
 
 /** The one value that accepts the worker beside an internet-facing service. */
@@ -187,6 +190,42 @@ export function serviceEnvironment(
   return child;
 }
 
+/** The file a service is started from. The site has one of its own, so that
+ * nothing of the application for staff is loaded beside what strangers reach. */
+export const serviceEntry = (service: StaffService): string =>
+  fileURLToPath(
+    new URL(
+      service === 'site' ? './site-main.ts' : './staff-main.ts',
+      import.meta.url,
+    ),
+  );
+
+/** OUTSIDE-1, `staff site`: that file as a process of its own, with only its own
+ * database login. It ends as that process ends. */
+export async function runSite(
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  assertSeparateWorkerAccount(
+    ['site'],
+    environment,
+    environment.HOME ?? homedir(),
+  );
+  const child = spawn(
+    process.execPath,
+    [...process.execArgv, serviceEntry('site')],
+    { env: serviceEnvironment('site', environment), stdio: 'inherit' },
+  );
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.once(signal, () => child.kill('SIGTERM'));
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      process.exitCode = code ?? 1;
+      resolve();
+    });
+  });
+}
+
 const MAX_BACKOFF_MILLISECONDS = 60_000;
 
 export async function superviseStaffServices(
@@ -198,7 +237,6 @@ export async function superviseStaffServices(
     environment,
     environment.HOME ?? homedir(),
   );
-  const entry = fileURLToPath(new URL('./staff-main.ts', import.meta.url));
   let stopping = false;
   const running = new Map<StaffService, ChildProcess>();
   // OWNER-ACTIVATION-3: a pending restart keeps the supervisor alive (its timer
@@ -210,7 +248,7 @@ export async function superviseStaffServices(
     const started = Date.now();
     const child = spawn(
       process.execPath,
-      [...process.execArgv, entry, service],
+      [...process.execArgv, serviceEntry(service), service],
       { env: serviceEnvironment(service, environment), stdio: 'inherit' },
     );
     running.set(service, child);

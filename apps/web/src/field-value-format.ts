@@ -2,6 +2,10 @@ import {
   SavedAddressSchema,
   SavedDateTimeSchema,
 } from '@north-star/canonical-model';
+import {
+  choiceWordsOf,
+  dayOnlyFieldsOf,
+} from '../../../packages/canonical-model/src/form-words.js';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
@@ -49,46 +53,34 @@ export function presentedField(
 
 const chosenWords = new WeakMap<
   RequestRuntimeView,
-  ReadonlyMap<string, ReadonlyMap<string, string>>
+  ReturnType<typeof choiceWordsOf>
 >();
 /**
  * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
- * everywhere as the words of that choice, never as the value it is kept by. A
- * value its own words begin with ("CAD · Canadian dollar") is no code: it
- * stays short.
+ * everywhere as the words of that choice, never as the value it is kept by
+ * (form-words.ts). By that value; undefined for any other field.
  */
+function choicesOf(
+  view: RequestRuntimeView,
+  fieldId: string,
+): ReadonlyMap<string, string> | undefined {
+  let words = chosenWords.get(view);
+  if (!words) {
+    words = choiceWordsOf(readCompiledSurfaceManifest(view).surfaces);
+    chosenWords.set(view, words);
+  }
+  return words.get(fieldId);
+}
 function choiceWords(
   view: RequestRuntimeView,
   fieldId: string,
   value: ImmutableJsonValue,
 ): string | undefined {
-  let words = chosenWords.get(view);
-  if (!words) {
-    words = new Map(
-      readCompiledSurfaceManifest(view).surfaces.flatMap(
-        ({ documentEditor: editor }) =>
-          [...(editor?.headerFields ?? []), ...(editor?.lineFields ?? [])]
-            .filter(({ presentation }) => presentation?.kind === 'choice')
-            .map(
-              ({ fieldId: id, presentation }) =>
-                [
-                  id,
-                  new Map(
-                    presentation?.kind === 'choice'
-                      ? presentation.options.map(
-                          (one) => [one.value, one.label] as const,
-                        )
-                      : [],
-                  ),
-                ] as const,
-            ),
-      ),
-    );
-    chosenWords.set(view, words);
-  }
   const said =
-    typeof value === 'string' ? words.get(fieldId)?.get(value) : undefined;
-  return said?.startsWith(`${String(value)} `) ? undefined : said;
+    typeof value === 'string'
+      ? choicesOf(view, fieldId)?.get(value)
+      : undefined;
+  return said === value ? undefined : said;
 }
 
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
@@ -105,13 +97,7 @@ export function isDateOnlyField(
 ): boolean {
   let fields = dateOnlyFields.get(view);
   if (!fields) {
-    fields = new Set(
-      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) => [
-        ...(surface.documentEditor?.headerFields ?? []).flatMap((field) =>
-          field.dateOnly ? [field.fieldId] : [],
-        ),
-      ]),
-    );
+    fields = dayOnlyFieldsOf(readCompiledSurfaceManifest(view).surfaces);
     dateOnlyFields.set(view, fields);
   }
   return fields.has(fieldId);
@@ -428,9 +414,11 @@ function unitOf(
  * OUTSIDE-1: a value that staff read, as the readers for people outside would
  * answer it: its kind, what it holds and in what that is counted. The preview
  * puts it into words by `outsideText`, as the public site does. It holds no
- * words those readers do not have: of a date with a time only the moment, and
- * a text as it is kept, also where a form offers it as a choice. A choice or a
- * stage that this release does not know has no value here, never its ID.
+ * words those readers do not have (migration `outside_site`): a date with a
+ * time that a company made says the hour where it was entered, one that a form
+ * keeps as a day is a day, and another is its moment alone. A choice, a stage
+ * or a text offered as a choice that this release does not know has no value
+ * here, never what it is kept by.
  * `kept`: this person may not see it; `uncounted`: an amount whose currency is
  * not in what a page of staff is given.
  */
@@ -444,8 +432,16 @@ export function outsideAnswerOf(
 ): OutsideAnswer | 'kept' | 'uncounted' {
   if (value === null) return { value };
   const field = presentedField(view, fieldId);
-  const moment = SavedDateTimeSchema.safeParse(value).data?.instant;
-  if (moment !== undefined) return { kind: 'dateTime', value: moment };
+  const moment = SavedDateTimeSchema.safeParse(value).data;
+  if (moment)
+    return { kind: 'dateTime', value: moment.instant, local: moment.civil };
+  if (
+    field?.kind === 'dateTimeFieldType' &&
+    typeof value === 'string' &&
+    Number.isFinite(Date.parse(value)) &&
+    isDateOnlyField(view, fieldId)
+  )
+    return { kind: 'date', value: new Date(value).toISOString().slice(0, 10) };
   if (field?.kind === 'addressFieldType')
     return {
       kind: 'address',
@@ -456,6 +452,9 @@ export function outsideAnswerOf(
       kind: 'enum',
       value: field.options.find(({ optionId }) => optionId === value)?.label,
     };
+  const offered =
+    field?.kind === 'textFieldType' ? choicesOf(view, fieldId) : undefined;
+  if (offered) return { kind: 'text', value: offered.get(String(value)) };
   if (typeof value === 'boolean') return { kind: 'boolean', value };
   // A total has no field of its own; a plain number stays as it was worked out.
   const total = field ? undefined : totalMeasure(view, fieldId);

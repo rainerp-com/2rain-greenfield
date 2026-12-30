@@ -13,6 +13,7 @@ import {
   costsAndWhatTellsThem,
   fillsOf,
   NO_FORMER_COSTS,
+  priceProposalsOf,
   type FormerCosts,
 } from './outside-costs.js';
 import {
@@ -163,14 +164,6 @@ const evidenceOf = (def: unknown): readonly string[] =>
       (rule.selectionPolicy as Row | undefined)?.sourceRevisionFieldId,
     ].filter((id) => typeof id === 'string'),
   );
-
-/** Where a price rule keeps what somebody last proposed: prices, and IDs of a
- * customer and a price list, as stored text and in no words. */
-const priceProposalsOf = (def: unknown): readonly string[] =>
-  rows(def, 'billingPlans').flatMap(({ bindings }) => {
-    const { termsFieldId } = (bindings ?? {}) as Row;
-    return typeof termsFieldId === 'string' ? [termsFieldId] : [];
-  });
 
 /** Whether a value is money or a number with decimals, by its type; one that is
  * worked out by what it is worked out of. A count, hours and days are none. */

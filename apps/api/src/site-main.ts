@@ -1,0 +1,191 @@
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { pathToFileURL } from 'node:url';
+
+import pg from 'pg';
+
+import { survivePoolClientErrors } from '../../../packages/postgres-provider/src/pool-client-errors.js';
+import { readSiteKeys, siteAddresses, SiteKeyRefusal } from './site-address.js';
+import { siteHandler, type SiteReader } from './site-http.js';
+
+/**
+ * OUTSIDE-1, `staff site`: the public site of one company, a process of its own
+ * with the visitor's login and nothing else. It is started from this file, so
+ * that nothing of the application for staff is ever loaded beside what strangers
+ * reach: `test/unit/site.test.ts` holds the closed list of what is.
+ *
+ * No installation starts it. Its login has no password until somebody sets one.
+ */
+export class SiteRefusal extends Error {
+  override readonly name = 'SiteRefusal';
+}
+const refuse = (sentence: string): never => {
+  throw new SiteRefusal(sentence);
+};
+const setting = (environment: NodeJS.ProcessEnv, name: string): string => {
+  const value = environment[name]?.trim();
+  return value ? value : refuse(`The site needs the setting ${name}.`);
+};
+
+/** A passkey belongs to a domain and to every host below it. */
+export const underPasskey = (host: string, domain: string): boolean =>
+  host === domain.toLowerCase() || host.endsWith(`.${domain.toLowerCase()}`);
+
+export interface SiteSettings {
+  readonly origin: URL;
+  readonly restoreNumber: string;
+}
+/** What must hold before a database is asked. */
+export function siteSettings(environment: NodeJS.ProcessEnv): SiteSettings {
+  const text = setting(environment, 'SITE_ORIGIN');
+  const origin = URL.canParse(text) ? new URL(text) : null;
+  if (origin?.protocol !== 'https:' || origin.origin !== text)
+    return refuse(
+      'SITE_ORIGIN is the address of the site alone, such as https://shop.harbour.test.',
+    );
+  for (const domain of [
+    setting(environment, 'STAFF_RP_ID'),
+    environment.CONTACT_RP_ID?.trim(),
+  ])
+    if (domain && underPasskey(origin.hostname, domain))
+      return refuse(
+        'The site stands on or below a domain that passkeys belong to, so a page there could ask for one. Give it a domain of its own.',
+      );
+  const restoreNumber = setting(environment, 'SITE_RESTORE_NUMBER');
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(restoreNumber))
+    return refuse('SITE_RESTORE_NUMBER is no restore number.');
+  return { origin, restoreNumber };
+}
+
+/** That the login is itself, in no group and without special power, and that
+ * the database knows this host under this restore number. */
+export async function assertSiteLogin(
+  pool: Pick<pg.Pool, 'query'>,
+  { origin, restoreNumber }: SiteSettings,
+): Promise<void> {
+  const { rows } = await pool.query<{ itself: boolean; known: boolean }>(
+    `SELECT current_user = 'north_star_visitor' AND session_user = current_user
+          AND NOT (rolsuper OR rolinherit OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+          AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid) AS itself
+       FROM pg_roles r WHERE rolname = current_user`,
+  );
+  if (!rows[0]?.itself)
+    refuse(
+      'The site signs in to the database as north_star_visitor alone, in no group and without special power.',
+    );
+  const { rows: site } = await pool.query<{ known: boolean }>(
+    'SELECT platform.outside_site($1, $2) IS NOT NULL AS known',
+    [origin.hostname, restoreNumber],
+  );
+  if (!site[0]?.known)
+    refuse(
+      'The database does not know this site under this restore number. After a backup was put back the number is a new one.',
+    );
+}
+
+export function siteReader(
+  pool: Pick<pg.Pool, 'query'>,
+  { origin, restoreNumber }: SiteSettings,
+): SiteReader {
+  const ask = async <T>(call: string, values: readonly unknown[]) =>
+    (
+      await pool.query<{ answer: T | null }>(
+        `SELECT platform.${call} AS answer`,
+        [...values],
+      )
+    ).rows[0]!.answer;
+  return {
+    site: () => ask('outside_site($1, $2)', [origin.hostname, restoreNumber]),
+    page: (address) => ask('outside_page($1, $2)', [origin.hostname, address]),
+    records: (door, view) => ask('outside_records($1, $2, NULL)', [door, view]),
+    record: (door, view, record) =>
+      ask('outside_record($1, $2, $3)', [door, view, record]),
+    picture: (door, view, record, field) =>
+      ask('outside_picture($1, $2, $3, $4)', [door, view, record, field]),
+  };
+}
+
+export const sitePool = (connection: pg.PoolConfig): pg.Pool =>
+  survivePoolClientErrors(
+    new pg.Pool({
+      ...connection,
+      // The login has six. One is left for a start beside a stop.
+      max: 5,
+      statement_timeout: 2_000,
+      connectionTimeoutMillis: 2_000,
+      idleTimeoutMillis: 30_000,
+      // The staff worker ends a session of this login after five minutes.
+      maxLifetimeSeconds: 240,
+    }),
+  );
+
+/** Starts it; `stop` ends it. */
+export async function startSite(environment: NodeJS.ProcessEnv): Promise<{
+  readonly stop: () => Promise<void>;
+}> {
+  const settings = siteSettings(environment);
+  const [key, cert, keys] = await Promise.all(
+    ['SITE_TLS_KEY_FILE', 'SITE_TLS_CERT_FILE', 'SITE_KEY_FILE'].map((name) =>
+      readFile(setting(environment, name)),
+    ),
+  );
+  const siteKeys = readSiteKeys(keys!.toString('utf8'), Date.now());
+  const pool = sitePool({
+    connectionString: setting(environment, 'SITE_VISITOR_DATABASE_URL'),
+  });
+  try {
+    await assertSiteLogin(pool, settings);
+    const { origin } = settings;
+    const server = createServer(
+      { key: key!, cert: cert! },
+      siteHandler({
+        host: origin.host,
+        reader: siteReader(pool, settings),
+        addresses: siteAddresses(siteKeys, origin.hostname, Date.now),
+        failed: (code) =>
+          process.stderr.write(
+            `SITE_READ_FAILED ${JSON.stringify({ code })}\n`,
+          ),
+      }),
+    );
+    server.requestTimeout = 15_000;
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(
+        Number(origin.port || 443),
+        environment.SITE_BIND_ADDRESS?.trim() || '127.0.0.1',
+        resolve,
+      );
+    });
+    return {
+      stop: async () => {
+        await new Promise<void>((done) => {
+          server.close(() => done());
+          server.closeIdleConnections();
+        });
+        await pool.end();
+      },
+    };
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  startSite(process.env).then(
+    ({ stop }) => {
+      process.stdout.write('SITE_STARTED\n');
+      for (const signal of ['SIGINT', 'SIGTERM'] as const)
+        process.once(signal, () => void stop());
+    },
+    (error: unknown) => {
+      // A refusal names a setting and never what it holds.
+      process.stderr.write(
+        error instanceof SiteRefusal || error instanceof SiteKeyRefusal
+          ? `${error.message}\n`
+          : 'The site did not start. Check its settings, its files and its database login.\n',
+      );
+      process.exitCode = 1;
+    },
+  );
