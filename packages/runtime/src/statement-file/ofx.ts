@@ -16,10 +16,26 @@ import {
   type StatementLine,
 } from './lines.js';
 
-export const isOfx = (bytes: Uint8Array) =>
-  /OFXHEADER|<OFX>|<\?OFX/iu.test(
-    Buffer.from(bytes.subarray(0, 1024)).toString('latin1'),
-  );
+const OFX = /OFXHEADER|<OFX>|<\?OFX/iu;
+/** Its text, or null for a file that is no OFX. */
+export function ofxText(bytes: Uint8Array): string | null {
+  if (!OFX.test(Buffer.from(bytes.subarray(0, 1024)).toString('latin1')))
+    return null;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+/** The same text out of the cells it was held in, or null for a table. */
+export function ofxOfRows(
+  rows: readonly { readonly cells: readonly unknown[] }[],
+): string | null {
+  const text = rows
+    .map(({ cells }) => (typeof cells[0] === 'string' ? cells[0] : ''))
+    .join('');
+  return OFX.test(text.slice(0, 1024)) ? text : null;
+}
 
 const ENTITIES: Readonly<Record<string, string>> = {
   lt: '<',
@@ -40,18 +56,10 @@ const valueOf = (block: string, tag: string): string =>
 const dayOf = (text: string) => statementDay(text.slice(0, 8), 'yearFirst');
 
 export function readOfx(
-  bytes: Uint8Array,
+  text: string,
   /** How many decimals the currency of the file has; null for none we know. */
   placesOf: (currency: string) => number | null,
 ): StatementFile {
-  if (bytes.length > STATEMENT_LIMITS.fileBytes)
-    refuseStatement('This file is larger than 4 MB. Bring it in in two parts.');
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    text = new TextDecoder('windows-1252').decode(bytes);
-  }
   if ((text.match(/<(?:CC)?STMTRS>/giu) ?? []).length !== 1)
     refuseStatement(
       'This file does not hold the statement of exactly one account.',
@@ -127,7 +135,14 @@ export function readOfx(
   if (ledger) {
     const amount = plainMinor(valueOf(ledger, 'BALAMT'), places);
     const day = dayOf(valueOf(ledger, 'DTASOF'));
-    if (amount !== null && day) closing = { amount: amount.toString(), day };
+    const last = lines.reduce((a, b) => (b.day > a ? b.day : a), '');
+    const listed = dayOf(valueOf(text, 'DTEND'));
+    if (amount !== null && day)
+      closing = {
+        amount: amount.toString(),
+        day,
+        ends: day === listed || day === last,
+      };
   }
   return { lines: ownNumbers(lines), empty, currency, closing };
 }

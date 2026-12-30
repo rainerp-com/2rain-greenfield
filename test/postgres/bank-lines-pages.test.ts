@@ -44,7 +44,15 @@ const BUTTONS = [
   ['nameStatementAccount', 'Has statements'],
   ['bringInStatement', 'New statement'],
   ['startFromLines', 'Compare'],
+  ['moveMoney', 'Between accounts'],
 ] as const;
+/** As the maker of a card writes it: with a reference to an unknown bank. */
+const ofxOf = (
+  lines: readonly (readonly [string, string, string, string])[],
+  balance: string,
+  more = { tag: 'CCSTMTRS', currency: 'CAD', on: '20260430' },
+) =>
+  `OFXHEADER:100\r\nDATA:OFXSGML\r\n\r\n<OFX><${more.tag}><CURDEF>${more.currency}<BANKTRANLIST><DTSTART>20260401<DTEND>20260430\r\n${lines.map(([day, amount, id, name]) => `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>${day}<TRNAMT>${amount}<FITID>${id}<NAME>${name}</STMTTRN>`).join('\r\n')}\r\n</BANKTRANLIST><LEDGERBAL><BALAMT>${balance}<DTASOF>${more.on}</LEDGERBAL></${more.tag}></OFX>\r\n`;
 
 test(
   'statements by the buttons of a company',
@@ -91,6 +99,7 @@ test(
           typed: Readonly<Record<string, string>>,
           file?: string,
           actor = 'manager',
+          name = 'may.csv',
         ) => {
           const form = new FormData();
           for (const [name, value] of Object.entries({
@@ -105,11 +114,7 @@ test(
           }))
             form.set(name, value);
           if (file !== undefined)
-            form.set(
-              'file:file',
-              new Blob([file], { type: 'text/csv' }),
-              'may.csv',
-            );
+            form.set('file:file', new Blob([file], { type: 'text/csv' }), name);
           const answer = await fetch(
             new URL(press('bringInStatement').path, w.app.baseUrl),
             {
@@ -311,6 +316,114 @@ test(
               (await compare.yes(started)).text,
               /The reconciliation is started/u,
             );
+          },
+        );
+
+        await t.test(
+          'OFX asks for no column: it shows its signs and its balance, and both can be turned',
+          async () => {
+            const on = { ...base, account: '2150' };
+            const file = ofxOf(
+              [
+                ['20260402120000[-5:EST]', '-12.40', 'F1', 'Tea &amp; Co'],
+                ['20260407', '-88.00', 'F2', 'Diesel'],
+                ['20260420', '30.00', 'F3', 'Payment'],
+              ],
+              '-100.40',
+            );
+            const first = await send(on, file, 'manager', 'april.ofx');
+            assert.equal(first.status, 422, first.text.slice(0, 600));
+            assert.match(first.text, /2 lines, 100\.40/u);
+            assert.match(first.text, /1 lines, 30\.00/u);
+            assert.doesNotMatch(first.text, /Column of the day/u);
+            const form = engineForm(first.html, 'ask');
+            // Below nothing in the file is what is owed on the paper.
+            assert.equal(form['ask:closing'], '100.40');
+            const as = {
+              ...on,
+              file: form['ask:file']!,
+              sign: 'in',
+              closing: '100.40',
+            };
+            const wrong = await send({ ...as, opening: '29' });
+            assert.match(wrong.text, /1\.00 is missing/u);
+            const review = await send({ ...as, opening: '30' });
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(review.text, /Owed at the end, CAD 100\.40/u);
+            assert.match(review.text, /Tea & Co|Tea &amp; Co/u);
+            // Turned round: what stood under money out stands under money in.
+            const turned = await send({ ...as, sign: 'out', closing: '' });
+            assert.match(turned.text, /Money in, CAD 2 lines, 100\.40/u);
+            assert.match(
+              (await press('bringInStatement').yes(review)).text,
+              /3 lines came in/u,
+            );
+            const again = await send({ ...on, sign: 'in' }, file);
+            assert.match(again.text, /Nothing in this file is new/u);
+          },
+        );
+
+        await t.test(
+          'OFX that is not clear is asked, and what is wrong is refused in words',
+          async () => {
+            const on = { ...base, account: '2150' };
+            const one = [['20260428', '-1.00', 'G1', 'Stamp']] as const;
+            const above = await send(on, ofxOf(one, '101.40'));
+            assert.equal(engineForm(above.html, 'ask')['ask:closing'], '');
+            assert.match(above.text, /as the file writes it 101\.40/u);
+            const later = await send(
+              on,
+              ofxOf(one, '-101.40', {
+                tag: 'CCSTMTRS',
+                currency: 'CAD',
+                on: '20260505',
+              }),
+            );
+            assert.equal(engineForm(later.html, 'ask')['ask:closing'], '');
+            const other = await send(
+              on,
+              ofxOf(one, '-1', {
+                tag: 'STMTRS',
+                currency: 'USD',
+                on: '20260430',
+              }),
+            );
+            assert.match(other.text, /This file is in USD, not in CAD/u);
+            const cut = await send(on, ofxOf(one, '-1').slice(0, 200));
+            assert.match(cut.text, /ends before its end/u);
+          },
+        );
+
+        await t.test(
+          'money between any two accounts with statements, also to one that owes',
+          async () => {
+            const move = press('moveMoney');
+            const asked = {
+              company: COMPANY,
+              from: '1010',
+              to: '2150',
+              amount: '25',
+              currency: 'CAD',
+              day: '2026-04-20',
+            };
+            const review = await move.review(asked);
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(
+              review.text,
+              /2150 Fuel card then owes that much less/u,
+            );
+            assert.match(review.text, /does not count again/u);
+            assert.doesNotMatch(review.text, /no cash comes/u);
+            const drawn = await move.review({
+              ...asked,
+              from: '2150',
+              to: '1010',
+            });
+            assert.match(
+              drawn.text,
+              /2150 Fuel card then owes that much more/u,
+            );
+            assert.match((await move.yes(review)).text, /is booked/u);
           },
         );
 

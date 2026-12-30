@@ -43,6 +43,7 @@ import {
   type KeptSheet,
 } from '../../runtime/src/import-profile/sheet-table.js';
 import { FileReadRefusal } from '../../runtime/src/file-read.js';
+import { ofxText } from '../../runtime/src/statement-file/ofx.js';
 import { readSpreadsheet } from './file-intake.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
@@ -104,6 +105,29 @@ export async function openedFile(
         row: at + 1,
         cells,
       })),
+    };
+  }
+  const marked = asSheet && format === 'csv' ? ofxText(bytes) : null;
+  if (marked !== null) {
+    // No table: its text is held in pieces, and put together again by who
+    // reads it. A piece never cuts a character in two.
+    const rows = (
+      marked.replaceAll('\u0000', '').match(/[\s\S]{1,2000}/gu) ?? []
+    ).map((piece, at) => ({ sheet: 1, row: at + 1, cells: [piece] }));
+    return {
+      sha256,
+      hiddenSheets: 0,
+      sheets: [
+        {
+          sheet: 1,
+          name: 'Text',
+          headerRow: 1,
+          rows: rows.length,
+          hiddenRows: 0,
+          hiddenColumns: [],
+        },
+      ],
+      rows,
     };
   }
   const { tables, skippedSheets } = await readSpreadsheet(

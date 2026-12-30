@@ -963,11 +963,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD'),
     'today', to_char(north_star_internal.ledger_business_day(company, statement_timestamp()), 'YYYY-MM-DD'),
     'places', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = currency),
-    'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'holds',
+    'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'owes', k.normal_balance = 'C', 'holds',
           (SELECT coalesce(jsonb_agg(DISTINCT x.currency_code), '[]') FROM platform.ledger_balances x
             WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, a.account_id)))
         ORDER BY a.account_code), '[]')
-      FROM platform.ledger_accounts a
+      FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
       WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND north_star_internal.bank_has_lines(company, a.account_id) AND a.active
         AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
           AND a.account_id IN (d.due_from_account_id, d.due_to_account_id)))); END $$;

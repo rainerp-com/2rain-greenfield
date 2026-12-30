@@ -11,8 +11,10 @@ import type { Pool } from 'pg';
 import {
   DAY_STYLES,
   layoutFits,
+  ofxOfRows,
   plainMinor,
   proposeLayout,
+  readOfx,
   statementColumns,
   StatementFileError,
   statementOfTable,
@@ -473,6 +475,10 @@ export function statementEngines(options: {
     };
   };
   const nameOf = ({ code, label }: Account) => `${code} ${label}`;
+  const atThe = ({ owes }: Account, when: 'start' | 'end', currency: string) =>
+    `${owes ? 'Owed at' : 'At'} the ${when}, ${currency}`;
+  const asPaper = ({ owes }: Account, units: string | bigint, places: number) =>
+    shown(owes ? -BigInt(units) : units, places);
   /** A balance as its paper writes it: on an account that owes, what is owed. */
   const balanceOf = (
     text: string,
@@ -650,46 +656,139 @@ export function statementEngines(options: {
     if (!sheet)
       return { ...withFile, problem: 'Choose which sheet holds the lines.' };
 
-    const read = layoutOf(sheet.rows, answers, account);
-    const columns = read.names.map((name) => ({ id: name, label: name }));
-    const asking: StepAsking = {
-      ...withFile,
-      later: withFile.later!.filter(
-        (one) =>
-          !['columns', 'opening', 'closing'].includes(one) &&
-          !(read.asked && COLUMNS.includes(one)),
-      ),
-      choices: {
-        ...withFile.choices,
-        day: columns,
-        amount: columns,
-        out: columns,
-        in: columns,
-        words: columns,
-        words2: columns,
-        number: columns,
-        days: choices(DAY_STYLES),
-        sign: choices({
-          in: 'Money in',
-          out: 'Money out, as a card writes it',
-        }),
-        numbers: choices({ dot: '1,234.56', comma: '1.234,56' }),
-      },
-      fills: read.fills,
-      hints: account.owes
-        ? ['On this account a balance is what is owed, as its paper writes it.']
-        : [],
+    const signs = {
+      sign: choices({
+        in: 'Money in',
+        out: 'Money out, as a card writes it',
+      }),
     };
-    if (!read.layout) return { ...asking, problem: read.problem };
-    let statement: StatementFile;
-    try {
-      statement = statementOfTable(sheet.rows, read.layout, places);
-    } catch (error) {
+    const hints = account.owes
+      ? ['On this account a balance is what is owed, as its paper writes it.']
+      : [];
+    const refusedFile = (asking: StepAsking, error: unknown): StepAsking => {
       if (!(error instanceof StatementFileError)) throw error;
       return {
         ...asking,
         problem: `${error.message} Nothing of the file was kept.`,
       };
+    };
+    const side = ({ lines }: StatementFile, out: boolean) => {
+      const some = lines.filter(({ amount }) => amount.startsWith('-') === out);
+      const sum = some.reduce((all, { amount }) => all + BigInt(amount), 0n);
+      return `${String(some.length)} lines, ${shown(out ? -sum : sum, places)}`;
+    };
+    const marked = ofxOfRows(sheet.rows);
+    let statement: StatementFile;
+    let asking: StepAsking;
+    /** What was said of the columns now, to be remembered. */
+    let said: StatementLayout | null = null;
+    if (marked !== null) {
+      asking = {
+        ...withFile,
+        later: withFile.later!.filter(
+          (one) => !['sign', 'opening', 'closing'].includes(one),
+        ),
+        choices: { ...withFile.choices, ...signs },
+        fills: {},
+        hints,
+      };
+      try {
+        statement = readOfx(marked, (code) => books.currencies[code] ?? null);
+      } catch (error) {
+        return refusedFile(asking, error);
+      }
+      if (statement.currency !== currency)
+        return {
+          ...asking,
+          problem: `This file is in ${statement.currency!}, not in ${currency}. Choose that currency, or the right file.`,
+        };
+      const { closing } = statement;
+      if (!answers.sign) {
+        // Makers differ in the sign of what is owed: below nothing it is
+        // clear, above it is asked.
+        const units = closing && BigInt(closing.amount);
+        const clear =
+          units !== null && closing!.ends && (!account.owes || units <= 0n);
+        return {
+          ...asking,
+          fills: {
+            sign: 'in',
+            ...(clear && {
+              closing: shown(account.owes ? -units : units, places).replaceAll(
+                ',',
+                '',
+              ),
+            }),
+          },
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                {
+                  label: `Money out, ${currency}`,
+                  value: side(statement, true),
+                },
+                {
+                  label: `Money in, ${currency}`,
+                  value: side(statement, false),
+                },
+                ...(closing
+                  ? [
+                      {
+                        label: `Balance on ${closing.day}, as the file writes it`,
+                        value: shown(closing.amount, places),
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ],
+          problem: account.owes
+            ? 'Look whether what was bought stands under money out. If it is the other way round, say that an amount without a minus is money out. Then go on.'
+            : 'Look whether money out and money in are the right way round, then go on.',
+        };
+      }
+      if (answers.sign === 'out')
+        statement = {
+          ...statement,
+          lines: statement.lines.map((line) => ({
+            ...line,
+            amount: (-BigInt(line.amount)).toString(),
+          })),
+        };
+    } else {
+      const read = layoutOf(sheet.rows, answers, account);
+      const columns = read.names.map((name) => ({ id: name, label: name }));
+      asking = {
+        ...withFile,
+        later: withFile.later!.filter(
+          (one) =>
+            !['columns', 'opening', 'closing'].includes(one) &&
+            !(read.asked && COLUMNS.includes(one)),
+        ),
+        choices: {
+          ...withFile.choices,
+          day: columns,
+          amount: columns,
+          out: columns,
+          in: columns,
+          words: columns,
+          words2: columns,
+          number: columns,
+          days: choices(DAY_STYLES),
+          ...signs,
+          numbers: choices({ dot: '1,234.56', comma: '1.234,56' }),
+        },
+        fills: read.fills,
+        hints,
+      };
+      if (!read.layout) return { ...asking, problem: read.problem };
+      if (read.asked) said = read.layout;
+      try {
+        statement = statementOfTable(sheet.rows, read.layout, places);
+      } catch (error) {
+        return refusedFile(asking, error);
+      }
     }
     if (!statement.lines.length)
       return { ...asking, problem: 'This file has no lines of a statement.' };
@@ -793,13 +892,6 @@ export function statementEngines(options: {
         kind: 'nothing',
         says: ['Nothing in this file is new.', ...before].join(' '),
       };
-    const side = (out: boolean) => {
-      const some = statement.lines.filter(
-        ({ amount }) => amount.startsWith('-') === out,
-      );
-      const sum = some.reduce((all, { amount }) => all + BigInt(amount), 0n);
-      return `${String(some.length)} lines, ${shown(out ? -sum : sum, places)}`;
-    };
     const held_ = of('bound');
     if (held_) return sentenceOf('bank.lineBound', undefined, places);
     return reviewed(
@@ -811,7 +903,7 @@ export function statementEngines(options: {
         ...agreedArgs,
         act: 'bringIn',
         expectedPlan: plan.expectedPlan,
-        ...(read.asked && { layout: read.layout }),
+        ...(said && { layout: said }),
       },
       [
         {
@@ -819,8 +911,23 @@ export function statementEngines(options: {
           rows: [
             { label: 'Account', value: nameOf(account) },
             { label: 'File', value: file.name },
-            { label: `Money out, ${currency}`, value: side(true) },
-            { label: `Money in, ${currency}`, value: side(false) },
+            { label: `Money out, ${currency}`, value: side(statement, true) },
+            { label: `Money in, ${currency}`, value: side(statement, false) },
+            ...(
+              [
+                ['openingBalance', 'start'],
+                ['closingBalance', 'end'],
+              ] as const
+            ).flatMap(([name, when]) =>
+              balances[name] === undefined
+                ? []
+                : [
+                    {
+                      label: atThe(account, when, currency),
+                      value: asPaper(account, balances[name], places),
+                    },
+                  ],
+            ),
             { label: 'New lines', value: String(of('new')) },
             { label: 'Here already', value: String(of('here')) },
             ...(of('changed')
@@ -1061,8 +1168,6 @@ export function statementEngines(options: {
       }[];
     }>(view, company, { start: args });
     if (!seen) return refused('notAllowed');
-    const asPaper = (units: bigint) =>
-      shown(account.owes ? -units : units, places);
     const asking: StepAsking = {
       ...ask,
       later: seen.late.length ? [] : ['late'],
@@ -1079,7 +1184,10 @@ export function statementEngines(options: {
             from: new Date(Date.parse(seen.finishedThrough) + 86_400_000)
               .toISOString()
               .slice(0, 10),
-            opening: asPaper(BigInt(seen.closing!)).replaceAll(',', ''),
+            opening: asPaper(account, seen.closing!, places).replaceAll(
+              ',',
+              '',
+            ),
           }
         : {},
       hints: [
@@ -1132,8 +1240,14 @@ export function statementEngines(options: {
             { label: 'Account', value: nameOf(account) },
             { label: 'Days', value: `${answers.from!} to ${answers.to!}` },
             { label: 'Lines', value: String(seen.lines + ticked.length) },
-            { label: `At the start, ${currency}`, value: asPaper(from) },
-            { label: `At the end, ${currency}`, value: asPaper(to) },
+            {
+              label: atThe(account, 'start', currency),
+              value: asPaper(account, from, places),
+            },
+            {
+              label: atThe(account, 'end', currency),
+              value: asPaper(account, to, places),
+            },
           ],
         },
         {

@@ -128,7 +128,7 @@ test(
               /1010 Bank holds CAD, and this amount is in USD/u,
             ],
             [{ to: '1010' }, /two different accounts/u],
-            [{ to: '6000' }, /no cash or bank account in use/u],
+            [{ to: '6000' }, /no account with statements in use/u],
             [{ amount: '0.005' }, /at most 2 decimals/u],
             [{ day: firstOf(1) }, /that day or an earlier one/u],
           ] as const) {

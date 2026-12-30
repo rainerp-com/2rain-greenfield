@@ -9,6 +9,8 @@ import { keptCell } from '../../packages/runtime/src/import-profile/sheet-table.
 import {
   layoutFits,
   proposeLayout,
+  ofxOfRows,
+  ofxText,
   readOfx,
   statementColumns,
   statementDay,
@@ -248,7 +250,7 @@ const HEAD =
 const END =
   '</BANKTRANLIST><LEDGERBAL><BALAMT>1100.05<DTASOF>20261130120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\r\n';
 const ofx = (body: string, end = END, head = HEAD) =>
-  readOfx(Buffer.from(head + body + end), places);
+  readOfx(ofxText(Buffer.from(head + body + end))!, places);
 const line = (n: number, more = '') =>
   `<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>2026110${String(n)}120000[-5:EST]<TRNAMT>${String(n)}.00<FITID>T${String(n)}${more}`;
 
@@ -258,7 +260,7 @@ test('OFX: open tags and closed ones, the balance, the number of each line', () 
   );
   assert.deepEqual(found, {
     currency: 'CAD',
-    closing: { amount: '110005', day: '2026-11-30' },
+    closing: { amount: '110005', day: '2026-11-30', ends: true },
     empty: [],
     lines: [
       {
@@ -285,6 +287,25 @@ test('OFX: open tags and closed ones, the balance, the number of each line', () 
       HEAD.replace('<STMTRS>', '<CCSTMTRS>'),
     ).lines.length,
     1,
+  );
+});
+
+test('OFX: a balance of a later day is no end of the list; a table is no OFX', () => {
+  assert.equal(
+    ofx(line(3), END.replace('20261130120000', '20261204')).closing?.ends,
+    false,
+  );
+  assert.equal(ofxText(Buffer.from('Date,Amount\n')), null);
+  assert.equal(ofxOfRows([{ cells: ['Date', 'Amount'] }]), null);
+  // Older makers write it in the letters of their own system.
+  assert.match(
+    ofxText(Buffer.from(`${HEAD}<NAME>Caf\u00e9`, 'latin1'))!,
+    /Café$/u,
+  );
+  const text = HEAD + line(1) + END;
+  assert.equal(
+    ofxOfRows([{ cells: [text.slice(0, 200)] }, { cells: [text.slice(200)] }]),
+    text,
   );
 });
 

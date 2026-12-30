@@ -36,6 +36,9 @@ export interface StatementLine {
 export interface StatementBalance {
   readonly amount: string;
   readonly day: string;
+  /** It is that of the end of the listed days, not of a later one: what
+   * happened between the two would stand in no list. */
+  readonly ends: boolean;
 }
 export interface StatementFile {
   readonly lines: readonly StatementLine[];
