@@ -31,12 +31,36 @@ function x21Writer(): string {
   );
   const end = sql.indexOf('RETURN entry; END $$;', start);
   assert.ok(start >= 0 && end > start);
-  return sql
-    .slice(start, end + 'RETURN entry; END $$;'.length)
-    .replace(
+  // CURRENCY-1: the sums at home stand beside the others and are never empty; in
+  // home money they are the same. Nothing the entry signs is touched.
+  return [
+    [
       'north_star_internal.ledger_write_entry(',
       'north_star_internal.ledger_write_entry_x21(',
-    );
+    ],
+    [
+      'credit_total, recorded_horizon)',
+      'credit_total, recorded_horizon, home_debit_total, home_credit_total)',
+    ],
+    [
+      "FILTER (WHERE a->>'side' = 'C'), 0), recorded\n",
+      `FILTER (WHERE a->>'side' = 'C'), 0), recorded,
+      coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'D'), 0),
+      coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'C'), 0)\n`,
+    ],
+    [
+      'SET debit_total = b.debit_total + EXCLUDED.debit_total,',
+      `SET home_debit_total = b.home_debit_total + EXCLUDED.home_debit_total,
+          home_credit_total = b.home_credit_total + EXCLUDED.home_credit_total,
+          debit_total = b.debit_total + EXCLUDED.debit_total,`,
+    ],
+  ].reduce(
+    (text, [was, now]) => {
+      assert.equal(text.split(was!).length, 2, was);
+      return text.replace(was!, () => now!);
+    },
+    sql.slice(start, end + 'RETURN entry; END $$;'.length),
+  );
 }
 
 test(
