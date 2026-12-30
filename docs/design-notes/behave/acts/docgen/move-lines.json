@@ -1,0 +1,402 @@
+{
+  "act": "move lines to another record (docgen, moveLines)",
+  "entry": [
+    "packages/postgres-provider/src/docgen-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#execute",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#previewTaskStep",
+    "packages/postgres-provider/src/lines-moved.ts#planLineMove"
+  ],
+  "fixed": {
+    "generation.target.kind": "moveLines",
+    "target.kind": "moveLines",
+    "isTakeBack(generation)": false,
+    "isLineMove(generation)": true
+  },
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|outside_\\w+|workflow_\\w+)$": "another engine behind a trigger on a shared table",
+    "packages/canonical-model/src/(?:normalize|canonicalize|strict-json|surface-[\\w-]+)\\.ts#": "the reading of the release's own design",
+    "packages/postgres-provider/src/(?:release-payload|open-item-\\w[\\w-]*|inventory-[\\w-]+)\\.ts#": "the writer of draft papers or the stock engine: where the button ends",
+    "packages/postgres-provider/src/docgen-bill\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-time\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-collect\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/(?:docgen-credit|return-credit-plan|unused-time-plan)\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/press-taken-back\\.ts#": "another target of the same button",
+    "packages/canonical-model/src/(?:line-totals|formula-functions|date-maths|date-time-field)\\.ts#(?!dateTimeWriteAt)": "the calculator of a company's own formulas: what it cannot work out comes back to the button as a sentence (docgen-bill.ts:2258, docgen-collect.ts:882)",
+    "packages/postgres-provider/src/(?:fulfillment[\\w-]*|held-stock|line-stock[\\w-]*|stock-line-fields|exact-quantity)\\.ts#": "the stock engine's reading of its own design and rows",
+    "^sql:north_star_internal\\.(?:cost_plan_\\w+|time_entries_read)$": "behind a shared table or a read of clocked time: another engine"
+  },
+  "sorted": [
+    {
+      "in": "platform\\.lines_move_facts",
+      "code": "linesMove\\.unbound",
+      "guard": "^t IS NULL OR e IS NULL OR company IS NULL OR cardinality\\(entities\\) IS DISTINCT FROM cardinality\\(records\\) OR cardinality\\(records\\) > 2000$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "platform\\.lines_move_cost",
+      "code": "linesMove\\.unbound",
+      "guard": "^north_star_internal\\.trusted_tenant_id\\(\\) IS NULL OR company IS NULL OR cardinality\\(lines\\) > 2000 OR slip_table !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$' OR slip_column !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$'$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "north_star_internal\\.lines_stand_elsewhere",
+      "code": "linesMove\\.unbound",
+      "guard": "^t IS NULL OR e IS NULL$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "agreedPriceOf",
+      "says": "^columnOf\\(storage, lines, amountFieldId\\)$",
+      "guard": "^`billed: storage is missing \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "agreedPriceOf",
+      "says": "^columnOf\\(storage, lines, relationId\\)$",
+      "guard": "^`billed: storage is missing \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "agreedPriceOf",
+      "says": "^columnOf\\(storage, lines, marked\\.fieldId\\)$",
+      "guard": "^`billed: storage is missing \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "requireGate",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^held === undefined$",
+      "kind": "moment",
+      "value": "| archived meanwhile"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(gateWhen\\.message\\)$",
+      "guard": "^!held$",
+      "kind": "must",
+      "value": "what the owner asked of the record before the button works (`gateWhen`): any box or link of the record"
+    },
+    {
+      "in": "previewTaskStep",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| !Number\\.isSafeInteger\\(i\\.expectedRevision\\) \\|\\| Object\\.keys\\(i\\)\\.some\\( \\(key\\) => !\\[ 'recordId', 'expectedRevision', BILL_SHARES, 'arguments', TAKE_BACK_READ, \\]\\.includes\\(key\\), \\) \\|\\| q\\.queryType !== 'get' \\|\\| q\\.legalEntityScope\\?\\.cardinality !== 'exactlyOne'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
+      "kind": "guard",
+      "value": "| a value that this kind of button does not take; no box sends it"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!company$",
+      "kind": "moment",
+      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!raisedCreate \\|\\| !company \\|\\| !i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| typeof i\\.expectedRevision !== 'number'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "conditionHolds",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, id\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design"
+    },
+    {
+      "in": "readHeaders",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`line move: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "openRecords",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`line move: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "look",
+      "says": "^tablesOf\\(asked, view\\)$",
+      "guard": "^line move: storage misses a line table$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "lineNames",
+      "says": "^error$",
+      "guard": "^query$",
+      "kind": "guard",
+      "value": "| passes an error on"
+    },
+    {
+      "in": "creation",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`line move: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "recordLineMove",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`line move: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "recordLineMove",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed since you read this\\. Look at it again; nothing was moved\\.$",
+      "guard": "^!moved \\|\\| !plan\\?\\.kept$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer transaction belongs to a different request$",
+      "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer children must run in order$",
+      "guard": "^writer\\.pending$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    }
+  ],
+  "byHand": [
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:307",
+      "kind": "must",
+      "in": "lineMove.plan",
+      "code": "Tick the lines and choose where they go",
+      "value": "the lines, and where they go",
+      "note": "the page: ticks and a choice. RAN by the existing tests"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1233",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "stage",
+      "value": "| the stage of the record",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1238",
+      "kind": "must",
+      "in": "planMove",
+      "code": "tick at least one line",
+      "value": "the lines",
+      "note": "ticks on the page"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1240",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "too many",
+      "value": "| more lines than the page shows",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1246",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "not on this record any more",
+      "value": "| meanwhile",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1254",
+      "kind": "must",
+      "in": "planMove",
+      "code": "at most",
+      "value": "fewer lines in one press",
+      "note": "ticks on the page. Doubt: moment"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1258",
+      "kind": "guard",
+      "in": "planMove",
+      "code": "UNSEEN",
+      "value": "| lines this person may not see",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1267",
+      "kind": "must",
+      "in": "planMove",
+      "code": "that record is not open for these lines",
+      "value": "the other record: same company, customer, currency and all that both must have alike",
+      "note": "a choice on the page, which offers only those that fit"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1273",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "stay as they are",
+      "value": "| signed, asked, waiting for a yes, billed or an agreed price",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1295",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "stops",
+      "value": "| something stands on a line; each named",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1318",
+      "kind": "moment",
+      "in": "planMove",
+      "code": "maximumLines",
+      "value": "| the other record would have too many",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1332",
+      "kind": "guard",
+      "in": "planMove",
+      "code": "cannot be edited",
+      "value": "| the design gives no edit of these lines",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1642",
+      "kind": "must",
+      "in": "creation",
+      "code": "no new record",
+      "value": "a type that can be added by hand",
+      "note": "only when \"a new one\" is chosen; the page offers it then only. Doubt: guard"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1644",
+      "kind": "must",
+      "in": "creation",
+      "code": "give the new one a name",
+      "value": "the name of the new record",
+      "note": "a box on the page, shown when \"a new one\" is chosen"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1654",
+      "kind": "must",
+      "in": "creation",
+      "code": "the create of that type",
+      "value": "every must of the new record; copied from this one",
+      "note": "HAND-OVER. A must that this record leaves empty (made before the box became a must) is not handed over: as F11"
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1676",
+      "kind": "moment",
+      "in": "planBack",
+      "code": "backProblem",
+      "value": "| the last move cannot be taken back; eight reasons (927 to 975)",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1682",
+      "kind": "guard",
+      "in": "planBack",
+      "code": "not yours to see",
+      "value": "| the other record",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1689",
+      "kind": "moment",
+      "in": "planBack",
+      "code": "held",
+      "value": "| as 1273",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1692",
+      "kind": "moment",
+      "in": "planBack",
+      "code": "Something has happened",
+      "value": "| as 1295",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/lines-moved.ts:1074",
+      "kind": "moment",
+      "in": "offerLineMove",
+      "code": "refusal",
+      "value": "| what the page says before anything is chosen",
+      "note": ""
+    }
+  ]
+}

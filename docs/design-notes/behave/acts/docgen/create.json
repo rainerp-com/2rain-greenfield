@@ -1,0 +1,805 @@
+{
+  "act": "make a record out of a record (docgen, create)",
+  "entry": [
+    "packages/postgres-provider/src/docgen-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#execute",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#previewTaskStep",
+    "sql:north_star_internal.docgen_record_raised"
+  ],
+  "fixed": {
+    "generation.target.kind": "create",
+    "target.kind": "create",
+    "isTakeBack(generation)": false,
+    "isLineMove(generation)": false
+  },
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|outside_\\w+|workflow_\\w+)$": "another engine behind a trigger on a shared table",
+    "packages/canonical-model/src/(?:normalize|canonicalize|strict-json|surface-[\\w-]+)\\.ts#": "the reading of the release's own design",
+    "packages/postgres-provider/src/(?:release-payload|open-item-\\w[\\w-]*|inventory-[\\w-]+)\\.ts#": "the writer of draft papers or the stock engine: where the button ends",
+    "packages/postgres-provider/src/docgen-bill\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-time\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-collect\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/(?:docgen-credit|return-credit-plan|unused-time-plan)\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/press-taken-back\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/lines-moved\\.ts#": "another target of the same button",
+    "packages/canonical-model/src/(?:line-totals|formula-functions|date-maths|date-time-field)\\.ts#(?!dateTimeWriteAt)": "the calculator of a company's own formulas: what it cannot work out comes back to the button as a sentence (docgen-bill.ts:2258, docgen-collect.ts:882)",
+    "packages/postgres-provider/src/(?:fulfillment[\\w-]*|held-stock|line-stock[\\w-]*|stock-line-fields|exact-quantity)\\.ts#": "the stock engine's reading of its own design and rows"
+  },
+  "sorted": [
+    {
+      "in": "platform\\.business_calendar_read",
+      "code": "calendar\\.readUnavailable",
+      "guard": "^company IS NULL OR NOT EXISTS \\(SELECT FROM platform\\.current_policy_memberships AS m JOIN platform\\.current_policy_roles AS r ON \\(r\\.tenant_id, r\\.environment_id, r\\.role_id\\) = \\(m\\.tenant_id, m\\.environment_id, m\\.role_id\\) WHERE \\(m\\.tenant_id, m\\.environment_id, m\\.principal_id\\) = \\(t, e, nullif\\(current_setting\\('north_star\\.principal_id', true\\), ''\\)::uuid\\) AND m\\.revoked_at IS NULL AND r\\.revoked_at IS NULL AND \\(m\\.legal_entity_id IS NULL OR m\\.legal_entity_id = company\\)\\)$",
+      "kind": "guard",
+      "value": "| who may read the calendar: anybody of the company"
+    },
+    {
+      "in": "north_star_internal\\.docgen_raised_forward",
+      "code": "docgen\\.raisedImmutable",
+      "kind": "guard",
+      "value": "| history; the engine's own call"
+    },
+    {
+      "in": "platform\\.docgen_record_raised",
+      "code": "docgen\\.raisedUnbound",
+      "guard": "^t IS NULL OR e IS NULL OR target_table !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$' OR jsonb_typeof\\(rows\\) <> 'array'$",
+      "kind": "guard",
+      "value": "| history; the engine's own call"
+    },
+    {
+      "in": "platform\\.docgen_record_raised",
+      "code": "docgen\\.raisedUnbound",
+      "guard": "^NOT live$",
+      "kind": "moment",
+      "value": "| what was just made is there no more"
+    },
+    {
+      "in": "platform\\.docgen_record_raised",
+      "code": "docgen\\.alreadyRaised",
+      "kind": "guard",
+      "value": "| once only"
+    },
+    {
+      "in": "platform\\.docgen_record_raised",
+      "code": "docgen\\.alreadyRaised",
+      "guard": "^EXISTS \\(SELECT FROM platform\\.docgen_raised_records n, platform\\.docgen_raised_records o WHERE \\(n\\.tenant_id, n\\.environment_id, n\\.target_record_id\\) = \\(t, e, made\\) AND o\\.released_at IS NULL AND \\(o\\.tenant_id, o\\.environment_id, o\\.source_record_id\\) = \\(n\\.tenant_id, n\\.environment_id, n\\.source_record_id\\) AND north_star_internal\\.docgen_raised_repeats\\(n, o\\)\\)$",
+      "kind": "guard",
+      "value": "| once only"
+    },
+    {
+      "in": "platform\\.docgen_release_raised",
+      "code": "docgen\\.releaseRefused",
+      "guard": "^t IS NULL OR e IS NULL OR target_table !~ '\\^\\[a-z\\]\\[a-z0-9_\\]\\{0,62\\}\\$' OR coalesce\\(array_length\\(ids, 1\\), 0\\) = 0$",
+      "kind": "guard",
+      "value": "| once only: a place is given free only when the record is really gone"
+    },
+    {
+      "in": "platform\\.docgen_release_raised",
+      "code": "docgen\\.releaseRefused",
+      "guard": "^target_table IS DISTINCT FROM \\(SELECT v->>'physicalTableName' FROM jsonb_array_elements\\(platform\\.document_storage\\(t, e\\)->'entities'\\) v WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active'\\)$",
+      "kind": "guard",
+      "value": "| once only: a place is given free only when the record is really gone"
+    },
+    {
+      "in": "platform\\.docgen_release_raised",
+      "code": "docgen\\.releaseRefused",
+      "guard": "^archived <> \\(SELECT count\\(DISTINCT x\\) FROM unnest\\(ids\\) x\\)$",
+      "kind": "guard",
+      "value": "| once only: a place is given free only when the record is really gone"
+    },
+    {
+      "in": "platform\\.docgen_release_raised",
+      "code": "docgen\\.releaseRefused",
+      "guard": "^changed = 0$",
+      "kind": "guard",
+      "value": "| once only: a place is given free only when the record is really gone"
+    },
+    {
+      "in": "north_star_internal\\.lines_stand_elsewhere",
+      "code": "linesMove\\.unbound",
+      "guard": "^t IS NULL OR e IS NULL$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "dateTimeWriteAt",
+      "says": "^zoneOffsetSeconds\\(zone, ms\\)$",
+      "guard": "^`Unrecognized offset \\$\\{name\\} for \\$\\{zone\\}`$",
+      "kind": "set-up",
+      "value": "a time zone the server knows, in the company's calendar"
+    },
+    {
+      "in": "rowOf",
+      "says": "^an approved amount is asked of two companies$",
+      "guard": "^rows\\.length > 1$",
+      "kind": "guard",
+      "value": "| companies apart"
+    },
+    {
+      "in": "requireAmountAsApproved",
+      "says": "^changed\\.refusal$",
+      "guard": "^changed$",
+      "kind": "moment",
+      "value": "| the amount is another one than was approved"
+    },
+    {
+      "in": "requireGate",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^held === undefined$",
+      "kind": "moment",
+      "value": "| archived meanwhile"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(gateWhen\\.message\\)$",
+      "guard": "^!held$",
+      "kind": "must",
+      "value": "what the owner asked of the record before the button works (`gateWhen`): any box or link of the record"
+    },
+    {
+      "in": "previewTaskStep",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "previewTaskStep",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^creditOf\\(request\\.view, generation\\.operationId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| !Number\\.isSafeInteger\\(i\\.expectedRevision\\) \\|\\| Object\\.keys\\(i\\)\\.some\\( \\(key\\) => !\\[ 'recordId', 'expectedRevision', BILL_SHARES, 'arguments', TAKE_BACK_READ, \\]\\.includes\\(key\\), \\) \\|\\| q\\.queryType !== 'get' \\|\\| q\\.legalEntityScope\\?\\.cardinality !== 'exactlyOne'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
+      "kind": "guard",
+      "value": "| a value that this kind of button does not take; no box sends it"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!isTakeBack\\(generation\\) && !isLineMove\\(generation\\) && \\['arguments', TAKE_BACK_READ\\]\\.some\\(\\(key\\) => Object\\.hasOwn\\(i, key\\)\\)$",
+      "kind": "guard",
+      "value": "| a value that this kind of button does not take; no box sends it"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!company$",
+      "kind": "moment",
+      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!raisedCreate \\|\\| !company \\|\\| !i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| typeof i\\.expectedRevision !== 'number'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(target\\.entityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!createOp \\|\\| createOp\\.effect\\.kind !== 'createRecordEffect' \\|\\| !createRead$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^builtIn && target\\.lines && !lineCreateOp$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^lineInto && !lineTarget$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(lineTarget\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^target\\.perLine && !perLineRelation$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(perLineRelation\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^relationColumn\\(from\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(source, from\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(source, gateField\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^generation\\.gateStateIds\\?\\.length && !gate$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^!row$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\} is not available in this record's current state\\.`$",
+      "guard": "^generation\\.gateStateIds\\?\\.length && !generation\\.gateStateIds\\.includes\\(row\\.state \\?\\? ''\\)$",
+      "kind": "moment",
+      "value": "| the record is in another stage than the button works in"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(copied\\.problem\\)$",
+      "guard": "^copied\\?\\.problem$",
+      "kind": "must",
+      "value": "the item of each copied line, and the line counted in that item's own unit"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(items, ownLine\\.unit\\.baseUnitFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^relationColumn\\(ownLine\\.unit\\.itemRelationId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^ownLine\\.unit && !unitCell$",
+      "kind": "guard",
+      "value": "| as above"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(linked\\.entity, from\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(perLine, from\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^column\\(perLine, numberField\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(unread\\)$",
+      "guard": "^unread$",
+      "kind": "moment",
+      "value": "| too many at once (100 lines, or linked records)"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: nothing new to raise on this record\\.`$",
+      "guard": "^open\\.length === 0$",
+      "kind": "moment",
+      "value": "| all of it was made already"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(chosen\\.refusal\\)$",
+      "guard": "^chosen && 'refusal' in chosen$",
+      "kind": "moment",
+      "value": "| nothing linked is in a chosen stage; or what is there is not for this person to see"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{label\\}: \\$\\{problem\\}`$",
+      "guard": "^problem$",
+      "kind": "must",
+      "value": "the item of each copied line, and the line counted in that item's own unit"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(tooManyLines\\(generation\\.label, label\\)\\)$",
+      "guard": "^\\(copies\\?\\.length \\?\\? 0\\) > DOCGEN_LINE_CAP$",
+      "kind": "moment",
+      "value": "| too many at once (100 lines, or linked records)"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: no line of this record is short\\.`$",
+      "guard": "^!read\\.replay && target\\.lines\\?\\.shortfall && read\\.lines\\.length === 0$",
+      "kind": "must",
+      "value": "a line of which more is needed than is there"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: this record leaves something empty that the new line is made from\\. Fill it in first, then press again\\.`$",
+      "guard": "^!read\\.replay && target\\.ownLine && read\\.lines\\.some\\(\\(cells\\) => cells\\.some\\(\\(cell\\) => cell === null\\)\\)$",
+      "kind": "must",
+      "value": "every box the one new line is made from, and the item's own unit"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^This record$",
+      "guard": "^!read\\.replay && read\\.lines\\.length > cap$",
+      "kind": "moment",
+      "value": "| more than 100 lines"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^Number\\(current\\.rows\\[0\\]\\?\\.revision\\) !== expectedRevision$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on one of the linked records\\. Look at them again and press once more; nothing was made\\.$",
+      "guard": "^!\\(await holdLinkedRows\\( client, linked, scope, sourceId, company, planned, \\)\\)$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^planned\\.some\\(\\(x\\) => at\\.get\\(x\\.id\\) !== x\\.revision\\)$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: you need permission to create this record in this company\\.`$",
+      "guard": "^allowed\\.rows\\[0\\]\\?\\.allowed !== true$",
+      "kind": "set-up",
+      "value": "the right to make the new record, and its lines, in this company"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: the last \\$\\{due\\.followUp\\.label\\} of this record is not finished yet\\. Open it from this page\\.`$",
+      "guard": "^await withModuleRuntimeRole\\(client, \\(\\) => openFollowUp\\(client, storage, due, company, sourceId\\), \\)$",
+      "kind": "moment",
+      "value": "| the last one that follows is not finished"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on one of the linked records\\. Look at them again and press once more; nothing was made\\.$",
+      "guard": "^taken\\.size$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: nothing new to raise on this record\\.`$",
+      "guard": "^taken\\.size === planned\\.length$",
+      "kind": "moment",
+      "value": "| all of it was made already"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^taken\\.size > 0$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "serialize",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`\\$\\{generation\\.label\\}: this record already raised one; open it from the link on that record\\.`$",
+      "guard": "^taken\\.size$",
+      "kind": "moment",
+      "value": "| once means once: it made one that still stands"
+    },
+    {
+      "in": "conditionHolds",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, id\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design"
+    },
+    {
+      "in": "unitProblem",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!item$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "unitProblem",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(item, baseUnitFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!relation \\|\\| !entity\\?\\.legalEntity$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, from\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, short\\.neededFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, short\\.haveFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, numberField\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, unit\\.fromFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "copiedLines",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, unit\\.itemFieldId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "ownButton",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!operation$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "relation",
+      "says": "^unbound\\(\\)$",
+      "guard": "^!found$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "entityOf",
+      "says": "^unbound\\(\\)$",
+      "guard": "^!found\\?\\.legalEntity$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linkedMaking",
+      "says": "^relation\\(relationId\\)$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linkedMaking",
+      "says": "^entityOf\\(link\\.sourceEntityId\\)$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linkedMaking",
+      "says": "^unbound\\(\\)$",
+      "guard": "^!state$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linkedMaking",
+      "says": "^entityOf\\(target\\.entityId\\)$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linkedMaking",
+      "says": "^relation\\(target\\.backLinkRelationId\\)$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "dueStorage",
+      "says": "^`due storage is missing \\$\\{entityId\\}`$",
+      "guard": "^!entity \\|\\| \\(!entity\\.legalEntity && also !== 'shared'\\)$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "column",
+      "says": "^`due storage is missing \\$\\{id\\}`$",
+      "guard": "^!name$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "column",
+      "says": "^quoted\\(name\\)$",
+      "guard": "^`meter storage identifier is invalid: \\$\\{identifier\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "dueStorage",
+      "says": "^quoted\\(entity\\.recordIdentity\\.column\\)$",
+      "guard": "^`meter storage identifier is invalid: \\$\\{identifier\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "dueStorage",
+      "says": "^quoted\\(entity\\.archive\\.archivedAtColumn\\)$",
+      "guard": "^`meter storage identifier is invalid: \\$\\{identifier\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "dueStorage",
+      "says": "^quoted\\(entity\\.physicalTableName\\)$",
+      "guard": "^`meter storage identifier is invalid: \\$\\{identifier\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer transaction belongs to a different request$",
+      "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer children must run in order$",
+      "guard": "^writer\\.pending$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    }
+  ],
+  "byHand": [
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:1305",
+      "kind": "must",
+      "in": "raisedCreate",
+      "code": "MODULE_REQUIRED_FIELD_MISSING",
+      "value": "every must of the NEW record that is copied from a box here which may be empty (header, link or line)",
+      "note": "HAND-OVER to the create of the target. An empty box is not handed over at all (1036). Customize asks only that something is copied into it (document-generation.ts:612), not that it is always there: F11, RAN. The words are \"required operation input field is missing\""
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:1305",
+      "kind": "must",
+      "in": "raisedCreate",
+      "code": "the target's checks",
+      "value": "whatever the checks, `requiredWhen` and \"one of a kind\" of the new record ask of the copied values",
+      "note": "HAND-OVER, as above"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:716",
+      "kind": "set-up",
+      "in": "execute",
+      "code": "none",
+      "value": "the calendar of the company, for a moment that the button stamps on a type of the company's own",
+      "note": "page \"Calendar\". Without it the moment is written in the server's form, which that box may refuse. READ, not met"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-copied-lines.ts:159",
+      "kind": "must",
+      "in": "unitProblem",
+      "code": "item not found",
+      "value": "the item of the line",
+      "note": "see docgen-capability-executor.ts:797"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-copied-lines.ts:161",
+      "kind": "must",
+      "in": "unitProblem",
+      "code": "no exact conversion",
+      "value": "the unit of the line, equal to the item's own",
+      "note": "also \"no unit\""
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-copied-lines.ts:421",
+      "kind": "must",
+      "in": "withCopies",
+      "code": "leftOut",
+      "value": "for one linked record: what its own button asks of it",
+      "note": "told beside the others, by name; nothing is made for it"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-copied-lines.ts:416",
+      "kind": "guard",
+      "in": "withCopies",
+      "code": "leftOut",
+      "value": "| for one linked record: the right to its own button",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:1470",
+      "kind": "moment",
+      "in": "previewLinked",
+      "code": "STALE",
+      "value": "| as at the press",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-capability-executor.ts:1476",
+      "kind": "moment",
+      "in": "previewLinked",
+      "code": "stage",
+      "value": "| as at the press",
+      "note": ""
+    }
+  ]
+}

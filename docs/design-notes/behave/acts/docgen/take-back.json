@@ -1,0 +1,308 @@
+{
+  "act": "take a press back (docgen, takeBack)",
+  "entry": [
+    "packages/postgres-provider/src/docgen-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#execute",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#previewTaskStep",
+    "packages/postgres-provider/src/press-taken-back.ts#planTakeBack"
+  ],
+  "fixed": {
+    "generation.target.kind": "takeBack",
+    "target.kind": "takeBack",
+    "isTakeBack(generation)": true,
+    "isLineMove(generation)": false
+  },
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|outside_\\w+|workflow_\\w+)$": "another engine behind a trigger on a shared table",
+    "packages/canonical-model/src/(?:normalize|canonicalize|strict-json|surface-[\\w-]+)\\.ts#": "the reading of the release's own design",
+    "packages/postgres-provider/src/(?:release-payload|open-item-\\w[\\w-]*|inventory-[\\w-]+)\\.ts#": "the writer of draft papers or the stock engine: where the button ends",
+    "packages/postgres-provider/src/docgen-bill\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-time\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/docgen-collect\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/(?:docgen-credit|return-credit-plan|unused-time-plan)\\.ts#": "another target of the same button",
+    "packages/postgres-provider/src/lines-moved\\.ts#": "another target of the same button",
+    "packages/canonical-model/src/(?:line-totals|formula-functions|date-maths|date-time-field)\\.ts#(?!dateTimeWriteAt)": "the calculator of a company's own formulas: what it cannot work out comes back to the button as a sentence (docgen-bill.ts:2258, docgen-collect.ts:882)",
+    "packages/postgres-provider/src/(?:fulfillment[\\w-]*|held-stock|line-stock[\\w-]*|stock-line-fields|exact-quantity)\\.ts#": "the stock engine's reading of its own design and rows"
+  },
+  "sorted": [
+    {
+      "in": "platform\\.press_touched",
+      "code": "pressUndo\\.unbound",
+      "guard": "^t IS NULL OR e IS NULL OR company IS NULL OR press !~ '\\^\\[0-9\\]\\{1,20\\}\\$' OR cardinality\\(entities\\) IS DISTINCT FROM cardinality\\(records\\) OR cardinality\\(records\\) > 10000$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "north_star_internal\\.lines_stand_elsewhere",
+      "code": "linesMove\\.unbound",
+      "guard": "^t IS NULL OR e IS NULL$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "requireGate",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed on this record while you were raising it; try again\\.$",
+      "guard": "^held === undefined$",
+      "kind": "moment",
+      "value": "| archived meanwhile"
+    },
+    {
+      "in": "requireGate",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^refused\\(gateWhen\\.message\\)$",
+      "guard": "^!held$",
+      "kind": "must",
+      "value": "what the owner asked of the record before the button works (`gateWhen`): any box or link of the record"
+    },
+    {
+      "in": "previewTaskStep",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(request\\.definition\\.operationId, request\\.readBackDefinition\\.sourceEntit\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| !Number\\.isSafeInteger\\(i\\.expectedRevision\\) \\|\\| Object\\.keys\\(i\\)\\.some\\( \\(key\\) => !\\[ 'recordId', 'expectedRevision', BILL_SHARES, 'arguments', TAKE_BACK_READ, \\]\\.includes\\(key\\), \\) \\|\\| q\\.queryType !== 'get' \\|\\| q\\.legalEntityScope\\?\\.cardinality !== 'exactlyOne'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, q\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^Object\\.hasOwn\\(i, BILL_SHARES\\) && !billsShares\\(generation\\)$",
+      "kind": "guard",
+      "value": "| a value that this kind of button does not take; no box sends it"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^entityOf\\(generation\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "prepareAuthorization",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!company$",
+      "kind": "moment",
+      "value": "| the record is archived or gone; told as \"Raise requires a declared generation and its exact record\", which says nothing to a person"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^Raise requires a declared generation and its exact record$",
+      "guard": "^!raisedCreate \\|\\| !company \\|\\| !i \\|\\| typeof i !== 'object' \\|\\| !\\('recordId' in i\\) \\|\\| typeof i\\.recordId !== 'string' \\|\\| !\\('expectedRevision' in i\\) \\|\\| typeof i\\.expectedRevision !== 'number'$",
+      "kind": "must",
+      "value": "the record and its revision"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^bind\\(r\\.definition\\.operationId, r\\.readBackDefinition\\.sourceEntityId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "execute",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^creditOf\\(r\\.view, generation\\.operationId\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design of this button; checked when it went live"
+    },
+    {
+      "in": "conditionHolds",
+      "code": "DOCGEN_TARGET_INVALID",
+      "says": "^columnOf\\(entity, id\\)$",
+      "guard": "^Raise requires a declared generation and its exact record$",
+      "kind": "guard",
+      "value": "| the stored design"
+    },
+    {
+      "in": "sourcesOf",
+      "says": "^take back: storage misses a link$",
+      "guard": "^!relation$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "sourcesOf",
+      "says": "^entityOf\\(storage, relation\\.sourceEntityId\\)$",
+      "guard": "^`take back: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "readMade",
+      "says": "^entityOf\\(storage, entityId\\)$",
+      "guard": "^`take back: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linesOf",
+      "says": "^entityOf\\(storage, link\\.sourceEntityId\\)$",
+      "guard": "^`take back: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "linesOf",
+      "says": "^take back: more lines than one undo reads$",
+      "guard": "^out\\.length > RECORDS_CAP$",
+      "kind": "moment",
+      "value": "| more lines than one undo reads; a bare error, no sentence"
+    },
+    {
+      "in": "find",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`take back: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "reasonOf",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Say why it is undone\\. Nothing was undone\\.$",
+      "guard": "^!reason$",
+      "kind": "must",
+      "value": "why it is undone"
+    },
+    {
+      "in": "reasonOf",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^`The reason is longer than \\$\\{String\\(TAKE_BACK_REASON_LENGTH\\)\\} characters\\. Nothing was undone\\.`$",
+      "guard": "^reason\\.length > TAKE_BACK_REASON_LENGTH$",
+      "kind": "must",
+      "value": "a reason that is not too long"
+    },
+    {
+      "in": "recordTakeBack",
+      "says": "^entityOf\\(storage, generation\\.sourceEntityId\\)$",
+      "guard": "^`take back: storage misses \\$\\{id\\}`$",
+      "kind": "guard",
+      "value": "| the stored design: a table or column that every live design has"
+    },
+    {
+      "in": "recordTakeBack",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "^Something changed since you read this\\. Look at it again; nothing was undone\\.$",
+      "guard": "^!taken$",
+      "kind": "moment",
+      "value": "| something changed since it was read"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer transaction belongs to a different request$",
+      "guard": "^!writer\\.active \\|\\| writer\\.pool !== pool \\|\\| writer\\.context !== context$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    },
+    {
+      "in": "join",
+      "says": "^Record writer children must run in order$",
+      "guard": "^writer\\.pending$",
+      "kind": "guard",
+      "value": "| one transaction, one request"
+    }
+  ],
+  "byHand": [
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:693",
+      "kind": "moment",
+      "in": "told",
+      "code": "stage",
+      "value": "| the stage of the record",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:701",
+      "kind": "guard",
+      "in": "told",
+      "code": "UNSEEN",
+      "value": "| something of it is not for this person to see",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:703",
+      "kind": "moment",
+      "in": "told",
+      "code": "nothing stands",
+      "value": "| nothing that it made still stands",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:707",
+      "kind": "moment",
+      "in": "told",
+      "code": "partOfAnother",
+      "value": "| another action pressed it; undo that one",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:711",
+      "kind": "moment",
+      "in": "told",
+      "code": "more",
+      "value": "| the press did more than make records",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:732",
+      "kind": "moment",
+      "in": "told",
+      "code": "not in the stage",
+      "value": "| the record moved on; bring it back first",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:795",
+      "kind": "moment",
+      "in": "told",
+      "code": "held",
+      "value": "| something happened with what it made: each thing named",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:815",
+      "kind": "set-up",
+      "in": "told",
+      "code": "no action calls it off",
+      "value": "an action that calls each record off from the stage it is in, and that asks for nothing",
+      "note": "Customize. Checked for the FIRST stage when the button is saved (press-undo.ts:259); in a later stage it can be missing: then only by hand"
+    },
+    {
+      "at": "packages/postgres-provider/src/press-taken-back.ts:930",
+      "kind": "set-up",
+      "in": "previewTakeBack",
+      "code": "needs",
+      "value": "the right to press each of those actions",
+      "note": "staff page, by the owner; the page asks for it before the yes"
+    }
+  ]
+}

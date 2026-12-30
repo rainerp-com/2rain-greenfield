@@ -1,0 +1,107 @@
+kind	value	sorted by	at	in	code	note
+guard	| who may read the calendar: anybody of the company	script, a hand agrees	db/migrations/0073_business_calendar.sql:290	business_calendar_read	calendar.readUnavailable	
+guard	| history; the engine's own call	script, a hand agrees	db/migrations/0274_docgen_raised_apart.sql:73	docgen_raised_forward	docgen.raisedImmutable	
+guard	| history; the engine's own call	hand	db/migrations/0274_docgen_raised_apart.sql:80	docgen_record_raised	docgen.raisedUnbound	
+moment	| what was just made is there no more	hand	db/migrations/0274_docgen_raised_apart.sql:85	docgen_record_raised	docgen.raisedUnbound	
+guard	| once only	script, a hand agrees	db/migrations/0274_docgen_raised_apart.sql:94	docgen_record_raised	docgen.alreadyRaised	
+guard	| once only	script, a hand agrees	db/migrations/0274_docgen_raised_apart.sql:99	docgen_record_raised	docgen.alreadyRaised	
+guard	| once only: a place is given free only when the record is really gone	script, a hand agrees	db/migrations/0308_raised_over.sql:59	docgen_release_raised	docgen.releaseRefused	
+guard	| once only: a place is given free only when the record is really gone	script, a hand agrees	db/migrations/0308_raised_over.sql:65	docgen_release_raised	docgen.releaseRefused	
+guard	| once only: a place is given free only when the record is really gone	script, a hand agrees	db/migrations/0308_raised_over.sql:70	docgen_release_raised	docgen.releaseRefused	
+guard	| once only: a place is given free only when the record is really gone	script, a hand agrees	db/migrations/0308_raised_over.sql:75	docgen_release_raised	docgen.releaseRefused	
+guard	| customers apart	hand	db/migrations/0360_lines_move.sql:129	lines_stand_elsewhere	linesMove.unbound	
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/date-time-field.ts:286	dateTimeWriteAt	zoneOffsetSeconds(zone, ms)	page "Calendar"; that page takes known zones alone
+guard	| companies apart	hand	packages/postgres-provider/src/approved-amount.ts:149	rowOf	an approved amount is asked of two companies	
+moment	| the amount is another one than was approved	hand	packages/postgres-provider/src/approved-amount.ts:636	requireAmountAsApproved	changed.refusal	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
+moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
+guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:378	previewTaskStep	DOCGEN_TARGET_INVALID	
+must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard	| a value that this kind of button does not take; no box sends it	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:415	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
+moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:551	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:552	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:572	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:587	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:608	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:609	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:616	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:619	execute	DOCGEN_TARGET_INVALID	
+set-up	the calendar of the company, for a moment that the button stamps on a type of the company's own	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:716	execute	none	page "Calendar". Without it the moment is written in the server's form, which that box may refuse. READ, not met
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:741	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:747	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:757	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:758	execute	DOCGEN_TARGET_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:776	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| the record is in another stage than the button works in	hand	packages/postgres-provider/src/docgen-capability-executor.ts:781	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+must	the item of each copied line, and the line counted in that item's own unit	hand	packages/postgres-provider/src/docgen-capability-executor.ts:797	execute	SEMANTIC_OPERATION_INPUT_INVALID	on the line; the sentence names the line and both units (docgen-copied-lines.ts:159 to 161)
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:805	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:805	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:820	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:821	execute	DOCGEN_TARGET_INVALID	
+guard	| as above	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:823	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:859	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:860	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:870	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:871	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:878	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:888	execute	DOCGEN_TARGET_INVALID	
+moment	| too many at once (100 lines, or linked records)	hand	packages/postgres-provider/src/docgen-capability-executor.ts:912	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| all of it was made already	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:960	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| nothing linked is in a chosen stage; or what is there is not for this person to see	hand	packages/postgres-provider/src/docgen-capability-executor.ts:986	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+must	the item of each copied line, and the line counted in that item's own unit	hand	packages/postgres-provider/src/docgen-capability-executor.ts:988	execute	SEMANTIC_OPERATION_INPUT_INVALID	on the line; the sentence names the line and both units (docgen-copied-lines.ts:159 to 161)
+moment	| too many at once (100 lines, or linked records)	hand	packages/postgres-provider/src/docgen-capability-executor.ts:990	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+must	a line of which more is needed than is there	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:996	execute	SEMANTIC_OPERATION_INPUT_INVALID	the boxes "needed" and "have" of the line; both may be empty and count as 0. Doubt: moment
+must	every box the one new line is made from, and the item's own unit	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:1002	execute	SEMANTIC_OPERATION_INPUT_INVALID	on the record, or on the ITEM (its base unit, 819): the sentence says "leaves something empty" and not what, and for the unit the box is not on this record at all: F12
+moment	| more than 100 lines	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:1017	execute	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1192	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1212	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1224	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+set-up	the right to make the new record, and its lines, in this company	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1238	serialize	SEMANTIC_OPERATION_INPUT_INVALID	staff page, by the owner. The button is shown without it: only asked for a type of the program itself
+moment	| the last one that follows is not finished	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1254	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1270	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| all of it was made already	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1275	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| something changed since it was read	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1278	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+moment	| once means once: it made one that still stands	hand	packages/postgres-provider/src/docgen-capability-executor.ts:1284	serialize	SEMANTIC_OPERATION_INPUT_INVALID	
+must	every must of the NEW record that is copied from a box here which may be empty (header, link or line)	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:1305	raisedCreate	MODULE_REQUIRED_FIELD_MISSING	HAND-OVER to the create of the target. An empty box is not handed over at all (1036). Customize asks only that something is copied into it (document-generation.ts:612), not that it is always there: F11, RAN. The words are "required operation input field is missing"
+must	whatever the checks, `requiredWhen` and "one of a kind" of the new record ask of the copied values	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:1305	raisedCreate	the target's checks	HAND-OVER, as above
+moment	| as at the press	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:1470	previewLinked	STALE	
+moment	| as at the press	hand, the script does not see it	packages/postgres-provider/src/docgen-capability-executor.ts:1476	previewLinked	stage	
+guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-copied-lines.ts:140	unitProblem	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:147	unitProblem	DOCGEN_TARGET_INVALID	
+must	the item of the line	hand, the script does not see it	packages/postgres-provider/src/docgen-copied-lines.ts:159	unitProblem	item not found	see docgen-capability-executor.ts:797
+must	the unit of the line, equal to the item's own	hand, the script does not see it	packages/postgres-provider/src/docgen-copied-lines.ts:161	unitProblem	no exact conversion	also "no unit"
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-copied-lines.ts:182	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:187	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:192	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:193	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:200	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:208	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:209	copiedLines	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-copied-lines.ts:317	ownButton	DOCGEN_TARGET_INVALID	
+guard	| for one linked record: the right to its own button	hand, the script does not see it	packages/postgres-provider/src/docgen-copied-lines.ts:416	withCopies	leftOut	
+must	for one linked record: what its own button asks of it	hand, the script does not see it	packages/postgres-provider/src/docgen-copied-lines.ts:421	withCopies	leftOut	told beside the others, by name; nothing is made for it
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:106	relation	unbound()	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:111	entityOf	unbound()	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:114	linkedMaking	relation(relationId)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:115	linkedMaking	entityOf(link.sourceEntityId)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:117	linkedMaking	unbound()	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:118	linkedMaking	entityOf(target.entityId)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/docgen-per-linked.ts:125	linkedMaking	relation(target.backLinkRelationId)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:53	dueStorage	`due storage is missing ${entityId}`	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:61	column	`due storage is missing ${id}`	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:62	column	quoted(name)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:64	dueStorage	quoted(entity.recordIdentity.column)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:65	dueStorage	quoted(entity.archive.archivedAtColumn)	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/meter-readings.ts:67	dueStorage	quoted(entity.physicalTableName)	
+guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
+guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	

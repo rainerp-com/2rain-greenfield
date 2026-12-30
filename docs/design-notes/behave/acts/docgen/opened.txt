@@ -1,0 +1,203 @@
+# LIST-FLOW-1: every refusal of the button that makes records and papers, opened once. The form is told in ../flow-list.mjs.
+# --- what several acts share. The helpers were opened, and each place that calls them read by its expression.
+guard | docgen-capability-executor.ts:251,407,416,467,528,551,552,609,619,741,747,757,805,820,821,859,860,870,871,878,888,359,378 | | the stored design of this button; checked when it went live
+guard | docgen-capability-executor.ts:572,587,608,616,758,823 | | as above
+guard | docgen-capability-executor.ts:409,415 | | a value that this kind of button does not take; no box sends it
+must | docgen-capability-executor.ts:406,464 | the record and its revision | filled by the page (workflow-answers.ts:745 fills it for a workflow)
+moment | docgen-capability-executor.ts:440 | | the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person
+moment | docgen-capability-executor.ts:260 | | archived meanwhile
+must | docgen-capability-executor.ts:261 | what the owner asked of the record before the button works (`gateWhen`): any box or link of the record | its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
+moment | approved-amount.ts:636 | | the amount is another one than was approved
+guard | approved-amount.ts:149 | | companies apart
+guard | docgen-copied-lines.ts:86 | | the stored design
+guard | record-writer-transaction.ts:256,258 | | one transaction, one request
+guard | 0360_lines_move.sql:31,110,129 | | customers apart
+guard | 0111_business_write_fence.sql:21 | | customers apart
+guard | write-fence.ts:59 | | the engine's own number
+~ guard | (?:docgen-bill|docgen-time|docgen-collect|docgen-taken|docgen-open-drafts|docgen-hand-typed|bill-rules-read|billed-stands|bought-cost-read|billing-credited|line-item-later|supplied-line-words|docgen-per-linked|meter-readings|record-table|press-taken-back|lines-moved|return-credit-plan|due-terms|docgen-copied-lines)\.ts | storage is missing|storage misses|unbound\(\)|entityOf\(|columnOf\(|column\(|linkOf\(|relation\(|link\(|entity\(id|entity\(one|missingEntity|has no storage|storage identifier|Unknown field for the words|identifier is invalid|quoted\(|quotedIdentifier|The release has no such|DOCGEN_TARGET_INVALID|need their | | the stored design: a table or column that every live design has
+guard | docgen-bill.ts:368,956 | | the engine's own key
+guard | docgen-taken.ts:277,284 | | stored numbers
+guard | line-stock.ts:2416,2418 | | stored numbers
+# --- create
+guard | 0073_business_calendar.sql:290 | | who may read the calendar: anybody of the company
+guard | 0274_docgen_raised_apart.sql:73,80 | | history; the engine's own call
+moment | 0274_docgen_raised_apart.sql:85 | | what was just made is there no more
+guard | 0274_docgen_raised_apart.sql:94,99 | | once only
+guard | 0308_raised_over.sql:59,65,70,75 | | once only: a place is given free only when the record is really gone
+set-up | date-time-field.ts:286 | a time zone the server knows, in the company's calendar | page "Calendar"; that page takes known zones alone
+moment | docgen-capability-executor.ts:776,1192,1212,1224,1270,1278 | | something changed since it was read
+moment | docgen-capability-executor.ts:781 | | the record is in another stage than the button works in
+must | docgen-capability-executor.ts:797,988 | the item of each copied line, and the line counted in that item's own unit | on the line; the sentence names the line and both units (docgen-copied-lines.ts:159 to 161)
+moment | docgen-capability-executor.ts:912,990 | | too many at once (100 lines, or linked records)
+moment | docgen-capability-executor.ts:960,1275 | | all of it was made already
+moment | docgen-capability-executor.ts:986 | | nothing linked is in a chosen stage; or what is there is not for this person to see
+must | docgen-capability-executor.ts:996 | a line of which more is needed than is there | the boxes "needed" and "have" of the line; both may be empty and count as 0. Doubt: moment
+must | docgen-capability-executor.ts:1002 | every box the one new line is made from, and the item's own unit | on the record, or on the ITEM (its base unit, 819): the sentence says "leaves something empty" and not what, and for the unit the box is not on this record at all: F12
+moment | docgen-capability-executor.ts:1017 | | more than 100 lines
+set-up | docgen-capability-executor.ts:1238 | the right to make the new record, and its lines, in this company | staff page, by the owner. The button is shown without it: only asked for a type of the program itself
+moment | docgen-capability-executor.ts:1254 | | the last one that follows is not finished
+moment | docgen-capability-executor.ts:1284 | | once means once: it made one that still stands
++ create | must | docgen-capability-executor.ts:1305 | raisedCreate | MODULE_REQUIRED_FIELD_MISSING | every must of the NEW record that is copied from a box here which may be empty (header, link or line) | HAND-OVER to the create of the target. An empty box is not handed over at all (1036). Customize asks only that something is copied into it (document-generation.ts:612), not that it is always there: F11, RAN. The words are "required operation input field is missing"
++ create | must | docgen-capability-executor.ts:1305 | raisedCreate | the target's checks | whatever the checks, `requiredWhen` and "one of a kind" of the new record ask of the copied values | HAND-OVER, as above
++ create | set-up | docgen-capability-executor.ts:716 | execute | none | the calendar of the company, for a moment that the button stamps on a type of the company's own | page "Calendar". Without it the moment is written in the server's form, which that box may refuse. READ, not met
++ create | must | docgen-copied-lines.ts:159 | unitProblem | item not found | the item of the line | see docgen-capability-executor.ts:797
++ create | must | docgen-copied-lines.ts:161 | unitProblem | no exact conversion | the unit of the line, equal to the item's own | also "no unit"
++ create | must | docgen-copied-lines.ts:421 | withCopies | leftOut | for one linked record: what its own button asks of it | told beside the others, by name; nothing is made for it
++ create | guard | docgen-copied-lines.ts:416 | withCopies | leftOut | | for one linked record: the right to its own button
++ create | moment | docgen-capability-executor.ts:1470 | previewLinked | STALE | | as at the press
++ create | moment | docgen-capability-executor.ts:1476 | previewLinked | stage | | as at the press
+# --- bill
+guard | 0073_business_calendar.sql:192 | | customers apart
+set-up | 0073_business_calendar.sql:202 | a calendar of the CUSTOMER, for all its companies together | asked only to put the day into the draft's name (supplied-line-words.ts:597). A company's own calendar is not looked at: with that alone the whole bill is refused: F13
+guard | 0399_engine_rows.sql:18,23 | | the right to read clocked time
+set-up | 0399_engine_rows.sql:25 | the rules of the time clock | Customize, on the block "Time clock"
+guard | docgen-bill.ts:218,226,2958 | | no refusal of its own: it makes or passes on one
+must | docgen-bill.ts:225 | the days to pay (docgen-collect.ts:181) | see due-terms.ts
+must | docgen-bill.ts:291 | the percent of each line, for a button that bills in shares | a box on the button's own page; "Say up to which percent each line is billed"
+must | docgen-bill.ts:299 | a percent above 0 and up to 100, at most 4 decimals | the same box
+must | docgen-bill.ts:304 | each line once | the page
+guard | docgen-bill.ts:804 | | the version of the design at the write
+moment | docgen-bill.ts:880,1360,2844,2852 | | something changed meanwhile
+must | docgen-bill.ts:906 | what the hand rows below name, line by line | all refusals are said together, at most 600 letters
+moment | docgen-bill.ts:915 | | nothing to bill, and why
+must | docgen-bill.ts:2610 | the customer, when it is the only thing missing | the link on the record; may be empty; "has no customer or currency to bill", said as "nothing to bill" so that a list of actions goes on
+must | docgen-bill.ts:2619 | as 291 | in a stage that says no percent
+moment | docgen-bill.ts:2635,2646 | | nothing new to bill
+moment | docgen-bill.ts:2957 | | the draft writer's own last look
+must | due-terms.ts:112 | the record the days to pay stand on | it is archived. "Type the due date on the draft"
+must | due-terms.ts:118 | on the customer: a number of days OR the end of next month, not both | the customer's own form, two boxes, neither says so. ANOTHER RECORD
+must | due-terms.ts:122 | on the customer: days to pay, a whole number in the limit | the customer's own form. ANOTHER RECORD
+must | due-terms.ts:229 | the same days to pay on all records it is made from | other records; or the due date on the draft
+moment | due-terms.ts:266 | | the draft is there no more
+must | docgen-time.ts:488 | customer and currency of the record | the record's own form; may be empty; "has no customer or currency to bill"
+moment | docgen-time.ts:479,1336 | | something changed meanwhile
+guard | docgen-time.ts:447 | | the version of the design at the write
+guard | docgen-time.ts:525,528 | | the right to read clocked time
+moment | docgen-time.ts:893 | | a table of rates that is too large
+guard | docgen-time.ts:1004 | | the engine's own sum
+must | docgen-time.ts:1222 | what the hand rows below name; or nothing new to bill | all said together
+guard | docgen-open-drafts.ts:259 | | the stored design
++ bill | must | docgen-bill.ts:2143 | executeBill | no customer or currency | customer and currency of the record | the record's own form; may be empty, no mark says a bill needs them. The sentence does not say which of the two: F14
++ bill | must | docgen-bill.ts:2241 | executeBill | has no price to bill | the price of each line, when goods taken are billed | on the line
++ bill | must | docgen-bill.ts:2258 | executeBill | priced.reason | what the invoice line works its amount out from: quantity, price, discount | copied from the line
++ bill | must | docgen-bill.ts:2273 | executeBill | differs | the amount on the line equals the amount the invoice works out | on the line
++ bill | must | docgen-bill.ts:2302 | executeBill | not a number | an amount with at most 2 decimals | on the line
++ bill | must | docgen-bill.ts:2326 | executeBill | negative | an amount of 0 or more | on the line; refused when it is less
++ bill | must | docgen-bill.ts:2346 | executeBill | DISCOUNT_ON_TAXED_BILL | no discount on a line, when the invoice is taxed | refused when given; the owner has to decide it
++ bill | must | docgen-bill.ts:2356 | executeBill | has no choice for its posting role | what is sold (goods, work, rent ...) of each line, when the button reads it there | a choice box on the line; may be empty
++ bill | must | docgen-bill.ts:2370 | executeBill | has no tax code | the tax code of each line or of the record | a box; may be empty
++ bill | must | docgen-bill.ts:2376 | executeBill | not a code in the tax catalog | a tax code in the right form | the same box takes any text. Whether the code is KNOWN is asked later, at Issue: HAND-OVER
++ bill | must | docgen-bill.ts:2389 | executeBill | has no date it was earned | the day it was earned, of the line or of the record | a date box; may be empty
++ bill | must | docgen-bill.ts:2401 | executeBill | has no value for ... | every must of the invoice line that is copied from the line | named by its label, unlike the create (F11)
++ bill | must | docgen-bill.ts:2417 | executeBill | has no words for ... | the words of the line, when the invoice line demands them | own words, or the name of what the line links to; refused also when this person may not read that name
++ bill | must | docgen-bill.ts:2103 | executeBill | twoTotals | at most one line marked as the agreed total | on the lines; refused when two are
++ bill | must | docgen-bill.ts:2136 | executeBill | totalEmpty | the amount of the line marked as the agreed total | on that line; told as a note, and nothing else of the record is billed
++ bill | must | docgen-bill.ts:2160 | executeBill | shareRefusal | a percent higher than was billed, and a deposit from 0 to the agreed amount | the box of the button; the deposit is a box of the line
++ bill | must | docgen-bill.ts:2214 | executeBill | other customer or currency | for the rest of a line: the customer and currency it was billed in before | the record
++ bill | moment | docgen-bill.ts:2232 | executeBill | cannotBill | | it came in higher, and that cannot stand on such an invoice
++ bill | must | docgen-bill.ts:1878 | executeBill | cannotBill | the unit of the line, equal to the unit of what was taken | on the line
++ bill | moment | docgen-bill.ts:1883 | executeBill | reason | | billed in full elsewhere, or it came back
++ bill | must | docgen-bill.ts:1888 | executeBill | chooseItemFirst | the item of a line that was written in words | on the line; told as a note, the line is on no bill until then
++ bill | moment | docgen-bill.ts:2117 | executeBill | billedBefore | | a part was billed before the total was agreed
++ bill | moment | docgen-bill.ts:2140 | executeBill | shut | | its work is gone, or an agreed price stands for it
++ bill | moment | docgen-bill.ts:2141 | executeBill | stopped | | the stage
++ bill | must | docgen-bill.ts:2004 | executeBill | byHand | what a line did cost, typed by a person, when the order cannot say it | on the line; a note
++ bill | moment | docgen-bill.ts:2519 | executeBill | taken off by hand | | a line of an open draft was removed by hand
++ bill | moment | docgen-bill.ts:2601 | executeBill | waiting | | lines that stay on their draft
++ bill | must | docgen-time.ts:954 | executeBillTime | no tax code from the tax catalog | the tax code of the record, in the right form | a box of the record; may be empty
++ bill | must | docgen-time.ts:979 | executeBillTime | no selling rate is set | a selling rate for each person (or their kind of work): one row that fits, not two, 0 or more | ANOTHER RECORD: the table of rates or the customer, page of that type; by who may edit it. The sentence names the person, not the table: F15
++ bill | moment | docgen-time.ts:834 | executeBillTime | not approved | | time that ended after the approval
++ bill | moment | docgen-time.ts:1123 | executeBillTime | beside | | an agreed price stands for it
++ bill | moment | docgen-time.ts:1128 | executeBillTime | stop | | the stage
++ bill | moment | docgen-time.ts:1135 | executeBillTime | too many lines | | one press drafts at most a number of lines
++ collect | must | docgen-collect.ts:1359 | executeCollect | openItem.* | as docgen-bill.ts:2759, onto THIS invoice | HAND-OVER to the writer of draft papers
++ bill | must | docgen-bill.ts:2759 | writeSuppliedDraft | openItem.* | customer, currency, company; of each line amount, what is sold, tax code, day earned, words and copies | HAND-OVER to the writer of draft papers. Handed over blank: `party ?? ''` and `currency ?? ''` when only lines are taken off. The day of the paper, its number and its tax point are asked later, at Issue
+# --- collect
+moment | docgen-collect.ts:555 | | the version of the design at the write
+moment | docgen-collect.ts:577,1446,1463 | | something changed meanwhile
+moment | docgen-collect.ts:579 | | the invoice is issued or void
+must | docgen-collect.ts:181 | the days to pay | see due-terms.ts
+guard | docgen-collect.ts:182 | | passes an error on
+must | docgen-collect.ts:235 | the due date on this draft, when the days to pay differ and a draft must be made for each | a box of the invoice
+must | docgen-collect.ts:587 | customer and currency of the invoice | two boxes of the invoice; may be empty, no mark says this button needs them. Says "first"
+must | docgen-collect.ts:589 | first and last day of the period, in order | two boxes of the invoice; may be empty, no mark
+moment | docgen-collect.ts:717 | | a table of rates that is too large
+must | docgen-collect.ts:757 | what the hand rows below name | all said together
+moment | docgen-collect.ts:1136 | | too many records at once: shorten the period
++ collect | must | docgen-collect.ts:790 | executeCollect | empty value its rate is matched on | the box the rate is matched on | ANOTHER RECORD: the one that is collected; named
++ collect | must | docgen-collect.ts:801 | executeCollect | no value to choose its rate by | the measure (weight, distance ...) | ANOTHER RECORD, named
++ collect | must | docgen-collect.ts:834 | executeCollect | no rate in the rate table | a rate that covers the value | ANOTHER RECORD: the table of rates; the words say to add a band, not which table: F15
++ collect | must | docgen-collect.ts:838 | executeCollect | two rates | one rate alone that fits | the table of rates
++ collect | must | docgen-collect.ts:844 | executeCollect | rate band has no price | the price of that rate | the table of rates
++ collect | must | docgen-collect.ts:848 | executeCollect | no starting value | the starting value of each rate | the table of rates
++ collect | must | docgen-collect.ts:858 | executeCollect | no quantity | the quantity, or a start and an end | ANOTHER RECORD, named
++ collect | must | docgen-collect.ts:883 | executeCollect | not a number | a quantity and a price that are numbers | also what the owner's own formula cannot work out
++ collect | moment | docgen-collect.ts:894 | executeCollect | too large | | the price does not fit
++ collect | must | docgen-collect.ts:899 | executeCollect | no price | the price | on the record that is collected, or where it is read from
++ collect | must | docgen-collect.ts:908 | executeCollect | not a number | as 883 | as 883
++ collect | must | docgen-collect.ts:1183 | executeCollect | negative | an amount of 0 or more | refused when less
++ collect | must | docgen-collect.ts:1199 | executeCollect | has no tax code | the tax code of the record that is collected | ANOTHER RECORD, named; may be empty there
++ collect | must | docgen-collect.ts:1203 | executeCollect | not a code in the tax catalog | a tax code in the right form | as above; whether it is known is asked at Issue
++ collect | must | docgen-collect.ts:1217 | executeCollect | no words | the words of the line, when the invoice demands them | the name of the record that is collected
++ collect | must | docgen-collect.ts:657 | executeCollect | not found | the day it was earned, the customer and the currency of each record that is collected | ANOTHER RECORD. Empty: the record is NOT collected and nobody is told: F16, RAN
++ collect | moment | docgen-collect.ts:1290 | executeCollect | 0.00 | | all of it comes to nothing
++ collect | moment | docgen-collect.ts:1299 | executeCollect | nothing new | | with what stands on other drafts
++ collect | moment | docgen-collect.ts:1048 | executeCollect | stays there | | on another draft already
+# --- credit
+moment | docgen-credit.ts:240,535 | | something changed meanwhile
+moment | docgen-credit.ts:242 | | the stage
+moment | docgen-credit.ts:244 | | nothing came back, was unused or was corrected
+set-up | docgen-credit.ts:260 | the right to read the invoice, its lines and their amounts | staff page, by the owner; "You need the right to read the invoice and its amounts"
+moment | docgen-credit.ts:268 | | nothing is left to credit, and why (hand rows below)
+moment | docgen-credit.ts:280 | | too many at once
+guard | docgen-credit.ts:383,390,491,543 | | the stored design; the engine's own order
+guard | return-credit-plan.ts:412,702,456,778,825,854,868,904,905,906,907,908,1015 | | stored amounts and types
+guard | unused-time-plan.ts:227,319,344 | | the stored design
++ credit | set-up | docgen-credit.ts:406 | executeCredit | Company calendar unavailable | the calendar of the company | page "Calendar". A bare error, no sentence: F13
++ credit | must | docgen-credit.ts:494 | executeCredit | the credit note's create | whatever else the credit note demands (a reason, a box of the company's own) | HAND-OVER: seven values are given (name, currency, day, customer, invoice, and of each line the amount, invoice line, quantity and words). Customize refuses a must it cannot fill when the button is saved
++ credit | moment | return-credit-plan.ts:1300 | planReturnCredit | unknown | | the line was changed after it was billed: by hand
++ credit | moment | return-credit-plan.ts:1311 | planReturnCredit | unbilled | | nothing was billed for it, or it is on a draft
++ credit | moment | return-credit-plan.ts:1322 | planReturnCredit | outAgain | | it was sent again
++ credit | moment | return-credit-plan.ts:1334 | planReturnCredit | credited already | | on a credit note already
++ credit | moment | return-credit-plan.ts:1530 | planReturnCredit | open draft credit | | "Issue or remove it first"
++ credit | moment | return-credit-plan.ts:1548 | planReturnCredit | room | | the invoice has less left
++ credit | moment | unused-time-plan.ts:355 | planUnusedTime | Nothing can be credited | | HAND-OVER: what the billing engine refuses when it works the time out again, as a sentence
++ credit | moment | unused-time-plan.ts:494 | planUnusedTime | open draft credit | | issue it or remove it first
+# --- take back
+guard | 0340_press_undo.sql:89 | | customers apart
+moment | press-taken-back.ts:282 | | more lines than one undo reads; a bare error, no sentence
+must | press-taken-back.ts:974 | why it is undone | the box "Reason" of the button, marked; "Say why it is undone. Nothing was undone."
+must | press-taken-back.ts:976 | a reason that is not too long | the same box; it stops the typing
+moment | press-taken-back.ts:1019 | | something changed since it was read
++ take-back | moment | press-taken-back.ts:693 | told | stage | | the stage of the record
++ take-back | guard | press-taken-back.ts:701 | told | UNSEEN | | something of it is not for this person to see
++ take-back | moment | press-taken-back.ts:703 | told | nothing stands | | nothing that it made still stands
++ take-back | moment | press-taken-back.ts:707 | told | partOfAnother | | another action pressed it; undo that one
++ take-back | moment | press-taken-back.ts:711 | told | more | | the press did more than make records
++ take-back | moment | press-taken-back.ts:732 | told | not in the stage | | the record moved on; bring it back first
++ take-back | moment | press-taken-back.ts:795 | told | held | | something happened with what it made: each thing named
++ take-back | set-up | press-taken-back.ts:815 | told | no action calls it off | an action that calls each record off from the stage it is in, and that asks for nothing | Customize. Checked for the FIRST stage when the button is saved (press-undo.ts:259); in a later stage it can be missing: then only by hand
++ take-back | set-up | press-taken-back.ts:930 | previewTakeBack | needs | the right to press each of those actions | staff page, by the owner; the page asks for it before the yes
+# --- move lines
+guard | lines-moved.ts:843 | | passes an error on
+moment | lines-moved.ts:1937 | | something changed since it was read
++ move-lines | must | docgen-capability-executor.ts:307 | lineMove.plan | Tick the lines and choose where they go | the lines, and where they go | the page: ticks and a choice. RAN by the existing tests
++ move-lines | moment | lines-moved.ts:1233 | planMove | stage | | the stage of the record
++ move-lines | must | lines-moved.ts:1238 | planMove | tick at least one line | the lines | ticks on the page
++ move-lines | moment | lines-moved.ts:1240 | planMove | too many | | more lines than the page shows
++ move-lines | moment | lines-moved.ts:1246 | planMove | not on this record any more | | meanwhile
++ move-lines | must | lines-moved.ts:1254 | planMove | at most | fewer lines in one press | ticks on the page. Doubt: moment
++ move-lines | guard | lines-moved.ts:1258 | planMove | UNSEEN | | lines this person may not see
++ move-lines | must | lines-moved.ts:1267 | planMove | that record is not open for these lines | the other record: same company, customer, currency and all that both must have alike | a choice on the page, which offers only those that fit
++ move-lines | moment | lines-moved.ts:1273 | planMove | stay as they are | | signed, asked, waiting for a yes, billed or an agreed price
++ move-lines | moment | lines-moved.ts:1295 | planMove | stops | | something stands on a line; each named
++ move-lines | moment | lines-moved.ts:1318 | planMove | maximumLines | | the other record would have too many
++ move-lines | guard | lines-moved.ts:1332 | planMove | cannot be edited | | the design gives no edit of these lines
++ move-lines | must | lines-moved.ts:1642 | creation | no new record | a type that can be added by hand | only when "a new one" is chosen; the page offers it then only. Doubt: guard
++ move-lines | must | lines-moved.ts:1644 | creation | give the new one a name | the name of the new record | a box on the page, shown when "a new one" is chosen
++ move-lines | must | lines-moved.ts:1654 | creation | the create of that type | every must of the new record; copied from this one | HAND-OVER. A must that this record leaves empty (made before the box became a must) is not handed over: as F11
++ move-lines | moment | lines-moved.ts:1676 | planBack | backProblem | | the last move cannot be taken back; eight reasons (927 to 975)
++ move-lines | guard | lines-moved.ts:1682 | planBack | not yours to see | | the other record
++ move-lines | moment | lines-moved.ts:1689 | planBack | held | | as 1273
++ move-lines | moment | lines-moved.ts:1692 | planBack | Something has happened | | as 1295
++ move-lines | moment | lines-moved.ts:1074 | offerLineMove | refusal | | what the page says before anything is chosen

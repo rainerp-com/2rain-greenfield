@@ -6,6 +6,7 @@
  * `<engine>/opened.txt` holds each refusal once, whoever reaches it:
  *   kind | file:line[,line] | value | note                 one the script finds
  *   + acts | kind | file:line | in | code | value | note   one the script cannot see (an answer, a status, a CHECK)
+ *   ~ kind | file | words | value | note                   all in that file whose function, code or words hold `words`
  * `moment-guard` and the like are not kinds; a doubt stands in the note.
  */
 import { execFile } from 'node:child_process';
@@ -39,12 +40,18 @@ const [engine, ...only] = args;
 const dir = resolve(here, engine);
 const opened = new Map();
 const hand = [];
+const alike = [];
 for (const [n, raw] of readFileSync(resolve(dir, 'opened.txt'), 'utf8').split('\n').entries()) {
   if (!raw.trim() || raw.startsWith('#')) continue;
   const c = raw.replace(/^\+/u, '').split(' | ').map((x) => x.trim());
   if (raw.startsWith('+')) {
     const [acts, kind, at, where, code, value = '', note = ''] = c;
     hand.push({ acts: acts.split(','), kind, at, in: where, code, value, note });
+    continue;
+  }
+  if (raw.startsWith('~')) {
+    const [kind, file, words, value = '', note = ''] = raw.slice(1).split(' | ').map((x) => x.trim());
+    alike.push({ kind, file, words: new RegExp(words, 'u'), value, note, used: 0 });
     continue;
   }
   const [kind, at, value = '', note = ''] = c;
@@ -68,7 +75,7 @@ await Promise.all(names.map((act) => new Promise((done) => {
     const sorted = new Map();
     for (const o of list) {
       const key = `${o.at.split('/').at(-1)}`;
-      const hit = opened.get(key);
+      const hit = opened.get(key) ?? alike.find((a) => new RegExp(`^(?:${a.file})$`, 'u').test(key.split(':')[0]) && a.words.test(`${o.in} ${o.code} ${o.says} ${o.guard}`));
       if (!hit) { left += 1; console.log(`left ${engine}/${act} ${key} ${o.in} ${o.code || o.says}`); }
       else hit.used += 1;
       const by = !hit ? '' : hit.kind === o.sorted ? 'script, a hand agrees' : o.sorted ? 'hand, against the script' : 'hand';

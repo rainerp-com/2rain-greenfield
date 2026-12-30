@@ -1,0 +1,37 @@
+kind	value	sorted by	at	in	code	note
+guard	| customers apart	hand	db/migrations/0340_press_undo.sql:89	press_touched	pressUndo.unbound	
+guard	| customers apart	hand	db/migrations/0360_lines_move.sql:129	lines_stand_elsewhere	linesMove.unbound	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:251	requireGate	DOCGEN_TARGET_INVALID	
+moment	| archived meanwhile	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:260	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	
+must	what the owner asked of the record before the button works (`gateWhen`): any box or link of the record	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:261	requireGate	SEMANTIC_OPERATION_INPUT_INVALID	its own form; the owner's own sentence (`gateWhen.message`). Boxes it reads are not marked
+guard	| the stored design of this button; checked when it went live	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:359	previewTaskStep	DOCGEN_TARGET_INVALID	
+must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:406	prepareAuthorization	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:407	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard	| a value that this kind of button does not take; no box sends it	hand	packages/postgres-provider/src/docgen-capability-executor.ts:409	prepareAuthorization	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:416	prepareAuthorization	DOCGEN_TARGET_INVALID	
+moment	| the record is archived or gone; told as "Raise requires a declared generation and its exact record", which says nothing to a person	hand, against the script	packages/postgres-provider/src/docgen-capability-executor.ts:440	prepareAuthorization	DOCGEN_TARGET_INVALID	
+must	the record and its revision	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:464	execute	DOCGEN_TARGET_INVALID	filled by the page (workflow-answers.ts:745 fills it for a workflow)
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:467	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design of this button; checked when it went live	script, a hand agrees	packages/postgres-provider/src/docgen-capability-executor.ts:528	execute	DOCGEN_TARGET_INVALID	
+guard	| the stored design	script, a hand agrees	packages/postgres-provider/src/docgen-copied-lines.ts:86	conditionHolds	DOCGEN_TARGET_INVALID	
+guard	| the stored design: a table or column that every live design has	hand, against the script	packages/postgres-provider/src/press-taken-back.ts:176	sourcesOf	take back: storage misses a link	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:179	sourcesOf	entityOf(storage, relation.sourceEntityId)	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:212	readMade	entityOf(storage, entityId)	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:264	linesOf	entityOf(storage, link.sourceEntityId)	
+moment	| more lines than one undo reads; a bare error, no sentence	hand	packages/postgres-provider/src/press-taken-back.ts:282	linesOf	take back: more lines than one undo reads	
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:496	find	entityOf(storage, generation.sourceEntityId)	
+moment	| the stage of the record	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:693	told	stage	
+guard	| something of it is not for this person to see	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:701	told	UNSEEN	
+moment	| nothing that it made still stands	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:703	told	nothing stands	
+moment	| another action pressed it; undo that one	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:707	told	partOfAnother	
+moment	| the press did more than make records	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:711	told	more	
+moment	| the record moved on; bring it back first	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:732	told	not in the stage	
+moment	| something happened with what it made: each thing named	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:795	told	held	
+set-up	an action that calls each record off from the stage it is in, and that asks for nothing	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:815	told	no action calls it off	Customize. Checked for the FIRST stage when the button is saved (press-undo.ts:259); in a later stage it can be missing: then only by hand
+set-up	the right to press each of those actions	hand, the script does not see it	packages/postgres-provider/src/press-taken-back.ts:930	previewTakeBack	needs	staff page, by the owner; the page asks for it before the yes
+must	why it is undone	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:974	reasonOf	SEMANTIC_OPERATION_INPUT_INVALID	the box "Reason" of the button, marked; "Say why it is undone. Nothing was undone."
+must	a reason that is not too long	hand	packages/postgres-provider/src/press-taken-back.ts:976	reasonOf	SEMANTIC_OPERATION_INPUT_INVALID	the same box; it stops the typing
+guard	| the stored design: a table or column that every live design has	script, a hand agrees	packages/postgres-provider/src/press-taken-back.ts:995	recordTakeBack	entityOf(storage, generation.sourceEntityId)	
+moment	| something changed since it was read	hand, against the script	packages/postgres-provider/src/press-taken-back.ts:1019	recordTakeBack	SEMANTIC_OPERATION_INPUT_INVALID	
+guard	| one transaction, one request	hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	
+guard	| one transaction, one request	hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	
