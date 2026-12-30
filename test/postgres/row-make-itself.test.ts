@@ -27,10 +27,12 @@ import {
 import { rowMakePages, second } from '../helpers/row-make-pages.js';
 import {
   BY_HAND,
+  CHECKS,
   engineButton,
   FUEL,
   LINES,
   LOAN,
+  LOG,
   MADE,
   RENT,
   rowRuleChain,
@@ -57,6 +59,8 @@ test(
           alone(FUEL, 'fuel'),
           LOAN,
           alone(LOAN, 'loan'),
+          CHECKS,
+          alone(CHECKS, 'loose_moorings'),
           OFFICE,
           BY_HAND,
         ],
@@ -145,6 +149,17 @@ test(
               labels: {},
             }),
           );
+
+        /** Lines that nobody booked go again, so that no part leans on another. */
+        const fresh = async () => {
+          await w.asOwner(
+            `UPDATE platform.bank_lines SET live=false, gone_reason='takenBack', gone_principal_id=gen_random_uuid(),
+                 gone_invocation_id=gen_random_uuid(), gone_at=now()
+               WHERE live AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE m.line_id=bank_lines.line_id AND m.live)`,
+          );
+          await look(COMPANY);
+          await entries();
+        };
 
         await t.test(
           'not before it was looked at for this company; then what is exact, told as its own',
@@ -259,7 +274,16 @@ test(
         await t.test(
           'only in an open run of the person it is done for',
           async () => {
+            await fresh();
             await line(march, -1_000, 'FUEL A');
+            // No line of a bank, so the match does not ask a second time.
+            const log = await w.world.invoke(`${LOG}_create`, {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              relations: {},
+              values: { [`${NS}:field.${LOG}_place`]: 'North pier 7' },
+            } as never);
+            assert.equal(log.outcome, 'succeeded', JSON.stringify(log));
             const [stranger] = await w.asOwner<{ id: string }>(
               `SELECT principal_id AS id FROM platform.current_policy_memberships WHERE revoked_at IS NULL
                   AND principal_id <> (SELECT principal_id FROM platform.row_makes LIMIT 1) LIMIT 1`,
@@ -271,21 +295,22 @@ test(
             ]) {
               const said = await itself(run);
               assert.equal(said.booked, 0, JSON.stringify(said));
-              assert.match(why(said, /FUEL A/u), /A person is asked/u);
+              for (const words of [/FUEL A/u, /North pier 7/u])
+                assert.match(why(said, words), /A person is asked/u);
             }
             assert.deepEqual(await entries(), []);
-            assert.equal((await itself()).booked, 1);
-            await entries();
+            assert.equal((await itself()).booked, 2);
+            assert.equal((await entries()).length, 1);
           },
         );
 
         await t.test(
           'what the company said of the account holds over the rule',
           async () => {
+            await fresh();
             await line(march, -85_000, 'RENT TILL', COMPANY, '1000');
             await line(march, -9_000, 'FUEL TILL ROAD', COMPANY, '1020');
             const small = await line(march, -8_000, 'FUEL B', COMPANY, '1000');
-            await look(COMPANY);
             const said = await itself();
             assert.match(
               why(said, /FUEL TILL ROAD/u),
@@ -309,6 +334,7 @@ test(
         await t.test(
           'the limits of the AI count what the run did, each deed written down first',
           async () => {
+            await fresh();
             await w.asOwner(
               `INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,kinds,how,only_alone,above_currency,above_amount,added_by)
                  VALUES ($1,$2,$3,'{moneyMoving}','ask',true,'CAD',30000,gen_random_uuid())`,
@@ -352,8 +378,7 @@ test(
         await t.test(
           'a bill that comes after the look is found behind the locks, and nothing is booked',
           async () => {
-            await itself();
-            await entries();
+            await fresh();
             const row = await line(march, -13_333, 'FUEL Z');
             const supplier = await w.supplier('Late Paper');
             const said = await itself(undefined, COMPANY, [], () =>

@@ -293,6 +293,7 @@ test(
         await t.test(
           'a row that is refused in the middle stops no other, and is named with the reason',
           async () => {
+            await takeOff('%');
             await entries();
             const [one, bad, three] = [
               await line(may, -1_100, 'FUEL A'),
@@ -335,6 +336,7 @@ test(
         await t.test(
           'a closed month, an account that is not in use, and papers that are not shown are said before the yes',
           async () => {
+            await takeOff('%');
             await line(march, -1_400, 'FUEL D');
             await w.closeThrough(march);
             assert.match(
