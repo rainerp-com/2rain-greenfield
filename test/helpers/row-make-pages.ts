@@ -33,11 +33,12 @@ export async function rowMakePages(
     words: string,
     company: string = COMPANY,
     account = '1010',
+    { currency = 'CAD', number = null as string | null } = {},
   ) => {
     const [coming] = await w.asOwner<{ id: string }>(
       `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
          first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-       SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file',$3,repeat(replace(gen_random_uuid()::text,'-',''),2),$4,$4,false,
+       SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$6,'file',$3,repeat(replace(gen_random_uuid()::text,'-',''),2),$4,$4,false,
            1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$5 RETURNING import_id AS id`,
       [
         company,
@@ -45,13 +46,14 @@ export async function rowMakePages(
         `${randomUUID()}.csv`,
         day,
         w.releaseId,
+        currency,
       ],
     );
     const [made] = await w.asOwner<{ id: string }>(
-      `INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-       SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$2,$3,$4
+      `INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words,bank_number)
+       SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,i.currency_code,i.import_id,1,$2,$3,$4,$5
          FROM platform.bank_imports i WHERE i.import_id=$1 RETURNING line_id AS id`,
-      [coming!.id, day, amount, words],
+      [coming!.id, day, amount, words, number],
     );
     return made!.id;
   };

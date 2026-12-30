@@ -165,3 +165,25 @@ export const rowRuleChain = (
   );
   return [...types, ...lists];
 };
+/** The supplier every bill of these tests is from. */
+export const SUPPLIER = '5b0c1d6e-1f0a-4c55-9d3a-2f6a7f1f9a01';
+/** A draft bill of a line: the paper that is still missing. */
+export const billOf = (type: string, label: string): Json =>
+  ofLines({
+    label,
+    make: type,
+    fields: `Name = Words\nCurrency = "CAD"\nDocument date = Day\n${type.replace(':entity.', ':relation.')}_supplier = "${SUPPLIER}"`,
+  });
+/** An amount for one part, in its own currency. */
+export const FEE = ofLines({
+  label: 'Fee and goods',
+  direction: 'out',
+  words: 'GOODS',
+  currency: 'CAD',
+  parts: '6100 30.00\n6000',
+});
+/** Its entry is in a currency the line may not have. */
+export const ALWAYS_CAD = ofLines({
+  label: 'Always in dollars',
+  fields: 'Currency = "CAD"',
+});

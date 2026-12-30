@@ -98,8 +98,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF item IS NOT NULL THEN
     SELECT v INTO stored FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v->>'entityId' = entity LIMIT 1;
     EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3)',
-        (SELECT d->>'physicalName' FROM jsonb_array_elements(stored->'derivedStateFields') d WHERE d->>'fieldId' = item->>'stateFieldId'),
-        stored->>'physicalTableName')
+        north_star_internal.ledger_bound_column(stored, item->>'stateFieldId'), stored->>'physicalTableName')
       INTO state USING t, e, record;
     RETURN CASE state WHEN item#>>'{states,void}' THEN 'voided' WHEN item#>>'{states,draft}' THEN NULL ELSE 'issued' END; END IF;
   RETURN (SELECT 'turnedBack' FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries v

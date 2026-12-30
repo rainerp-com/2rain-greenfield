@@ -19,18 +19,24 @@ import {
   neverAlone,
   ROW_RULE_OPERATION_READER,
   rowActs,
+  rowRuleProblem,
   rowRulesIn,
 } from '../../packages/canonical-model/src/row-rule.js';
 import {
   BANK_LEFT_SOURCE,
   BANK_LINES_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import { statePrecondition } from '../../packages/customization/src/apply/editor.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { rowRuleOffers } from '../../packages/customization/src/change-kinds/declare-row-rule.js';
 import { writtenParts } from '../../packages/customization/src/row-rule-parts.js';
+import { readyList } from '../helpers/source-lists.js';
 import {
   CHECK,
   CHECKS,
+  FEE,
   FUEL,
   harbour,
   LOAN,
@@ -99,10 +105,10 @@ test('a rule is made, changed and taken off again, and is released as it was sai
 });
 
 test('what the form shows of a rule says the same rule again', () => {
-  const said = authored(...harbour, RENT, FUEL, LOAN, CHECKS);
+  const said = authored(...harbour, RENT, FUEL, LOAN, FEE, CHECKS);
   for (const { now, said: shown } of rowRuleOffers(said)) {
     if (!now) continue;
-    const again = apply(...harbour, RENT, FUEL, LOAN, CHECKS, {
+    const again = apply(...harbour, RENT, FUEL, LOAN, FEE, CHECKS, {
       kind: 'declareRowRule',
       rule: now.ruleId,
       ...Object.fromEntries(
@@ -164,6 +170,18 @@ test('what a rule may not say is refused in words', () => {
     [
       [...harbour, { ...CHECKS, then: 'Send it away' }],
       /cannot be taken back in one press/u,
+    ],
+    // An amount of a part is an amount in some currency.
+    [
+      [
+        {
+          ...RENT,
+          exactly: undefined,
+          currency: undefined,
+          parts: '6100 30.00\n6000',
+        },
+      ],
+      /in which currency the amounts of the parts are/u,
     ],
     // By itself: an amount and a direction, and one thing more.
     [
@@ -244,6 +262,83 @@ test('an act that sends, moves stock, bills or changes other records is none of 
       entity,
     ),
     [],
+  );
+});
+
+test('a step after which the record cannot be removed is none of a rule', () => {
+  const entity = typeOf(CHECK);
+  const chain = [
+    ...harbour,
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Done' }],
+      transitions: [{ label: 'Finish', from: 'Draft', to: 'Done' }],
+    },
+  ];
+  const said = authored(...chain, { ...CHECKS, then: 'Finish' });
+  const [rule] = rowRulesIn(said);
+  assert.equal(rule!.make.then.length, 1);
+  assert.equal(rowRuleProblem(said, rule!, false), null);
+  // Remove in the first stage only, as where the lines of a type are counted.
+  const [machine] = (said.stateMachines as Json[]).filter(
+    (one) => (one.entity as Json).targetId === entity,
+  );
+  const only = (stage: string) => {
+    const design = structuredClone(said);
+    const remove = (design.operations as Json[]).find(
+      ({ effect }) =>
+        (effect as Json).kind === 'archiveRecordEffect' &&
+        ((effect as Json).entity as Json).targetId === entity,
+    )!;
+    remove.precondition = statePrecondition(
+      `northstar.app:derived_state_field.${String(machine!.machineId).split(':')[1]!}`,
+      stage,
+    );
+    return design;
+  };
+  const [draft, done] = (machine!.states as Json[]).map(({ stateId }) =>
+    String(stateId),
+  );
+  assert.match(
+    rowRuleProblem(only(draft!), rule!, false)!,
+    /cannot be removed any more in the stage where the last step leaves it/u,
+  );
+  assert.equal(rowRuleProblem(only(done!), rule!, false), null);
+  // Without the step it stays in the stage where Remove is allowed.
+  const still = { ...rule!, make: { ...rule!.make, then: [] } };
+  assert.equal(rowRuleProblem(only(draft!), still, false), null);
+});
+
+test('its undo is offered as long as its list stands, also without a rule', () => {
+  const list = readyList(ROW_MAKES_SOURCE)(authored(RENT) as never) as Json;
+  const offered = (...chain: readonly unknown[]) =>
+    allPopupOptions(authored(...chain) as never).some(
+      ({ engine }) => engine?.kind === 'undoMake',
+    );
+  const off = { kind: 'declareRowRule', rule: RENT_ID };
+  assert.equal(offered(RENT, list), true);
+  assert.equal(offered(RENT, list, off), true);
+  assert.equal(offered(RENT, off), false);
+});
+
+test('a rule names no day on which its entry is reversed', () => {
+  const role = 'northstar.app:field.bookkeeping_draft_memo';
+  const design = structuredClone(base);
+  for (const op of design.operations as Json[]) {
+    const binding = op.documentPosting as
+      | { roles?: Record<string, string>; header?: { entity: string } }
+      | undefined;
+    if (binding?.roles && binding.header?.entity === RENT.make)
+      binding.roles.reverseOn = role;
+  }
+  const refused = customization.applyCustomizationPatches(design, [
+    parse({ ...RENT, fields: `${role} = Day` }),
+  ]);
+  assert.match(
+    JSON.stringify(refused),
+    /names no day on which its entry is reversed/u,
   );
 });
 
