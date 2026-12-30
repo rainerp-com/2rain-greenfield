@@ -142,7 +142,7 @@
       "name": "ai-settings-decide-asking",
       "claim": "The owner's settings decide whether an AI plan asks: a class set to ask asks the person (seeded default asks before money-moving and outward sends).",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "settingsRunPlan(await ai.confirmation(), stepClasses, steps.length);",
+      "original": "settingsRunPlan(await ai.confirmation(), stepClasses, acts);",
       "replacement": "(await ai.confirmation(), true);",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]

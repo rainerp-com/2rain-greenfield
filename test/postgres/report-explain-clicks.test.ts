@@ -94,6 +94,9 @@ test(
             'Give the limit for “Litres” as a number',
           );
           await page.goBack();
+          // What was typed is still there; the browser folds the part again.
+          if (!(await field('limit0.more').isVisible()))
+            await page.locator('[data-explain] > summary').click();
           await field('limit0.more').fill('100');
           await field('limit0.percent').fill('10');
           await field('causesMost').fill('2');

@@ -142,8 +142,8 @@
       "name": "given-record-bulk",
       "claim": "Every line is an act of its own: an AI employee whose owner asks for many is not let past with thirty lines.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "step.together!.request.lines[kind]!.rows.map(() =>",
-      "replacement": "step.together!.request.lines[kind]!.rows.slice(0, 1).map(() =>",
+      "original": "(sum, { rows }) => sum + rows.length,",
+      "replacement": "(sum) => sum + 1,",
       "test": {
         "files": ["test/postgres/record-with-lines-assistant.test.ts"]
       },
