@@ -19,6 +19,7 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import { onlyKeepsActs } from '../../packages/customization/src/acts-that-go.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { booksActCalled, calledAct } from '../helpers/books-act-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -54,6 +55,8 @@ const ACTS = [
   'Start bank reconciliation',
   'Set intercompany accounts',
 ];
+/** What their buttons are called on the new version. */
+const NOW = ACTS.map((act) => calledAct(booksActCalled(act)!.kind));
 
 for (const [name, changed] of [
   ['books-older-as-it-was', false],
@@ -77,8 +80,8 @@ for (const [name, changed] of [
             );
             return answer.text();
           };
-          const all = (html: string, what: string) => {
-            for (const act of ACTS)
+          const all = (html: string, what: string, acts = ACTS) => {
+            for (const act of acts)
               assert.ok(html.includes(`>${act}<`), `${act} is gone: ${what}`);
             assert.match(html, /surface\.bookkeeping_draft_list/u, what);
           };
@@ -181,9 +184,9 @@ for (const [name, changed] of [
           const after = await startComposedApplication({ ...at, port: 0 });
           try {
             const html = await page(after);
-            all(html, 'on the new version');
+            all(html, 'on the new version', NOW);
             // As buttons of its own now, each once.
-            for (const act of ACTS)
+            for (const act of NOW)
               assert.equal(html.split(`>${act}<`).length - 1, 1, act);
             assert.doesNotMatch(html, /:action\.bookkeeping_/u);
           } finally {

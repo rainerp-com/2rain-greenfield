@@ -831,7 +831,9 @@ export function ownerClicks(
         within
           .locator('label')
           .filter({ hasText: exactly(label) })
-          .locator('input[type=checkbox], input[type=radio]'),
+          .locator('input[type=checkbox], input[type=radio]')
+          // The box of a row of a table is called by the words of its row.
+          .or(within.getByRole('checkbox', { name: label, exact: true })),
         'box "' + label + '"',
       );
       await box.check();

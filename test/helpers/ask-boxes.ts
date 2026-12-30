@@ -96,9 +96,7 @@ export function boxOf(html: string, ask: string): string {
   const input = new RegExp(
     `<input[^>]* ?name="(?:ask|find):${ask}"[^>]*>`,
     'u',
-  ).exec(
-    html,
-  )?.[0];
+  ).exec(html)?.[0];
   if (input) return attribute(input, 'value');
   const [, menu] =
     new RegExp(`<select name="ask:${ask}"[^>]*>(.*?)</select>`, 'su').exec(

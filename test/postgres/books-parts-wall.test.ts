@@ -13,6 +13,7 @@ import test from 'node:test';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { wordsOf } from '../helpers/ask-boxes.js';
 import { calledAct } from '../helpers/books-act-press.js';
 import { booksGaps, LOG, logType } from '../helpers/books-gaps-world.js';
 import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
@@ -68,6 +69,24 @@ test(
             label: 'River bank',
             active: 'yes',
           });
+          // BOOKS-EASE-1: the accounts are picked from their list without the
+          // statements placed; who may not read the books is told so instead.
+          const start = actionOf(calledAct('startReconciliation'));
+          const statement = await g.at(LOG, record, start).open();
+          assert.deepEqual(wordsOf(statement.html, 'bankAccountId'), [
+            '1000 Till',
+            '1010 Bank',
+            '1015 River bank',
+          ]);
+          await g.holds('buyer', null, [
+            'northstar.ledger:permission.journal_read',
+          ]);
+          const kept = await g
+            .at(LOG, record, start, { actor: 'buyer' })
+            .open();
+          assert.equal(kept.status, 200, kept.text.slice(0, 500));
+          assert.match(kept.text, /You may not see the list/u);
+          assert.doesNotMatch(kept.html, /River bank|1010/u);
           await press(calledAct('startReconciliation'), {
             bankAccountId: '1015',
             currency: 'CAD',

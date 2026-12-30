@@ -7,6 +7,7 @@
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
@@ -19,7 +20,11 @@ import {
   type Answered,
 } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
-import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import {
+  firstOf,
+  NS,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
 import { boxOf, pick, ticksIn, wordsOf } from '../helpers/ask-boxes.js';
 
 const KINDS = [
@@ -136,6 +141,56 @@ test(
         });
         assert.match(again.text, /Moorings/u);
         await done('putAccount', again);
+      });
+
+      await t.test(
+        'one that is switched off is offered for nothing',
+        async () => {
+          const till = (active: string) =>
+            at('putAccount').send({
+              'ask:company': COMPANY,
+              'ask:code': '1030',
+              'ask:kind': 'cash',
+              'ask:label': 'Old till',
+              'ask:active': active,
+            });
+          const banks = async () =>
+            wordsOf((await open('startReconciliation')).html, 'bankAccountId');
+          await done('putAccount', await till('yes'));
+          assert.ok((await banks()).includes('1030 Old till'));
+          await done('putAccount', await till('no'));
+          assert.ok(!(await banks()).includes('1030 Old till'));
+          // To switch it on again it is still there.
+          const again = await open('putAccount');
+          assert.match(again.html, /<option value="1030">1030 Old till</u);
+          assert.match(
+            (await till('yes')).text,
+            /“1030 Old till” is there already/u,
+          );
+        },
+      );
+
+      await t.test('no books yet is not the same as no right', async () => {
+        const dry = randomUUID();
+        await g.done('legal_entity_create', {
+          recordId: dry,
+          relations: {},
+          values: {
+            [`${NS}:field.legal_entity_code`]: 'DRY',
+            [`${NS}:field.legal_entity_name`]: 'Dry Dock',
+            [`${NS}:field.legal_entity_is_default`]: false,
+            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+          },
+        });
+        const form = await at('startReconciliation').send({
+          'ask:company': dry,
+        });
+        assert.match(
+          form.text,
+          /The books of this company have not started\. Set their first day first\./u,
+        );
+        assert.doesNotMatch(form.text, /You may not see the list/u);
+        assert.doesNotMatch(form.html, /1010 Bank/u);
       });
 
       await t.test('a bank month, from the statement to its end', async () => {
@@ -388,6 +443,33 @@ test(
           /1 Skiff, 590\.00 CAD, in service/u,
         );
       });
+
+      await t.test(
+        'books too busy to add up now still have their list',
+        async () => {
+          // One month with more lines than the ledger adds up in one read.
+          const day = firstOf(0);
+          for (let entry = 0; entry < 30; entry += 1)
+            await f.write(
+              COMPANY,
+              day,
+              Array.from({ length: 400 }, (_, line) => [
+                line % 2 ? '1010' : '6000',
+                line % 2 ? 'C' : 'D',
+                1,
+              ]),
+            );
+          const form = await open('startReconciliation');
+          assert.deepEqual(wordsOf(form.html, 'bankAccountId'), [
+            '1000 Till',
+            '1010 Bank',
+          ]);
+          assert.match(
+            form.text,
+            /What the accounts hold is too much to read just now/u,
+          );
+        },
+      );
 
       await t.test(
         'who may not read the books is offered none of it',
