@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BOOKS_WORDS_LISTED } from '../helpers/account-naming-columns.js';
 import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
 import { berthType, MORE, MORE_ID } from '../helpers/ready-set-design.js';
 import {
@@ -177,6 +178,38 @@ test(
         );
 
         await t.test(
+          'what a setting names inside its words stays too, by whichever name',
+          async () => {
+            await doneWith(['1440', '1450', '1460', '1470']);
+            await s.repeats('1440');
+            await s.costsWaitOn('1450');
+            await s.repeats('1460', true);
+            const review = await back(await more.open());
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            for (const code of ['1440', '1450'])
+              assert.ok(
+                review.text.includes(
+                  `Account (Stays) Account ${code} is in use by now: the settings of the books name it`,
+                ),
+                `${code}: ${review.text.slice(0, 1200)}`,
+              );
+            const over = await more.yesBack(review);
+            assert.match(
+              over.text,
+              /It was taken back/u,
+              over.text.slice(0, 700),
+            );
+            assert.deepEqual((await made()).slice(13), [
+              '1440 Mooring 1440',
+              '1450 Mooring 1450',
+              // Its journal was stopped, so nothing names it any more.
+              '1460 Mooring 1460 off',
+              '1470 Mooring 1470 off',
+            ]);
+          },
+        );
+
+        await t.test(
           'used between the yes and the step, it stays too, and that ends it',
           async () => {
             const done = await doneWith(['1510', '1520']);
@@ -187,7 +220,7 @@ test(
             const stopped = await more.press((await more.open()).form('goOn'));
             assert.match(stopped.text, /It stopped here/u);
             assert.match(stopped.text, /an entry stands on it/u);
-            assert.deepEqual((await made()).slice(13), [
+            assert.deepEqual((await made()).slice(17), [
               '1510 Mooring 1510',
               '1520 Mooring 1520 off',
             ]);
@@ -217,20 +250,25 @@ test(
               asked('buyer', NEW_YARD),
               /ledger\.unavailable/u,
             );
-            // Every column that names an account is asked: by its foreign key.
-            const { rows } = await w.pool.query<{ said: string }>(
-              `SELECT c.table_name||'.'||c.column_name AS said FROM information_schema.columns c
-                WHERE c.table_schema='platform' AND c.data_type='uuid' AND c.column_name ~ 'account'
-                  AND EXISTS (SELECT FROM information_schema.columns x WHERE (x.table_schema,x.table_name,x.column_name)=(c.table_schema,c.table_name,'company_id'))
-                  AND c.table_name LIKE ANY(ARRAY['ledger%','stock%','bank%','fixed%','cost%','own%','open_item%'])
-                  AND NOT EXISTS (SELECT FROM pg_constraint f JOIN pg_attribute a ON a.attrelid=f.conrelid AND a.attnum=ANY(f.conkey)
-                    WHERE f.contype='f' AND f.conrelid=format('platform.%I',c.table_name)::regclass AND a.attname=c.column_name
-                      AND f.confrelid IN ('platform.ledger_accounts'::regclass,'platform.ledger_origin_accounts'::regclass)) ORDER BY 1`,
-            );
-            // These are written from lines that stand on the account already,
-            // or say what the account map was before.
+            // Every column that names an account by a key is asked by that key.
+            const named = async (sql: string) =>
+              (await w.pool.query<{ said: string }>(sql)).rows.map(
+                ({ said }) => said,
+              );
+            const books =
+              "c.table_name ~ '^(ledger|stock|bank|fixed|cost|own|open_item)'";
             assert.deepEqual(
-              rows.map(({ said }) => said),
+              await named(
+                `SELECT c.table_name||'.'||c.column_name AS said FROM information_schema.columns c
+                  WHERE c.table_schema='platform' AND c.data_type='uuid' AND c.column_name ~ 'account'
+                    AND EXISTS (SELECT FROM information_schema.columns x WHERE (x.table_schema,x.table_name,x.column_name)=(c.table_schema,c.table_name,'company_id'))
+                    AND ${books}
+                    AND NOT EXISTS (SELECT FROM pg_constraint f JOIN pg_attribute a ON a.attrelid=f.conrelid AND a.attnum=ANY(f.conkey)
+                      WHERE f.contype='f' AND f.conrelid=format('platform.%I',c.table_name)::regclass AND a.attname=c.column_name
+                        AND f.confrelid IN ('platform.ledger_accounts'::regclass,'platform.ledger_origin_accounts'::regclass)) ORDER BY 1`,
+              ),
+              // These are written from lines that stand on the account already,
+              // or say what the account map was before.
               [
                 'ledger_account_map_receipts.account_id',
                 'ledger_account_map_receipts.prior_account_id',
@@ -238,6 +276,18 @@ test(
                 'stock_finish_sources.origin_account_id',
                 'stock_return_credits_due.clearing_account_id',
               ],
+            );
+            // A column of words, JSON or several keys could name one without a
+            // key. A new one
+            // goes into the list with why it does not, or into
+            // `ledger_account_used` beside the two that do.
+            assert.deepEqual(
+              await named(
+                `SELECT c.table_name||'.'||c.column_name AS said FROM information_schema.columns c
+                  WHERE c.table_schema='platform' AND c.data_type IN ('text','jsonb','json','character varying','ARRAY')
+                    AND ${books} ORDER BY c.table_name COLLATE "C",c.column_name COLLATE "C"`,
+              ),
+              BOOKS_WORDS_LISTED,
             );
           },
         );

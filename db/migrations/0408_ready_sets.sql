@@ -8,7 +8,7 @@
 -- 3. ready_set_read answers a person of the company who holds every right the acts need: all of it. Who holds only some
 --    learns which are missing and that somebody began, and no answer and no amount. Who holds none learns nothing.
 -- 4. ready_set_keep saves answers against the revision that was read. ready_set_go takes a yes, lets one step through in
---    the transaction that does it, keeps a stop, takes back and ends. Both want every right; ready_set_go also wants a
+--    the transaction that does it, keeps a stop and takes back. Both want every right; ready_set_go also wants a
 --    person: never an AI employee, never the robot of a workflow.
 -- 5. platform.ledger_account_used tells whoever sets up the accounts of a company whether the books use one by now.
 -- `needs` is [{p: permission, r: resource}], as the caller's own release says them of the acts of the set today. Every
@@ -236,28 +236,50 @@ REVOKE ALL ON FUNCTION platform.ready_set_read(uuid,text,jsonb),platform.ready_s
 GRANT EXECUTE ON FUNCTION platform.ready_set_read(uuid,text,jsonb),platform.ready_set_keep(uuid,text,jsonb,integer,jsonb),
   platform.ready_set_go(uuid,text,jsonb,integer,text,jsonb) TO north_star_runtime;
 
--- Whether the books of a company use an account by now, asked under the lock every use of it takes: 'entry' when a line
--- of an entry stands on it, 'setting' when anything else of the books names it (the account map, stock accounts, a bank
--- statement, an asset), NULL when nothing does. Uses are found by the foreign keys to the account, so a new table that
--- names one counts from its first day. It answers whoever may set up these accounts, and no amount.
+-- Whether the books of a company use an account by now: 'entry' when a line of an entry stands on it, 'setting' when
+-- anything else of the books names it (the account map, stock accounts, a bank statement, an asset), NULL when nothing
+-- does. Uses are found by the foreign keys to the account, with the columns each key itself has, so a new table that
+-- names one by a key counts from its first day. Two settings name it inside JSON, without a key, and are asked here by
+-- name: a journal that repeats, by the account's number, and a chosen cost way, by its ID. A third needs a line here;
+-- `ready-set-back.test.ts` lists every column that could be one.
+-- It is asked with the row of the account locked. A posting, the account map and the stock accounts lock that row too
+-- and wait. The accounts of assets, the cost ways and the repeating journal only read that it is active: saved in the
+-- same moment, one of them can still name an account that is off a moment later, and is refused by name when it books.
+-- It answers whoever may set up these accounts, and no amount.
 CREATE FUNCTION platform.ledger_account_used(company uuid,code text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
-  account uuid; place record; used boolean; BEGIN
+  one platform.ledger_accounts; books platform.ledger_companies; place record; used boolean; BEGIN
   IF NOT coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure',
       'northstar.ledger:capability.books'),false) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
-  SELECT a.account_id INTO account FROM platform.ledger_accounts a
+  SELECT a.* INTO one FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_code)=(tn,en,company,code) FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
   IF EXISTS (SELECT FROM platform.ledger_lines l
-      WHERE (l.tenant_id,l.environment_id,l.company_id,l.account_id)=(tn,en,company,account)) THEN RETURN 'entry'; END IF;
-  FOR place IN SELECT c.conrelid::regclass AS relation,at.attname AS named FROM pg_constraint c
-      JOIN pg_attribute af ON af.attrelid=c.confrelid AND af.attname='account_id'
-      JOIN pg_attribute at ON at.attrelid=c.conrelid AND at.attnum=c.conkey[array_position(c.confkey,af.attnum)]
-      WHERE c.contype='f' AND c.confrelid='platform.ledger_accounts'::regclass ORDER BY c.conname LOOP
-    EXECUTE format('SELECT EXISTS (SELECT FROM %s x WHERE (x.tenant_id,x.environment_id,x.company_id,x.%I)=($1,$2,$3,$4))',
-      place.relation,place.named) INTO used USING tn,en,company,account;
+      WHERE (l.tenant_id,l.environment_id,l.company_id,l.account_id)=(tn,en,company,one.account_id)) THEN RETURN 'entry'; END IF;
+  FOR place IN SELECT c.conrelid::regclass AS relation,(SELECT string_agg(format('x.%I=($1).%I',own.attname,its.attname),' AND ' ORDER BY k.n)
+        FROM unnest(c.conkey,c.confkey) WITH ORDINALITY k(own,its,n)
+          JOIN pg_attribute own ON own.attrelid=c.conrelid AND own.attnum=k.own
+          JOIN pg_attribute its ON its.attrelid=c.confrelid AND its.attnum=k.its) AS same
+      FROM pg_constraint c WHERE c.contype='f' AND c.confrelid='platform.ledger_accounts'::regclass ORDER BY c.conname LOOP
+    EXECUTE format('SELECT EXISTS (SELECT FROM %s x WHERE %s)',place.relation,place.same) INTO used USING one;
     IF used THEN RETURN 'setting'; END IF; END LOOP;
+  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(tn,en,company);
+  -- A journal that repeats: while a month it speaks for has no draft yet and is not closed. A later version takes over
+  -- from its first month on, and a stop is one without a journal.
+  IF EXISTS (SELECT FROM platform.ledger_journal_repeats r
+      CROSS JOIN LATERAL generate_series(r.from_month::timestamp,least(r.until_month,(SELECT min(n.from_month)-1 FROM platform.ledger_journal_repeats n
+        WHERE (n.tenant_id,n.environment_id,n.repeat_id)=(r.tenant_id,r.environment_id,r.repeat_id) AND n.version>r.version))::timestamp,'1 month') m
+      WHERE (r.tenant_id,r.environment_id,r.company_id)=(tn,en,company)
+        AND EXISTS (SELECT FROM jsonb_array_elements(r.journal->'lines') l WHERE l->>'account'=code)
+        AND north_star_internal.ledger_repeat_day(m::date,r.day_of_month)>coalesce(books.closed_through,'-infinity')
+        AND NOT EXISTS (SELECT FROM platform.ledger_journal_repeat_drafts d
+          WHERE (d.tenant_id,d.environment_id,d.repeat_id,d.month)=(r.tenant_id,r.environment_id,r.repeat_id,m::date))) THEN RETURN 'setting'; END IF;
+  -- A chosen cost way: while a day it speaks for is not closed. The next choice takes over from its own day on.
+  IF EXISTS (SELECT FROM platform.cost_ways w WHERE (w.tenant_id,w.environment_id,w.company_id)=(tn,en,company)
+      AND EXISTS (SELECT FROM jsonb_array_elements(w.lines) l WHERE one.account_id::text IN (l->>'account',l->>'waits'))
+      AND NOT EXISTS (SELECT FROM platform.cost_ways n WHERE (n.tenant_id,n.environment_id,n.company_id,n.entity_id)=(tn,en,company,w.entity_id)
+        AND n.version>w.version AND n.from_day<=greatest(w.from_day,coalesce(books.closed_through+1,'-infinity')))) THEN RETURN 'setting'; END IF;
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION platform.ledger_account_used(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_account_used(uuid,text) TO north_star_runtime;

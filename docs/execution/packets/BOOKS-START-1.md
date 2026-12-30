@@ -1,8 +1,8 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4, CODE FINAL again: read at d713bc26d7, REVISE, all of it cured since; the cures wait for their read; slices 2 to 4 are the design below)
+Status: BUILT (slice 1 of 4: read at d713bc26d7 and at f17b3c483d, its one must left is cured; slice 2 follows on this branch; slices 3 and 4 are the design below)
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 6d55fb11a6. What is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
 
 **A company adds this by** nothing: it is offered once, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
 
@@ -12,6 +12,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 - `ready_set_keep`: saves half-filled answers, for who holds every right; or this person's own "Not for me", for who holds one of them.
 - `ready_set_go`: keeps a person's one yes, lets that person's next step through, notes why a step stopped, and takes back. Never for an AI or a robot.
 - **`ledger_account_used` (new with the cures, must 4):** tells who may set up a company's accounts whether the books use one by now: an entry stands on it, a setting names it, or nothing. No amount. It changes nothing. No ledger function was changed.
+- Seven helpers inside the database, which no login may call.
 - Tables: `ready_set_runs`, `ready_set_versions`, `ready_set_stops`, `ready_set_passed`. Rows are only added.
 
 **The migration number.** The order says 0420. Migrations have to follow each other without a gap, and this branch ends at 0407: as 0420 nothing starts here. So the file is `0408_ready_sets.sql` on this branch, and the joiner makes it 0420 with `scripts/renumber-migrations.mjs`. The number also stands in `ready-set-words.ts` and in the controls.
@@ -33,10 +34,10 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 1. *Taking back that stopped can be read and agreed to again.* What stands is always told in the order it was done, and compared in one way. Test: the second of three renamed after the yes; a second person finishes another one.
 2. *Taking back that is finished is over by that alone.* A run with nothing left to go counts as ended in `ready_set_now`; there is no second write any more. Test: the server goes away after the last COMMIT is on disk and before its answer. That test found one more fault: such a loss drew a fault page, not "not known yet"; cured. Where all that is left has to stay, a yes to that ends it too; before, the set was blocked there as well.
 3. *A set changed after the yes.* Every step keeps the right of its act, every version all rights it takes to read it, and both are asked beside those of today, in the database. Acts are known from the set and from what was done. A step is named by its place and its act. Test: `ready-set-changed`.
-4. *What the books use stays, with the reason,* before the yes and again at the step, under the lock of the account. The act says that it asks (`unlessUsed`), its engine answers (`usedBy`), the runner knows no act. Uses are found by the foreign keys to the account, so a new table that names one counts by itself; a test names the five columns without one and why they need none.
+4. *What the books use stays, with the reason,* before the yes and again at the step, under the lock of the account. The act says that it asks (`unlessUsed`), its engine answers (`usedBy`), the runner knows no act. Uses are found by the foreign keys to the account, with the columns each key has, so a new table that names one by a key counts by itself. **Two settings name an account inside JSON, where no key can stand, so the function knows them by name:** a journal that repeats (by number), while a month it speaks for is neither drafted nor closed, and a chosen cost way (by ID), while a day it speaks for is not closed; a paper may still be dated there. A stopped journal holds nothing. A test lists every column of words, JSON or several keys in the books' tables with why it names no account (`account-naming-columns.ts`), so the next one makes it red.
 
 **Shoulds taken:** 1, 2, 3, 5, 7, 8, 9 (4,000,000 characters), 10, 12. For 5, no test makes a release that gives an act another operation. 4, 6 and 11 stand in the design under Slices.
-**Known limit:** whose right comes from a tick for one company cannot use a set: the database says that the right is missing.
+**Known limits:** a draft of a paper or a journal that names the account by its number does not keep it on: it is refused at its own yes, by name, and another account can be chosen. An asset, a cost way or a repeating journal saved in the same moment as the taking back can still name an account that is off a moment later; its booking is then refused by name. Whose right comes from a tick for one company cannot use a set: the database says that the right is missing.
 
 **Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). The rights of today's set are said to the database by the program, as for file imports (0377); each act asks its own right again.
 
@@ -49,14 +50,14 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 **Next:** slice 2 waits for BOOKS-EASE-1 and FIRST-STOCK-1 (batch 290), as ordered.
 
 ## Gates (of the cures; what ran at d713bc26d7 and was not touched was not run again)
-- **PostgreSQL, green:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.
+- **The last must and its shoulds (1, 5, 6, 7, 8, 9), PostgreSQL, green:** `ready-set-back` (7 parts), `ready-set-changed` (3), `ready-set-page-gone` (new), `ready-set-people` (5). Types and lint clean. Controls `bs1-named-inside-json` and `bs1-rights-of-before-to-write` red and restored.
+- **PostgreSQL, green, before that:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.
 - **Unit and architecture:** 28 files these lines touch, 354 of 355 parts green. Lint of the touched files and `regen-shared --check`: clean. `db/schema.snapshot.json` made anew from PostgreSQL; the other snapshot did not change.
-- **Controls:** 13, each red and restored (`test/evidence/BOOKS-START-1.expected-red.json`). The 7 of before, and: told in another order; a taking back that never ends; taken back while used; who may learn that an account is used; the rights of today's set alone; another act in the same place.
+- **Controls before that:** 13, each red and restored (`test/evidence/BOOKS-START-1.expected-red.json`). The 7 of before, and: told in another order; a taking back that never ends; taken back while used; who may learn that an account is used; the rights of today's set alone; another act in the same place.
 - **One test changed its claim, by should 3:** who lacks a right was refused "Not for me"; now they can send the offer away for themselves.
 
 **Red, and not from here:**
-- Types: one error, `test/unit/placed-things.test.ts` line 201 (`domainTag` is unknown), of BOOKS-PARTS-1; the same at d713bc26d7, though this record then said "clean". Two more that stood there were of this lane and are cured.
-- `link-set-later` (one part) wants a line for `company-act-step.ts`, and `staff-review-kinds` (part 2) one for `declareEnginePart`: both of BOOKS-PARTS-1 and cured on its newer commits. `repository-hygiene` (1) and `dependency-boundaries` (3) need real docker; not run again.
+- The three of BOOKS-PARTS-1 (types, `link-set-later`, `staff-review-kinds`) are cured by its accepted commit. `repository-hygiene` (1) and `dependency-boundaries` (3) need real docker; not run again.
 
 **Not checked here:** the whole PostgreSQL suite; a real assistant; a person who had not seen it before; the pages in a browser after the cures; `test-lock-observability` (part 8 is red as root and then it hangs, the same at 6d55fb11a6).
 

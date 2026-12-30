@@ -133,6 +133,23 @@ test(
                 ),
                 { missing: [PUT], begun: true, passed: false },
               );
+              // And to whoever would write: none of its verbs is open to them.
+              for (const verb of ['yes', 'step', 'stop', 'back'])
+                await assert.rejects(
+                  s.asPerson(
+                    'buyer',
+                    'SELECT platform.ready_set_go($1,$2,$3::jsonb,2,$4,$5::jsonb) AS out',
+                    [
+                      COMPANY,
+                      MORE_ID,
+                      JSON.stringify([{ p: START, r: rows[0]!.r }]),
+                      verb,
+                      JSON.stringify({ key: 'nobody', said: 'x', plan: [] }),
+                    ],
+                  ),
+                  /readySet\.notAllowed/u,
+                  verb,
+                );
             },
           );
 

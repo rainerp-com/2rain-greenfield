@@ -246,9 +246,48 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
         WHERE company_id=$1 AND account_code=$2`,
       [NEW_YARD, code],
     );
+  /** A journal that repeats and names this account by its number; stopped from
+   * its first month on when `stopped`. Of a month that has not come yet. */
+  const repeats = async (code: string, stopped = false) => {
+    const repeatId = randomUUID();
+    for (const version of stopped ? [1, 2] : [1])
+      await w.asOwner(
+        `INSERT INTO platform.ledger_journal_repeats(tenant_id,environment_id,company_id,repeat_id,version,from_month,until_month,
+           day_of_month,journal,source_record_id,principal_id)
+         SELECT tenant_id,environment_id,company_id,$2,$3,(date_trunc('month',now())+interval '1 month')::date,
+             CASE WHEN $3=1 THEN (date_trunc('month',now())+interval '6 months')::date END,1,
+             CASE WHEN $3=1 THEN jsonb_build_object('currency','CAD','memo','Rent','lines',jsonb_build_array(
+               jsonb_build_object('account',$4::text,'side','D','amount','10'),
+               jsonb_build_object('account','1000','side','C','amount','10'))) END,$2,$5
+           FROM platform.ledger_companies WHERE company_id=$1`,
+        [NEW_YARD, repeatId, version, code, await principalOf('manager')],
+      );
+  };
+  /** A cost way of what this company makes: costs wait on this account from
+   * tomorrow on. The company keeps no stock, so its key is not asked. */
+  const costsWaitOn = async (code: string) => {
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role=replica');
+      const { rowCount } = await client.query(
+        `INSERT INTO platform.cost_ways(tenant_id,environment_id,company_id,entity_id,version,from_day,lines,chosen_by,invocation_id,recorded_at)
+         SELECT tenant_id,environment_id,company_id,'made_up',1,current_date+1,
+             jsonb_build_array(jsonb_build_object('line','parts','waits',account_id)),gen_random_uuid(),gen_random_uuid(),now()
+           FROM platform.ledger_accounts WHERE company_id=$1 AND account_code=$2`,
+        [NEW_YARD, code],
+      );
+      assert.equal(rowCount, 1);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
   return {
     ...g,
     w,
+    repeats,
+    costsWaitOn,
     at,
     today,
     accounts,

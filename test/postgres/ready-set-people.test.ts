@@ -225,7 +225,8 @@ test(
               }),
               /readySet\.changed/u,
             );
-          // A step that is done, a step nobody read, an end while all stands.
+          // A step that is done, a step nobody read, a taking back that leaves
+          // out what stands, and two verbs there are not.
           for (const [verb, body] of [
             ['step', { key: 'start:setBooksStart' }],
             ['step', { key: 'nobody' }],

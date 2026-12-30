@@ -282,6 +282,45 @@
           "expected": "did not match"
         }
       ]
+    },
+    {
+      "name": "bs1-named-inside-json",
+      "claim": "An account that a repeating journal or a chosen cost way names inside its JSON is in use. The mutant asks only what has a key.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(tn,en,company);\n  -- A journal that repeats",
+      "replacement": "  RETURN NULL;\n  -- A journal that repeats",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "1440: "
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        }
+      ]
+    },
+    {
+      "name": "bs1-rights-of-before-to-write",
+      "claim": "Whoever writes to a run holds every right of what was done before too, whatever the caller leaves out. The mutant asks those of today alone.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  IF north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]')) IS DISTINCT FROM '{}'::text[] THEN\n    RAISE EXCEPTION 'readySet.notAllowed'; END IF;\n  RETURN v;",
+      "replacement": "  RETURN v;",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "who lacks the right to what was done reads none of it",
+          "expected": "readySet"
+        }
+      ]
     }
   ]
 }
