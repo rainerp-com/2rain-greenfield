@@ -721,7 +721,7 @@ function setFiles(
           from: place(from),
           to: place(to),
         })),
-        whenLeft: asked.left,
+        whenLeft: asked.whenLeft,
       }
     : undefined;
   if (canonicalize(before ?? null) === canonicalize(files ?? null))

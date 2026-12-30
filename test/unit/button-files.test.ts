@@ -99,7 +99,7 @@ void test('OUTSIDE-1-A6: files go from a place of the record or its lines into o
           to: { field: field!.fieldId, kind: kind!.categoryId },
         },
       ],
-      left: 'stop',
+      whenLeft: 'stop',
     },
   };
   assert.match(
@@ -128,7 +128,7 @@ void test('OUTSIDE-1-A6: taken off again, the button is as it was, and nothing e
 void test('OUTSIDE-1-A6: the form, the assistant and the member are one, and stopping is the start value', () => {
   const buttons = fileButtons(plain.authored);
   const button = buttons.find((one) => one.button === MAKE)!;
-  assert.equal(button.left, 'stop');
+  assert.equal(button.whenLeft, 'stop');
   assert.deepEqual(
     button.places.map(({ label }) => label),
     [

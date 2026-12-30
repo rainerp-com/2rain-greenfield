@@ -67,7 +67,7 @@ export const goAlong: readonly (readonly [PlaceName, PlaceName])[] = [
   ['shots', 'views'],
 ];
 export const takesFiles = (
-  left: 'stop' | 'goOn',
+  whenLeft: 'stop' | 'goOn',
   pairs = goAlong,
   button = { id: MAKE, label: 'Make a quillon', source: ZIB },
 ) => ({
@@ -79,7 +79,7 @@ export const takesFiles = (
     kind: 'files',
     button: button.id,
     files: pairs.map(([from, to]) => ({ from: PLACE[from], to: PLACE[to] })),
-    left,
+    whenLeft,
   },
 });
 

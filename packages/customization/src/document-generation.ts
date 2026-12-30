@@ -412,7 +412,7 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       files: z
         .array(z.strictObject({ from: filePlace, to: filePlace }))
         .max(DOCGEN_FILE_PLACES),
-      left: z.enum(['stop', 'goOn']).default('stop'),
+      whenLeft: z.enum(['stop', 'goOn']).default('stop'),
     }),
     // STAGE-BILLS-1: what the lines of a live billing button are: an agreed
     // total, an extra, never billed, waiting; a difference that is charged on;

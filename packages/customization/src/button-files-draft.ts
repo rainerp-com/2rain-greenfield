@@ -30,7 +30,7 @@ export const ButtonFiles = z.strictObject({
     .array(z.strictObject({ from: place, to: place }))
     .max(DOCGEN_FILE_PLACES),
   /** What a press does when a file does not go. */
-  left: z.enum(['stop', 'goOn']).optional(),
+  whenLeft: z.enum(['stop', 'goOn']).optional(),
 });
 
 /** A place in one word, for a form and for finding it again. */
@@ -52,7 +52,7 @@ export interface FileButton {
     /** Where they go now, as `placeKey` says it. */
     readonly now?: readonly string[];
   })[];
-  readonly left: 'stop' | 'goOn';
+  readonly whenLeft: 'stop' | 'goOn';
 }
 
 const placeOf = ({
@@ -111,7 +111,7 @@ export function fileButtons(source: unknown): FileButton[] {
             label: one.label,
             description: `${typeLabel(design, one.sourceEntityId)} · ${one.label}`,
             places,
-            left: target.files?.whenLeft ?? 'stop',
+            whenLeft: target.files?.whenLeft ?? 'stop',
           },
         ]
       : [];
@@ -120,7 +120,7 @@ export function fileButtons(source: unknown): FileButton[] {
 
 export function draftButtonFiles(
   buttons: readonly FileButton[],
-  { button, files, left }: z.infer<typeof ButtonFiles>,
+  { button, files, whenLeft }: z.infer<typeof ButtonFiles>,
 ): DeclareDocumentGeneration {
   const found = buttons.find((one) => one.button === button);
   if (!found) throw new Error('Choose a listed button.');
@@ -142,7 +142,7 @@ export function draftButtonFiles(
     schemaVersion: 'v6',
     label: found.label,
     source: found.source,
-    target: { kind: 'files', button, files, left: left ?? 'stop' },
+    target: { kind: 'files', button, files, whenLeft: whenLeft ?? 'stop' },
   });
 }
 

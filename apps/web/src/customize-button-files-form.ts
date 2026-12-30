@@ -27,7 +27,7 @@ export const buttonFilesForms = (buttons: readonly FileButton[]): string =>
           )
           .join(
             '',
-          )}<label>When a file cannot go, because the person may not open or add it, it was taken off, or it is not checked yet <select name="filesLeft"><option value="stop"${one.left === 'stop' ? ' selected' : ''}>make nothing and say how many</option><option value="goOn"${one.left === 'goOn' ? ' selected' : ''}>make the record without it and say how many</option></select></label><button type="submit">Preview change</button></fieldset></form>`,
+          )}<label>When a file cannot go, because the person may not open or add it, it was taken off, or it is not checked yet <select name="filesLeft"><option value="stop"${one.whenLeft === 'stop' ? ' selected' : ''}>make nothing and say how many</option><option value="goOn"${one.whenLeft === 'goOn' ? ' selected' : ''}>make the record without it and say how many</option></select></label><button type="submit">Preview change</button></fieldset></form>`,
     )
     .join('');
 
@@ -53,6 +53,6 @@ export function submittedButtonFiles(
             : [],
         ),
     ),
-    left: value('filesLeft') === 'goOn' ? ('goOn' as const) : ('stop' as const),
+    whenLeft: value('filesLeft') === 'goOn' ? ('goOn' as const) : ('stop' as const),
   };
 }
