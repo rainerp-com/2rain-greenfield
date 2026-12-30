@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 600 s)
+// postgres-suite: postgres-866 (estimate 480 s)
 /**
  * BOOKS-IN-1: a thousand entries come in from one list. Seven are wrong, each in
  * its own way, and are named; the others are posted, debit equal to credit and
@@ -16,7 +16,7 @@ import {
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { workbook, type Cell } from '../helpers/workbook.js';
 
-const ENTRIES = Number(process.env.BOOKS_IN_ENTRIES ?? 1_000);
+const ENTRIES = 1_000;
 
 test(
   'a thousand entries, seven of them wrong, and all of them back',

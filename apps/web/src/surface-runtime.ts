@@ -8355,7 +8355,17 @@ export async function renderFileImport(
         ),
       );
     const typed = said('total:');
-    const saidCurrency = said('currency:');
+    const currencySaid = said('currency:');
+    const saidCurrency = {
+      ...Object.fromEntries(
+        start.money.flatMap(({ column, also = [] }) =>
+          also.flatMap((one) =>
+            currencySaid[column] ? [[one, currencySaid[column]]] : [],
+          ),
+        ),
+      ),
+      ...currencySaid,
+    };
     const style = (['dot', 'comma'] as const).find(
       (one) => one === form?.style,
     );

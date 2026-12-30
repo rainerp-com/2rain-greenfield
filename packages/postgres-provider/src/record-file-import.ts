@@ -1646,6 +1646,8 @@ export function recordFileImport(
           (f) =>
             f.required &&
             !matched.has(f.fieldId) &&
+            // The person is asked for it beside the amounts.
+            !t.currencies.some(({ fieldId }) => fieldId === f.fieldId) &&
             // Lines without a number get the next one.
             f.fieldId !==
               `${f.line?.replace(':entity.', ':field.') ?? ''}_line_number`,
@@ -2852,6 +2854,10 @@ export interface Replacing {
 const CHANGED_MEANWHILE =
   'Somebody changed the record meanwhile. Check the rows again.';
 
+const waysOf = (sides: ServedFileImport['sides']): readonly string[] =>
+  sides
+    ? ([0, 1, 'signed'] as const).map((which) => sideColumn(sides, which))
+    : [];
 function startOf(t: Target): FileImportStart {
   const { part, fields } = t;
   const label = (column: string) =>
@@ -2865,8 +2871,18 @@ function startOf(t: Target): FileImportStart {
       ...(f.formLabel ? [f.formLabel] : []),
     ]),
     money: fields
-      .filter(asksCurrency)
-      .map((f) => ({ column: f.fieldId, label: f.label })),
+      .filter(
+        (f) =>
+          asksCurrency(f) &&
+          !waysOf(part.sides).includes(f.fieldId) &&
+          // A column of the page says it of each row, if the list has it.
+          !part.columns?.some(({ column }) => column === f.currencyFieldId),
+      )
+      .map((f) => ({
+        column: f.fieldId,
+        label: f.label,
+        ...(f.fieldId === part.sides?.amount && { also: waysOf(part.sides) }),
+      })),
     totals: (part.totals ?? []).map(({ column, must }) => ({
       column,
       label: label(column),

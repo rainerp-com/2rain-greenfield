@@ -128,6 +128,8 @@ export interface FileImportStart {
   readonly money: readonly {
     readonly column: string;
     readonly label: string;
+    /** Other ways the same amount may stand in a list: asked once for all. */
+    readonly also?: readonly string[];
   }[];
   readonly totals: readonly {
     readonly column: string;

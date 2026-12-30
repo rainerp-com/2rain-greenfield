@@ -116,6 +116,46 @@ test('papers of a type a company made come in with their lines and are issued', 
         assert.equal((await w.balances())['2000'], '-20000');
       });
       await t.test(
+        'what it would post changed since it was read: nothing is posted',
+        async () => {
+          const other = workbook([
+            {
+              name: 'Bills',
+              rows: [
+                [
+                  'Name',
+                  'Supplier',
+                  'Document date',
+                  'Currency',
+                  'Lines: Amount',
+                ],
+                ['Desks', 'Quill & Sons', day, 'CAD', '75.00'],
+              ],
+            },
+          ]);
+          const read = await w.upload(BILL, other, 'desks.xlsx');
+          const page = await w.settle(
+            BILL,
+            await w.postForm(BILL, {
+              ...w.columnsOf(read.html),
+              ...said(read.html),
+            }),
+          );
+          assert.match(words(page.html), /New 1 record with 1 line/u);
+          await w.asOwner(
+            "SELECT north_star_internal.ledger_put_account($1,$2,'2000','northstar.ledger:role.payable','Owed to others',true)",
+            [COMPANY, w.accounts.get(`${COMPANY} 2000`)],
+          );
+          const was = await w.entryCount();
+          const done = await w.settle(
+            BILL,
+            await w.pressJob(BILL, page, 'begin'),
+          );
+          assert.equal(await w.entryCount(), was, 'another entry was posted');
+          assert.match(words(done.html), /came out differently/u);
+        },
+      );
+      await t.test(
         'without the right to post nothing comes in, and another company has its own',
         async () => {
           const g = booksGaps(w);
