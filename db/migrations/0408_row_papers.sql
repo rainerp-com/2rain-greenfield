@@ -1,7 +1,8 @@
 -- YEAR-SLIPS-1: a layout for the rows of a report (docs/execution/packets/YEAR-SLIPS-1.md).
 --
 -- north_star_internal.staff_member_closed_part: 0407's text, and that layout, with the figures of a row
--- and the fields of the company it may print, stays closed in the real sign-in until its own review.
+-- and the fields of the company it may print, stays closed in the real sign-in until its own review; and
+-- so does a report that makes papers by it.
 -- No table, role, right or grant.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
@@ -153,6 +154,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('arrangeLayout','$.**.written'),
       -- BOOKS-REPORT-1: a report on what an engine lists.
       ('addReportRevision','$.**.sourceId'),
+      -- YEAR-SLIPS-1: and one that makes a paper for each of its rows.
+      ('addReportRevision','$.**.papers'),
       -- TICK-ACT-1: a button over the ticked rows of a list.
       ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
       -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.

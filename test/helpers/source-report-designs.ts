@@ -75,6 +75,7 @@ export function sourceReportPatch(
       sourceReportEditor(host, source, {
         label: ready?.label ?? '',
         choices: ready?.choices,
+        layouts: targets.layouts,
       }),
     ),
     ...filled,

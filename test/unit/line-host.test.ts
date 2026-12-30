@@ -121,6 +121,7 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { ROW_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/row-papers.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import {
@@ -545,6 +546,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESENTATION_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
+    // YEAR-SLIPS-1, in the family of pages.
+    ROW_PAPER_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

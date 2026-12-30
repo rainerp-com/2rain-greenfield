@@ -48,7 +48,7 @@ export function resolveSourceReport(
   host: ReportBodyV5['source'],
   choices: SourceReportChoices,
   /** The layouts in use that are for a row of a report. */
-  layouts: readonly RowPaperLayout[],
+  layouts: readonly RowPaperLayout[] = [],
 ): ReportBodyV5 | string {
   return (
     sourceReportProblem(choices, (id) => sources.of(id)) ??
