@@ -1,6 +1,34 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import {
+  FileLayoutRefusal,
+  type WrittenFile,
+} from '../../../packages/canonical-model/src/file-layout.js';
+import {
+  digestOf as digestOfFile,
+  type ListFilesGateway,
+} from '../../../packages/postgres-provider/src/list-files.js';
+import {
+  CHANGED_SINCE,
+  summedColumn,
+  voidedSince,
+  FILE_ID,
+  FILE_KEY,
+  FILE_REASON,
+  FILE_STEP,
+  filesMade,
+  fileWords,
+  layoutDownload,
+  MADE_FILE,
+  madePage,
+  makeButton,
+  refusedPage,
+  takenBackPage,
+  writtenFile,
+  type FilePlace,
+  type FileRows,
+} from './list-file-pages.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import {
   isTotal,
@@ -613,6 +641,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  figureOfField,
   tickDraw,
   readShownRecord,
   stepDraftPages,
@@ -667,6 +696,7 @@ import {
   figureBandLabel,
   moneyText,
   ONLY_RECORDS,
+  columnNameWithheld,
   orderedColumns,
   orderedFilters,
   orderedViews,
@@ -1201,7 +1231,10 @@ export interface SurfaceRuntimeResponse {
   /** A generated file (a declared List's export) instead of a page. */
   readonly download?: {
     readonly body: string | Buffer;
-    readonly contentType: 'text/csv; charset=utf-8' | typeof EXCEL_CONTENT_TYPE;
+    readonly contentType:
+      | 'text/csv; charset=utf-8'
+      | 'text/plain; charset=utf-8'
+      | typeof EXCEL_CONTENT_TYPE;
     readonly fileName: string;
   };
   /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
@@ -1940,6 +1973,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordImports?: RecordImportGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport?: RecordFileImportGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles?: ListFilesGateway;
   readonly viewportNavigation?: boolean;
   readonly draftRecordTemplate?: (
     binding: RecordTemplateBinding,
@@ -4182,6 +4217,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       gateways,
       declaredList.now,
       exportKind,
+      { workspaceContext, selection },
     );
   }
   const draftId = url.searchParams.get(DRAWING_DRAFT);
@@ -6115,6 +6151,43 @@ async function renderSurfaceRuntimeWithDataInContext(
         });
     }
     if (fileImports.length) data = { ...data, fileImports };
+  }
+  // PAY-FILE-1: the files of a view that keeps them, and the press for one more.
+  if (declaredList && (data.status === 'READY' || data.status === 'EMPTY')) {
+    const { list, state } = declaredList;
+    const host: FilePageHost = {
+      view,
+      surface: selection.selected,
+      binding,
+      list,
+      state,
+      url,
+      gateways,
+      now: declaredList.now,
+      workspaceContext: workspaceContext ?? null,
+      selection,
+    };
+    const of = filesOf(host);
+    if (
+      gateways.listFiles &&
+      of &&
+      list.views.find((one) => one.viewId === state.viewId)?.file?.once
+    ) {
+      const place = await placeOf(host);
+      data = {
+        ...data,
+        keptFiles: {
+          made: filesMade(
+            place,
+            await gateways.listFiles.read(view, of, { viewId: state.viewId! }),
+          ),
+          press:
+            place.may && data.status === 'READY'
+              ? makeButton(place, data.result?.listCoverage?.totalCount ?? 0)
+              : '',
+        },
+      };
+    }
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -9838,7 +9911,7 @@ async function creditDraftsShown(
  * larger than the limit is refused with a page, never written as a partial
  * file, and nothing is fetched page by page.
  */
-async function exportDeclaredList(
+async function recordsForFile(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   binding: CompiledSurfaceDataBinding,
@@ -9847,8 +9920,7 @@ async function exportDeclaredList(
   url: URL,
   gateways: SurfaceRuntimeGateways,
   now: Date,
-  kind: 'csv' | 'xlsx',
-): Promise<SurfaceRuntimeResponse> {
+) {
   const { queryGateway } = gateways;
   const source = sourceOfList(view, list);
   if (source === null)
@@ -9914,24 +9986,67 @@ async function exportDeclaredList(
     return renderApplicationDiagnostic(422, { code: 'QUERY_UNAVAILABLE' });
   if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
     return renderApplicationDiagnostic(422, { code: 'LIST_EXPORT_OVER_LIMIT' });
-  const records = engine.length
+  const written = engine.length
     ? engineRowsWritten(engine, result.records, {
         file: new Set(
           orderedColumns(list, state.viewId).map(({ field }) => field),
         ),
       })
     : result.records;
-  const addressIds = new Set(
+  return { coverage, engine, source, withheld, records: written };
+}
+const addressFieldsOf = (view: RuntimeViewContract.RequestRuntimeView) =>
+  new Set(
     AddressProjectionSchema.safeParse(
       view.projections.connector?.payload,
     ).data?.bindings.map((b) => b.fieldId),
   );
-  const present: FieldPresenter = (record, fieldId, value) => {
-    // A band's value is a code; its declared label is what it means.
-    const band = figureBandLabel(list, fieldId, value);
-    if (band !== null) return band;
-    return valueInFile(view, record, fieldId, value);
-  };
+/** A value of a file: a band's code by the label its list declares. */
+const inFileOf =
+  (view: RuntimeViewContract.RequestRuntimeView, list: SurfaceList) =>
+  (
+    record: SemanticRecordDto,
+    fieldId: string,
+    value: Parameters<typeof valueInFile>[3],
+  ) =>
+    figureBandLabel(list, fieldId, value) ??
+    valueInFile(view, record, fieldId, value);
+
+async function exportDeclaredList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  binding: CompiledSurfaceDataBinding,
+  list: SurfaceList,
+  state: DeclaredListState,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  now: Date,
+  kind: 'csv' | 'xlsx',
+  page: Pick<FilePageHost, 'workspaceContext' | 'selection'>,
+): Promise<SurfaceRuntimeResponse> {
+  const file = list.views.find((one) => one.viewId === state.viewId)?.file;
+  // Whichever kind is asked: a layout has one text alone, and a view that keeps
+  // its files gives none away beside them, as Excel neither.
+  if (file?.layout || file?.once)
+    return laidOutFile(
+      { view, surface, binding, list, state, url, gateways, now, ...page },
+      file,
+    );
+  const read = await recordsForFile(
+    view,
+    surface,
+    binding,
+    list,
+    state,
+    url,
+    gateways,
+    now,
+  );
+  if ('statusCode' in read) return read;
+  const { coverage, engine, source, withheld, records } = read;
+  const { queryGateway } = gateways;
+  const addressIds = addressFieldsOf(view);
+  const present: FieldPresenter = inFileOf(view, list);
   const told = {
     onePage: new Set(
       engine.flatMap(({ columnId, known }) =>
@@ -10031,6 +10146,311 @@ function narrowedBy(list: SurfaceList, state: DeclaredListState): string[][] {
     ...(state.only ? [['Only', 'the records you chose']] : []),
     ...(state.includeArchived ? [['Archived records', 'Included']] : []),
   ];
+}
+
+// ---- PAY-FILE-1: a file in a layout, and files that are kept ------------------
+
+interface FilePageHost {
+  readonly view: RuntimeViewContract.RequestRuntimeView;
+  readonly surface: CompiledSurfaceDefinition;
+  readonly binding: CompiledSurfaceDataBinding;
+  readonly list: SurfaceList;
+  readonly state: DeclaredListState;
+  readonly url: URL;
+  readonly gateways: SurfaceRuntimeGateways;
+  readonly now: Date;
+  readonly workspaceContext: WorkspaceContextBar | null;
+  readonly selection: SelectedSurface;
+}
+type FileOfView = NonNullable<SurfaceList['views'][number]['file']>;
+/** The list with its view, and without what a file adds to its address. */
+const hereOf = (url: URL): string => {
+  const parameters = new URLSearchParams(url.search);
+  for (const own of [MADE_FILE, 'export', 'page']) parameters.delete(own);
+  return `${url.pathname}?${parameters.toString()}`;
+};
+const filePage = (
+  { view, surface, selection, workspaceContext }: FilePageHost,
+  body: string,
+  statusCode: number,
+): SurfaceRuntimeResponse => ({
+  statusCode,
+  html: shellDocument(
+    view,
+    selection.surfaces,
+    selection.navigation,
+    surface,
+    body,
+    workspaceContext,
+  ),
+});
+/** Where its files are kept; null while several companies are shown. */
+function filesOf({ view, surface, binding, url }: FilePageHost) {
+  const company = tickCompany(binding, url);
+  const entityId = surfaceSourceEntityId(view, surface);
+  return company === undefined || !entityId ? null : { entityId, company };
+}
+const placeOf = async (host: FilePageHost): Promise<FilePlace> => {
+  const of = filesOf(host);
+  return {
+    here: hereOf(host.url),
+    may:
+      of !== null &&
+      (await host.gateways.listFiles?.may(host.view, of)) === true,
+  };
+};
+const fileRows = (
+  { view, surface, list, state }: FilePageHost,
+  read: Exclude<
+    Awaited<ReturnType<typeof recordsForFile>>,
+    SurfaceRuntimeResponse
+  >,
+): FileRows => ({
+  figure: figureOfField(view),
+  list,
+  viewId: state.viewId!,
+  records: read.records,
+  engine: read.engine,
+  withoutLabels: read.withheld.labels,
+  partly:
+    read.coverage.partly === true ||
+    missingWords(read.coverage, read.source?.answersText).length > 0,
+  present: inFileOf(view, list),
+  titleOf: (record) => listRecordTitle(surface, record, { view }),
+});
+/** The text of a file, as a CSV where the view has no layout of its own. */
+function textOfView(
+  host: FilePageHost,
+  file: FileOfView,
+  rows: FileRows,
+  number: string | null,
+  day: string,
+): WrittenFile {
+  if (file.layout)
+    return writtenFile(
+      rows,
+      { dates: file.dates, layout: file.layout },
+      number,
+      day,
+    );
+  if (rows.partly || !rows.records.length)
+    throw new FileLayoutRefusal(
+      rows.partly
+        ? 'Not everything on this list is shown to you, and a part is no file. Ask somebody who may see all of it to make the file.'
+        : 'There is no record to write, so there is no file.',
+    );
+  // As a layout does: a column that is kept from the person is never left out.
+  const own = orderedColumns(host.list, rows.viewId);
+  const kept = orderedColumns(
+    host.selection.surfaces.find(
+      ({ surfaceId }) => surfaceId === host.surface.surfaceId,
+    )?.list ?? host.list,
+    rows.viewId,
+  ).find(
+    (column) =>
+      !own.some(({ columnId }) => columnId === column.columnId) ||
+      columnNameWithheld(column, rows.withoutLabels) ||
+      rows.records.some((one) => one.withheldFieldIds?.includes(column.field)),
+  );
+  if (kept)
+    throw new FileLayoutRefusal(
+      `“${kept.label}” is not shown to you, and the file needs it. Ask somebody who may see it to make the file.`,
+    );
+  return {
+    text: declaredListCsv(
+      host.list,
+      rows.records,
+      rows.present!,
+      host.state.viewId,
+      addressFieldsOf(host.view),
+      rows.withoutLabels,
+    ),
+    records: rows.records.length,
+    sums: new Map(),
+  };
+}
+const readHost = (host: FilePageHost, only?: readonly string[]) =>
+  recordsForFile(
+    host.view,
+    host.surface,
+    host.binding,
+    host.list,
+    only ? { ...host.state, only } : host.state,
+    host.url,
+    host.gateways,
+    host.now,
+  );
+
+/** The download of a view with a layout, or of one file that was made. */
+async function laidOutFile(
+  host: FilePageHost,
+  file: FileOfView,
+): Promise<SurfaceRuntimeResponse> {
+  const { view, surface, url, gateways, now } = host;
+  const place = await placeOf(host);
+  const refuse = (sentence: string) =>
+    filePage(host, refusedPage(place, surface.label, sentence), 422);
+  const refusedWith = (error: unknown) => {
+    if (error instanceof FileLayoutRefusal) return refuse(error.sentence);
+    throw error;
+  };
+  const wanted = url.searchParams.get(MADE_FILE);
+  if (!file.once) {
+    const read = await readHost(host);
+    if ('statusCode' in read) return read;
+    const company = tickCompany(host.binding, url);
+    try {
+      const { text } = textOfView(
+        host,
+        file,
+        fileRows(host, read),
+        null,
+        company
+          ? (await sendingToday(view, gateways, company)).day
+          : now.toISOString().slice(0, 10),
+      );
+      return {
+        statusCode: 200,
+        html: '',
+        download: layoutDownload(text, surface.label, now),
+      };
+    } catch (error) {
+      return refusedWith(error);
+    }
+  }
+  const of = filesOf(host);
+  if (!of || !gateways.listFiles)
+    return refuse('Choose one company first: its files are its own.');
+  if (!wanted || !place.may)
+    return refuse(
+      place.may
+        ? 'The files of this view are kept: press “Make the file” first.'
+        : 'Only somebody who may post or change these records can make or download this file.',
+    );
+  const [made] = await gateways.listFiles.read(view, of, { fileId: wanted });
+  if (!made || made.viewId !== host.state.viewId)
+    return refuse('There is no such file.');
+  if (made.takenBack)
+    return refuse(
+      `File ${made.number} was taken back on ${made.takenBack.at}: ${made.takenBack.reason}`,
+    );
+  // Before anything else: a stage does not stand in the text.
+  const not = await gateways.listFiles.notPosted(
+    view,
+    of,
+    made.held.map(({ recordId }) => recordId),
+  );
+  if (not.named.length)
+    return filePage(host, voidedSince(place, surface.label, made, not), 422);
+  // A list takes a hundred named records at a time.
+  const found = new Map<string, SemanticRecordDto>();
+  let last: FileRows | null = null;
+  for (let at = 0; at < made.held.length; at += 100) {
+    const read = await readHost(
+      host,
+      made.held.slice(at, at + 100).map(({ recordId }) => recordId),
+    );
+    if ('statusCode' in read) return read;
+    last = fileRows(host, read);
+    for (const record of last.records) found.set(record.recordId, record);
+  }
+  const records = made.held.flatMap(
+    ({ recordId }) => found.get(recordId) ?? [],
+  );
+  if (!last || records.length !== made.held.length)
+    return refuse(CHANGED_SINCE);
+  try {
+    const { text } = textOfView(
+      host,
+      file,
+      { ...last, records },
+      made.number,
+      made.day,
+    );
+    return digestOfFile(text) === made.digest
+      ? {
+          statusCode: 200,
+          html: '',
+          download: layoutDownload(
+            text,
+            `${surface.label} ${made.number}`,
+            new Date(`${made.day}T00:00:00Z`),
+          ),
+        }
+      : refuse(CHANGED_SINCE);
+  } catch (error) {
+    if (error instanceof FileLayoutRefusal) return refuse(CHANGED_SINCE);
+    throw error;
+  }
+}
+
+/** The presses beside a view that keeps its files. */
+async function submitListFile(
+  host: FilePageHost,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { view, surface, list, state, gateways } = host;
+  const saved = list.views.find((one) => one.viewId === state.viewId);
+  const of = filesOf(host);
+  if (!saved?.file?.once || !of || !gateways.listFiles)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const place = await placeOf(host);
+  if (!place.may)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const id = (name: string) => {
+    const value = String(submission[name] ?? '');
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value)
+      ? value
+      : null;
+  };
+  if (submission[FILE_STEP] === 'takeBack') {
+    const fileId = id(FILE_ID);
+    const reason = String(submission[FILE_REASON] ?? '').trim();
+    if (!fileId || !reason || reason.length > 500)
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const now = await gateways.listFiles.takeBack(view, of, fileId, reason);
+    const [file] = await gateways.listFiles.read(view, of, { fileId });
+    return filePage(
+      host,
+      takenBackPage(place, surface.label, file, now),
+      now ? 200 : 422,
+    );
+  }
+  const fileId = id(FILE_KEY);
+  if (submission[FILE_STEP] !== 'make' || !fileId)
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const read = await readHost(host);
+  if ('statusCode' in read) return read;
+  const rows = fileRows(host, read);
+  try {
+    const made = await gateways.listFiles.make(view, of, {
+      fileId,
+      viewId: saved.viewId,
+      viewLabel: saved.label,
+      records: rows.records.map(({ recordId, revision }) => ({
+        recordId,
+        revision,
+      })),
+      column: summedColumn(rows),
+      write: (number, day) => textOfView(host, saved.file!, rows, number, day),
+    });
+    return filePage(
+      host,
+      madePage(place, surface.label, made, (recordId) => {
+        const record = rows.records.find((one) => one.recordId === recordId);
+        return record ? rows.titleOf(record) : 'a record';
+      }),
+      made.outcome === 'made' ? 200 : 422,
+    );
+  } catch (error) {
+    if (error instanceof FileLayoutRefusal)
+      return filePage(
+        host,
+        refusedPage(place, surface.label, error.sentence),
+        422,
+      );
+    throw error;
+  }
 }
 
 /**
@@ -10812,6 +11232,35 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  // PAY-FILE-1: a file of a saved view is made, or one is taken back.
+  if (Object.hasOwn(submission, FILE_STEP)) {
+    if (!sameOrigin || fragment || !selection.selected.list)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return submitListFile(
+      {
+        view,
+        surface: selection.selected,
+        binding,
+        list: selection.selected.list,
+        state: readDeclaredListState(selection.selected.list, url),
+        url,
+        gateways,
+        now: gateways.clock?.() ?? new Date(),
+        workspaceContext: await loadWorkspaceContextBar(
+          view,
+          selection,
+          binding,
+          gateways.queryGateway,
+          legalEntitySelectionForSurface(binding, url),
+          url,
+          entry,
+        ),
+        selection,
+      },
       submission,
     );
   }
@@ -13298,8 +13747,24 @@ async function submitSurfaceRuntimeIntentInContext(
             : null,
         }),
       );
+    // PAY-FILE-1: voiding it takes it out of no file another program has.
+    const inFiles = gateways.listFiles
+      ? await gateways.listFiles
+          .read(
+            view,
+            { entityId: binding.query.sourceEntityId, company },
+            { holding: [submission.recordId ?? ''].filter(Boolean) },
+          )
+          .catch(() => [])
+      : [];
     voidReview = {
-      summary: voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+      summary: [
+        voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+        ...inFiles.map(
+          (file) =>
+            `It stands in ${fileWords(file).replace(/^File/u, 'file')}. Voiding it here does not stop the program that has the file.`,
+        ),
+      ].join(' '),
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }

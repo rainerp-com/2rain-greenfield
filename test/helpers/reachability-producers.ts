@@ -299,6 +299,7 @@ export const reachabilityProducers = [
     'test/unit/stock-hold-customize.test.ts',
     'test/unit/agent-run-there.test.ts',
     'test/unit/find-parts.test.ts',
+    'test/unit/pay-file-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -369,6 +370,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-rights.test.ts',
     'test/unit/agent-task-list.test.ts',
     'test/unit/statement-file.test.ts',
+    'test/unit/amount-words.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -633,6 +635,7 @@ export const reachabilityProducers = [
     'test/unit/live-parts.test.ts',
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
+    'test/unit/file-layout.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

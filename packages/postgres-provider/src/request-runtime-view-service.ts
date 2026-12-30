@@ -188,6 +188,10 @@ import {
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
 import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
@@ -1215,6 +1219,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsCodes) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           PAPER_CODE_SURFACE_READER) ||
+      // PAY-FILE-1: and an amount in words.
+      (parsed.data.templates?.revisions.some(printsAmountInWords) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          AMOUNT_WORDS_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

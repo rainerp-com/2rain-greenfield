@@ -4,6 +4,9 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { AMOUNT_WORDS_SURFACE_READER } from '../../packages/canonical-model/src/amount-words.js';
+import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
+import { FILE_LAYOUT_SURFACE_READER } from '../../packages/canonical-model/src/file-layout.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
@@ -623,6 +626,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BANK_MATCHED_OPERATION_READER,
     // CHOICE-MEMORY-1, in the family of operations.
     CHOICE_MEMORY_OPERATION_READER,
+    // PAY-FILE-1: one in the family of operations, two in that of pages.
+    FIELD_CHANGED_OPERATION_READER,
+    AMOUNT_WORDS_SURFACE_READER,
+    FILE_LAYOUT_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

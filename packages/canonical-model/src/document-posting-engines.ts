@@ -131,6 +131,10 @@ import {
 import { declaresCreditLimit } from './credit-limit.js';
 import { declaresBillsPaid } from './bills-paid.js';
 import {
+  declaresFieldChanged,
+  FIELD_CHANGED_OPERATION_READER,
+} from './field-changed.js';
+import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
 } from './kept-records.js';
@@ -576,6 +580,9 @@ export function postingOperationReaderFloors(
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
+  // PAY-FILE-1: a lower runtime would pay without naming what was changed.
+  if (declaresFieldChanged(revision))
+    declared.push(FIELD_CHANGED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the

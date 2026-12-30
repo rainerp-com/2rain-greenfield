@@ -20,6 +20,13 @@ import {
   isLabel,
   LABEL_SIZE_IDS,
 } from '../../canonical-model/src/label-paper.js';
+import {
+  AMOUNT_WORDS,
+  AMOUNT_WORDS_LANGUAGES,
+  isWordable,
+  wordsToken,
+  type AmountWordsLanguage,
+} from '../../canonical-model/src/amount-words.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
@@ -41,19 +48,60 @@ const allOf = (source: Shows | undefined): readonly Choice[] => [
   ...(source?.fields ?? []),
   ...(source?.names ?? []),
 ];
+/** PAY-FILE-1: an amount of the header, printed in words. */
+type WordsChoice = Choice & {
+  readonly words: AmountWordsLanguage;
+  /** What stands before it on the paper; `label` is what the form offers. */
+  readonly printed: string;
+};
+export const wordsChoices = (
+  source: Shows | undefined,
+): readonly WordsChoice[] =>
+  allOf(source).flatMap((choice) =>
+    isWordable(choice.kind)
+      ? AMOUNT_WORDS_LANGUAGES.map((words) => ({
+          ...choice,
+          fieldId: `${choice.fieldId}${wordsToken(words)}`,
+          label: `${choice.label}, in words (${AMOUNT_WORDS[words].label})`,
+          words,
+          printed: `${choice.label.slice(0, 71)} in words`,
+        }))
+      : [],
+  );
+const headerOf = (source: Shows | undefined): readonly Choice[] => [
+  ...allOf(source),
+  ...wordsChoices(source),
+];
+/** A place of the header as it is chosen: with the language of its words. */
+export const printedToken = (place: {
+  readonly fieldId: string;
+  readonly via?: PaperVia | undefined;
+  readonly words?: AmountWordsLanguage | undefined;
+}): string => `${placeToken(place)}${wordsToken(place.words)}`;
 /** What the layout holds of a choice: its field, and through which links. */
-const placeOf = (choice: Choice) =>
-  'place' in choice
-    ? {
-        fieldId: choice.place.fieldId,
-        label: choice.label.slice(0, 80),
-        via: choice.place.via.map((link) => ({ ...link })),
-      }
-    : { fieldId: choice.fieldId, label: choice.label };
+const placeOf = (choice: Choice): Printed => {
+  const said = 'words' in choice ? (choice as WordsChoice) : undefined;
+  const words = said?.words;
+  return {
+    ...('place' in choice
+      ? {
+          fieldId: choice.place.fieldId,
+          via: choice.place.via.map((link) => ({ ...link })),
+        }
+      : {
+          fieldId: words
+            ? choice.fieldId.slice(0, -wordsToken(words).length)
+            : choice.fieldId,
+        }),
+    label: said?.printed ?? choice.label.slice(0, 80),
+    ...(words && { words }),
+  };
+};
 interface Printed {
   readonly fieldId: string;
   readonly label: string;
   readonly via?: PaperVia | undefined;
+  readonly words?: AmountWordsLanguage | undefined;
 }
 
 export const unsupportedTemplateLayout =
@@ -148,7 +196,12 @@ export function canReviseTemplateInForm(
     )
       return false;
     if (block.kind === 'code') return target.codes === true;
-    if (block.kind === 'field') return hasPlace(header, block);
+    if (block.kind === 'field')
+      return block.words
+        ? wordsChoices(header).some(
+            ({ fieldId }) => fieldId === printedToken(block),
+          )
+        : hasPlace(header, block);
     if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
     if (block.kind === 'linkedTable') {
       const linked = target.linked?.find(
@@ -246,7 +299,7 @@ export function templatePatchFromForm(
       throw new Error(
         'The issued number, header fields and currency must use the same record query.',
       );
-    return findField(own ? header.fields : allOf(header), fieldId);
+    return findField(own ? header.fields : headerOf(header), fieldId);
   };
   const previousFields = previous?.layout.filter(
     (block) => block.kind === 'field',
@@ -256,10 +309,10 @@ export function templatePatchFromForm(
   const labelled = (prior: readonly Printed[] | undefined) => {
     const seen = new Map<string, number>();
     return (field: Printed) => {
-      const place = placeToken(field);
+      const place = printedToken(field);
       const nth = seen.get(place) ?? 0;
       seen.set(place, nth + 1);
-      const same = (prior ?? []).filter((one) => placeToken(one) === place);
+      const same = (prior ?? []).filter((one) => printedToken(one) === place);
       return same[nth]?.label ?? field.label;
     };
   };
@@ -904,7 +957,7 @@ export function draftDocumentTemplate(
     headerQueryId = pick(
       withIdentity,
       edit.query,
-      (query) => lists(allOf(query), wanted),
+      (query) => lists(headerOf(query), wanted),
       'header query',
       'Choose the issued number from the listed header fields.',
     ).queryId;
@@ -912,7 +965,7 @@ export function draftDocumentTemplate(
   const headerListed =
     target.queries.find(({ queryId }) => queryId === headerQueryId)?.fields ??
     [];
-  const headerPlaces = allOf(
+  const headerPlaces = headerOf(
     target.queries.find(({ queryId }) => queryId === headerQueryId),
   );
   // Only exactly listed ids are composed into 'query/field' entries.
@@ -947,7 +1000,7 @@ export function draftDocumentTemplate(
   const above = under < 0 ? previous?.layout : previous?.layout.slice(0, under);
   let headerFields =
     edit.fields ??
-    (above ?? []).flatMap((b) => (b.kind === 'field' ? [placeToken(b)] : []));
+    (above ?? []).flatMap((b) => (b.kind === 'field' ? [printedToken(b)] : []));
   if (edit.fields && new Set(edit.fields).size !== edit.fields.length)
     throw new Error('Show each header field once.');
   if (edit.removeFields) {
@@ -1116,7 +1169,7 @@ export function draftDocumentTemplate(
     edit.under ??
     (under < 0 ? [] : previous!.layout.slice(under)).flatMap((b) =>
       b.kind === 'field'
-        ? [placeToken(b)]
+        ? [printedToken(b)]
         : b.kind === 'worked'
           ? [b.fieldId]
           : [],

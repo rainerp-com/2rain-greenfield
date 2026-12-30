@@ -266,6 +266,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'via',
       'kind=code',
       'documentKind=label',
+      // PAY-FILE-1: an amount in words.
+      'words',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
@@ -358,6 +360,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=bankMatched',
       // BILL-FIRST-1: the same one is never dealt with twice.
       'kind=noOther',
+      // PAY-FILE-1: who pays is told who changed a field, and when.
+      'kind=unchangedFor',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
@@ -400,6 +404,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'off',
       'totals',
       'written',
+      // PAY-FILE-1: a file in a layout, and each record in one alone.
+      'fileLayout',
+      'fileOnce',
     ],
     arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -674,7 +681,14 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // BANK-MATCH-1: booked with nobody asked, or waiting for the bank.
         (one.kind === 'declareMatching' && carries(one, 'byItself')) ||
-        (one.kind === 'guardMove' && carries(one, 'kind=bankMatched')) ||
+        (one.kind === 'guardMove' &&
+          (carries(one, 'kind=bankMatched') ||
+            // PAY-FILE-1: who changed a field; and below, a file in a layout or
+            // kept, and an amount in words on a paper.
+            carries(one, 'kind=unchangedFor'))) ||
+        (one.kind === 'saveListView' &&
+          (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
+        (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&

@@ -258,6 +258,7 @@ export async function createPilotApplication(options: {
       ownResult,
       recordChanges,
       recordCodes,
+      listFiles,
       fileImports,
       pressTold,
       recordMerges,
@@ -520,6 +521,7 @@ export async function createPilotApplication(options: {
         ownResult: ownResult as never,
         recordChanges: recordChanges as never,
         recordCodes: recordCodes as never,
+        listFiles,
         // IMPORT-FILE-1: a missing column goes through the Builder's own draft
         // and review, for whoever may propose changes.
         fileImport: fileImports(

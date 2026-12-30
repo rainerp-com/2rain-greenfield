@@ -93,14 +93,18 @@ const DESIGN = [
   total('part', 'Used', 'call_lines_part', 'call_lines_quantity'),
   limit('frame', 'called', 'agreed'),
   limit('part', 'used', 'quantity'),
-  // CHOICE-MEMORY-1: a call without a frame is of the one that was chosen last
-  // for a call of that name.
+  // CHOICE-MEMORY-1: a pick without a part is of the one that was chosen last
+  // for a pick of that name.
+  type('Pick', [decimal('Quantity', true)]),
+  link('pick', 'part', 'Part'),
+  total('part', 'Picked', 'pick_part', 'pick_quantity'),
+  limit('part', 'picked', 'quantity'),
   {
     kind: 'declareStartingValue',
-    entity: entity('call'),
-    fieldId: relation('call_frame'),
+    entity: entity('pick'),
+    fieldId: relation('pick_part'),
     from: 'chosenBefore',
-    same: [field('call_name')],
+    same: [field('pick_name')],
   },
   {
     kind: 'declareDocumentGeneration',
@@ -273,32 +277,28 @@ test(
           );
 
           await t.test(
-            'a frame filled in by what was chosen before is held like a typed one, also for two at once',
+            'a part filled in by what was chosen before is held like a typed one, also for two at once',
             async () => {
               for (const name of ['Harbour', 'Quay', 'Jetty']) {
-                const frame = await framed('100', '1');
-                await made('call', { name, quantity: '80' }, { frame });
-                const call = () =>
-                  tried('custom_call_create', {
+                const part = await made('part', { name, quantity: '100' });
+                await made('pick', { name, quantity: '80' }, { part });
+                const pick = () =>
+                  tried('custom_pick_create', {
                     recordId: randomUUID(),
                     legalEntityId: COMPANY,
                     values: {
-                      [field('call_name')]: name,
-                      [field('call_quantity')]: '15',
+                      [field('pick_name')]: name,
+                      [field('pick_quantity')]: '15',
                     },
                     relations: {},
                   });
-                const both = await Promise.all([call(), call()]);
+                const both = await Promise.all([pick(), pick()]);
                 assert.deepEqual(
-                  both
-                    .map((said) =>
-                      said === 'done' ? said : said.split('.')[0],
-                    )
-                    .sort(),
-                  ['The frame has no more', 'done'],
-                  `two calls of one remembered frame: ${JSON.stringify(both)}`,
+                  both.map((said) => said.split('.')[0]).sort(),
+                  ['The part has no more', 'done'],
+                  `two picks of one remembered part: ${JSON.stringify(both)}`,
                 );
-                assert.equal(await shown('frame', frame, 'called'), '95.00');
+                assert.equal(await shown('part', part, 'picked'), '95.00');
               }
             },
           );

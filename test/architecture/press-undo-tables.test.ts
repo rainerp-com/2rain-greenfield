@@ -65,6 +65,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'to which section a line’s parts count, written with the line; its changes, its movements and the records it names are asked',
   linked_step_runs:
     'a step leaves its own change or move on the record it acts on',
+  list_file_rows:
+    'which file for another program it stood in: that file is as it was, and whoever voids the record is told of it',
   open_item_carry_ins: AMOUNTS,
   open_item_credited_claims: AMOUNTS,
   open_item_freed_lines: AMOUNTS,

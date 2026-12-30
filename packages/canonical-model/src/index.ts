@@ -419,6 +419,7 @@ export * from './approval-source.js';
 export * from './open-document-source.js';
 export * from './standing-open-sources.js';
 export * from './reminder-source.js';
+export * from './files-source.js';
 export * from './buying-needs-source.js';
 export * from './expected-source.js';
 export * from './buying-needs-types.js';

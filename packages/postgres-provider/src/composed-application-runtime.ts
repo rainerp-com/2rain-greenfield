@@ -1,4 +1,5 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
+import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
@@ -399,6 +400,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles: ListFilesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
@@ -767,6 +770,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      listFiles,
       fileImports,
       recordWithLines,
       pressTold,
@@ -893,6 +897,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,

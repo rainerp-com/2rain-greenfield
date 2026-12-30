@@ -475,6 +475,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
 
   // ---- Invoices, bills, payments and credits --------------------------------
+  'listFile.again':
+    'Other files of this view are being made at this moment. Nothing was made. Try again.',
+  'listFile.changed':
+    'A record was changed while the file was being made. Nothing was made. Press it again.',
+  'listFile.kept':
+    'A file that was made stays on the list as it is. It can only be taken back, once.',
+  'listFile.reason': 'Say in a few words why the file is taken back.',
+  'listFile.records': 'A file holds between 1 and 5,000 records.',
+  'listFile.right':
+    'Only somebody who may post or change these records can make a file of them, or take one back.',
   'openItem.approvalRequired':
     'This needs your confirmation. Open the review again and confirm it.',
   'openItem.approvalExpired':
@@ -521,6 +531,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItem.lineTaxCodeMissing':
     'A line has no tax code. Choose one on the line first.',
   'openItem.noLines': 'The document has no lines. Add one first.',
+  'openItem.waits':
+    'A rule of your company stops this now. Open the document: it says why.',
   'openItem.notApplied':
     'This payment is not applied to that document, so there is nothing to take off.',
   'openItem.notDraft':

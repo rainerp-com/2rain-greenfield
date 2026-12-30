@@ -96,6 +96,7 @@ import './workflow-source-reads.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
+import './files-source-read.js';
 import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
@@ -125,6 +126,7 @@ import {
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
 import { recordWithLines } from './record-with-lines.js';
+import { createListFiles } from './list-files.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import { createPressTold } from './press-told.js';
@@ -1496,6 +1498,11 @@ export function composeServingGateways(
     recordCodes,
     fileImports,
     recordWithLines: withLines,
+    listFiles: createListFiles(runtimePool, operationGateway, {
+      queries: queryGateway,
+      policy,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     pressTold,
     recordMerges,
     companyMoves,

@@ -202,6 +202,14 @@ test('finished goods are refused in words until the installer opens them by name
         // BANK-MATCH-1: booked by itself, and an action that waits for the bank.
         { kind: 'declareMatching', days: '5', byItself: 'exact' },
         { kind: 'guardMove', requires: { kind: 'bankMatched' } },
+        // PAY-FILE-1: the first of these is a kind the ready forms write.
+        {
+          kind: 'addDocumentTemplateRevision',
+          revision: { layout: [{ kind: 'field', words: 'en' }] },
+        },
+        { kind: 'guardMove', requires: { kind: 'unchangedFor' } },
+        { kind: 'saveListView', fileLayout: {} },
+        { kind: 'saveListView', fileOnce: 'yes' },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

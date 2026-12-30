@@ -77,6 +77,12 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'declareMatching $.**.byItself',
     'guardMove $.**.kind ? (@ == "bankMatched")',
   ],
+  'PAY-FILE-1': [
+    'guardMove $.**.kind ? (@ == "unchangedFor")',
+    'saveListView $.**.fileLayout',
+    'saveListView $.**.fileOnce',
+    'addDocumentTemplateRevision $.**.words',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],
