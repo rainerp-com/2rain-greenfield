@@ -1,6 +1,6 @@
 # OUTSIDE-1-A5 — A button that makes a record with several lists of lines, choices, addresses and dates
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A5` from `origin/main` f8fca1f721. Row A5 of `OUTSIDE-1-SITE.md`, sections 11 (points 1, 2, 4) and 16. **Critical**: the posting interpreter's create, a migration.
 
@@ -31,10 +31,16 @@ A line in none of the lists stays behind, and the press says how many. "One for 
 There is no second writer. The brief names the writer of LINES-AT-ONCE-1 (`record-with-lines.ts`), which asks for **the person's own right** on every line type. A button has a right of its own, copied from the create of what it makes; sent through that writer, people who have the button today would lose it. Both meet below: the same values, checks, limits and insert. So the button's one line step (`insertCreatedLines`) is called once for each list. It learned from the create to take a date with a time, by the create's own function (`resolveDateTimeInput`). `line-fill.ts` adds to a record that is there; it was not needed.
 
 ## Reused and touched
-`document-generation.ts`, new beside it `created-lists.ts`; `docgen-copied-lines.ts`, `docgen-capability-executor.ts`, `module-runtime-interpreter.ts` (the lines of a raised record have several tables), `docgen-credit.ts` (the new shape), number series locks, goods read through two buttons (two lists into one table: not known, refused as before), what a design writes. Reader rung 309, provisional, asked only by such a button. **For the join:** A1 touches none of these; A6 and B5 build on `created-lists.ts`.
+`document-generation.ts`, new beside it `created-lists.ts`; `docgen-copied-lines.ts`, `docgen-capability-executor.ts`, `module-runtime-interpreter.ts` (the lines of a raised record have several tables), `docgen-credit.ts` (the new shape), number series locks, goods read through two buttons (two lists into one table: not known, refused as before), what a design writes. Reader rung 309, provisional, asked only by such a button. **For the join:** with A1 it should meet only in the shared lists (reader rungs, migration number, closed parts); A1's branch was not read. A6 and B5 build on `created-lists.ts`.
 
 ## Checked
-CHECKED_HERE
+- **PostgreSQL, on made-up types** (`button-lists`, 12 cases): everything goes to its own place; an error in the last list leaves nothing, and the record can be made after it is put right; three presses at once make one; the same press sent again answers the same; a line that changes sides between two readings makes nothing; an answer without a partner refuses; 100 lines yes, 101 no; a second company; each part closed in SQL; three lists for each linked record. **By clicking** (`button-lists-clicks`, a real browser): made in Customize, refused when both lists take the same lines, pressed, read, an answer given another partner.
+- **27 neighbours** green: older buttons (`docgen-raise`, all 27 cases), linked records, credits, orders, goods, stock steps, copies, templates, undo, sign-in, `staff-open-kinds`, grants, migrations, trust-substrate. For a button of before the shape, bytes, offers and approver's text are the same; the pins of the assistant's guidance and schema are taken again.
+- **Controls** (`OUTSIDE-1-A5.expected-red.json`), each run red and restored: half of the lines stay; a line in both lists while read; two lists share an answer; two presses make two; chosen lines open for staff. Two older ones name the text of today and were run red too; 22 that change the list of closed parts point at 0420, same text, not run again.
+- Both type projects, the declaration build, lint, prettier, boundaries, document names, `regen-shared --check`, `check-expected-red.sh`, language coverage, shipped release, schema picture (one function differs). Over 90 unit, integration and assistant files that draft, show, replay or bind buttons.
+- **Architecture:** green but for what wants a real Docker (`dependency-boundaries` three cases, `repository-hygiene` one) or a user who is not root (`test-lock-observability`, stopped here, its other cases not seen).
+- **How long a press takes** (sandbox): 100 lines in one list 334 to 429 ms before, 337 to 426 ms now; 100 lines in three lists 317 to 381 ms. The list of offers in Customize takes no longer.
+- Not checked: no live model wrote a draft; the assistant uses the same builder as the form. The whole suites are the full run's.
 
 ## Limits
 - Not built: files (A6), asking price or free again (B5), several lists for "one record per line". A built-in type takes only what it took.
