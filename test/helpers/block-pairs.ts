@@ -2321,6 +2321,8 @@ export const CHOICES = {
     // The page of what a button has not billed yet.
     ready: ['stage+raise', 'raise+view'],
     condition: ['rule+raise', 'link+raise'],
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    answers: ['record+raise', 'line+raise'],
   },
   /** What a total reads. */
   'total reads': {

@@ -191,6 +191,7 @@ import {
   type StageBillTarget,
 } from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
+import { answerButtons, type AnswerButton } from './button-answers-draft.js';
 import {
   conditionButtons,
   type ConditionButton,
@@ -479,6 +480,7 @@ export interface CustomizationTargets {
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
   readonly conditionButtons?: readonly ConditionButton[];
+  readonly answerButtons?: readonly AnswerButton[];
   readonly billRules?: readonly BillRuleButton[];
   readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -2884,6 +2886,7 @@ function formOffers(
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
   conditionButtons?: readonly ConditionButton[];
+  answerButtons?: readonly AnswerButton[];
   billRules?: readonly BillRuleButton[];
   stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
@@ -3019,6 +3022,11 @@ function formOffers(
     () => readyButtons(definition),
     [],
   );
+  const answered = safe(
+    'what the answers of a button become',
+    () => answerButtons(definition),
+    [],
+  );
   const conditioned = safe(
     'when a button is there',
     () => conditionButtons(definition),
@@ -3135,6 +3143,7 @@ function formOffers(
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
+    ...(answered.length ? { answerButtons: answered } : {}),
     ...(billRules.length ? { billRules } : {}),
     ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),

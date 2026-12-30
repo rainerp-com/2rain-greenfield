@@ -509,6 +509,9 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'
       : 'Takes the condition off a button on';
+  // OUTSIDE-1-A5: nor does saying what the answers it copies become.
+  if (target?.kind === 'answers')
+    return 'Says what the choices become that a button copies from';
   // STAGE-BILLS-1: nor does saying what its lines are.
   if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')

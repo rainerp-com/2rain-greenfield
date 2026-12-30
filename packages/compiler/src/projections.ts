@@ -1,3 +1,5 @@
+import { declaresCreatedLists } from '../../canonical-model/src/created-lists.js';
+import { createdLists } from '../../canonical-model/src/document-generation-schema.js';
 import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
@@ -169,6 +171,7 @@ import {
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_LISTS_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -1743,13 +1746,17 @@ export function lowerBaseProjectionPayloads(
           : DOCGEN_SURFACE_READER,
         // DOCUMENT-FROM-SOURCE-1: copying only the short lines.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.shortfall),
         )
           ? DOCGEN_SHORTFALL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // BUILTIN-LINKS-2: the press checks each copied line's unit.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.unit),
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
@@ -1758,6 +1765,15 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
         )
           ? DOCGEN_OWN_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+        declaresCreatedLists(
+          verificationPackageRevision as Parameters<
+            typeof declaresCreatedLists
+          >[0],
+          generations,
+        )
+          ? DOCGEN_LISTS_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)

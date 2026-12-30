@@ -514,6 +514,7 @@ interface CustomizationTargets {
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly conditionButtons?: ServiceTargets['conditionButtons'];
+  readonly answerButtons?: ServiceTargets['answerButtons'];
   readonly billRules?: ServiceTargets['billRules'];
   readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
@@ -786,6 +787,17 @@ import {
 import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
 import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import { draftButtonAnswers } from '../../../packages/customization/src/button-answers-draft.js';
+import {
+  answerFields,
+  buttonAnswerForms,
+  moreListFields,
+  onlyFields,
+  submittedButtonAnswers,
+  submittedCopies,
+  submittedMoreLists,
+  submittedOnly,
+} from './customize-button-lists-form.js';
 import {
   buttonConditionSentence,
   draftButtonCondition,
@@ -1952,6 +1964,24 @@ export async function renderCustomizeScreen(
                 actor,
               ),
             );
+          // OUTSIDE-1-A5: what the answers of a copied choice become.
+          if (submission.answersButton !== undefined) {
+            const buttons = (await loadTargets()).answerButtons ?? [];
+            return drafted(
+              await service.draft(
+                draftButtonAnswers(
+                  buttons,
+                  submittedButtonAnswers(
+                    (key) => String(submission[key] ?? '').trim(),
+                    buttons,
+                  ),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
           // FACTS-OF-DATES-1: what must hold of the record for a button.
           if (submission.conditionButton !== undefined) {
             const buttons = (await loadTargets()).conditionButtons ?? [];
@@ -3656,6 +3686,7 @@ function overviewGroups(
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
         conditionButtonForms(targets.conditionButtons ?? []),
+        buttonAnswerForms(targets.answerButtons ?? []),
         billRuleForms(targets.billRules ?? []),
         stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
@@ -10704,7 +10735,7 @@ function documentGenerationForms(
             (id) => copy.from.find((f) => f.id === id)?.label ?? '',
           )
         : `<option value="">Not copied</option>${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}`
-    }</select></label>`;
+    }</select></label>${answerFields(name.slice(0, -copy.to.length), copy)}`;
   return targets
     .map(
       (t) =>
@@ -10726,10 +10757,10 @@ function documentGenerationForms(
                 )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${generationMarkFields(t)}${
           t.lineTables.length
-            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.builtIn ? '' : moreListFields(t.lineTables)}${t.lineTables
                 .map(
                   (l) =>
-                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${onlyFields(l)}${
                       l.short
                         ? `<fieldset><legend>Only lines short of what they need (optional)</legend><label>What a line needs <select name="${escapeHtml(`short ${l.from} ${l.to} needed`)}"><option value="">Copy every line</option>${options(shortNumbers(l.short))}</select></label><label>What it has <select name="${escapeHtml(`short ${l.from} ${l.to} have`)}"><option value="">Choose...</option>${options(shortNumbers(l.short))}</select></label><label>Put the difference in <select name="${escapeHtml(`short ${l.from} ${l.to} into`)}"><option value="">Choose...</option>${options(l.short.map((n) => [n.id, n.label]))}</select></label></fieldset>`
                         : ''
@@ -10788,15 +10819,32 @@ function documentGenerationSubmission(
     value('creates'),
     link || undefined,
   );
-  const chosen = (copies: DocumentGenerationTarget['header'], prefix: string) =>
-    copies.flatMap((c) => {
-      const from = value(`${prefix}${c.to}`);
-      return from ? [{ from, to: c.to }] : [];
-    });
   const [fromLines, toLines] = unpair(value('lines'));
-  const lines = target?.lineTables.find(
-    (l) => l.from === fromLines && l.to === toLines,
-  );
+  const tables = target?.lineTables ?? [];
+  // The one chosen first, then the ticked ones (OUTSIDE-1-A5).
+  const [first, ...more] = [
+    ...new Set([
+      ...tables.filter((l) => l.from === fromLines && l.to === toLines),
+      ...submittedMoreLists(value, tables),
+    ]),
+  ];
+  const listOf = (l: (typeof tables)[number]) => {
+    const short = (key: string) => value(`short ${l.from} ${l.to} ${key}`);
+    return {
+      from: l.from,
+      to: l.to,
+      ...submittedCopies(value, l.copies, `line ${l.from} ${l.to} `),
+      ...submittedOnly(value, l),
+      // DOCUMENT-FROM-SOURCE-1: "What a line needs" chosen turns it on.
+      ...(short('needed') && {
+        onlyShort: {
+          needed: short('needed'),
+          have: short('have'),
+          into: short('into'),
+        },
+      }),
+    };
+  };
   const ticked = (prefix: string) =>
     Object.keys(form)
       .filter((key) => key.startsWith(prefix))
@@ -10813,24 +10861,13 @@ function documentGenerationSubmission(
     creates: value('creates'),
     backLink: value('backLink'),
     ...(states.length && { whenStates: states }),
-    copy: target ? chosen(target.header, 'copy ') : [],
-    ...(fromLines && {
-      copyLines: {
-        from: fromLines,
-        to: toLines,
-        copy: lines
-          ? chosen(lines.copies, `line ${lines.from} ${lines.to} `)
-          : [],
-        // DOCUMENT-FROM-SOURCE-1: "What a line needs" chosen turns it on.
-        ...(value(`short ${fromLines} ${toLines} needed`) && {
-          onlyShort: {
-            needed: value(`short ${fromLines} ${toLines} needed`),
-            have: value(`short ${fromLines} ${toLines} have`),
-            into: value(`short ${fromLines} ${toLines} into`),
-          },
-        }),
-      },
-    }),
+    ...submittedCopies(value, target?.header ?? [], 'copy '),
+    ...(first
+      ? { copyLines: listOf(first) }
+      : fromLines
+        ? { copyLines: { from: fromLines, to: toLines, copy: [] } }
+        : {}),
+    ...(more.length && { moreLines: more.map(listOf) }),
     ...(repeat && { repeat }),
     ...(markField && {
       writesChoice: {

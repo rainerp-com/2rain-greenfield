@@ -321,6 +321,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
+      // addresses.
+      'moreLines',
+      'only',
+      'answers',
+      'kind=answers',
+      'addresses',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     // FORMULAS-1: and a rule with a formula.
@@ -616,6 +623,16 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
   ];
 };
 
+/** The kinds of the forms of which no form writes a part that is closed for
+ * good. The others do: a signature, and people shared by all companies. */
+const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
+  'addDocumentTemplateRevision',
+  'addRatePlanVersion',
+  'bindRatePlan',
+  'declareDocumentGeneration',
+  'requireApproval',
+];
+
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -626,7 +643,9 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
- * inside a set.
+ * inside a set. A part closed for a kind on `STAFF_FORM_KINDS` belongs here and
+ * in `staff_part_waits` too, or on the short list of `closed-parts-kept.test.ts`
+ * with its reason (OUTSIDE-1-A5).
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -651,6 +670,12 @@ const onNoForm = (change: unknown): boolean => {
             'kind=moveLines',
             // STAGE-BILLS-1: what the lines of a bill button are.
             'kind=rules',
+            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+            'moreLines',
+            'only',
+            'answers',
+            'kind=answers',
+            'addresses',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -665,10 +690,27 @@ const onNoForm = (change: unknown): boolean => {
             // KIND-COUNT-1: what is booked by name asked for by kind too.
             'byKind',
             'moments',
+            // GOING-OUT-1: what goes out after its booked end.
+            'late',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
+        // OUTSIDE-1-A5: what is closed for good is so inside a set as well.
+        (CLOSED_FOR_GOOD_IN_SETS.includes(String(one.kind)) &&
+          STAFF_PARTS_CLOSED.forGood[String(one.kind)]!.some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          [
+            'via',
+            'kind=linkedTable',
+            'kind=worked',
+            'kind=code',
+            'documentKind=label',
+          ].some((part) => carries(one, part))) ||
+        (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.

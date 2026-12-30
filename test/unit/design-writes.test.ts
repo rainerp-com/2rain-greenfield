@@ -428,6 +428,9 @@ const WRITTEN = [
   'documentGenerations[].target(create).lines.map[].to',
   'documentGenerations[].target(create).lines.shortfall.toFieldId',
   'documentGenerations[].target(create).mark.fieldId',
+  'documentGenerations[].target(create).moreLines[].backLinkRelationId',
+  'documentGenerations[].target(create).moreLines[].map[].to',
+  'documentGenerations[].target(create).moreLines[].shortfall.toFieldId',
   'documentGenerations[].target(create).ownLine.map[].to',
   'documentGenerations[].target(create).ownLine.unit.toFieldId',
   'documentGenerations[].target(create).stampFieldIds[]',
@@ -471,6 +474,8 @@ const WRITTEN = [
   'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
+  'an answer that a copied choice becomes, no field':
+    'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
@@ -594,6 +599,17 @@ const EXAMPLE = {
             toFieldId: into('short'),
           },
         },
+        moreLines: [
+          {
+            map: [takes('made_more')],
+            backLinkRelationId: linkTo('more_back'),
+            shortfall: {
+              neededFieldId: from('more_needed'),
+              haveFieldId: from('more_have'),
+              toFieldId: into('more_short'),
+            },
+          },
+        ],
         ownLine: {
           map: [takes('own_line')],
           unit: {
@@ -1681,7 +1697,7 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line made_more more_short own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',
