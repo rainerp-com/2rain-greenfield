@@ -506,6 +506,11 @@
           "file": "test/postgres/currency-settle.test.ts",
           "name": "paid whole at another rate: the difference is a loss, once",
           "expected": "settlement.exchangeBack"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "one payment on three bills is one entry, and one bill alone comes back",
+          "expected": "settlement.exchangeBack"
         }
       ]
     },
@@ -523,6 +528,11 @@
           "file": "test/postgres/currency-settle.test.ts",
           "name": "a customer who pays more than was carried is a gain, and is told before the yes",
           "expected": "44998"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the end of the month between the bill and its payment counts nothing twice",
+          "expected": "strictly equal"
         }
       ]
     },
@@ -540,6 +550,11 @@
           "file": "test/postgres/currency-settle.test.ts",
           "name": "a bill in dollars paid from the bank in the money of the books",
           "expected": "cashMovedNeeded"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the page of a payment asks which account, and what the bank shows on one at home",
+          "expected": "What the bank shows for it"
         }
       ]
     },
