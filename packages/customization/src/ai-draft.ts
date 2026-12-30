@@ -870,6 +870,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.conditionButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    ...(targets.answerButtons?.length
+      ? [
+          'Live buttons that copy a choice (declareDocumentGeneration with kind, the listed label and buttonAnswers: {button, to, map: [{from, to}]}, one pair for every listed answer; an answer without now was added since and has no partner yet):',
+          ...targets.answerButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // STAGE-BILLS-1: what the lines of a live billing button are.
     ...(targets.billRules?.length
       ? [

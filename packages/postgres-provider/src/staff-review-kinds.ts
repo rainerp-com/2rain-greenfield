@@ -314,6 +314,12 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
+      // addresses.
+      'moreLines',
+      'only',
+      'answers',
+      'addresses',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     // FORMULAS-1: and a rule with a formula.

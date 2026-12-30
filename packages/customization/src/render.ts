@@ -205,6 +205,7 @@ import {
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
+  createdLists,
   DOCGEN_PER_LINE_CAP,
   DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
@@ -305,6 +306,11 @@ import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
 import { readySentence } from './ready-to-bill-draft.js';
 import { buttonConditionSentence } from './button-condition-draft.js';
+import {
+  answerLabels,
+  changedAnswerSentences,
+  choiceWords,
+} from './created-lists-words.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -1832,6 +1838,7 @@ export function renderReleaseDiff(input: {
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
         ...changedConditionSentences(to, before, generation),
+        ...changedAnswerSentences(from.fields, to.fields, before, generation),
         ...(JSON.stringify(before.rules ?? null) ===
         JSON.stringify(generation.rules ?? null)
           ? []
@@ -6463,6 +6470,27 @@ function documentGenerationSentence(
     );
   }
   const copies = target.header.map((m) => named(m.from));
+  const lists = createdLists(target);
+  const answer = answerLabels(to.fields);
+  const chosen = choiceWords(to.fields, [
+    ...target.header,
+    ...lists.flatMap(({ map }) => map),
+  ]);
+  const listWords = (list: (typeof lists)[number]) =>
+    `${lineTable(list.fromRelationId)} lines${
+      list.only
+        ? ` whose ${named(list.only.fieldId)} is ${list.only.optionIds.map((one) => `“${answer(one)}”`).join(' or ')}${list.shortfall ? ' and' : ''}`
+        : ''
+    }${
+      // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
+      list.shortfall
+        ? ` whose ${named(list.shortfall.neededFieldId)} is more than their ${named(list.shortfall.haveFieldId)}`
+        : ''
+    } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map((m) => named(m.from)))})` : ''}${
+      list.shortfall
+        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; if no line is short the button refuses`
+        : ''
+    }`;
   // More than one link on the new record points back at the source type:
   // say which one the button fills.
   // X5-DOCGEN-3b: a built-in target may have no back link, then no note.
@@ -6507,7 +6535,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines} A ${linked} the person may not see is counted, never named, and gets none.` +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines}${chosen} A ${linked} the person may not see is counted, never named, and gets none.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   }
@@ -6515,7 +6543,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.` +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.${chosen}` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
@@ -6530,19 +6558,14 @@ function documentGenerationSentence(
     (target.ownLine
       ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
       : '') +
-    (target.lines
-      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
-          // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
-          target.lines.shortfall
-            ? ` whose ${named(target.lines.shortfall.neededFieldId)} is more than their ${named(target.lines.shortfall.haveFieldId)}`
-            : ''
-        } into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}${
-          target.lines.shortfall
-            ? `, with the difference copied into ${named(target.lines.shortfall.toFieldId)}; if no line is short the button refuses`
-            : ''
-        }, each calculated and checked as if a person added it`
+    (lists.length
+      ? `, and up to 100 ${lists.length > 1 ? 'lines in all: ' : ''}${lists.map(listWords).join('; ')}, each calculated and checked as if a person added it${lists.length > 1 ? ', and all of it made or nothing' : ''}`
       : '') +
     '. ' +
+    (lists.some(({ only }) => only)
+      ? 'A line whose answer is in none of the lists stays behind, and the press says how many. '
+      : '') +
+    (chosen ? `${chosen.trim()} ` : '') +
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
