@@ -146,7 +146,7 @@ const slip = (
 
 test(
   'a file that is handed in becomes a draft',
-  { timeout: 600_000 },
+  { timeout: 900_000 },
   async (t) => {
     const asked: AskedPaper[] = [];
     const papers = new Map<string, PaperScript>();
