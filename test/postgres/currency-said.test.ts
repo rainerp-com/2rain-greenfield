@@ -14,6 +14,18 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  boardTargets,
+  defaultBoardChoices,
+  draftBoardRevision,
+} from '../../packages/customization/src/board-revision.js';
+import { draftSettlement } from '../../packages/customization/src/linked-document-draft.js';
+import {
+  OperationsAgentSession,
+  type PlanForApproval,
+} from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   bookButton,
@@ -23,6 +35,7 @@ import {
   logType,
 } from '../helpers/books-gaps-world.js';
 import {
+  booksAuthored,
   firstOf,
   NS,
   supplierTypes,
@@ -30,10 +43,15 @@ import {
   type Json,
   type Page,
 } from '../helpers/monthly-books-world.js';
-import { typeRate, useOtherCurrencies } from '../helpers/other-currency.js';
+import {
+  correctRate,
+  runAfter,
+  useOtherCurrencies,
+} from '../helpers/other-currency.js';
 import {
   basePatches,
   CUSTOMER,
+  DEPOSIT,
   deposit,
   DEPOSIT_CLIENT,
   forfeitMember,
@@ -42,7 +60,11 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
+import { tickedButton } from '../helpers/ticked-buttons.js';
+import { tickPresses } from '../helpers/tick-pages.js';
+import { pageText } from '../helpers/visible-text.js';
 import {
+  MOORING,
   mooringInvoice,
   mooringPayment,
   PAID,
@@ -56,13 +78,44 @@ test(
   async (t) => {
     const chain: Json[] = [supplierTypes(), mooringInvoice()];
     chain.push(mooringPayment(chain), logType);
-    const move = bookButton(chain, LOG, 'moveMoney', 'Move it');
+    // Money that waits in the till until somebody brings it to the bank.
+    const till = draftSettlement(booksAuthored(chain), 'Till payment', {
+      target: `${NS}:entity.${MOORING}`,
+      applicationLabel: 'Till use',
+      prefix: 'TP',
+    }) as unknown as Json;
+    chain.push(till);
+    const act = (kind: StepEngineKind, label: string) => {
+      const made = bookButton(chain, LOG, kind, label);
+      chain.push(made.button);
+      return made;
+    };
+    const move = act('moveMoney', 'Move it');
+    const start = act('startReconciliation', 'Start it');
+    const fee = act('postBankLine', 'Post the fee');
+    const bankIt = act('depositReceipts', 'Bank it');
     chain.push(
-      move.button,
       ...(basePatches.slice(0, 4) as unknown as Json[]),
       forfeitMember as unknown as Json,
       REPORT,
     );
+    chain.push(
+      tickedButton(booksAuthored(chain), {
+        list: `${NS}:surface.custom_deposit_list`,
+        label: 'Keep these',
+        action: `${NS}:operation.custom_deposit_action_forfeit`,
+        together: 'each',
+      }),
+    );
+    const offer = boardTargets(
+      normalizeApplicationPackage(booksAuthored(chain)) as never,
+    ).find(({ frame }) => frame.entityId === DEPOSIT)!;
+    const board = draftBoardRevision(
+      offer,
+      'Deposits',
+      defaultBoardChoices(offer),
+    );
+    chain.push(board as unknown as Json);
     await withMonthlyBooks('currency-said', chain, async (w) => {
       const g = booksGaps(w);
       const day = firstOf(-1);
@@ -96,20 +149,8 @@ test(
             [COMPANY, `northstar.ledger:role.${kind}`, id],
           );
       }
-      const rate = async (on: string, to: string) => {
-        const client = await w.pool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(
-            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
-            [w.tenantId, w.environmentId],
-          );
-          await typeRate(client, COMPANY, 'USD', on, to);
-          await client.query('COMMIT');
-        } finally {
-          client.release();
-        }
-      };
+      const rate = (on: string, to: string) =>
+        correctRate(w.pool, COMPANY, 'USD', on, to);
       /** The last entry: its currency, and each line with its worth. */
       const last = async () =>
         (
@@ -296,6 +337,28 @@ test(
           } finally {
             await rate(day, '1.35');
           }
+          // And between its last look and its booking, where nobody is asked any more.
+          try {
+            const late = await runAfter(
+              w.app.runtime,
+              'moveMoney',
+              { company: COMPANY },
+              asked,
+              () => rate(day, '1.34'),
+            );
+            assert.equal(
+              await entries(),
+              before,
+              'money was moved at a rate that nobody read',
+            );
+            assert.equal(late.kind, 'refused', late.says);
+            assert.match(
+              late.says,
+              /changed since you read it.*USD 100\.00 at 1\.34 of [\d-]+: CAD 134\.00\./u,
+            );
+          } finally {
+            await rate(day, '1.35');
+          }
           await at.yes(await at.review(asked));
           assert.equal(await last(), 'USD: 1025D10000=13500 1020C10000=13500');
         },
@@ -341,9 +404,21 @@ test(
           assert.deepEqual(await forfeit(right), [
             `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
           ]);
+          // Past its page nobody read it: refused, as a journal is.
+          const at = await entries();
+          await assert.rejects(
+            g.done('custom_deposit_action_forfeit', {
+              recordId: right,
+              expectedRevision: 1,
+            }),
+            /nobody read its rate/u,
+            'a rule booked dollars that nobody was told of',
+          );
+          assert.equal(await entries(), at);
           await g.done('custom_deposit_action_forfeit', {
             recordId: right,
             expectedRevision: 1,
+            ruleWorthSeen: (await forfeit(right))[0]!,
           });
           assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
           const early = await kept(firstOf(-5));
@@ -365,15 +440,331 @@ test(
       );
 
       await t.test(
+        'the yes to a step of a posting rule holds for the rate its page showed',
+        async () => {
+          const recordId = await kept(day);
+          const asked = () =>
+            pressed(
+              'custom_deposit',
+              recordId,
+              'custom_deposit_action_forfeit',
+              1,
+            );
+          const at = await entries();
+          const seen = await asked();
+          assert.match(
+            seen.read.text,
+            /Booked as USD 40\.00 at 1\.35 of [\d-]+: CAD 54\.00\./u,
+            seen.read.text.slice(0, 900),
+          );
+          await rate(day, '1.25');
+          try {
+            const late = await seen.yes();
+            assert.equal(
+              await entries(),
+              at,
+              'a rule booked at a rate that its page did not show',
+            );
+            assert.match(
+              late.text,
+              /changed since you read it.*USD 40\.00 at 1\.25 of [\d-]+: CAD 50\.00\./u,
+              late.text.slice(0, 900),
+            );
+          } finally {
+            await rate(day, '1.35');
+          }
+          await (await asked()).yes();
+          assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+        },
+      );
+
+      await t.test(
+        'the same over ticked rows, on a board and through the assistant',
+        async () => {
+          const at = await entries();
+          const late = async (press: () => Promise<string>, where: string) => {
+            await rate(day, '1.25');
+            try {
+              const said = await press();
+              assert.equal(await entries(), at + done, `booked ${where}`);
+              return said;
+            } finally {
+              await rate(day, '1.35');
+            }
+          };
+          let done = 0;
+          const list = w.listUrl('custom_deposit');
+          const { tick, yes } = tickPresses(
+            (form) => w.visit(list, form),
+            'Keep these',
+          );
+          const ticked = await kept(day);
+          const review = await tick([ticked]);
+          assert.match(
+            review.html,
+            /Booked as USD 40\.00 at 1\.35 of/u,
+            pageText(review.html).slice(0, 900),
+          );
+          assert.match(
+            await late(
+              async () => (await w.visit(list, yes(review))).text,
+              'under a tick',
+            ),
+            /changed since you read it/u,
+          );
+          await w.visit(list, yes(await tick([ticked])));
+          done += 1;
+          assert.equal(await entries(), at + done);
+          assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+
+          // The board.
+          const card = await kept(day);
+          const url = new URL(list);
+          url.searchParams.set('surface', String(board.surfaceId));
+          const send = async (form: Record<string, string>) =>
+            (await w.visit(url.toString(), form)).html;
+          const hidden = (html: string, name: string) =>
+            new RegExp(`name="${name}" value="([^"]*)"`, 'u').exec(html)?.[1] ??
+            assert.fail(`no ${name} in ${pageText(html).slice(0, 900)}`);
+          const keep = offer.moves.find(({ label }) => label === 'Forfeit')!;
+          const chosen = async () => {
+            const own = {
+              recordId: card,
+              expectedRevision: '1',
+              sourceState: keep.fromStateId,
+            };
+            const opened = await send({ boardAction: 'open', ...own });
+            const read = await send({
+              boardAction: 'choose',
+              ...own,
+              operationId: keep.operationId,
+              idempotencyKey: hidden(opened, 'idempotencyKey'),
+              boardTicket: hidden(opened, 'boardTicket'),
+            });
+            return {
+              read,
+              yes: () =>
+                send({
+                  boardAction: 'confirm',
+                  ...own,
+                  operationId: keep.operationId,
+                  ...Object.fromEntries(
+                    [
+                      'idempotencyKey',
+                      'boardTicket',
+                      'confirmationGrant',
+                      'ruleWorthSeen',
+                    ].map((name) => [name, hidden(read, name)]),
+                  ),
+                }),
+            };
+          };
+          const shown = await chosen();
+          assert.match(shown.read, /Booked as USD 40\.00 at 1\.35 of/u);
+          await late(shown.yes, 'from a board');
+          await (await chosen()).yes();
+          done += 1;
+          assert.equal(await entries(), at + done);
+
+          // The assistant: its card says it, and a rate typed since stops it.
+          const own = await kept(day);
+          const cards: PlanForApproval[] = [];
+          const planned = async (between: () => Promise<unknown>) => {
+            const assistant = new OperationsAgentSession({
+              immediateEdits: [],
+              runtime: w.app.runtime,
+              personHeaders: { cookie: 'northstar-demo-actor=manager' },
+              companyId: COMPANY,
+              approve: (one) => {
+                cards.push(one);
+                return Promise.resolve(true);
+              },
+            });
+            await assistant.call('erp_query', {
+              queryId: `${NS}:query.custom_deposit_get`,
+              arguments: { recordId: own },
+            });
+            const { planId } = (
+              await assistant.call('erp_plan', {
+                intents: [
+                  {
+                    operationId: `${NS}:operation.custom_deposit_action_forfeit`,
+                    target: own,
+                  },
+                ],
+              })
+            ).content as { planId?: string };
+            assert.ok(planId, 'no plan was made');
+            await between();
+            return JSON.stringify(
+              (
+                await assistant.call('erp_execute', {
+                  planId,
+                  executionIdempotencyKey: 'once',
+                })
+              ).content,
+            );
+          };
+          try {
+            const stopped = await planned(() => rate(day, '1.25'));
+            assert.match(stopped, /has not read this/u);
+            assert.equal(await entries(), at + done, 'the assistant booked it');
+          } finally {
+            await rate(day, '1.35');
+          }
+          assert.match(
+            JSON.stringify(cards[0]),
+            /Booked as USD 40\.00 at 1\.35 of/u,
+            'the card leaves out what the step books',
+          );
+          assert.match(await planned(() => Promise.resolve()), /succeeded/u);
+          assert.equal(await entries(), at + done + 1);
+        },
+      );
+
+      await t.test(
+        'a fee the bank took and a deposit say it too, and are booked at it alone',
+        async () => {
+          await w.asOwner(
+            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+            [COMPANY, randomUUID(), '6900', 'northstar.ledger:role.bank_fees'],
+          );
+          const record = await g.log('High tide');
+          const on = (action: { readonly actionId: string }) =>
+            g.at(LOG, record, action.actionId);
+          const started = await on(start).yes(
+            await on(start).review({
+              company: COMPANY,
+              bankAccountId: '1020',
+              currency: 'USD',
+              periodStart: day,
+              periodEnd: day,
+              openingBalance: '0',
+              closingBalance: '-12.50',
+              statementCsv: `Date,Amount,Description\n${day},-12.50,Fee`,
+            }),
+          );
+          assert.match(started.text, /Done/u, started.text.slice(0, 600));
+          /** A customer pays USD 80.00 at the till. */
+          const tillPaid = async () => {
+            const own = (local: string) =>
+              `${NS}:field.custom_till_payment_${local}`;
+            const recordId = randomUUID();
+            await g.done('custom_till_payment_create', {
+              recordId,
+              legalEntityId: COMPANY,
+              values: {
+                [own('name')]: 'At the till',
+                [own('currency')]: 'USD',
+                [own('document_date')]: day,
+                [own('amount')]: '80',
+              },
+              relations: {
+                [`${NS}:relation.custom_till_payment_customer`]:
+                  await w.supplier('Member Two'),
+              },
+            });
+            await w.issue('custom_till_payment', recordId, undefined, COMPANY);
+          };
+          const both = [
+            [
+              fee,
+              'postBankLine',
+              {
+                company: COMPANY,
+                bankAccountId: '1020',
+                currency: '',
+                statementLine: '1',
+                accountId: '6900',
+              },
+              '12.50',
+              'CAD 16.88',
+              '6900D1250=1688 1020C1250=1688',
+            ],
+            [
+              bankIt,
+              'depositReceipts',
+              {
+                company: COMPANY,
+                date: day,
+                bankAccountId: '1020',
+                receipts: '',
+                expectedTotal: '80.00',
+              },
+              '80.00',
+              'CAD 108.00',
+              '1020D8000=10800 1050C8000=10800',
+            ],
+          ] as const;
+          await tillPaid();
+          const [waiting] = await w.asOwner<{ entry: string }>(
+            `SELECT x.entry_number||CASE l.line_number WHEN 1 THEN '' ELSE ':'||l.line_number END AS entry FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+               JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id) WHERE x.company_id=$1 AND a.account_code='1050' ORDER BY x.entry_number DESC LIMIT 1`,
+            [COMPANY],
+          );
+          for (const [action, kind, typed, amount, worth, booked] of both) {
+            const asked = {
+              ...typed,
+              ...('receipts' in typed && { receipts: waiting!.entry }),
+            };
+            const at = await entries();
+            try {
+              const late = await runAfter(
+                w.app.runtime,
+                kind,
+                {
+                  company: COMPANY,
+                  recordId: COMPANY,
+                },
+                asked,
+                () => rate(day, '1.25'),
+              );
+              assert.ok(
+                late.read.includes(
+                  `USD ${amount} at 1.35 of ${day}: ${worth}.`,
+                ),
+                late.read,
+              );
+              assert.equal(
+                await entries(),
+                at,
+                `${kind} booked at a rate that nobody read`,
+              );
+              assert.match(late.says, /changed since you read it/u);
+            } finally {
+              await rate(day, '1.35');
+            }
+            const fields =
+              kind === 'depositReceipts'
+                ? { ...asked, [`receipts@${waiting!.entry}`]: '1' }
+                : asked;
+            const review = await on(action).review(fields);
+            assert.ok(review.text.includes(worth), review.text.slice(0, 900));
+            const done = await on(action).yes(review);
+            assert.match(done.text, /Done/u, done.text.slice(0, 600));
+            assert.equal(await last(), `USD: ${booked}`);
+          }
+        },
+      );
+
+      await t.test(
         'who may post no journal, or not take the step, is told no figure',
         async () => {
           await assert.rejects(
-            w.asOwner("SELECT platform.currency_worth_read($1,'USD',$2,100)", [
-              COMPANY,
-              day,
-            ]),
+            w.asOwner(
+              "SELECT platform.currency_worth_read($1,'USD',$2,100,NULL)",
+              [COMPANY, day],
+            ),
             /ledger\.unavailable/u,
             'somebody without the right reads what an amount is worth',
+          );
+          await assert.rejects(
+            w.asOwner(
+              "SELECT platform.currency_worth_read($1,'USD',$2,100,$3)",
+              [COMPANY, day, `${NS}:operation.bookkeeping_bank_line_post`],
+            ),
+            /ledger\.unavailable/u,
+            'an operation that is named opens it for who may not press it',
           );
           await assert.rejects(
             w.asOwner('SELECT platform.posting_rule_worth_read($1,$2,$3)', [

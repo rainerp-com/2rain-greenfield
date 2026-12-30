@@ -28,6 +28,7 @@ import {
 } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -274,6 +275,43 @@ test(
           assert.deepEqual(await entries(again), [
             `USD ${paidOn} settlement.exchange: 2000C0=3000 7200D0=3000`,
           ]);
+        },
+      );
+
+      await t.test(
+        'the assistant uses no payment itself: it sends the person to the page that says the loss',
+        async () => {
+          const paid = await pay('100', paidOn);
+          const ladder = await bill('Ladder', '100');
+          const assistant = new OperationsAgentSession({
+            immediateEdits: [],
+            runtime: w.app.runtime,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            companyId: COMPANY,
+            approve: () => Promise.resolve(true),
+          });
+          await assistant.call('erp_query', {
+            queryId: `${NS}:query.custom_office_payment_get`,
+            arguments: { recordId: paid },
+          });
+          const before = await count();
+          const answer = JSON.stringify(
+            await assistant.call('erp_plan', {
+              intents: [
+                {
+                  operationId: `${NS}:operation.custom_office_allocation_create`,
+                  target: paid,
+                  arguments: { target: ladder, amount: '100' },
+                },
+              ],
+            }),
+          );
+          assert.match(
+            answer,
+            /on its own page: that shows what is open and, in another currency, what is gained or lost/u,
+            answer,
+          );
+          assert.equal(await count(), before);
         },
       );
 

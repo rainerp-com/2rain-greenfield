@@ -649,6 +649,8 @@ const hostOwnedKeys = new Set([
   'confirmationGrant',
 ]);
 
+const USE_ON_ITS_PAGE =
+  'A payment or credit is used on an invoice or a bill, or taken off it, on its own page: that shows what is open and, in another currency, what is gained or lost by it. Open the payment or the credit and press there.';
 /** A payment or credit is used on papers by it, or taken off them. */
 const usesPayment = (operation: RegisteredOperationDefinition): boolean =>
   'openItem' in operation &&
@@ -2752,25 +2754,6 @@ export class OperationsAgentSession {
     ];
   }
 
-  /** CURRENCY-1: the gain or loss of a use, in the words of its own page. */
-  async #useWords(
-    view: RequestRuntimeView,
-    step: Pick<PlanStep, 'operation' | 'arguments' | 'pinnedRevision'>,
-    recordId: string,
-  ): Promise<readonly string[]> {
-    const said = await this.#options.runtime.operationGateway.reviewUse(
-      view,
-      step.operation.operationId,
-      {
-        recordId,
-        expectedRevision: step.pinnedRevision ?? 1,
-        arguments: step.arguments ?? {},
-      },
-      this.#options.companyId,
-    );
-    return said ? [said] : [];
-  }
-
   // -------------------------------------------------------------------- plan
 
   #plan(
@@ -2886,6 +2869,8 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        // CURRENCY-1: what is open, and what a use gains or loses at home, is read there.
+        if (usesPayment(operation)) throw new ToolInputError(USE_ON_ITS_PAGE);
         if (intent.lines !== undefined && intent.lines !== null) {
           if (intents.length > 1)
             throw new ToolInputError(
@@ -3081,15 +3066,6 @@ export class OperationsAgentSession {
             warnings:
               typeof step.recordId === 'string'
                 ? await this.#moveWarnings(view, step.operation, step.recordId)
-                : [],
-          };
-        // CURRENCY-1: what using a payment on a paper, or taking it off, gains or loses.
-        else if (!step.bulk && usesPayment(step.operation))
-          steps[index] = {
-            ...step,
-            warnings:
-              typeof step.recordId === 'string'
-                ? await this.#useWords(view, step, step.recordId)
                 : [],
           };
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -4303,8 +4279,7 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          const uses = usesPayment(step.operation);
-          if (uses || warnsBeforeMove(pinnedCatalog(view), step.operation)) {
+          if (warnsBeforeMove(pinnedCatalog(view), step.operation)) {
             // CURRENCY-1: the writer books at what was read here and nothing else.
             const worth = pinnedCatalog(view).postsByRule(step.operation)
               ? await this.#options.runtime.operationGateway.previewRuleWorth(
@@ -4317,9 +4292,7 @@ export class OperationsAgentSession {
             if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
             const unread = [
               ...new Set([
-                ...(uses
-                  ? await this.#useWords(view, step, recordId)
-                  : await this.#moveWarnings(view, step.operation, recordId)),
+                ...(await this.#moveWarnings(view, step.operation, recordId)),
                 ...(worth === null ? [] : [worth]),
               ]),
             ].filter((one) => !step.warnings?.includes(one));

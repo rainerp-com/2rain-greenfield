@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
+import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import type {
+  StepAnswers,
+  StepThing,
+} from '../../packages/postgres-provider/src/step-engines.js';
+
 /** What this needs of a connection: the owner's, with tenant and environment set. */
 interface Owner {
   query(text: string, values?: unknown[]): Promise<unknown>;
@@ -167,3 +173,65 @@ export const writerOfBefore = (writer: string): string =>
     assert.equal(text.split(was!).length, 2, was);
     return text.replace(was!, () => now!);
   }, writer);
+
+/** A colleague corrects the rate of a day while somebody else has a page open. */
+export async function correctRate(
+  pool: Pool,
+  company: string,
+  currency: string,
+  day: string,
+  rate: string,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true)
+         FROM platform.ledger_companies WHERE company_id=$1`,
+      [company],
+    );
+    await typeRate(client, company, currency, day, rate);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The press of an act that was read, with something done between its last reading and its
+ * booking: the place where a comparison made before the transaction sees nothing. */
+export const runAfter = (
+  runtime: ComposedApplicationRuntime,
+  kind: string,
+  thing: Partial<StepThing> & { readonly company: string },
+  answers: StepAnswers,
+  between: () => Promise<unknown>,
+) =>
+  runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    async (view) => {
+      const seen = await runtime.engines
+        .of(kind as never)!
+        .read(
+          view as never,
+          { entityId: null, recordId: null, rowId: null, ...thing },
+          answers,
+          { filled: true, search: {} },
+        );
+      assert.ok(seen.kind === 'review', JSON.stringify(seen));
+      await between();
+      const done = await seen.run({
+        requestKey: randomUUID(),
+        proof: null,
+        carry: null,
+        stillAgreed: () => true,
+      });
+      return {
+        read: JSON.stringify(seen.parts),
+        kind: done.kind,
+        says: JSON.stringify(done),
+      };
+    },
+  );

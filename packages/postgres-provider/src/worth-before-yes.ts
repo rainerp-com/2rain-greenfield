@@ -22,9 +22,9 @@ import { TickFiguresChanged } from '../../runtime/src/tick-engine.js';
 import {
   commitConfirmedSteps,
   withConfirmedStepRequest,
+  withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
-import { withTrustedRequestRead } from './request-context.js';
 
 /** What would have been booked is not what was read. Nothing was booked. */
 export class WorthChanged extends TickFiguresChanged {
@@ -65,16 +65,15 @@ export async function worthOn(
     )
   ).rows[0]!.told;
 }
-/** With the rate it takes that day; null in the money of the books. */
+/** With the rate it takes that day; null in the money of the books. A part of the transaction
+ * under way, where there is one. */
 export const worthAtHome = (
   pool: Pool,
   view: RequestRuntimeView,
   asked: Abroad,
 ): Promise<CurrencyWorth | null> =>
-  withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    (client) => worthOn(client, asked),
+  withRecordRead(pool, trustedContextForRequestRuntimeView(view), (client) =>
+    worthOn(client, asked),
   );
 export const wordsAtHome = (
   currency: string,
