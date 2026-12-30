@@ -409,6 +409,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  oddRules:
+    'names record types; what was said to be right stays with the entry it was said of',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',

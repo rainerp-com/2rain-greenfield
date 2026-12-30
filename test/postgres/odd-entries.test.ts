@@ -29,6 +29,7 @@ import {
   type OddRow,
 } from '../helpers/odd-entries-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
 const NS = 'northstar.app';
@@ -295,6 +296,16 @@ test(
             );
           },
         );
+
+        await t.test('without one list, each taken away in turn', async () => {
+          const { asked } = await oneListAway({
+            admin: w.pool,
+            gateway: app.runtime.queryGateway,
+            run: (work) => as('manager', work),
+            company,
+          });
+          assert.deepEqual(asked, ['northstar.odd:source.entries']);
+        });
 
         await t.test('changed and taken off in Customize', async () => {
           const label = 'Filled twice';
