@@ -1,12 +1,21 @@
 # BOOKS-IN-1: entries with lines from a file, and moving over from other books
 
-Status: BUILDING (slice 1 is CODE FINAL; part 2 follows)
+Status: BUILDING (PAUSED 30 December 2026: slice 1 is written, not yet CODE FINAL; part 2 is not begun)
 CI tier: pull request
 Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d5630f7b merged. Critical: money. Provisional migration 0433.
 
 **A company adds this by** adding the block "Records from a file" to a type with lines, or the ready-made page of its journals, **sees then** a link on that list and nothing else, **and without it** has the same screens as before.
 
 **RULE ZERO: which blocks make this, and can a company build it without us?** The one block "Records from a file" (`declareFileImport`), the step catalogue, the job engine and the writer of records with lines, all widened. Every page of moving over is a saved design of that block. No page, reader, job engine or second import is made. The proof is a type the test makes up.
+
+## PAUSED: for whoever takes over
+- **Done and tested** at a3cfabdbf or just before it, each file green when it last ran: `books-in-entries` 8, `books-in-papers` 4, `books-in-many` (1,000 entries), `books-in-clicks` 1, unit `books-in-design` 3; beside them `file-jobs`, `-design`, `-again`, `-names`, `-people`, `import-rows`, `opening-bills`, `books-gaps-journals`, all green on the code before the currency was asked once.
+- **Written and not tested:** 4f49acdad (`surface-runtime.ts`: a currency nobody said yet is asked, not refused). Its type check was stopped before it ended. Before it `books-in-papers` was red in its last case, because the page answered 422 where the test wants 200; run it, `books-in-clicks`, `import-rows-clicks` and `opening-bills` first.
+- **Not run to an end:** the whole unit run (stopped at 1,016 green; one red only for an old commit missing in a shallow clone), architecture, lint, `file-import*`, `bulk-*`, `file-jobs-many`, `-clicks`, `-assistant`, the size of the assistant's first call (every company has one offer more now).
+- **Controls:** the 2 of `BOOKS-IN-1.expected-red.json` were never shown red. `books-in-undone-is-gone` guesses its kill set: three more cases of that file may fall with it. Seven older ones point at `0412_books_in.sql` now, because it holds the live text of two functions; they were not run again.
+- **To look at:** the merge of main moved EXCEL-IN-1's migrations to 0408 to 0411. Both database pictures were made anew after 0412; only `db/schema.snapshot.json` changed.
+- **Next:** those runs, then `CODE FINAL BOOKS-IN-1 PART 1`. Then part 2 in the order of the review (`claude/review-BOOKS-IN-1-design`): steps 1 to 3 with musts 3, 4 and 6, history last with musts 2, 5 and 7. The note of 23ec4ffbd (a balance typed AND in the file counts once, the file wins) is not in the design below yet.
+- **Ideas for part 2, not checked:** open papers as a job through the writer of records with lines, with no lines (`checkWhole`); credits are kept out in `open-item-row-step.ts`, `apply/opening-bills.ts` and `open-item.ts`, not in the kernel (0155); the opposite of an Opening needs the link `reverses_entry_id`, whose check in 0154 allows only `reversal`.
 
 ## For the owner: new functions and rights (none is taken as given; everything stays closed in the real sign-in)
 | Function | Login | Reads or writes | What it asks inside | In plain words |
