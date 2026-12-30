@@ -77,3 +77,5 @@ A role is held in one company: for three it is given three times. Customers, ite
 
 ## Test it yourself (under ten minutes)
 Customize on a location, Staff role: read "Looks at the books", press Fill in, untick one box, Preview role, Save draft, Send for review, approve on Decisions, give it to a person. Sign in as that person: open the company, its trial balance, Books, a bill. Nothing can be saved or pressed. The same with "Keeps the books": post an entry, close last month, and look for a button on an invoice.
+
+**Paused on the order of 29 December, at a safe point.** Both slices are built and tested; the final code is `324ce51b2` (CODE FINAL LOOK-ONLY-1 SLICE 2). Nothing is written and untested, nothing is red but the tests that need a real Docker. Next: the same reader reads the difference from 8810a5e61b; then the owner's yes to the three rights; then the full run at the join.
