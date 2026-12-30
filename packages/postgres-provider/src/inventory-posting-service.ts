@@ -7202,22 +7202,24 @@ async function enforceNegativeStock(
         if (configuration.negativeStock === 'allowWithFlag') flagged = true;
       }
       if (heldOf) {
-        let reservedBefore = 0n;
-        const heldByNumber = new Map<string, bigint>();
+        // What is held now, with this posting's own part still in it.
+        const reserved = { total: 0n, byNumber: new Map<string, bigint>() };
         for (const { remaining, number } of heldOf(identity)) {
           if (remaining < 0n)
             throw postingError(
               'FULFILLMENT_RESERVATION_STATE_CONFLICT',
               'Reservation history reconstructs a negative remaining quantity',
             );
-          reservedBefore += remaining;
+          reserved.total += remaining;
           // LOT-SERIAL-2: of the total, what is held under one number each.
           if (number !== null)
-            heldByNumber.set(
+            reserved.byNumber.set(
               number,
-              (heldByNumber.get(number) ?? 0n) + remaining,
+              (reserved.byNumber.get(number) ?? 0n) + remaining,
             );
         }
+        const reservedBefore = reserved.total;
+        const heldByNumber = new Map(reserved.byNumber);
         // CUSTOM-RESERVATION-SOURCE-1: the posting record's own holds of what
         // this slip posts are relief, as a shipment's selected reservation is.
         let relief =

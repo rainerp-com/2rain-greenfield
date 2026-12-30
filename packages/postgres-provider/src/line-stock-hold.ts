@@ -63,7 +63,6 @@ import {
 } from './fulfillment.js';
 import {
   freeAtIdentities,
-  reservedAtIdentity,
   writeReservationCoverage,
 } from './fulfillment-lifecycle.js';
 import {
@@ -1045,39 +1044,22 @@ export async function insertHold(
 }
 
 /** What is free at one place in one company: on hand less every live reservation. */
-export async function freeAt(
+export const freeAt = async (
   client: PoolClient,
   cols: HoldColumns,
   scope: Scope,
   company: string,
   item: string,
   location: string,
-): Promise<bigint> {
-  const balance = cols.binding.balance;
-  const onHand = await client.query<{ quantity: string }>(
-    `SELECT coalesce(sum(${qf(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))}),0)::text AS quantity
-       FROM ${fulfillmentTable(balance)}
-      WHERE tenant_id = $1 AND environment_id = $2
-        AND ${qf(balance.legalEntity!.column)} = $3
-        AND ${qf(fulfillmentColumn(balance, 'posted_stock_balance_item_id'))} = $4
-        AND ${qf(fulfillmentColumn(balance, 'posted_stock_balance_location_id'))} = $5
-        AND archived_at IS NULL`,
-    [scope.tenantId, scope.environmentId, company, item, location],
-  );
-  const reserved = await reservedAtIdentity(
-    client,
-    cols.binding,
-    scope,
-    company,
-    item,
-    location,
-  );
-  return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
-}
+): Promise<bigint> =>
+  (await freeAtAll(client, cols, scope, company, [{ item, location }])).get(
+    lineStockHoldIdentityKey(item, location),
+  )!;
 
 /**
- * COUNT-SPEED-1: the same of many places, by `lineStockHoldIdentityKey`: one read
- * of the balances and one of the reservations, which it locks as `freeAt` does.
+ * COUNT-SPEED-1: the one answer to what is free, of many places at once, by
+ * `lineStockHoldIdentityKey`: one read of the balances and one of the
+ * reservations, which it locks.
  */
 export async function freeAtAll(
   client: PoolClient,
