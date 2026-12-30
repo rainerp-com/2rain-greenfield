@@ -61,6 +61,7 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
+import { readMinor } from '../../canonical-model/src/money-text.js';
 
 interface Shape {
   /** The new document. */
@@ -270,11 +271,9 @@ export async function holdOpenRows(
 }
 
 export const units = (amount: string, scale: number): bigint => {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount);
-  const part = (match?.[3] ?? '').replace(/0+$/u, '');
-  if (!match || part.length > scale) throw new RangeError('not an amount');
-  const value = BigInt(match[2]! + part.padEnd(scale, '0'));
-  return match[1] ? -value : value;
+  const value = readMinor(amount, scale);
+  if (value === null) throw new RangeError('not an amount');
+  return value;
 };
 /** Without zeros at its end, as a stored amount is given to a form. */
 export const decimal = (value: bigint, scale: number): string => {

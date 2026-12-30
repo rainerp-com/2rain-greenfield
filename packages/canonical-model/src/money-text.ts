@@ -26,7 +26,10 @@ export function minorText(minor: bigint, places: number): string {
   return `${minor < 0n ? '-' : ''}${digits.slice(0, at)}${places ? `.${digits.slice(at)}` : ''}`;
 }
 
-/** The same without zeros at its end, as a person writes a quantity: 1.25, 3. */
+/** Cents as plain text: 12.50, -0.05. */
+export const centsText = (cents: bigint): string => minorText(cents, 2);
+
+/** Whole units without zeros at the end, as a person writes a quantity: 1.25, 3. */
 export function trimmedText(units: bigint, places: number): string {
   const text = minorText(units, places);
   return places ? withoutTrailing(withoutTrailing(text, '0'), '.') : text;
