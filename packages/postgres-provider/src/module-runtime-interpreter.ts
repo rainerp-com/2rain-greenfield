@@ -25562,7 +25562,9 @@ async function listSharedRecords(
   // of the few that hold one record, asks for each of its own by the index
   // instead: it reads their lines, never those of the whole company.
   const kept = figures?.keep ? figuresToKeep(figures) : null;
-  /** BULK-1: read behind a record, a page costs what the first one did. */
+  /** BULK-1: whoever goes through a whole list reads it behind a record. The
+   * figures of the rows before that one are not worked out again, as they would
+   * be for all of them together. */
   const behind = list.query.afterRecordId !== undefined;
   const forAll =
     !behind &&
@@ -26514,7 +26516,7 @@ function listPageByRowSql(
     readonly engine: EngineFigurePlan['selected'];
     readonly limit: number;
     readonly offset: number;
-    /** Nobody asks how many there are: no row behind the page is looked at. */
+    /** Nobody asks how many there are: the rows end with the page. */
     readonly uncounted: boolean;
   },
   page: { readonly select: string; readonly figures: () => string },

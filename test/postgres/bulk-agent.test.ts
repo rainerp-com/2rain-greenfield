@@ -140,6 +140,24 @@ test('the AI changes many records at once', async (t) => {
         });
       },
     };
+    /** What the books say is owed to suppliers, and in how many entries. */
+    const owed = async () => {
+      const pool = new pg.Pool({
+        connectionString: world.databaseUrl,
+        max: 1,
+      });
+      try {
+        const { rows } = await pool.query<{ entries: number; cents: number }>(
+          `SELECT count(DISTINCT l.entry_id)::int AS entries,sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::int AS cents
+             FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+            WHERE l.company_id=$1 AND a.kind_role_id='northstar.ledger:role.payable'`,
+          [COMPANY],
+        );
+        return rows[0]!;
+      } finally {
+        await pool.end();
+      }
+    };
     const immediateEdits = firstPartyImmediateEdits();
     const runs = createAssistantRuns({
       runtime,
@@ -403,9 +421,7 @@ test('the AI changes many records at once', async (t) => {
                 queryId: q(`${ORDER_TYPE}_list`),
                 filters: [
                   {
-                    fieldId: derivedStateFieldId(
-                      `${NS}:machine.${ORDER_TYPE}_lifecycle`,
-                    ),
+                    fieldId: derivedStateFieldId(`${NS}:machine.${ORDER_TYPE}`),
                     value: `${NS}:state.${ORDER_TYPE}_draft`,
                   },
                 ],
@@ -469,11 +485,14 @@ test('the AI changes many records at once', async (t) => {
             }),
           );
           const second = bulkOf(again.answer);
+          // The engine of the bills says no to each of them by itself.
           assert.deepEqual(
-            [second.done, second.leftAsTheyAre, second.failed],
-            [0, 2, 1],
+            [second.state, second.done, second.failed],
+            ['done', 0, 3],
             again.answer,
           );
+          // Two bills, two entries, 300.00 owed: once each, not twice.
+          assert.deepEqual(await owed(), { entries: 2, cents: 30_000 });
         },
       );
 

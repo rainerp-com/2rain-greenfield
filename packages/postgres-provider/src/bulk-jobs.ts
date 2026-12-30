@@ -1734,6 +1734,11 @@ const connectionLost = (error: unknown): boolean =>
       error.message,
     ));
 
+/** What an engine says, without the code that stands before it. */
+const withoutCode = (said: string, codes: readonly unknown[]): string => {
+  const code = codes.find((one) => said.startsWith(`${String(one)}: `));
+  return code === undefined ? said : said.slice(String(code).length + 2);
+};
 function refusalOf(error: unknown): Pick<Mark, 'state' | 'why'> {
   const codes = codesOf(error);
   if (codes.includes('MODULE_REVISION_CONFLICT'))
@@ -1749,7 +1754,8 @@ function refusalOf(error: unknown): Pick<Mark, 'state' | 'why'> {
   return {
     state: 'failed',
     why: (
-      words ?? (error instanceof Error ? error.message : String(error))
+      words ??
+      withoutCode(error instanceof Error ? error.message : String(error), codes)
     ).slice(0, 2000),
   };
 }
