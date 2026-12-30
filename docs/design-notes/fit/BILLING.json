@@ -1,0 +1,1245 @@
+{
+ "lane": "BILLING",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "raise.core",
+   "name": "A button that makes the next record",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize, Pages, buttons and calculations",
+     "words": "A button on ... creates a ...",
+     "at": "apps/web/src/customize-screen.ts:10560",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "the name the company gave",
+     "at": "packages/canonical-model/src/document-generation-schema.ts:105",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Record page",
+     "words": "one record per source, once",
+     "at": "packages/postgres-provider/src/docgen-capability-executor.ts:188",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Drafting a change",
+     "words": "declareDocumentGeneration guidance",
+     "at": "packages/customization/src/ai-draft-kinds.ts:408",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works on old records at once: each may be pressed.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "raise.short",
+   "name": "Only the lines that are short",
+   "core": false,
+   "needs": [
+    "raise.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "A button on ... creates a ...",
+     "words": "Only lines short of what they need (optional)",
+     "at": "apps/web/src/customize-screen.ts:10607",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "never",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A new button; the old one cannot be changed.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "raise.each",
+   "name": "One record for each line or each linked record",
+   "core": false,
+   "needs": [
+    "raise.core"
+   ],
+   "notBeside": [
+    "raise.short"
+   ],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "... for each ...",
+     "at": "apps/web/src/customize-screen.ts:10581",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A new button beside the old one.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "raise.when",
+   "name": "When a button is there",
+   "core": false,
+   "needs": [
+    "raise.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "When a button is there: ...",
+     "at": "apps/web/src/customize-screen.ts:9208",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form part",
+     "page": "A button on ...",
+     "words": "Only while the ... is",
+     "at": "apps/web/src/customize-screen.ts:10620",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Its condition is changed on the live button; no record changes.",
+   "takeOff": "Choose nothing: the button is there always.",
+   "oneWay": false
+  },
+  {
+   "id": "raise.undo",
+   "name": "Undo what a press made",
+   "core": false,
+   "needs": [
+    "raise.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Undo this start",
+     "at": "apps/web/src/customize-press-undo-form.ts:8",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Undoes also presses made before, while nothing happened since.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "raise.move",
+   "name": "Move chosen lines to another record",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Move chosen ... of ... (one form for every record type with lines)",
+     "at": "apps/web/src/customize-line-move-form.ts:19",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works on old records at once.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.lines",
+   "name": "Bill the lines of a record",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Bill lines on an invoice",
+     "at": "apps/web/src/customize-screen.ts:9192",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Bill lines",
+     "at": "packages/canonical-model/src/document-generation-schema.ts:437",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old records become billable at once; nothing says which of them were billed by hand.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.words",
+   "name": "What each invoice line says",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Words on the invoice line of a button you already have",
+     "at": "apps/web/src/customize-screen.ts:9428",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Changed on the live button; issued invoices keep their words.",
+   "takeOff": "Choose no words.",
+   "oneWay": false
+  },
+  {
+   "id": "bill.meaning",
+   "name": "Agreed total, extras, never billed, billed later",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "What the lines of a bill are",
+     "at": "apps/web/src/customize-screen.ts:9231",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Changed on the live button; the next draft follows it.",
+   "takeOff": "Leave the answers out: they are taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "bill.costover",
+   "name": "A cost that comes in higher is charged on",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "What the lines of a bill are",
+     "words": "A cost that comes in higher",
+     "at": "apps/web/src/customize-screen.ts:9242",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As above.",
+   "takeOff": "As above.",
+   "oneWay": false
+  },
+  {
+   "id": "bill.shares",
+   "name": "Bill in shares, up to a percent",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [
+    "bill.taken"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Bill lines on an invoice",
+     "words": "in shares, up to a percent typed each time",
+     "at": "packages/customization/src/document-generation-draft.ts:1516",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "what the bills charge so far",
+     "at": "apps/web/src/engine-answers/billing.ts:97",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A second button; two buttons that bill shares add up to one line at most.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.taken",
+   "name": "Bill what was taken from stock",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [
+    "bill.shares"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Bill lines on an invoice",
+     "words": "what was taken",
+     "at": "apps/web/src/customize-screen.ts:9194",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Taking from stock",
+     "words": "what is taken and not billed",
+     "at": "apps/web/src/surface-composition.ts:7878",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "The bill press",
+     "words": "a typed bill for the same customer is named, not refused",
+     "at": "packages/postgres-provider/src/docgen-hand-typed.ts:26",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Slips from before are offered too.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.time",
+   "name": "Bill clocked time",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Bill clocked time",
+     "at": "apps/web/src/customize-screen.ts:9460",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "All finished time not billed yet is offered, old time too.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.collect",
+   "name": "One invoice for many records",
+   "core": false,
+   "needs": [],
+   "notBeside": [
+    "price.core"
+   ],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Collect billable records onto ...",
+     "at": "apps/web/src/customize-collect-form.ts:306",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "later",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Asks the period, so old records come in only by their dates. A record type is billed this way or by a price rule, never both.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "bill.ready",
+   "name": "A list of what is ready to bill",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "Ready to bill: ...",
+     "at": "apps/web/src/customize-screen.ts:9198",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list source",
+     "page": "Save a list view",
+     "words": "Ready to bill",
+     "at": "packages/canonical-model/src/ready-source.ts:20",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old records in the ticked stages stand on it at once.",
+   "takeOff": "Tick no stage.",
+   "oneWay": false
+  },
+  {
+   "id": "bill.stage",
+   "name": "Reaching a stage prepares the bill",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "When this stage is reached, prepare the bill",
+     "at": "apps/web/src/customize-screen.ts:9414",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From the next press of that action.",
+   "takeOff": "Its step can be taken off with the other steps of the action.",
+   "oneWay": false
+  },
+  {
+   "id": "bill.credit",
+   "name": "Credit what came back or was not used",
+   "core": false,
+   "needs": [
+    "bill.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Draft a credit for what came back",
+     "at": "packages/customization/src/return-credit-draft.ts:11",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for what was billed before by the button.",
+   "takeOff": "No way to take it off alone; only the newest change can be rolled back as a whole. What it billed stays.",
+   "oneWay": true
+  },
+  {
+   "id": "price.core",
+   "name": "A price rule: one amount that repeats, or one price for time",
+   "core": true,
+   "needs": [],
+   "notBeside": [
+    "bill.collect"
+   ],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Builder, Price rule for ...",
+     "words": "24 things to choose or type",
+     "at": "apps/web/src/component-registry.ts:3520",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize form",
+     "page": "Customize, Documents and reports",
+     "words": "Bill ... by a rate plan",
+     "at": "apps/web/src/customize-screen.ts:10369",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Generate charges",
+     "at": "packages/customization/src/apply/billing-binding.ts:849",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "link",
+     "page": "Record page",
+     "words": "Show prices",
+     "at": "apps/web/src/surface-runtime.ts:17813",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Charge so far",
+     "at": "apps/web/src/engine-answers/billing.ts:29",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column, sort, group, field",
+     "page": "List and record page",
+     "words": "... billing proposal",
+     "at": "packages/customization/src/apply/billing-binding.ts:661",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "link and page",
+     "page": "List",
+     "words": "Ready to bill",
+     "at": "apps/web/src/surface-runtime.ts:14105",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "actions",
+     "page": "Record type",
+     "words": "Publish ..., Override ..., Assign ...",
+     "at": "packages/customization/src/apply/billing-binding.ts:734",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "rights",
+     "page": "Approval text",
+     "words": "Other roles cannot be given them yet",
+     "at": "packages/customization/src/render.ts:4191",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "confirm step",
+     "page": "Closing a record",
+     "words": "Not billed yet: ...",
+     "at": "apps/web/src/move-unbilled-warning.ts:12",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Drafting a change",
+     "words": "addRatePlanVersion and bindRatePlan guidance",
+     "at": "packages/customization/src/ai-draft-kinds.ts:418",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Needs a REQUIRED customer link on the record type, which cannot be added later: a new record type has to be made. Every past period of old records is offered at once, already ticked.",
+   "takeOff": "No way to end or change it: \"Changing a binding is not available yet\". Only a rollback.",
+   "oneWay": true
+  },
+  {
+   "id": "price.several",
+   "name": "Several prices for time, the cheapest is charged",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "Price rule form",
+     "words": "More time prices in this rule (optional)",
+     "at": "apps/web/src/component-registry.ts:3551",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule: a week price cannot join a day price.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.actual",
+   "name": "The real time, from hand-over to return",
+   "core": false,
+   "needs": [
+    "price.core",
+    "booking.tracked"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "Price rule form",
+     "words": "The actual time, hand-over to return of ...",
+     "at": "apps/web/src/component-registry.ts:3561",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Hold, hand over",
+     "words": "can be billed only after the ... is changed",
+     "at": "apps/web/src/booking-billing-hours.ts:49",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.percent",
+   "name": "Percentages on the time charged",
+   "core": false,
+   "needs": [
+    "price.several"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "Price rule form",
+     "words": "Percentages of the time charged (optional), three names",
+     "at": "apps/web/src/component-registry.ts:3603",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.differ",
+   "name": "Prices that differ by thing, kind or record",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form part",
+     "page": "Price rule form",
+     "words": "Its prices are / When a price is left out",
+     "at": "apps/web/src/component-registry.ts:3578",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "forms",
+     "page": "Prices on a record",
+     "words": "A price agreed for this record",
+     "at": "apps/web/src/surface-runtime.ts:17975",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.customer",
+   "name": "A customer's own price, and price lists for a rule",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Prices on a record",
+     "words": "A price for ... only",
+     "at": "apps/web/src/surface-runtime.ts:17871",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "Prices on a record",
+     "words": "A price on a price list",
+     "at": "apps/web/src/surface-runtime.ts:17884",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "Prices on a record",
+     "words": "Give ... a price list",
+     "at": "apps/web/src/surface-runtime.ts:17895",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Prices are added by date; billed time keeps its price.",
+   "takeOff": "End the price by its last day.",
+   "oneWay": false
+  },
+  {
+   "id": "price.limits",
+   "name": "A least amount, a highest amount, a discount",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant only",
+     "page": "Drafting a change",
+     "words": "minimum, cap, discount",
+     "at": "packages/customization/src/ai-draft-kinds.ts:433",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule. No form offers it; the assistant can.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.meter",
+   "name": "Price by use: a meter with free use",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "engine",
+     "page": "none",
+     "words": "meterReadings, nobody can connect them in Customize",
+     "at": "packages/canonical-model/src/billing.ts:446",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "missing",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "The engine can; no change kind connects readings to a rule.",
+   "takeOff": "Nothing to take off.",
+   "oneWay": false
+  },
+  {
+   "id": "price.rhythm",
+   "name": "Customers billed in their own rhythm",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Bill ... by a rate plan",
+     "words": "How often it is billed follows the record, then its customer, then this rule",
+     "at": "apps/web/src/customize-screen.ts:10425",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule; agreements that run keep what was agreed.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.ahead",
+   "name": "Billed ahead, unused time given back",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Bill ... by a rate plan",
+     "words": "In advance",
+     "at": "apps/web/src/customize-screen.ts:10425",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused on a live rule.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.pause",
+   "name": "Time that is not charged",
+   "core": false,
+   "needs": [
+    "price.actual"
+   ],
+   "notBeside": [
+    "price.ahead"
+   ],
+   "shows": [
+    {
+     "kind": "refusal",
+     "page": "Customize",
+     "words": "refused beside agreed dates or billing ahead",
+     "at": "packages/canonical-model/src/billing-pauses.ts:4",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only for a rule that bills the real time.",
+   "takeOff": "Handled in lane BOOKING.",
+   "oneWay": false
+  },
+  {
+   "id": "price.lines",
+   "name": "A price rule on each line, billed with its record",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "the rule names its record",
+     "at": "packages/customization/src/billing-binding-draft.ts:176",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "needs",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A new rule on the line type.",
+   "takeOff": "As the rule.",
+   "oneWay": true
+  },
+  {
+   "id": "price.prepared",
+   "name": "Drafts prepared on the day they are due",
+   "core": false,
+   "needs": [
+    "price.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize form",
+     "page": "Customize",
+     "words": "When invoices of ... are prepared",
+     "at": "packages/customization/src/change-kinds/declare-prepared-bills.ts:55",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list sources",
+     "page": "Save a list view",
+     "words": "Ready to check, Not prepared, Daily run",
+     "at": "packages/canonical-model/src/prepared-source.ts:22",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Prepares missed periods too.",
+   "takeOff": "A choice of its own takes it off; drafts stay.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 18,
+ "leakList": [
+  {
+   "rank": 1,
+   "what": "One form \"Collect billable records\" with 531 inputs, as soon as an invoice type and eight or more own record types exist",
+   "at": "apps/web/src/customize-collect-form.ts:306",
+   "proof": "RAN"
+  },
+  {
+   "rank": 2,
+   "what": "\"Move chosen lines\" once for every record type with lines: 11 forms, 128 inputs after the trade set",
+   "at": "apps/web/src/customize-line-move-form.ts:19",
+   "proof": "RAN"
+  },
+  {
+   "rank": 3,
+   "what": "The price rule form asks 24 things for one fixed amount a month",
+   "at": "apps/web/src/component-registry.ts:3520",
+   "proof": "RAN"
+  },
+  {
+   "rank": 4,
+   "what": "The prices panel asks for a customer's own price, a price list and giving a list, beside the one price",
+   "at": "apps/web/src/surface-runtime.ts:17870",
+   "proof": "RAN"
+  },
+  {
+   "rank": 5,
+   "what": "An inner field \"... billing proposal\" is a column, a sort, a group and a line of the record page",
+   "at": "packages/customization/src/apply/billing-binding.ts:661",
+   "proof": "RAN"
+  },
+  {
+   "rank": 6,
+   "what": "\"Ready to bill\" stands on the list for whoever opens it, also without the right to see prices",
+   "at": "apps/web/src/surface-runtime.ts:14105",
+   "proof": "READ"
+  },
+  {
+   "rank": 7,
+   "what": "\"Show prices\" stands on the record for whoever opens it, also without the right",
+   "at": "apps/web/src/surface-runtime.ts:17813",
+   "proof": "READ"
+  },
+  {
+   "rank": 8,
+   "what": "\"Charge so far: no figure can be shown\" before any price is published",
+   "at": "apps/web/src/engine-answers/billing.ts:58",
+   "proof": "RAN"
+  },
+  {
+   "rank": 9,
+   "what": "The time zone is typed by hand, for a company with one place",
+   "at": "apps/web/src/component-registry.ts:3621",
+   "proof": "RAN"
+  },
+  {
+   "rank": 10,
+   "what": "The currency of the price is asked although the record has one",
+   "at": "apps/web/src/component-registry.ts:3557",
+   "proof": "RAN"
+  },
+  {
+   "rank": 11,
+   "what": "More time prices, month by month, cheapest combination: explained and offered to who wants one amount",
+   "at": "apps/web/src/component-registry.ts:3551",
+   "proof": "RAN"
+  },
+  {
+   "rank": 12,
+   "what": "Three names of percentages that the form itself refuses for a fixed amount",
+   "at": "apps/web/src/component-registry.ts:3603",
+   "proof": "RAN"
+  },
+  {
+   "rank": 13,
+   "what": "\"Can differ for each Customer\" is offered and always refused",
+   "at": "packages/customization/src/billing-binding-draft.ts:674",
+   "proof": "RAN"
+  },
+  {
+   "rank": 14,
+   "what": "\"When a button is there\": a form for every button (4 after the trade set)",
+   "at": "apps/web/src/customize-screen.ts:9208",
+   "proof": "RAN"
+  },
+  {
+   "rank": 15,
+   "what": "\"What the lines of a bill are\", with costs and deposits, for every bill button",
+   "at": "apps/web/src/customize-screen.ts:9231",
+   "proof": "RAN"
+  },
+  {
+   "rank": 16,
+   "what": "The approver reads \"Component\", \"Proration none, pause policy suspend\", \"original anniversary\"",
+   "at": "packages/customization/src/render.ts:1045",
+   "proof": "RAN"
+  },
+  {
+   "rank": 17,
+   "what": "\"Billing ahead\" and \"own rhythm\" are choices of the Customize form for everybody",
+   "at": "apps/web/src/customize-screen.ts:10425",
+   "proof": "READ"
+  },
+  {
+   "rank": 18,
+   "what": "The assistant is given the whole price guidance (12,245 letters for two kinds) for one fixed amount",
+   "at": "packages/customization/src/ai-draft-kinds.ts:433",
+   "proof": "RAN"
+  }
+ ],
+ "handedOver": [
+  {
+   "lane": "BOOKING",
+   "what": "Pauses, stops of the charge and the time from hand-over to return are recorded there; billing only reads them."
+  },
+  {
+   "lane": "WORK",
+   "what": "What time is billable, and at which rate per person."
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "Only CAD, USD and EUR can be a price currency; tax codes on drafted lines."
+  },
+  {
+   "lane": "RECORDS",
+   "what": "A required link cannot be added to a record type that exists."
+  },
+  {
+   "lane": "OWED",
+   "what": "Open bills at the start day of the application."
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The first question to the assistant names all kinds of change to every company."
+  }
+ ],
+ "notChecked": [
+  "Whether a page arrangement can leave Generate charges or a made button off a record page.",
+  "Whether the staff role form offers the three billing rights although the approval text says other roles cannot be given them.",
+  "Whether an import file or export of a priced record type carries the billing proposal column.",
+  "Speed above 25 records on one page; no load was run.",
+  "Phones and narrow screens."
+ ]
+}
