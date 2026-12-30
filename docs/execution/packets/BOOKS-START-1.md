@@ -1,10 +1,40 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4: read at d713bc26d7 and at f17b3c483d, its one must left is cured; slice 2 follows on this branch; slices 3 and 4 are the design below)
+Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built BUT FOR THE TAXES, which wait for pages nobody could open here, and with one difference from the design: see "Slice 2"; slices 3 and 4 are the design below)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
 
-**A company adds this by** nothing: it is offered once, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+**A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## Slice 2, as it is built
+**Two things for the owner to decide or open**
+1. **The taxes are not built.** The design lets a rate be shown only with the address of its official page and the day it was read. This session may not reach www.canada.ca or www2.gov.bc.ca (the network settings refuse them), so no page was read and none was made up. Without a row there is nothing to propose or confirm. As before, no tax is charged that nobody entered: a person enters it on the page "Sales tax". Needed: these hosts allowed (and those of the other provinces), or somebody who reads the pages.
+2. **Two yeses, not one.** The parts and the set come by the ordinary approval of a change in Customize; the first day and the accounts by the one yes of the set. The design wanted the change of the design inside that yes. A release is approved, compiled and published outside the transaction of a step and leaves no receipt under its key, so it could be neither rehearsed nor found again after a lost answer.
+
+**What a company does.** Customize, "Books for a small shop", step "Books" (it brings the set too). Today: "The books of this company have not begun yet. Start them?" It says the first day and where it is, and saves: the accounts of that place stand there, to change, untick or add to. One yes. `books-start-clicks` does it from nothing to the first invoice (99.99) and the first bank line (4.50), each account by hand.
+
+**New for the owner, beside slice 1 (all closed in the real sign-in)**
+| Function | Login | In plain words |
+|---|---|---|
+| `published_start_rows` (new) | north_star_module_runtime, reads | The accounts this program proposes for a place; the same for everybody, only for who is signed in |
+| `ledger_start_stands` (new) | same, reads | For who may set up these books: the first day, and which papers were issued while there was none. No amount, no name |
+| `ledger_set_books_start`, `ledger_apply_books_start` (said anew) | callers as before | The first day may move or be taken off while nothing stands but openings that came to nothing on every single day, nothing is closed and no bank statement is begun; never off once stock is kept in the books, never moved once stock moved |
+| `ledger_apply_account_put` (said anew) | as before | An account can be switched OFF without a first day; all else still wants one |
+| `ready_set_keep` (said anew) | as before | Over a yes of which all is done it begins anew |
+
+No new right, role, login or table.
+
+**General, for every set**
+- **Rows from a list** (`from`): a question proposes the rows of an engine's list, by another answer. Changed by hand they stay; another place brings its own.
+- **Held back** (`offered.unless`): a list with a row holds a set back and says why; asked again before the yes. Here: papers issued before the books (must 1 of the design read).
+- **A set reads its lists.** A release carried only the lists of its pages, so a set that was offered by an engine's list was never offered (a fault of slice 1). Cured in `engines-in-use.ts`.
+- **What goes back first** (`keeps`): the first day before the accounts. If it has to stay, they stay with it, in the review and at the step. A company that issued without books starts, takes back and issues again; cut off halfway it can issue already.
+- **Begin again** once all is done, but not with an act that is done once for a company (`once`); then it says so.
+- **A row that is done and then changed** says that the change does nothing. **A lost yes or save** says "not known yet"; a lost step has the button "Go on", also when the set was taken off meanwhile.
+
+**How long it reads (should 2).** 100 accounts, 50 of them in use, on this machine: reading what taking back does **43.0 s before, 4.0 s now**; before the yes 3.5 s; 50 that are switched on again 3.7 s; the yes with its 100 steps 12.6 s. A refused step is undone by a savepoint and the rehearsal goes on; an act that posts begins the whole again, because the checks of a posting refuse rows under one. A rehearsal that runs out of time says that.
+
+**Not in slice 2:** stock (the act is no act of a set yet, and FIRST-STOCK-1 comes with batch 290); an invoice type of its own; lists to choose from in its form (BOOKS-EASE-1 is not accepted yet); "the first of this month" standing in the day.
 
 ## Slice 1, as it is built
 **FOR THE OWNER, all that is new:** four functions, for the login `north_star_runtime` only, and four tables no login may read or write. No right, role, login or kind of account. All closed in the real sign-in: the pages are wired in the local demo only, and `declareReadySet` waits for its own review (`staff-review-kinds.ts`).
@@ -28,7 +58,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 - **A rehearsal before the yes.** All steps are done for real in one transaction that is undone. So a refusal is known before the yes, also of a step that rests on another.
 - **Done is told by the receipt** the act itself left under the one key of its step; no row of ours says it. The step is let through in the same transaction that writes it.
 - **Everything an act says is compared**, not only its figures: also a changed company name stops it, and both are shown.
-- **First day:** until slice 2 can take it off, it stays, and so do the accounts of the same set (must 2). That is said before the yes. An account by itself is switched off, and switched on again when the set is done anew.
+- An account by itself is switched off, and switched on again when the set is done anew.
 
 **The four musts, cured**
 1. *Taking back that stopped can be read and agreed to again.* What stands is always told in the order it was done, and compared in one way. Test: the second of three renamed after the yes; a second person finishes another one.
@@ -42,14 +72,16 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 **Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). The rights of today's set are said to the database by the program, as for file imports (0377); each act asks its own right again.
 
 ## Test it yourself
-1. Customize, "New set": "Open the yard", acts "Set books start" and "Put account", offered while there are no records of a type you have none of. Publish.
-2. Today offers it. Fill in half, "Save for later", close the browser, come back: it is there.
-3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back".
+1. A company without books: Customize, "Books for a small shop", tick "Books" and "Bank", approve, publish.
+2. Today, "Start". First day, British Columbia, "Save for later": the accounts stand there. Change one, add a credit card.
+3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-**Next:** slice 2, by TAKEOVER-1230. First shoulds 2, 3 and 4 and "Into slice 2", then the first day that can be taken off, then the taxes and the set itself.
+The read of slice 2. The taxes when the pages can be read: page and day on `tax_starter_rates`, "Confirm proposed taxes" over `tax_review` and `tax_confirm`, the source "Taxes not confirmed yet", the sentence of a refused invoice. Then slice 3 (BOOKS-IN-1 part 2).
 
-## Gates (of the cures; what ran at d713bc26d7 and was not touched was not run again)
+## Gates
+Of slice 2: the controls of the ledger's restated functions and some PostgreSQL files are still running; this line is replaced when they are through.
+**Of slice 1, before:**
 - **The last must and its shoulds (1, 5, 6, 7, 8, 9), PostgreSQL, green:** `ready-set-back` (7 parts), `ready-set-changed` (3), `ready-set-page-gone` (new), `ready-set-people` (5). Types and lint clean. Controls `bs1-named-inside-json` and `bs1-rights-of-before-to-write` red and restored, and again the three whose list of reds grew by the new case.
 - **PostgreSQL, green, before that:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.
 - **Unit and architecture:** 28 files these lines touch, 354 of 355 parts green. Lint of the touched files and `regen-shared --check`: clean. `db/schema.snapshot.json` made anew from PostgreSQL; the other snapshot did not change.

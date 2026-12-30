@@ -40,9 +40,9 @@ test(
           tenantSlug: 'ready-set-page-gone',
         });
         try {
-          const books = async (show: boolean) => {
+          const change = async (one: unknown) => {
             const drafted = await customize.service.draft(
-              partOn('books', LOG, show),
+              one as never,
               'visualBuilder',
             );
             assert.ok(
@@ -52,6 +52,7 @@ test(
             await customize.service.approve(drafted.patchId);
             await customize.service.activate(drafted.patchId);
           };
+          const books = (show: boolean) => change(partOn('books', LOG, show));
           await books(false);
           const gone = await more.press((await more.open()).form('reviewBack'));
           assert.match(
@@ -63,7 +64,17 @@ test(
           assert.doesNotMatch(gone.html, /value="yes"/u);
           await books(true);
           const back = await more.press((await more.open()).form('reviewBack'));
-          const over = await more.yesBack(back);
+          // The answer to its last step is lost, and the set is taken off before
+          // anybody looks: "Go on" still finds out that it is over.
+          const lost = await s.lostAfter('1210', () => more.yesBack(back));
+          assert.match(lost.text, /not known yet/u);
+          await change({
+            kind: 'declareReadySet',
+            show: false,
+            setId: MORE_ID,
+          });
+          assert.equal((await more.open()).status, 404);
+          const over = await more.press(lost.form('goOn'));
           assert.match(
             over.text,
             /It was taken back/u,
