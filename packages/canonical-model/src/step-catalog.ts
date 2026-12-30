@@ -280,9 +280,12 @@ export interface StepInSet {
          * (`StepEngine.usedBy`) before the yes and again at the step, under the
          * lock the act holds. In use it stays, and the engine says why. */
         readonly unlessUsed?: true;
+        /** Until when it goes, in words that follow "Taken back by …". */
+        readonly until?: string;
+        readonly keeps?: readonly StepEngineKind[];
       }
-    /** It is not taken back: why, as a sentence, and the acts whose work has to
-     * stay with it. */
+    /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
+     * whose work cannot go while this stands. It is tried before them. */
     | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
 }
 

@@ -176,9 +176,12 @@ test(
               );
               assert.deepEqual(await s.accounts(), ['1020 Till']);
               assert.equal(await s.firstDay(), '2026-01-01');
-              // The first day stays, and what cannot go without it.
+              // The first day goes first, and then what cannot go before it.
               const back = await yard.press(over.form('reviewBack'));
-              assert.match(back.text, /stays and needs it/u);
+              assert.match(
+                back.text,
+                /Set books start \(To do\).*Put account \(To do\)/su,
+              );
             },
           );
 

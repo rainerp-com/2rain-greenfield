@@ -414,11 +414,11 @@ export function companyActEngines(options: {
         {
           kind: 'facts' as const,
           rows: [
-            ...asks.flatMap(({ id, label }) =>
+            ...asks.flatMap(({ id, label, none }) =>
               all[id]
                 ? [{ label, value: nameOf(id) || told(all[id]) }]
-                : nameOf(id)
-                  ? [{ label, value: nameOf(id) }]
+                : nameOf(id) || none
+                  ? [{ label, value: nameOf(id) || none! }]
                   : [],
             ),
             ...found.flatMap(({ id, label }) =>

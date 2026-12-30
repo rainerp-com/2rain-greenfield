@@ -160,7 +160,7 @@ test('what a set may not be is refused in words', () => {
   );
 });
 
-test('the answers come to steps, a row by its own number, and go back last first', () => {
+test('the answers come to steps, a row by its own number, and go back in an order that holds', () => {
   const set = YARD as ReadySet;
   assert.equal(readySetProblem(set, base), null);
   const answers = answersKept(set, {
@@ -195,7 +195,7 @@ test('the answers come to steps, a row by its own number, and go back last first
     kind: 'cash',
     label: 'Bank',
   });
-  // Without a first day that stays, an account goes; with it, it has to stay.
+  // Last first; but the first day before the accounts that cannot go without it.
   assert.deepEqual(
     backOf(steps.slice(1)).map(({ key, back }) => [key, 'act' in back]),
     [
@@ -206,10 +206,12 @@ test('the answers come to steps, a row by its own number, and go back last first
   const whole = backOf(steps);
   assert.deepEqual(
     whole.map(({ key }) => key),
-    ['accounts:putAccount.2', 'accounts:putAccount.0', 'start:setBooksStart'],
+    ['start:setBooksStart', 'accounts:putAccount.2', 'accounts:putAccount.0'],
   );
-  assert.ok(whole.every(({ back }) => 'stays' in back));
-  assert.match(JSON.stringify(whole[0]), /“First day” stays and needs it/u);
+  assert.deepEqual(whole[0]!.back, {
+    act: 'setBooksStart',
+    answers: { date: '', expectedPrior: '2027-01-01' },
+  });
 });
 
 test('the form and the assistant make the same set from a choice of acts', async () => {

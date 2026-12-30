@@ -336,6 +336,57 @@
           "expected": "fewer rights than before: yes"
         }
       ]
+    },
+    {
+      "name": "bs1-first-day-over-an-own-entry",
+      "claim": "The first day of the books never moves or goes once the company has an entry of its own, also where its entries come to nothing.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "AND coalesce(o.entry_kind, x.entry_kind) <> 'opening')",
+      "replacement": "AND false)",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-by-the-whole-sum",
+      "claim": "Openings that were taken back come to nothing on every single day. The mutant adds up all days together.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "GROUP BY x.accounting_date, l.account_id",
+      "replacement": "GROUP BY l.account_id",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an opening and its opposite, day by day",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-accounts-go-without-their-day",
+      "claim": "Where the first day has to stay, the accounts stay with it, so that the company can go on issuing.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "passed.has(key) && !!undoes",
+      "replacement": "passed.has(key) && !undoes",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "another first day; an entry before the step keeps all of it",
+          "expected": "!== 3|null|undefined"
+        }
+      ]
     }
   ]
 }

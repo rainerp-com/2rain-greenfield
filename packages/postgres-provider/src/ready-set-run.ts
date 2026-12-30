@@ -26,11 +26,13 @@ import {
   answersKept,
   askedOf,
   backOf,
+  keptBy,
   LEFT_OUT,
   plannedSteps,
   READY_SET_STEPS,
   readySetProblem,
   readySetsOf,
+  staysWith,
   type ReadySet,
   type SetAnswers,
 } from '../../canonical-model/src/ready-set.js';
@@ -539,6 +541,14 @@ export function createReadySetGateway(options: {
       effects: entry ? stepEffects(entry) : [],
     };
   };
+  /** Until when this one goes, by its act or by the one that keeps it. */
+  const untilWhen = (steps: readonly Wanted[], key: string): string => {
+    const act = steps.find((one) => one.key === key)?.act;
+    const back = act && buttonEntry(act)?.inSet?.takenBack;
+    if (back && 'act' in back && back.until) return `, ${back.until}`;
+    const by = act && steps.find((one) => keptBy(one.act).includes(act));
+    return by ? `, and only when “${by.label}” goes` : '';
+  };
   /** How each of these goes back if all of them are done: one that stays may
    * keep another with it, and that is read before the yes. */
   const backWords = (steps: readonly Wanted[]): ReadonlyMap<string, string> =>
@@ -547,7 +557,7 @@ export function createReadySetGateway(options: {
         key,
         'stays' in back
           ? back.stays
-          : `Taken back by “${nameOf(back.act)}”${asksUse(steps.find((one) => one.key === key)?.act) ? ', unless it is in use by then' : ''}.`,
+          : `Taken back by “${nameOf(back.act)}”${asksUse(steps.find((one) => one.key === key)?.act) ? ', unless it is in use by then' : ''}${untilWhen(steps, key)}.`,
       ]),
     );
   const onceIn = (set: ReadySet): string | null => {
@@ -727,6 +737,8 @@ export function createReadySetGateway(options: {
     company: string,
     steps: readonly Wanted[],
     otherwise: (step: Wanted) => Wanted | 'pass' | null,
+    /** Why this one is not even tried, now that others were passed over. */
+    held?: (step: Wanted, passed: ReadonlyMap<string, string>) => string | null,
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
     const other = new Map<string, Wanted | 'pass'>();
@@ -738,6 +750,11 @@ export function createReadySetGateway(options: {
       const done = async () => {
         for (const step of steps)
           for (;;) {
+            const why = other.has(step.key) ? null : held?.(step, refusals);
+            if (why) {
+              refusals.set(step.key, why);
+              other.set(step.key, 'pass');
+            }
             const way = other.get(step.key) ?? step;
             if (way === 'pass') break;
             const read = () => act(view, company, way, randomUUID());
@@ -864,6 +881,13 @@ export function createReadySetGateway(options: {
             : [{ key: undoes.key, label: undoes.label, ...back, undoes }],
         ),
         () => 'pass',
+        ({ undoes }, passed) => {
+          const by = standing.find(
+            ({ key, act }) =>
+              passed.has(key) && !!undoes && keptBy(act).includes(undoes.act),
+          );
+          return by ? staysWith(by.label) : null;
+        },
       );
       const wanted = all.map(({ undoes, back }) => ({
         undoes,

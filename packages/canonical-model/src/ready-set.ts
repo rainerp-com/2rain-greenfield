@@ -280,9 +280,16 @@ export function againOf<Step extends Pick<SetStepPlan, 'act' | 'answers'>>(
 export type SetStepBack =
   | { readonly act: StepEngineKind; readonly answers: SetAnswers }
   | { readonly stays: string };
+/** The acts whose work cannot go while the work of this one stands. */
+export const keptBy = (act: StepEngineKind): readonly StepEngineKind[] =>
+  inSetOf(act)?.takenBack.keeps ?? [];
+/** Why a step stays with another one that stays. */
+export const staysWith = (label: string): string =>
+  `It stays, because “${label}” stays and needs it.`;
 /**
- * How the done steps of a set are taken back, last first. What stays keeps with
- * it what it cannot stand without (`keeps`): the act of its entry says which.
+ * How the done steps of a set are taken back: first those that others wait for
+ * (`keeps`), then last first. What stays keeps with it what it cannot stand
+ * without.
  */
 export function backOf(
   done: readonly Pick<SetStepPlan, 'key' | 'label' | 'act' | 'answers'>[],
@@ -290,25 +297,22 @@ export function backOf(
   const held = new Map<string, string>();
   for (const { act, label } of done) {
     const back = inSetOf(act)?.takenBack;
-    if (back && 'stays' in back)
-      for (const kept of back.keeps ?? []) held.set(kept, label);
+    if (!back || 'stays' in back)
+      for (const kept of keptBy(act)) held.set(kept, label);
   }
-  return [...done].reverse().map(({ key, act, answers }) => {
+  const back = [...done].reverse();
+  return [
+    ...back.filter(({ act }) => keptBy(act).length),
+    ...back.filter(({ act }) => !keptBy(act).length),
+  ].map(({ key, act, answers }) => {
     const back = inSetOf(act)?.takenBack;
     if (!back) return { key, back: { stays: 'It cannot be taken back.' } };
     if ('stays' in back) return { key, back: { stays: back.stays } };
     const by = held.get(act);
-    if (by !== undefined)
-      return {
-        key,
-        back: { stays: `It stays, because “${by}” stays and needs it.` },
-      };
+    if (by !== undefined) return { key, back: { stays: staysWith(by) } };
     return {
       key,
-      back: {
-        act: back.act,
-        answers: filledFrom(back.answers, answers),
-      },
+      back: { act: back.act, answers: filledFrom(back.answers, answers) },
     };
   });
 }

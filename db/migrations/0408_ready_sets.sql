@@ -14,6 +14,7 @@
 -- `needs` is [{p: permission, r: resource}], as the caller's own release says them of the acts of the set today. Every
 -- version keeps the rights that were asked for it and those of each act it did or agreed to, and these are asked
 -- beside them; each act asks its own right again when it is done.
+-- 6. The first day of the books may move or be taken off while nothing but openings that were taken back stands there.
 -- No role, permission or table grant. Four EXECUTE grants, for the serving login.
 
 CREATE TABLE platform.ready_set_runs (
@@ -226,10 +227,11 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
       VALUES(tn,en,v.run_id,seen+1,'agreed',body->'answers',needs||north_star_internal.ready_set_plan_needs(body->'plan'),body->'plan',body->>'digest',me);
     RETURN seen+1; END IF;
   IF verb='back' THEN
-    -- Each thing that stands once, last first, with how it goes or why it stays.
+    -- Each thing that stands once, with how it goes or why it stays; the program says in which order.
     IF v.state NOT IN ('agreed','back') OR jsonb_array_length(stands)=0
-        OR (SELECT coalesce(jsonb_agg(p.one->'undoes' ORDER BY p.at DESC),'[]')
-          FROM jsonb_array_elements(body->'plan') WITH ORDINALITY p(one,at)) IS DISTINCT FROM stands THEN RAISE EXCEPTION 'readySet.changed'; END IF;
+        OR jsonb_array_length(body->'plan')<>jsonb_array_length(stands)
+        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)
+          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one->'undoes'=s.one)) THEN RAISE EXCEPTION 'readySet.changed'; END IF;
     INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,plan,digest,principal_id)
       VALUES(tn,en,v.run_id,seen+1,'back',v.answers,needs||v.needs||north_star_internal.ready_set_plan_needs(body->'plan'),body->'plan',body->>'digest',me);
     RETURN seen+1; END IF;
@@ -286,3 +288,171 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION platform.ledger_account_used(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_account_used(uuid,text) TO north_star_runtime;
+
+-- The first day of the books may move, or be taken off, while nothing stands but opening entries and their exact
+-- opposites, with every day at nothing for each account and currency, nothing closed and no statement of a bank begun.
+-- Before, any entry at all kept it. Once stock is kept in the books it is never taken off, and once stock has moved it
+-- does not move either. All of it is asked under the row of the company, which every writer of an entry holds.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_set_books_start(company uuid, day date) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  books platform.ledger_companies; stocked boolean; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  SELECT * INTO books FROM platform.ledger_companies WHERE (tenant_id, environment_id, company_id) = (t, e, company) FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o
+        ON (o.tenant_id, o.environment_id, o.entry_id) = (x.tenant_id, x.environment_id, x.reverses_entry_id)
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND coalesce(o.entry_kind, x.entry_kind) <> 'opening')
+    OR EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)
+      GROUP BY x.accounting_date, l.account_id, l.currency_code
+      HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) <> 0) THEN RAISE EXCEPTION 'ledger.booksStartLocked'; END IF;
+  IF books.books_start IS NOT NULL AND day IS DISTINCT FROM books.books_start THEN
+    IF books.closed_through IS NOT NULL OR EXISTS (SELECT FROM platform.bank_reconciliations b
+        WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company) AND b.state <> 'discarded') THEN
+      RAISE EXCEPTION 'ledger.booksStartUsed'; END IF;
+    stocked := EXISTS (SELECT FROM platform.stock_accounting_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company));
+    IF stocked AND (day IS NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m
+        WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company))) THEN
+      RAISE EXCEPTION 'ledger.booksStartStock'; END IF; END IF;
+  UPDATE platform.ledger_companies SET books_start = day
+    WHERE (tenant_id, environment_id, company_id) = (t, e, company); END $$;
+
+-- 0074's text whole; one line differs: a day that is said as nothing takes the first day off.
+CREATE OR REPLACE FUNCTION platform.ledger_apply_books_start(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
+  args jsonb := input->'arguments'; company uuid; day date; prior date; invocation uuid; locked text; stored bigint; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
+     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR jsonb_typeof(args) IS DISTINCT FROM 'object' OR args - 'date' - 'expectedPrior' <> '{}'
+     OR coalesce(jsonb_typeof(args->'expectedPrior'), 'null') NOT IN ('null', 'string') THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  company := (input->>'recordId')::uuid;
+  day := north_star_internal.ledger_civil_date(args->>'date');
+  -- Said as nothing, and not merely left out or misspelt: the first day is taken off.
+  IF day IS NULL AND (args->'date') IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_books_start',
+    released, expected_fence, operation, request_key, input, channel);
+  SELECT a.policy_epoch, a.revision INTO locked, stored
+    FROM north_star_internal.ledger_operation_access(company, released, expected_fence, true) a;
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN
+    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN
+    RAISE EXCEPTION 'ledger.staleRevision'; END IF;
+  PERFORM north_star_internal.ledger_provision_company(company);
+  -- Lock 3, FOR UPDATE: the books-start setter takes the same row again.
+  SELECT c.books_start INTO prior FROM platform.ledger_companies c
+    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;
+  IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN
+    RAISE EXCEPTION 'ledger.priorChanged'; END IF;
+  PERFORM north_star_internal.ledger_set_books_start(company, day);
+  RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked,
+    'revision', stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'booksStart',
+      'old', to_char(prior, 'YYYY-MM-DD'), 'new', to_char(day, 'YYYY-MM-DD')))); END $$;
+
+-- 0296's text whole; one condition differs: an account can be switched off after the first day was taken off, so that the
+-- day goes first and the company can issue without books from that moment on. Nothing else is open without a first day.
+CREATE OR REPLACE FUNCTION platform.ledger_apply_account_put(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
+  args jsonb := input->'arguments'; company uuid; invocation uuid; put_epoch text; put_revision bigint; kind_id text;
+  was platform.ledger_accounts; put_row platform.ledger_accounts; account uuid;
+  component text := nullif(args->>'taxId', ''); tax_role text; prior_tax platform.ledger_accounts; map_version bigint;
+  tax_facts jsonb := '[]'; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
+     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR jsonb_typeof(args) IS DISTINCT FROM 'object'
+     OR args - 'code' - 'kind' - 'label' - 'active' - 'expectedLabel' - 'expectedActive'
+          - 'taxId' - 'taxUse' - 'expectedTaxAccount' <> '{}'
+     OR jsonb_typeof(args->'code') IS DISTINCT FROM 'string' OR btrim(args->>'code') <> args->>'code'
+     OR args->>'code' = '' OR length(args->>'code') > 32
+     OR jsonb_typeof(args->'kind') IS DISTINCT FROM 'string' OR args->>'kind' !~ '^[a-z][a-z_]*$'
+     OR jsonb_typeof(args->'label') IS DISTINCT FROM 'string' OR btrim(args->>'label') = ''
+     OR length(args->>'label') > 200
+     OR coalesce(args->>'active', '') NOT IN ('yes', 'no')
+     OR coalesce(jsonb_typeof(args->'expectedLabel'), 'null') NOT IN ('null', 'string')
+     OR coalesce(jsonb_typeof(args->'expectedActive'), 'null') NOT IN ('null', 'string')
+     OR coalesce(jsonb_typeof(args->'taxId'), 'null') NOT IN ('null', 'string')
+     OR coalesce(jsonb_typeof(args->'expectedTaxAccount'), 'null') NOT IN ('null', 'string')
+     OR (component IS NOT NULL AND coalesce(args->>'taxUse', '') NOT IN ('collected', 'paid'))
+     OR (component IS NULL AND coalesce(args->>'taxUse', '') || coalesce(args->>'expectedTaxAccount', '') <> '') THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  company := (input->>'recordId')::uuid;
+  kind_id := 'northstar.ledger:role.' || (args->>'kind');
+  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_account_put',
+    released, expected_fence, operation, request_key, input, channel);
+  SELECT put_access.policy_epoch, put_access.revision INTO put_epoch, put_revision
+    FROM north_star_internal.ledger_operation_access(company, released, expected_fence, true) put_access;
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || put_epoch THEN
+    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  IF put_revision IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN
+    RAISE EXCEPTION 'ledger.staleRevision'; END IF;
+  -- Lock 3, FOR SHARE: the books must have started, except to switch an account off.
+  PERFORM FROM platform.ledger_companies c
+    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company)
+      AND (c.books_start IS NOT NULL OR args->>'active' = 'no' AND args->>'expectedActive' = 'yes')
+    FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
+  -- The account of one tax (SALES-TAX-T1): the map before the account, the
+  -- order ledger_apply_map_put and every Issue take them in.
+  IF component IS NOT NULL THEN
+    tax_role := CASE args->>'taxUse' WHEN 'collected' THEN 'northstar.ledger:role.tax_payable'
+      ELSE 'northstar.ledger:role.tax_recoverable' END;
+    IF kind_id <> tax_role THEN RAISE EXCEPTION 'ledger.taxAccountKind'; END IF;
+    IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.taxAccountInactive'; END IF;
+    IF NOT EXISTS (SELECT FROM platform.tax_components c
+        WHERE (c.tenant_id, c.environment_id, c.component_id) = (tenant, environment, component)) THEN
+      RAISE EXCEPTION 'ledger.taxUnknown'; END IF;
+    SELECT m.version INTO map_version FROM platform.ledger_account_maps m
+      WHERE (m.tenant_id, m.environment_id, m.company_id) = (tenant, environment, company) FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
+    SELECT a.* INTO prior_tax FROM platform.ledger_account_bindings b
+      JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+      WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id, b.qualifier)
+          = (tenant, environment, company, tax_role, component) AND b.currency_code IS NULL;
+    IF prior_tax.account_code IS DISTINCT FROM nullif(args->>'expectedTaxAccount', '') THEN
+      RAISE EXCEPTION 'ledger.taxAccountChanged'; END IF; END IF;
+  SELECT * INTO was FROM platform.ledger_accounts a
+    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (tenant, environment, company, args->>'code')
+    FOR UPDATE;
+  IF (was.label, CASE WHEN was.active THEN 'yes' WHEN NOT was.active THEN 'no' END)
+       IS DISTINCT FROM (nullif(args->>'expectedLabel', ''), nullif(args->>'expectedActive', '')) THEN
+    RAISE EXCEPTION 'ledger.priorChanged'; END IF;
+  IF NOT EXISTS (SELECT FROM platform.ledger_core_roles r WHERE r.role_id = kind_id) THEN
+    RAISE EXCEPTION 'ledger.unknownAccountKind'; END IF;
+  account := coalesce(was.account_id, gen_random_uuid()); BEGIN
+    PERFORM north_star_internal.ledger_put_account(company, account, args->>'code', kind_id, args->>'label',
+      args->>'active' = 'yes');
+  EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'ledger.priorChanged'; END;
+  -- The facts as stored, read under the row lock this transaction now holds.
+  SELECT * INTO put_row FROM platform.ledger_accounts a
+    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (tenant, environment, company, account);
+  IF component IS NOT NULL THEN
+    INSERT INTO platform.ledger_account_bindings(tenant_id, environment_id, company_id, role_id, qualifier, currency_code, account_id)
+      VALUES (tenant, environment, company, tax_role, component, NULL, account)
+      ON CONFLICT (tenant_id, environment_id, company_id, role_id, qualifier, currency_code)
+      DO UPDATE SET account_id = EXCLUDED.account_id;
+    UPDATE platform.ledger_account_maps m SET version = map_version + 1
+      WHERE (m.tenant_id, m.environment_id, m.company_id) = (tenant, environment, company);
+    INSERT INTO platform.ledger_account_map_receipts
+      VALUES (tenant, environment, company, map_version + 1, grant_key, tax_role, component, NULL, prior_tax.account_id, account);
+    tax_facts := jsonb_build_array(jsonb_build_object('fact', 'taxAccount',
+      'old', prior_tax.account_code, 'new', put_row.account_code)); END IF;
+  RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || put_epoch,
+    'revision', put_revision, 'changes', jsonb_build_array(
+      jsonb_build_object('fact', 'accountId', 'old', was.account_id::text, 'new', put_row.account_id::text),
+      jsonb_build_object('fact', 'accountCode', 'old', was.account_code, 'new', put_row.account_code),
+      jsonb_build_object('fact', 'accountKind', 'old', was.kind_role_id, 'new', put_row.kind_role_id),
+      jsonb_build_object('fact', 'accountLabel', 'old', was.label, 'new', put_row.label),
+      jsonb_build_object('fact', 'accountActive',
+        'old', CASE WHEN was.active THEN 'yes' WHEN NOT was.active THEN 'no' END,
+        'new', CASE WHEN put_row.active THEN 'yes' ELSE 'no' END)) || tax_facts); END $$;

@@ -11,6 +11,7 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import { FIRST_DAY_STAYS } from '../../../packages/postgres-provider/src/books-refused.js';
 import {
   buttonNamed,
   whereButton,
@@ -323,8 +324,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
-  'ledger.booksStartLocked':
-    'The books of this company already hold an entry, so the day they start can no longer change.',
+  ...FIRST_DAY_STAYS,
   'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',

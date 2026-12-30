@@ -136,14 +136,19 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     )[0]?.day ?? null;
   /** The server goes away at the account of this number, once a yes is given;
    * the answer gives it back. A rehearsal comes before any yes. */
-  const cutAt = async (code: string, during: 'agreed' | 'back' = 'agreed') => {
+  const cutAt = async (
+    /** The number of an account, or the first day of the company. */
+    code: string,
+    during: 'agreed' | 'back' = 'agreed',
+  ) => {
+    const day = code === 'first day';
     await w.pool
       .query(`CREATE FUNCTION public.yard_cut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
-      IF NEW.account_code = '${code}' AND '${during}' = (SELECT v.state FROM platform.ready_set_versions v
+      IF ${day ? 'true' : `NEW.account_code = '${code}'`} AND '${during}' = (SELECT v.state FROM platform.ready_set_versions v
           ORDER BY v.kept_at DESC LIMIT 1) THEN
         RAISE EXCEPTION 'gone' USING ERRCODE='57P01'; END IF; RETURN NEW; END $$`);
     await w.pool.query(
-      'CREATE TRIGGER yard_cut BEFORE INSERT OR UPDATE ON platform.ledger_accounts FOR EACH ROW EXECUTE FUNCTION public.yard_cut()',
+      `CREATE TRIGGER yard_cut BEFORE INSERT OR UPDATE ON platform.${day ? 'ledger_companies' : 'ledger_accounts'} FOR EACH ROW EXECUTE FUNCTION public.yard_cut()`,
     );
     return () => w.pool.query('DROP FUNCTION public.yard_cut() CASCADE');
   };
@@ -237,9 +242,14 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     }
   };
   /** An entry of the company itself, on two of its accounts. */
-  const entry = (debit: string, credit: string) =>
+  const entry = (
+    debit: string,
+    credit: string,
+    day = '2026-02-03',
+    kind: 'manual' | 'opening' = 'manual',
+  ) =>
     w.asOwner(
-      `SELECT north_star_internal.ledger_write_entry($1,$2,'manual','{"civil":"2026-02-03"}','CAD',
+      `SELECT north_star_internal.ledger_write_entry($1,$2,$6,jsonb_build_object('civil',$7::text),'CAD',
          (SELECT jsonb_agg(jsonb_build_object('accountId',a.account_id,'side',CASE a.account_code WHEN $3 THEN 'D' ELSE 'C' END,'amount',1250))
             FROM platform.ledger_accounts a WHERE a.company_id=$2 AND a.account_code IN ($3,$4)),$5,NULL)`,
       [
@@ -248,6 +258,8 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
         debit,
         credit,
         { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+        kind,
+        day,
       ],
     );
   /** Chosen as the account of its kind, in the account map. */

@@ -80,9 +80,11 @@ test(
           );
           assert.equal(review.status, 200, review.text.slice(0, 900));
           assert.match(review.text, /Bank.*Savings.*Till/su);
-          assert.match(review.text, /The first day of the books stays/u);
-          assert.match(review.text, /because “First day” stays and needs it/u);
-          assert.doesNotMatch(review.text, /Taken back by/u);
+          assert.match(
+            review.text,
+            /Taken back by “Set books start”, until something is booked/u,
+          );
+          assert.match(review.text, /and only when “First day” goes/u);
           // The rehearsal left nothing.
           assert.deepEqual(await s.accounts(), []);
           assert.equal(await s.firstDay(), null);
@@ -130,8 +132,14 @@ test(
 
         await t.test('what has to stay is said, and stays', async () => {
           const now = await yard.open();
+          const goes = await yard.press(now.form('reviewBack'));
+          assert.equal(goes.status, 200, goes.text.slice(0, 700));
+          assert.doesNotMatch(goes.text, /Stays/u);
+          // The first entry of the company itself: from now on it all stays.
+          await s.entry('1010', '1020');
           const back = await yard.press(now.form('reviewBack'));
           assert.equal(back.status, 422);
+          assert.match(back.text, /already hold an entry/u);
           assert.match(back.text, /“First day” stays and needs it/u);
           assert.match(back.text, /Nothing of this can be taken back/u);
           assert.deepEqual(await s.accounts(), ['1010 Bank', '1020 Savings']);

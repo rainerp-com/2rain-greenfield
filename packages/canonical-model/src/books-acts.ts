@@ -44,6 +44,8 @@ export interface BooksAsk {
   readonly label: string;
   readonly type?: 'day' | 'yesNo' | 'choice' | 'several';
   readonly optional?: true;
+  /** What it means that this is said as nothing, for the review. */
+  readonly none?: string;
   readonly most?: number;
 }
 export interface BooksAct {
@@ -116,20 +118,25 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     kind: 'setBooksStart',
     capabilityId: ledger('books_start'),
     label: 'Set books start',
-    does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded.',
+    does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded, except openings that were taken back.',
     asks: [
-      day('date', 'Books start'),
+      {
+        ...day('date', 'Books start'),
+        none: 'No first day: this company keeps no books here from then on',
+      },
       day('expectedPrior', 'Current books start (empty the first time)', true),
     ],
-    undo: 'Set another day, as long as nothing is recorded.',
+    undo: 'Set another day, as long as nothing is recorded but openings that were taken back.',
     inSet: {
       once: true,
       // A set begins what is not there yet, so it expects no day.
       says: { expectedPrior: '' },
-      // Without accounts every issue from that day on would be refused.
       takenBack: {
-        stays:
-          'The first day of the books stays. It can be moved by its own button while nothing is recorded.',
+        act: 'setBooksStart',
+        until:
+          'until something is booked that is not an opening which was taken back, and never once stock is kept in the books',
+        answers: { date: { says: '' }, expectedPrior: { same: 'date' } },
+        // Without accounts every issue from that day on would be refused.
         keeps: ['putAccount'],
       },
     },
