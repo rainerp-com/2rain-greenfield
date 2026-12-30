@@ -1172,6 +1172,8 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.ledger_grant_immutable',
       // Behind a person's one-time grant, which no robot can be given (below).
       'platform.ledger_apply_stock_setup',
+      // BANK-MATCH-1: the same; behind it a robot is refused, in bank-match.test.ts.
+      'north_star_internal.bank_match_parts',
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',
@@ -1219,6 +1221,15 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
+  // BANK-LINES-1 and BANK-MATCH-1: who brought lines in or took them back, who named
+  // the account's statements, who matched and who undid it. The yes stands in the
+  // one-time grant of the press; by itself a match is made in a run of the AI.
+  'bank_imports.back_principal_id',
+  'bank_imports.principal_id',
+  'bank_lines.gone_principal_id',
+  'bank_match_sets.principal_id',
+  'bank_match_sets.undone_principal_id',
+  'bank_statement_accounts.principal_id',
   'bank_reconciliation_events.principal_id',
   'boundary_lock_events.principal_id',
   'connections_history.principal_id',

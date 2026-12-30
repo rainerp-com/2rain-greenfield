@@ -764,6 +764,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'An amount cannot be read, or has more decimals than its currency. Write it like 1200.50.',
   'bank.amountMismatch':
     'The entries and the line of the statement are not the same amount. Choose entries that add up to it.',
+  'bank.asksAPerson':
+    'Your company wants a person to say yes to this. Open the line and match it yourself.',
   'bank.currencyMismatch':
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
@@ -772,6 +774,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
   'bank.depositVoided': 'This deposit was made void already.',
+  'bank.differenceWithoutMatch':
+    'A difference is booked only together with its match. Nothing was booked. Look at the line again.',
   'bank.differenceNotZero':
     'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
   'bank.entryAfterPeriod':
@@ -800,8 +804,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.lineTaken': 'Somebody matched this line just now. Look again.',
   'bank.lineUnavailable':
     'That line of the bank is not there any more. Look again.',
+  'bank.matchNotWhole':
+    'A match has to account for the whole line. Choose what is still missing and match it again.',
   'bank.matchUnavailable': 'That match is not there. Look again.',
   'bank.matchUndone': 'That match was undone already.',
+  'bank.partCrosses':
+    'A line is matched only with entries of its own company, account and currency. Choose another entry.',
   'bank.partsDoNotAddUp':
     'What was chosen does not add up to the line, and the difference is more than your company allows.',
   'bank.differenceOneLine':

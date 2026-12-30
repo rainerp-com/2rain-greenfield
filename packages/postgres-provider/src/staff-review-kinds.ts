@@ -248,6 +248,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // IMPORT-BOOKS-1: a step on every record of a list, which may post.
     declareFileImport: ['step'],
     declareBudget: ['step'],
+    // BANK-MATCH-1: what is booked with nobody asked.
+    declareMatching: ['byItself'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.

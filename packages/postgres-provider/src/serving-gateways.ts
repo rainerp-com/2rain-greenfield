@@ -152,7 +152,7 @@ import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
-import { matchEngines } from './match-steps.js';
+import { bankMatching } from './match-steps.js';
 import { bankLineHost } from './row-hosts.js';
 import { rowMakeEngines } from './row-make.js';
 import { statementEngines } from './statement-steps.js';
@@ -1216,6 +1216,12 @@ export function composeServingGateways(
     sender: NO_MAIL_SERVICE,
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
+  const matching = bankMatching({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    policy,
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1339,7 +1345,7 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
-    ...matchEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...matching.engines,
     ...rowMakeEngines({
       ...acting,
       pool: runtimePool,
@@ -1389,6 +1395,8 @@ export function composeServingGateways(
     engines,
     ledgerFiles,
     stepButtons,
+    // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
+    matchItself: matching.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
