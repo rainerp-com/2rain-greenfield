@@ -52,7 +52,7 @@ Marks: `RAN` (ran here), `READ` (with place), `NOT CHECKED`. Base `412a72fd2`, N
 **What it says of today's stock act, from the declarations alone** (RAN):
 `DEAD END With How the item … is followed: by batch; Lots and serial numbers in this company: off: "by batch" cannot do without the lot or serial number, and "off" refuses it.` There are 13 findings over 10 pairs of fault and value: dead end number; hidden must unitCost; unmarked must fromPlace, toPlace, number, reasonCode, reasonNarrative; useless box fromPlace, toPlace, number. Today's booking act: none. Both acts as blocks: none.
 
-**Faults on purpose:** 16 put into copies, four of each kind, over stock (7), booking (5) and the made-up type (4). All 16 noticed by their right name (RAN). **Tried and missed, 4:** a filler that gives the wrong thing; a must that is filled and declared by nobody; the wrong code behind a button; something called impossible that is possible. These need the run on PostgreSQL.
+**Faults on purpose:** 16 put into copies, four of each kind, over stock (7), booking (5) and the made-up type (4). All 16 noticed by their right name (RAN). **Tried and missed, 4:** a filler that gives the wrong thing; a must that is filled and declared by nobody; the wrong code behind a button; something called impossible that is possible. These need the run on PostgreSQL. For the first of them that was tried: with "BOX" filled in as the unit, `stock-correct-behavior.test.ts` failed at once with `INVENTORY_ITEM_UNIT_MISMATCH` (RAN; the other three NOT CHECKED).
 
 **A type nobody knows:** "look into a hive", weighed by hand or by a scale. Contract, check, faults and press ran with no shared line changed (RAN, unit). It has no table of its own in PostgreSQL (NOT CHECKED).
 
@@ -154,4 +154,18 @@ Counted once: 4,456, of them 1,541 left (without the extra ledger row). An engin
 **Side by side:** different engines. Within one engine 1 to 5 for several acts at once; 6 onwards one after the other where they end in the same function (Post, `booking_apply`). **Before the second act:** where a company's answer is stored (`part_rows` in WHOLE.md A.4) and the tie to `EnginePart`; both are needed before anything of this can meet a customer.
 
 ## 8. Tests run
-TESTS_PLACEHOLDER
+All RAN here. Start with `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH node --import tsx --test <file>`.
+| Test | Result |
+|---|---|
+| `test/unit/act-behavior.test.ts` | 26 pass |
+| `test/unit/act-refusals.test.ts` | 5 pass |
+| `test/postgres/stock-correct-behavior.test.ts` | 3 pass (dead end, 192 combinations, 736 musts) |
+| `test/postgres/stock-correct-equals.test.ts` | 3 pass (160 cases, the list) |
+| `test/postgres/booking-make-behavior.test.ts` | 4 pass (160 combinations, 384 musts, 240 cases, the list) |
+| existing: `stock-tracking.test.ts` with the changed Post | 18 pass |
+| existing: two of the tests of `inventory-posting.test.ts` with the changed Post (one-way doors; written relations) | 2 pass; the others NOT CHECKED |
+| existing: `booking-commitments.test.ts` | 44 pass, before any change; nothing it uses was changed |
+| existing: `general-blocks`, `record-names`, `module-press-law` | pass; the last gives 4 new WARNINGS: the two new act files name their engine or its fields and are in no manifest. On `main` they would need rows there |
+
+ESLint: clean on all new TypeScript files. Types: both parts of `pnpm typecheck` pass. (One run of `tsc` over the whole `tsconfig.json` at once, which is not the check of this repository, ran out of stack; whether it does so without these files is NOT CHECKED.)
+The new tests are in no shard list and no `package.json` list: nothing of this is meant to be merged as it is. The full suite was not run.
