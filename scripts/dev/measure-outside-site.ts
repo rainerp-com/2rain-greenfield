@@ -3,16 +3,24 @@
  * and a search take in the database and from the site, one at a time and six at
  * once, with many records in one view. `staff`: how long a page of the staff
  * application takes while ten thousand calls a minute reach the site beside it,
- * from one address and from many, for its first page and for a search over five
- * thousand records. The site is a process of its own, as `staff
+ * from one address and from many, for its first page, for a search over five
+ * thousand records, and for pages, pictures and baskets of fifty lines together.
+ * `basket`: what a page costs with and without baskets, and what a basket does.
+ * The site is a process of its own, as `staff
  * site` starts it, and so is what calls it. Not in the suite.
- *   PATH=/tmp/fakebin:$PATH node --import tsx scripts/dev/measure-outside-site.ts pages [records] | staff [seconds]
+ *   PATH=/tmp/fakebin:$PATH node --import tsx scripts/dev/measure-outside-site.ts pages [records] | staff [seconds] [mixed] | basket
  */
 import { fork, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { Agent, request } from 'node:https';
 
+import {
+  readSiteKeys,
+  siteAddresses,
+} from '../../apps/api/src/site-address.js';
+import { guestCookie, newGuestKey } from '../../apps/api/src/site-guest.js';
 import { SITE_SETTINGS } from '../../apps/api/src/site-settings.js';
+import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const spread = (all: readonly number[]) => {
@@ -30,7 +38,8 @@ async function call(
   aMinute: number,
   addresses: number,
   seconds: number,
-  path: string,
+  /** One after the other; with a cookie where a guest asks. */
+  paths: readonly (readonly [string, string?])[],
 ) {
   const { hostname, port, host } = new URL(origin);
   const agent = new Agent({ keepAlive: true, maxSockets: 100 });
@@ -41,6 +50,7 @@ async function call(
     const due = from + (n * 60_000) / aMinute;
     if (due > performance.now()) await wait(due - performance.now());
     const who = n % addresses;
+    const [path, cookie] = paths[n % paths.length]!;
     open.push(
       new Promise((done) => {
         request(
@@ -54,11 +64,12 @@ async function call(
             rejectUnauthorized: false,
             headers: {
               host,
+              ...(cookie && { cookie }),
               'x-real-ip': `198.${String(18 + (who >> 16))}.${String((who >> 8) & 255)}.${String(who & 255)}`,
             },
           },
           (res) => {
-            const code = String(res.statusCode);
+            const code = `${paths.length > 1 ? `${path.slice(0, 3)} ` : ''}${String(res.statusCode)}`;
             answers[code] = (answers[code] ?? 0) + 1;
             res.resume().on('end', done);
           },
@@ -76,30 +87,44 @@ async function call(
   return answers;
 }
 
-async function staff(seconds: number) {
+async function staff(seconds: number, mixed: boolean) {
   const { previewWorld } =
     await import('../../test/helpers/outside-preview-world.js');
   const { installed } =
     await import('../../test/helpers/role-reads-fixture.js');
   const {
     CHANGES_OF_MORE,
-    moreShop,
     PAGE_TITLE,
     Z,
     ZIBBET,
     zibbetColumn,
+    zibbets,
     zibbetTable,
   } = await import('../../test/helpers/outside-more-world.js');
   const { addressOf, WEST, siteFiles } =
     await import('../../test/helpers/outside-site-world.js');
   const { writeSiteHost } = await import('../../apps/api/src/site-host.js');
   const { COMPANY } = await import('../../test/agent/agent-world.js');
-  const { MACHINE } =
+  const { MACHINE, shopWith } =
     await import('../../test/helpers/outside-visitor-world.js');
+  const { viewIdOf } = await import('../../test/helpers/outside-fixture.js');
+  const { guestUrl } =
+    await import('../../test/helpers/outside-guest-world.js');
+  const changes: Parameters<typeof shopWith> = [
+    ...CHANGES_OF_MORE,
+    zibbets({ title: 'To keep', basket: 'yes' }),
+    (now) => ({
+      kind: 'declareOutsidePage',
+      audience: 'everyone',
+      title: 'To keep',
+      parts: [`cards ${viewIdOf(now, 'To keep')}`],
+    }),
+  ];
+  const { design } = shopWith(...changes);
   const w = await previewWorld(
     'measure-site-staff',
-    installed(((one: unknown) => one) as never, CHANGES_OF_MORE),
-    moreShop.design,
+    installed(((one: unknown) => one) as never, changes),
+    design,
     'everyone',
   );
   let child: ChildProcess | undefined;
@@ -129,14 +154,41 @@ async function staff(seconds: number) {
       'SELECT restore_generation AS number FROM platform.contact_realms',
     );
     const url = new URL(w.world.databaseUrl);
-    const files = await siteFiles(
-      {
-        host: url.hostname,
-        port: Number(url.port),
-        database: url.pathname.slice(1),
+    const connection = {
+      host: url.hostname,
+      port: Number(url.port),
+      database: url.pathname.slice(1),
+    };
+    const files = await siteFiles(connection, rows[0]!.number, {
+      settings: {
+        SITE_PROXY_ADDRESSES: '127.0.0.1',
+        SITE_GUEST_DATABASE_URL: guestUrl(connection),
       },
-      rows[0]!.number,
-      { settings: { SITE_PROXY_ADDRESSES: '127.0.0.1' } },
+    });
+    await recordStaffKinds(w.admin, scope, true, {
+      kinds: ['outsideBasket'],
+      ruling: 'measured on a made-up shop',
+    });
+    // A hundred guests, each with fifty lines.
+    const keys = Array.from({ length: 100 }, newGuestKey);
+    const view = viewIdOf(design, 'To keep');
+    await w.admin.query(
+      `WITH made AS (INSERT INTO platform.outside_guests (tenant_id,environment_id,company_id,key_digest,restore_generation)
+           SELECT $1,$2,$3,sha256(k),$4 FROM unnest($5::bytea[]) k RETURNING tenant_id,environment_id,guest_id)
+       INSERT INTO platform.outside_begun (tenant_id,environment_id,guest_id,lines)
+         SELECT m.*, (SELECT jsonb_agg(jsonb_build_object('view',$6::text,'record',z.record_id,'many',1)) FROM (SELECT record_id FROM ${table} LIMIT 50) z) FROM made m`,
+      [w.tenant, w.environment, COMPANY, rows[0]!.number, keys, view],
+    );
+    const { rows: some } = await w.admin.query<{ id: string }>(
+      `SELECT record_id AS id FROM ${table} LIMIT 50`,
+    );
+    const { rows: doors } = await w.admin.query<{ id: string }>(
+      "SELECT door_id AS id FROM platform.outside_doors WHERE state='live'",
+    );
+    const addresses = siteAddresses(
+      readSiteKeys(`1 ${files.key}`, Date.now()),
+      WEST,
+      Date.now,
     );
     child = spawn(
       process.execPath,
@@ -185,21 +237,33 @@ async function staff(seconds: number) {
     };
     await alone();
     console.log(`the staff list alone: ${said(await alone())}`);
-    const search = `/${addressOf(moreShop.design, PAGE_TITLE)}?list=1&find=zib+abc+note`;
-    for (const [addresses, path] of [
-      [1, '/'],
-      [1_000, '/'],
-      [1_000, search],
-    ] as const) {
+    const search = `/${addressOf(design, PAGE_TITLE)}?list=1&find=zib+abc+note`;
+    // Every hall full: a search, a picture that is asked for and is not there,
+    // and a basket.
+    const all = keys.flatMap((key, n): [string, string?][] => [
+      [search],
+      [
+        `/p/${addresses.write('picture', [doors[0]!.id, view, some[n % 50]!.id, 'f'.repeat(32)])}`,
+      ],
+      ['/b/', guestCookie(key).split(';')[0]!],
+    ]);
+    const runs: [string, number, [string, string?][]][] = mixed
+      ? [['searches, pictures and baskets', 1_000, all]]
+      : [
+          ['the first page', 1, [['/']]],
+          ['the first page', 1_000, [['/']]],
+          ['a search', 1_000, [[search]]],
+        ];
+    for (const [what, visitors, paths] of runs) {
       const caller = fork(
         process.argv[1]!,
         [
           'call',
           files.origin,
           '10000',
-          String(addresses),
+          String(visitors),
           String(seconds),
-          path,
+          JSON.stringify(paths),
         ],
         { execArgv: process.execArgv, stdio: 'inherit' },
       );
@@ -207,7 +271,7 @@ async function staff(seconds: number) {
       caller.on('message', (message) => (answers = message));
       const beside = await timed(() => answers !== undefined);
       console.log(
-        `beside 10,000 calls a minute from ${String(addresses)} addresses for ${path === '/' ? 'the first page' : 'a search'}: ${said(beside)}; answers ${JSON.stringify(answers)}`,
+        `beside 10,000 calls a minute from ${String(visitors)} addresses for ${what}: ${said(beside)}; answers ${JSON.stringify(answers)}`,
       );
       console.log(`alone again: ${said(await alone())}`);
     }
@@ -370,16 +434,120 @@ async function pages(many: number) {
   );
 }
 
+/** The same page of a site that keeps baskets and of one that does not, and what
+ * is asked of a basket, one at a time. */
+async function basket() {
+  const { guestUrl, guestWorld } =
+    await import('../../test/helpers/outside-guest-world.js');
+  const { addressOf, FIND, siteShop, startedSite } =
+    await import('../../test/helpers/outside-site-world.js');
+  const { makeLineTables } =
+    await import('../../test/helpers/outside-lines-world.js');
+  const { loadMigrations, runMigrations } =
+    await import('../../packages/postgres-provider/src/migrations.js');
+  const { withEphemeralPostgres } =
+    await import('../../test/helpers/postgres.js');
+  await withEphemeralPostgres(
+    'measure-site-basket',
+    async ({ pool, connection }) => {
+      const client = await pool.connect();
+      try {
+        const all = await loadMigrations('db/migrations');
+        const at = all.findIndex(({ name }) =>
+          name.endsWith('_outside_visitor.sql'),
+        );
+        await runMigrations(client, all.slice(0, at));
+        await makeLineTables(client, siteShop);
+        await runMigrations(client, all);
+      } finally {
+        client.release();
+      }
+      const w = await guestWorld(pool, connection);
+      await w.open();
+      const ids: string[] = [];
+      for (let n = 0; n < 50; n += 1) ids.push(await w.machine());
+      const few = await w.came(ids[0]!);
+      const many = await w.came(ids[0]!);
+      for (const id of ids.slice(1)) await w.keep(many, id);
+      await pool.query('ANALYZE');
+      const settings = { SITE_PROXY_ADDRESSES: '127.0.0.1' };
+      const plain = await startedSite(connection, w.number, { settings });
+      const keeps = await startedSite(connection, w.number, {
+        settings: {
+          ...settings,
+          SITE_GUEST_DATABASE_URL: guestUrl(connection),
+        },
+      });
+      const page = `/${addressOf(siteShop.design, FIND)}`;
+      const what = /name="what" value="([^"]+)"/u.exec(
+        (await keeps.get(page)).text,
+      )![1]!;
+      let visitor = 0;
+      const from = () => ({
+        'x-real-ip': `198.18.0.${String((visitor += 1) % 250)}`,
+      });
+      const asks: Record<string, () => Promise<{ status: number }>> = {
+        'a page without baskets': () => plain.get(page, from()),
+        'a page with them': () => keeps.get(page, from()),
+        'the first thing kept': () => keeps.get('/b/keep', from(), { what }),
+        ...Object.fromEntries(
+          (
+            [
+              ['one line', few],
+              ['fifty lines', many],
+            ] as const
+          ).flatMap(([size, key]) => {
+            const cookie = `__Host-basket=${key.toString('base64url')}`;
+            return [
+              [
+                `a basket of ${size}`,
+                () => keeps.get('/b/', { ...from(), cookie }),
+              ],
+              [
+                `a press that changes one of ${size}`,
+                () =>
+                  keeps.get(
+                    '/b/keep',
+                    { ...from(), cookie },
+                    { what, many: '2' },
+                  ),
+              ],
+            ];
+          }),
+        ),
+      };
+      // Few of each: a guest asks thirty times a minute of a basket.
+      for (const [name, ask] of Object.entries(asks)) {
+        const times: number[] = [];
+        for (let n = 0; n < 15; n += 1) {
+          const at = performance.now();
+          const { status } = await ask();
+          if (status >= 400) throw new Error(`${name}: ${String(status)}`);
+          if (n) times.push(performance.now() - at);
+          await wait(200);
+        }
+        console.log(`${name}: ${said(spread(times))}`);
+      }
+      await plain.stop();
+      await keeps.stop();
+      await w.end();
+    },
+  );
+}
+
 const [, , what, ...given] = process.argv;
 if (what === 'call') {
-  const [origin, aMinute, addresses, seconds, path] = given;
+  const [origin, aMinute, addresses, seconds, paths] = given;
   void call(
     origin!,
     Number(aMinute),
     Number(addresses),
     Number(seconds),
-    path!,
+    JSON.parse(paths!) as [string, string?][],
   ).then((answers) => process.send!(answers, () => process.disconnect()));
 } else if (what === 'pages') void pages(Number(given[0] ?? 5_000));
 else if (what === 'staff')
-  void staff(Number(given[0] ?? 60)).then(() => process.exit());
+  void staff(Number(given[0] ?? 60), given[1] === 'mixed').then(() =>
+    process.exit(),
+  );
+else if (what === 'basket') void basket();
