@@ -3,6 +3,12 @@ import {
   firstPagePartKey,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
+import {
+  ownPageChoices,
+  ownPagesOf,
+  type OwnPage,
+} from '../../canonical-model/src/own-page.js';
+import { pagePartKey } from '../../canonical-model/src/page-parts.js';
 import { clockStageOwners } from '../../canonical-model/src/clock-stages.js';
 import {
   stepDeadlinesOf,
@@ -100,5 +106,52 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
       out.push(
         `Who has the role “${labelOf(from, 'staffRoles', 'roleKey', roleKey)}” opens Today first again.`,
       );
+  out.push(...ownPageSentences(from, to));
+  return out;
+}
+
+/** PAGES-1: a page of the company's own, whole, and what it was before. */
+function ownPageSentences(from: unknown, to: unknown): string[] {
+  const said = (def: unknown) => {
+    const names = new Map(
+      ownPageChoices(def).map((one) => [one.value, one.label]),
+    );
+    const role = (key: string) =>
+      `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
+    return (page: OwnPage): string => {
+      const place = page.menu
+        ? page.menu.module
+          ? `It stands in the menu, under “${labelOf(def, 'modules', 'moduleId', page.menu.module)}”.`
+          : 'It stands in the menu, above the groups.'
+        : 'It is not in the menu.';
+      const first = page.opensFirstFor?.length
+        ? ` It opens first for ${page.opensFirstFor.map(role).join(', ')}.`
+        : '';
+      return `“${page.title}” is a page for ${page.roles.map(role).join(', ')}. ${place}${first} On it, in this order: ${page.parts
+        .map((part, at) => {
+          const what =
+            part.kind === 'words'
+              ? `Text: “${part.text}”`
+              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
+          return `${String(at + 1)}. ${what}`;
+        })
+        .join('; ')}.`;
+    };
+  };
+  const before = new Map(ownPagesOf(from).map((one) => [one.pageId, one]));
+  const [was, is] = [said(from), said(to)];
+  const out: string[] = [];
+  for (const page of ownPagesOf(to)) {
+    const old = before.get(page.pageId);
+    before.delete(page.pageId);
+    if (old && was(old) === is(page)) continue;
+    out.push(
+      `${is(page)}${old ? ` Before: ${was(old)}` : ''} Each part is shown only as far as the person’s own rights go; this gives nobody a right.`,
+    );
+  }
+  for (const page of before.values())
+    out.push(
+      `The page “${page.title}” is taken off. Its lists and records stay as they are.`,
+    );
   return out;
 }

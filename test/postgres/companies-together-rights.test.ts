@@ -137,6 +137,55 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
           },
         );
         await t.test(
+          'OUTSIDE-1: the archive of a company closes its pages with that commit',
+          async () => {
+            const [tenant, environment] = w.scope;
+            const door = randomUUID();
+            const other = randomUUID();
+            const gone = await w.company('Gone Hire', accounts);
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              // Open doors as they stand; how they open is in `outside-door`.
+              await client.query('SET LOCAL session_replication_role=replica');
+              for (const [id, company] of [
+                [door, gone.id],
+                [other, north.id],
+              ])
+                await client.query(
+                  `INSERT INTO platform.outside_doors(tenant_id,environment_id,company_id,door_id,audience,holder_principal_id,
+                     release_id,fence,signed,needs,restore_generation,state,proof_id,opened_at)
+                   VALUES ($1,$2,$3,$4,'everyone',gen_random_uuid(),gen_random_uuid(),1,'{}','[]',gen_random_uuid(),'live',gen_random_uuid(),now())`,
+                  [tenant, environment, company, id],
+                );
+              await client.query('COMMIT');
+            } finally {
+              client.release();
+            }
+            const doors = async () =>
+              (
+                await pool.query<{ state: string; reason: string | null }>(
+                  'SELECT state, stop_reason AS reason FROM platform.outside_doors ORDER BY company_id=$1 DESC',
+                  [gone.id],
+                )
+              ).rows.map(({ state, reason }) => [state, reason]);
+            const press = async (does: string, expectedRevision: number) => {
+              const done = await w.world.invoke(`legal_entity_${does}`, {
+                recordId: gone.id,
+                expectedRevision,
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            };
+            await press('archive', 1);
+            assert.deepEqual(await doors(), [
+              ['suspended', 'archived'],
+              ['live', null],
+            ]);
+            await press('restore', 2);
+            assert.deepEqual((await doors())[0], ['suspended', 'archived']);
+          },
+        );
+        await t.test(
           'an older release or policy is refused by the database',
           async () => {
             await w.holdsOnly([[null, [ENGINE, REPORTS, SEES, ASKS]]]);

@@ -8,6 +8,12 @@ import {
   type CompiledStartingValue,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
+import {
+  costPartsOf,
+  costsAfter,
+  NO_FORMER_COSTS,
+  type FormerCosts,
+} from '../../canonical-model/src/outside-costs.js';
 import { markUpFields } from '../../canonical-model/src/role-reads.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type {
@@ -27,15 +33,18 @@ import { verifiedGenerationsSql } from './verified-release-generation.js';
  * which of them set a rule: the first one live with that change. A release
  * that no change made (an installed or upgraded application) is asked itself.
  */
-const CHANGED_SQL = `
-  WITH RECURSIVE live AS (
-    SELECT DISTINCT release.app_package_revision_id AS revision_id
+const WAS_LIVE_SQL = `
+    SELECT release.app_package_revision_id AS revision_id, swap.fence
       FROM ${verifiedGenerationsSql} AS swap
       JOIN platform.tenant_releases AS release
         ON release.tenant_id = swap.tenant_id
        AND release.environment_id = swap.environment_id
        AND release.release_id = swap.activated_release_id
-     WHERE swap.tenant_id = $1 AND swap.environment_id = $2
+     WHERE swap.tenant_id = $1 AND swap.environment_id = $2`;
+
+const CHANGED_SQL = `
+  WITH RECURSIVE live AS (
+    SELECT DISTINCT revision_id FROM (${WAS_LIVE_SQL}) AS was
   ), made AS (
     SELECT resulting_revision_id, parent_revision_id,
            position(convert_to('"declareStartingValue"', 'UTF8') IN payload) > 0
@@ -59,13 +68,27 @@ const CHANGED_SQL = `
    WHERE NOT EXISTS (
      SELECT 1 FROM made WHERE made.resulting_revision_id = live.revision_id)`;
 
-const STATES_SQL = `
-  SELECT revision_id::text AS id,
-         CASE WHEN position(convert_to('"kind":"start"', 'UTF8')
-                            IN desired_state) > 0
-              THEN desired_state END AS desired_state
-    FROM platform.app_package_revisions
-   WHERE tenant_id = $1 AND revision_id = ANY($2::uuid[])`;
+/** What these releases say; null for one without the words asked for. */
+async function statesOf(
+  client: Pick<PoolClient, 'query'>,
+  { tenantId }: Pick<TrustedRequestContext, 'tenantId'>,
+  ids: readonly string[],
+  words = '',
+) {
+  const { rows } = await client.query<{
+    id: string;
+    desired_state: Uint8Array | null;
+  }>(
+    `SELECT revision_id::text AS id,
+            CASE WHEN $3 = '' OR position(convert_to($3, 'UTF8')
+                                          IN desired_state) > 0
+                 THEN desired_state END AS desired_state
+       FROM platform.app_package_revisions
+      WHERE tenant_id = $1 AND revision_id = ANY($2::uuid[])`,
+    [tenantId, ids, words],
+  );
+  return rows;
+}
 
 /** A revision never changes, so what it says is read once per process. */
 const read = new Map<string, readonly FormerStart[]>();
@@ -83,14 +106,14 @@ export async function formerStartsOf(
   const ids = rows.map(({ id }) => id);
   if (read.size + ids.length > MAXIMUM_KNOWN) read.clear();
   const wanted = ids.filter((id) => !read.has(id));
-  if (wanted.length) {
-    const states = await client.query<{
-      id: string;
-      desired_state: Uint8Array | null;
-    }>(STATES_SQL, [context.tenantId, wanted]);
-    for (const { id, desired_state: state } of states.rows)
+  if (wanted.length)
+    for (const { id, desired_state: state } of await statesOf(
+      client,
+      context,
+      wanted,
+      '"kind":"start"',
+    ))
       read.set(id, state ? startsIn(state) : []);
-  }
   const today = new Set(
     operationsOf(live).flatMap((operation) =>
       startingValues(operation.inputContract?.resolvedValues).map((rule) =>
@@ -107,6 +130,65 @@ export async function formerStartsOf(
     for (const { key, start } of keyed(read.get(id) ?? []))
       if (!today.has(key)) found.set(JSON.stringify(start), start);
   return Object.freeze([...found.values()]);
+}
+
+/** How far the releases of an environment were walked, and what held a cost by
+ * then. What was live stays so, hence only newer ones are read again. */
+interface Walked {
+  readonly ids: readonly string[];
+  readonly held: FormerCosts;
+  readonly parts: string;
+}
+const walked = new Map<string, Walked>();
+const MAXIMUM_WALKED = 200;
+/** Whole releases, held at the same time. */
+const READ_AT_ONCE = 8;
+
+/**
+ * OUTSIDE-1: every field that held what an item costs, or a value made of it,
+ * while some release was live, the live one included. They are walked in the
+ * order in which they went live: a rule may pass on what an earlier one left.
+ * Asked by "Show outside" and its preview alone, never by an ordinary page.
+ */
+export async function formerCostsOf(
+  client: Pick<PoolClient, 'query'>,
+  context: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
+): Promise<FormerCosts> {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT revision_id::text AS id FROM (${WAS_LIVE_SQL}) AS was
+      ORDER BY fence`,
+    [context.tenantId, context.environmentId],
+  );
+  const ids = rows.map(({ id }) => id);
+  const key = `${context.tenantId}/${context.environmentId}`;
+  const known = walked.get(key);
+  let now: Walked = known?.ids.every((id, at) => ids[at] === id)
+    ? known
+    : { ids: [], held: NO_FORMER_COSTS, parts: '' };
+  while (now.ids.length < ids.length) {
+    const next = ids.slice(now.ids.length, now.ids.length + READ_AT_ONCE);
+    const states = new Map(
+      (await statesOf(client, context, [...new Set(next)])).map(
+        ({ id, desired_state: state }) => [id, state] as const,
+      ),
+    );
+    let { held, parts } = now;
+    for (const id of next) {
+      const state = states.get(id);
+      // One that cannot be read must not pass for one without a cost.
+      if (!state) throw new Error(`release revision ${id} cannot be read`);
+      const own = costPartsOf(JSON.parse(Buffer.from(state).toString('utf8')));
+      const text = JSON.stringify(own);
+      if (text !== parts) held = costsAfter(own, held);
+      parts = text;
+    }
+    now = { ids: [...now.ids, ...next], held, parts };
+  }
+  if (now !== known) {
+    if (walked.size >= MAXIMUM_WALKED) walked.clear();
+    walked.set(key, now);
+  }
+  return now.held;
 }
 
 const keyOf = (

@@ -167,6 +167,7 @@ export const reachabilityProducers = [
     'test/unit/design-writes.test.ts',
     'test/unit/source-report-choice.test.ts',
     'test/unit/stored-release-reads-shipped.test.ts',
+    'test/unit/own-page-drawn.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -289,6 +290,7 @@ export const reachabilityProducers = [
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/company-query-who.test.ts',
+    'test/unit/outside-door.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -352,6 +354,7 @@ export const reachabilityProducers = [
     'test/unit/rate-asks.test.ts',
     'test/unit/one-at-a-time.test.ts',
     'test/unit/formula-functions.test.ts',
+    'test/unit/small-picture.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -479,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/tax-in-cost.test.ts',
     'test/unit/declare-record-copy-customize.test.ts',
     'test/unit/button-link.test.ts',
+    'test/unit/outside-page-stored.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -602,6 +606,8 @@ export const reachabilityProducers = [
     'test/unit/work-plan-read.test.ts',
     'test/unit/totals-line.test.ts',
     'test/unit/declare-partner-codes-customize.test.ts',
+    'test/unit/outside-page.test.ts',
+    'test/unit/pressed-words.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -664,6 +670,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/paper-gaps.test.ts',
     'test/unit/finish-cost-live-bodies.test.ts',
+    'test/unit/own-page.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -726,6 +733,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-happened.test.ts',
     'test/unit/excel-file.test.ts',
     'test/unit/first-stock-live-bodies.test.ts',
+    'test/unit/outside-view-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

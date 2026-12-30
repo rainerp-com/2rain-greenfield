@@ -669,6 +669,8 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
+    // OUTSIDE-1: any page made of parts for people outside.
+    'apps/web/src/outside-page.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
@@ -738,6 +740,14 @@ function scanForBypass(
     // exception"): the assistant panel, local demo only, one panel on every
     // app page. It renders no surface and reads no business data itself.
     'apps/web/src/assistant-panel.ts',
+    // PAGES-1: any page of the company's own around its parts, and an answer
+    // to a frame of ours. The parts are drawn by SurfaceRuntime and its
+    // registry; this file reads nothing.
+    'apps/web/src/own-page.ts',
+    // PAGES-1: the scripts of a company's own page. They ask one yes-or-no in a
+    // dialog of two buttons and place what the server drew; no form, no press
+    // and no business data is theirs.
+    'apps/web/src/own-page-client.ts',
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,

@@ -2524,6 +2524,7 @@ async function createManagedTable(
   await client.query(
     `REVOKE ALL ON north_star_module.${quoted(entity.physicalTableName)} FROM PUBLIC`,
   );
+  await ensureOutsideReader(client, entity.physicalTableName);
   if (entity.factStorage) {
     await client.query(
       `GRANT SELECT, INSERT ON north_star_module.${quoted(entity.physicalTableName)} TO north_star_module_runtime`,
@@ -2881,6 +2882,42 @@ async function ensureMaterializerSelectPolicy(
          AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
        )`,
   );
+}
+
+/**
+ * OUTSIDE-1: the owner of the one function that reads records for people outside
+ * the company (`north_star_outside_reader`, which cannot sign in) reads the
+ * record tables of the tenant that function was given, and writes nothing. It is
+ * no member of the staff's storage role, so it has a right and a policy of its
+ * own. The tables that stood before got both from migration `outside_visitor`,
+ * under the same name.
+ */
+async function ensureOutsideReader(
+  client: PoolClient,
+  tableName: string,
+): Promise<void> {
+  const policyName = managedOutsideReaderPolicyName(tableName);
+  const exists = await client.query<{ granted: boolean; present: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM pg_policies
+      WHERE schemaname = 'north_star_module'
+        AND tablename = $1
+        AND policyname = $2) AS present,
+      has_table_privilege('north_star_outside_reader', $3, 'SELECT') AS granted`,
+    [tableName, policyName, `north_star_module.${quoted(tableName)}`],
+  );
+  if (!exists.rows[0]?.present)
+    await client.query(
+      `CREATE POLICY ${quoted(policyName)} ON north_star_module.${quoted(tableName)}
+         FOR SELECT TO north_star_outside_reader
+         USING (
+           tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+           AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
+         )`,
+    );
+  if (!exists.rows[0]?.granted)
+    await client.query(
+      `GRANT SELECT ON north_star_module.${quoted(tableName)} TO north_star_outside_reader`,
+    );
 }
 
 /**
@@ -4096,6 +4133,11 @@ async function verifyCatalogOnClient(
       },
       {
         grantee: 'north_star_module_runtime',
+        isGrantable: false,
+        privilegeType: 'USAGE',
+      },
+      {
+        grantee: 'north_star_outside_reader',
         isGrantable: false,
         privilegeType: 'USAGE',
       },
@@ -7969,6 +8011,15 @@ function buildExpectedPolicies(
         tableName,
         withCheck: null,
       })),
+      {
+        command: 'SELECT' as const,
+        name: managedOutsideReaderPolicyName(entity.physicalTableName),
+        permissive: true,
+        qual: materializerPredicate,
+        roles: ['north_star_outside_reader'],
+        tableName: entity.physicalTableName,
+        withCheck: null,
+      },
       // Seeding is confined to the legal-entity master and the period-lock
       // table, so only those two carry a materializer INSERT policy.
       ...(entity.legalEntityMaster || entity.periodLock
@@ -8007,8 +8058,14 @@ function buildExpectedPolicies(
 function buildExpectedTableGrants(
   tables: ReadonlyMap<string, StorageEntityTarget>,
 ) {
-  return [...tables.values()].flatMap((entity) =>
-    [
+  return [...tables.values()].flatMap((entity) => [
+    {
+      grantee: 'north_star_outside_reader',
+      isGrantable: false,
+      privilegeType: 'SELECT',
+      tableName: entity.physicalTableName,
+    },
+    ...[
       entity.physicalTableName,
       ...(entity.factStorage
         ? [entity.factStorage.companion.physicalTableName]
@@ -8038,7 +8095,7 @@ function buildExpectedTableGrants(
         },
       ),
     ),
-  );
+  ]);
 }
 
 function buildExpectedColumnGrants(
@@ -8153,6 +8210,16 @@ function managedMaterializerPolicyName(tableName: string): string {
     .update(tableName)
     .update('\0')
     .update('MATERIALIZER_SELECT')
+    .digest('hex')
+    .slice(0, 32)}`;
+}
+
+/** Migration `outside_visitor` makes the same name. */
+function managedOutsideReaderPolicyName(tableName: string): string {
+  return `nsm_p_${createHash('sha256')
+    .update(tableName)
+    .update('\0')
+    .update('OUTSIDE_READER_SELECT')
     .digest('hex')
     .slice(0, 32)}`;
 }
