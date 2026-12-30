@@ -1295,12 +1295,10 @@ export function fileImportJobs(parts: FileJobParts): {
         job.companyId,
         job.jobId,
         sorted[at]!.ordinal,
-        sorted
-          .slice(at, to)
-          .map(({ ordinal, ...one }) => ({
-            ...one,
-            ...(fileOf(job).step?.inOrder && { wave: ordinal }),
-          })),
+        sorted.slice(at, to).map(({ ordinal, ...one }) => ({
+          ...one,
+          ...(fileOf(job).step?.inOrder && { wave: ordinal }),
+        })),
       );
       at = to;
     }

@@ -253,7 +253,9 @@ export function turnedMonths(
   const fresh = records
     .map(({ at }) => monthOf(list.records[at]!.day))
     .find((month) => !standing.includes(month));
-  const later = standing.filter((month) => fresh !== undefined && month > fresh);
+  const later = standing.filter(
+    (month) => fresh !== undefined && month > fresh,
+  );
   if (later.length) return stop(laterStand(later));
   return {
     says: [
