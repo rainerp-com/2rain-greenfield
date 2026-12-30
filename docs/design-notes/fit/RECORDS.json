@@ -1,0 +1,1242 @@
+{
+ "lane": "RECORDS",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "records.core",
+   "name": "A kind of record: a name, its fields, a list, a page and a form",
+   "kinds": [
+    "addRecordType",
+    "addField"
+   ],
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "list, page, form",
+     "page": "each record type",
+     "words": "the name of the type",
+     "at": "packages/canonical-model/src/record-expansion.ts:117",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "field",
+     "page": "form",
+     "words": "the fields the company named",
+     "at": "packages/customization/src/apply/record-type.ts:68",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "menu place",
+     "page": "menu",
+     "words": "Custom",
+     "at": "packages/customization/src/apply/own-records-group.ts:30",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "right",
+     "page": "roles",
+     "words": "create, read, update, archive, restore",
+     "at": "packages/canonical-model/src/record-expansion.ts:214",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "link",
+     "page": "list, before any record is archived",
+     "words": "Show archived",
+     "at": "apps/web/src/component-registry.ts:2820",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "refusal",
+     "page": "Customize, new record type",
+     "words": "A record type called \"Stock\" already exists",
+     "at": "packages/customization/src/apply/record-type.ts:50",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "form",
+     "page": "Customize, new record type",
+     "words": "197 boxes, 52 of them open: 6 rows of fields, 6 of line fields, 4 links, 8 stages, 12 actions",
+     "at": "apps/web/src/customize-screen.ts:4058",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "A field added later is empty on older records. A field that must be filled is refused later with the raw words of the compiler (COMPILER_BACKFILL_INADMISSIBLE, RAN).",
+   "takeOff": "There is no kind of change that takes off a field or a record type. Only the last change can be rolled back whole.",
+   "oneWay": true
+  },
+  {
+   "id": "records.companies",
+   "name": "Records of one company, or of all together",
+   "kinds": [
+    "addRecordType"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "question",
+     "page": "Customize, new record type",
+     "words": "Ownership: Shared across companies / Each record belongs to one company",
+     "at": "apps/web/src/customize-screen.ts:4059",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "refusal",
+     "page": "Customize, later parts",
+     "words": "Choose a record type you built that belongs to one company.",
+     "at": "packages/customization/src/apply/structure.ts:47",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "It cannot be chosen again later: no kind of change sets it on a type that exists.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.shipped.item",
+   "name": "Item: everything beyond its name, code, unit and description",
+   "kinds": [],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Price (USD), Price (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:165",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Reorder point, Reorder up to",
+     "at": "packages/domain/src/catalog/definition.ts:170",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Standard cost (CAD), (USD), (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:172",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Preferred location",
+     "at": "packages/domain/src/catalog/definition.ts:396",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Inventory policy",
+     "at": "packages/domain/src/catalog/definition.ts:442",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Reorder rule",
+     "at": "packages/domain/src/catalog/definition.ts:471",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Tracking",
+     "at": "packages/domain/src/catalog/definition.ts:456",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Item page",
+     "words": "Add alias",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:250",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "table",
+     "page": "Item page",
+     "words": "Aliases",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:228",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "needs",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "The definition is built with or without it by options in the code (RAN); no company can choose them.",
+   "takeOff": "Not possible: Customize takes no built-in field off, and a form must keep each field.",
+   "oneWay": true
+  },
+  {
+   "id": "records.shipped.contact",
+   "name": "Customer or supplier: everything beyond number, name and contact",
+   "kinds": [],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Default currency",
+     "at": "packages/domain/src/party/definition.ts:270",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Payment terms",
+     "at": "packages/domain/src/party/definition.ts:284",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Default salesperson (a bare text box for a hidden ID)",
+     "at": "packages/domain/src/party/definition.ts:296",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Default ship-to address (a bare text box for a hidden ID)",
+     "at": "packages/domain/src/party/definition.ts:305",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Default tax code (a bare text box for a hidden ID)",
+     "at": "packages/domain/src/party/definition.ts:315",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Credit limit",
+     "at": "packages/domain/src/party/definition.ts:339",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "On credit hold",
+     "at": "packages/domain/src/party/definition.ts:354",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Add role",
+     "at": "packages/domain/src/party/workspace.ts:301",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Set order defaults",
+     "at": "packages/domain/src/party/workspace.ts:334",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Set default salesperson",
+     "at": "packages/domain/src/party/workspace.ts:384",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Set default tax code",
+     "at": "packages/domain/src/party/workspace.ts:423",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Set credit limit",
+     "at": "packages/domain/src/party/workspace.ts:449",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Put on credit hold",
+     "at": "packages/domain/src/party/workspace.ts:487",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Contact page",
+     "words": "Add ship-to address",
+     "at": "packages/domain/src/party/workspace.ts:505",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "table",
+     "page": "Contact page",
+     "words": "Roles",
+     "at": "packages/domain/src/party/workspace.ts:216",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "table",
+     "page": "Contact page",
+     "words": "Ship-to addresses",
+     "at": "packages/domain/src/party/workspace.ts:240",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As for the item: an option in the code, no choice of a company.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.shipped.place",
+   "name": "Place: places inside places, and whether stock there may be used",
+   "kinds": [],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Location form",
+     "words": "Parent",
+     "at": "packages/domain/src/location/definition.ts:80",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Location page",
+     "words": "Change status",
+     "at": "packages/domain/src/location/workspace.ts:121",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Location list and page",
+     "words": "Inventory status, Status reason",
+     "at": "packages/domain/src/location/definition.ts:115",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As for the item: an option in the code.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.shipped.widen",
+   "name": "Changing a record type we ship",
+   "kinds": [
+    "addField",
+    "addLink",
+    "addLineTable",
+    "declareNumbering"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "refusal",
+     "page": "Customize, add a link",
+     "words": "links on this source record type",
+     "at": "packages/customization/src/apply/link.ts:218",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "refusal",
+     "page": "Customize, add a field",
+     "words": "is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized",
+     "at": "packages/customization/src/apply/shared.ts:187",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "refusal",
+     "page": "Customize, number by itself",
+     "words": "Choose a record type you built.",
+     "at": "packages/customization/src/own-numbering.ts:119",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "missing",
+   "B": "missing",
+   "C": "missing",
+   "D": "missing",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "Fields can be added to item, location and party. A contact takes no link, no line table and no number by itself; the other 19 of the 22 shipped types take no field at all (six tried, the rule read).",
+   "takeOff": "A field that was added stays.",
+   "oneWay": true
+  },
+  {
+   "id": "records.choices",
+   "name": "A field with a list of choices",
+   "kinds": [
+    "addChoice"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "A new choice: \"Choices can be added to choice fields a customization created; there are none yet.\"",
+     "at": "apps/web/src/customize-screen.ts:4498",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "only some people",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A new choice can be chosen at once; older records keep theirs.",
+   "takeOff": "A choice cannot be taken off alone. After a roll back of the change a record that holds it keeps it and says \"Unknown choice\" (a test of the project says so, not run here).",
+   "oneWay": true
+  },
+  {
+   "id": "records.moments",
+   "name": "A field for a day with its time",
+   "kinds": [
+    "addDateTimeField"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "New date and time field",
+     "at": "apps/web/src/customize-screen.ts:4303",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Empty on older records.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.addresses",
+   "name": "An address that is checked and can stand on a map",
+   "kinds": [
+    "addAddressField"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "New address field",
+     "at": "apps/web/src/customize-screen.ts:4307",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Empty on older records.",
+   "takeOff": "Not possible. A line can have none.",
+   "oneWay": true
+  },
+  {
+   "id": "records.measures",
+   "name": "Amounts of money, quantities in a unit, more than one currency",
+   "kinds": [
+    "addField"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "box",
+     "page": "Customize, every row of fields",
+     "words": "Decimal places, unit, currency, currency field",
+     "at": "apps/web/src/customize-screen.ts:3997",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Empty on older records.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.nodoubles",
+   "name": "A value that may stand only once",
+   "kinds": [
+    "addField"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "box",
+     "page": "Customize, every row of fields",
+     "words": "Unique value: Allow duplicates / Across all companies / Within each company",
+     "at": "apps/web/src/customize-screen.ts:3984",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only on a new field: \"Uniqueness can be declared when adding a new field.\"",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.numbers",
+   "name": "Records number themselves",
+   "kinds": [
+    "declareNumbering"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Contact form",
+     "words": "Number *, typed by hand",
+     "at": "packages/domain/src/party/definition.ts:208",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "SKU *, typed by hand",
+     "at": "packages/domain/src/catalog/definition.ts:347",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Location form",
+     "words": "Code *, typed by hand",
+     "at": "packages/domain/src/location/definition.ts:150",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "Number by itself",
+     "at": "apps/web/src/customize-screen.ts:11677",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Older records stay without a number until somebody presses \"Give numbers\", 1,000 at a time, or keep none (RAN: the older record had none, the next one K-0001).",
+   "takeOff": "Yes: the field is typed again and the numbers given stay (RAN).",
+   "oneWay": false
+  },
+  {
+   "id": "records.starts",
+   "name": "What a field starts as",
+   "kinds": [
+    "declareStartingValue"
+   ],
+   "core": false,
+   "needs": [
+    "records.links"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "record page",
+     "words": "... looked up, ... comes from",
+     "at": "packages/customization/src/apply/declare-starting-value.ts:219",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only new records start from it.",
+   "takeOff": "Yes; the two fields that keep the evidence stay.",
+   "oneWay": false
+  },
+  {
+   "id": "records.links",
+   "name": "A record that points to another",
+   "kinds": [
+    "addLink"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "Open ...",
+     "at": "packages/customization/src/apply/link.ts:300",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, add a link",
+     "words": "Inventory movement, Inventory transaction, Posted stock balance as targets",
+     "at": "apps/web/src/customize-screen.ts:4157",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Always optional later: \"existing records keep it empty\". From a contact it is refused.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.beside",
+   "name": "\"+ New\" beside a link",
+   "kinds": [
+    "declareNewBeside"
+   ],
+   "core": false,
+   "needs": [
+    "records.links"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "every form with the link",
+     "words": "+ New ...",
+     "at": "packages/customization/src/apply/declare-new-beside.ts:27",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to do for older records.",
+   "takeOff": "Yes.",
+   "oneWay": false
+  },
+  {
+   "id": "records.lines",
+   "name": "Lines under a record",
+   "kinds": [
+    "addLineTable"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "table",
+     "page": "form and record page",
+     "words": "the name of the lines",
+     "at": "packages/customization/src/apply/line-table.ts:315",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Can be added later (RAN); older records have none. From then on the form is saved as a draft with its lines.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "records.fill",
+   "name": "Lines filled from a linked record",
+   "kinds": [
+    "declareLineFill"
+   ],
+   "core": false,
+   "needs": [
+    "records.lines",
+    "records.links",
+    "records.companies"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "the name of the fill",
+     "at": "packages/customization/src/apply/line-fill.ts:110",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Older records can be filled while their stage allows it.",
+   "takeOff": "No change takes it off.",
+   "oneWay": true
+  },
+  {
+   "id": "records.copy",
+   "name": "A copy with its lines",
+   "kinds": [
+    "declareRecordCopy"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "the name of the copy",
+     "at": "packages/customization/src/apply/declare-record-copy.ts:46",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works on older records at once.",
+   "takeOff": "Yes.",
+   "oneWay": false
+  },
+  {
+   "id": "records.nested",
+   "name": "A list inside a list",
+   "kinds": [
+    "declareStructure"
+   ],
+   "core": false,
+   "needs": [
+    "records.lines",
+    "records.links",
+    "records.companies"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "step",
+     "page": "lines",
+     "words": "refuses a list that contains itself",
+     "at": "packages/customization/src/apply/structure.ts:172",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Older lines stay as they are.",
+   "takeOff": "No change takes it off; saying it again replaces it.",
+   "oneWay": true
+  },
+  {
+   "id": "records.calc",
+   "name": "Values that are worked out",
+   "kinds": [
+    "addCalculatedDisplayField",
+    "addDerivedValue"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "record page and list",
+     "words": "the name of the value",
+     "at": "packages/customization/src/apply/calculated-display.ts:36",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A shown value is there for older records too. How a stored one reaches older records was not checked.",
+   "takeOff": "No change takes one off.",
+   "oneWay": true
+  },
+  {
+   "id": "records.programs",
+   "name": "Small programs of the company: rules, look-ups, drawings, calculations",
+   "kinds": [
+    "saveLogicBlock",
+    "removeCompanyRule"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "message",
+     "page": "record page, on the press",
+     "words": "what the rule proposes",
+     "at": "packages/customization/src/apply/workflow.ts:266",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Runs from then on.",
+   "takeOff": "A rule, a look-up or a drawing: yes. A calculation in a field: no, \"There is no company rule, query or drawing\".",
+   "oneWay": true
+  },
+  {
+   "id": "records.history",
+   "name": "Who changed what",
+   "kinds": [
+    "declareChangeHistory"
+   ],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "section",
+     "page": "record page",
+     "words": "the list of changes",
+     "at": "packages/customization/src/apply/declare-change-history.ts:32",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "It lists the changes from before it was added: every change was always kept.",
+   "takeOff": "Yes.",
+   "oneWay": false
+  },
+  {
+   "id": "records.template",
+   "name": "Records made from a stored example",
+   "kinds": [
+    "addRecordTemplateBindingRevision"
+   ],
+   "core": false,
+   "needs": [
+    "records.lines"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "form",
+     "words": "choose a template",
+     "at": "packages/customization/src/apply/record-template.ts:64",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to do for older records.",
+   "takeOff": "Yes: it is retired.",
+   "oneWay": false
+  },
+  {
+   "id": "records.together",
+   "name": "The same thing twice made one",
+   "kinds": [],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Item page",
+     "words": "Merge into another item",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:328",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works on older records.",
+   "takeOff": "Not possible: it is on each item page.",
+   "oneWay": false
+  },
+  {
+   "id": "records.files",
+   "name": "Files on any record",
+   "kinds": [],
+   "core": false,
+   "needs": [
+    "records.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "section",
+     "page": "every record page",
+     "words": "Files, Attachments",
+     "at": "apps/web/src/component-registry.ts:11012",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works on older records.",
+   "takeOff": "Not possible.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 43,
+ "handedOver": [
+  {
+   "lane": "STOCK",
+   "what": "Tracking, Inventory policy, Change status and the stock tables on the item and location pages: which engine owns each part"
+  },
+  {
+   "lane": "TRADE",
+   "what": "Reorder fields, price lists, roles, ship-to addresses, credit limit and credit hold on contact and item"
+  },
+  {
+   "lane": "COST",
+   "what": "Standard cost in three currencies on the item"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "Three fixed currencies (CAD, USD, EUR) on item, contact and amount fields; the company record and its form"
+  },
+  {
+   "lane": "BOOKS",
+   "what": "19 buttons beside Archive on the company page, all of them about the books"
+  },
+  {
+   "lane": "PAPER",
+   "what": "Files on every record page"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "54 forms with 468 boxes on Customize at once; the mark \"sees the names\" works for six shipped types only, never for a shared type a company made (shared-names.ts); 9 of the 19 kinds of this lane are closed in the real sign-in"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "The menu, \"Edit rows\", \"Display\" and \"Group by\" on each list; the closed list of fields on a form (layout.ts)"
+  },
+  {
+   "lane": "FLOW",
+   "what": "The 8 stages and 12 actions asked on the form for a new record type"
+  }
+ ],
+ "notChecked": [
+  "The real sign-in: all pages were read as the manager of the local copy of the application",
+  "How a stored calculated value reaches older records",
+  "The assistant at work: no model was called",
+  "Speed with many records",
+  "Pages in a browser with its script running: the pages were read as HTML"
+ ]
+}
