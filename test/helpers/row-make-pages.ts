@@ -94,10 +94,15 @@ export async function rowMakePages(
     const answer = await http(actor).review(at, book.actionId, typed, row);
     return { ...answer, text: text(answer.html) };
   };
-  const yes = async (at: string, html: string, stepKey?: string) =>
+  const yes = async (
+    at: string,
+    html: string,
+    stepKey?: string,
+    actor = 'manager',
+  ) =>
     text(
       (
-        await http().post(at, {
+        await http(actor).post(at, {
           ...engineForm(html, 'review'),
           ...(stepKey && { stepKey }),
         })

@@ -11,7 +11,11 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
-import { type Json, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import {
+  NS,
+  type Json,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
 import { rowMakePages, second } from '../helpers/row-make-pages.js';
 import {
   ALWAYS_CAD,
@@ -90,6 +94,53 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
           journals: 1,
         });
       });
+
+      await t.test(
+        'two people at two different lines at once: both are booked',
+        async () => {
+          await g.holds('buyer', null);
+          const pressed = [];
+          for (const actor of ['manager', 'buyer']) {
+            const row = await line(may, -1_000, `TWO ${actor}`);
+            const seen = await review(
+              row,
+              { rule: ruleId('something_else'), day: may, ...REST },
+              lines,
+              actor,
+            );
+            assert.match(seen.html, /data-step-review/u, seen.text.slice(-900));
+            pressed.push({ actor, html: seen.html });
+          }
+          // Somebody else has the company until both have come as far as it.
+          const third = await w.pool.connect();
+          const said = await (async () => {
+            try {
+              await third.query('BEGIN');
+              await third.query(
+                `SELECT FROM ${w.table(`${NS}:entity.legal_entity`).name} WHERE record_id=$1 FOR SHARE`,
+                [COMPANY],
+              );
+              const both = pressed.map(({ actor, html }) =>
+                yes(lines, html, undefined, actor),
+              );
+              for (;;) {
+                const { rows } = await w.pool.query<{ waiting: number }>(
+                  'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+                );
+                if (rows[0]!.waiting >= 2) break;
+                await new Promise((next) => setTimeout(next, 50));
+              }
+              await third.query('COMMIT');
+              return await Promise.all(both);
+            } finally {
+              third.release();
+            }
+          })();
+          for (const one of said)
+            assert.match(one, /It is made and booked/u, one.slice(-1500));
+          assert.equal((await entries()).length, 2);
+        },
+      );
 
       await t.test('a failure after the post leaves nothing', async () => {
         const row = await line(may, -1_600, 'SHOP 42');

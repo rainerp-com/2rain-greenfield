@@ -385,9 +385,15 @@ CREATE CONSTRAINT TRIGGER bank_make_tied AFTER INSERT OR UPDATE ON platform.row_
 CREATE FUNCTION platform.bank_row_hold(company uuid, released uuid, pinned_fence bigint, line text, entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  l platform.bank_lines; state text; stood bigint; BEGIN
+  l platform.bank_lines; state text; stood bigint; master text; BEGIN
   IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;
-  stood := north_star_internal.ledger_company_live(company, true);
+  -- As the record that is made next takes it (0414, bank_match_hold): taken shared now and so later, two presses at two
+  -- lines would each hold a share and wait for the other.
+  SELECT v->>'physicalTableName' INTO STRICT master FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v
+    WHERE v ? 'legalEntityMaster';
+  EXECUTE format('SELECT count(*) FROM (SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3) FOR NO KEY UPDATE) c', master)
+    USING t, e, company;
+  stood := north_star_internal.ledger_company_live(company, false);
   SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.company_id, x.line_id::text) = (t, e, company, line);
   IF NOT FOUND THEN RETURN jsonb_build_object('refused', 'bank.lineUnavailable'); END IF;
   PERFORM north_star_internal.bank_account_lock(company, l.account_id, false);

@@ -283,6 +283,23 @@
           "expected": "refused"
         }
       ]
+    },
+    {
+      "name": "row-two-lines-two-people",
+      "claim": "Nothing is lost between two bookkeepers: a booking takes the company as the record that is made next takes it; taken shared, two people at two lines each hold a share, and one of them is stopped.",
+      "file": "db/migrations/0415_row_makes.sql",
+      "original": "($1, $2, $3) FOR NO KEY UPDATE) c', master)",
+      "replacement": "($1, $2, $3) FOR SHARE) c', master)",
+      "test": {
+        "files": ["test/postgres/row-make-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-edges.test.ts",
+          "name": "two people at two different lines at once: both are booked",
+          "expected": "It is made and booked"
+        }
+      ]
     }
   ]
 }
