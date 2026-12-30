@@ -122,8 +122,8 @@ const ALONE: Listed = {
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
   'apps/api/src/site-host.ts': [2, 'The installer’s command.'],
   'apps/api/src/site-main.ts': [
-    3,
-    'The visitor’s login, which reads by its own functions and writes nothing.',
+    2,
+    'The visitor’s login when the site starts. It reads by its own functions and writes nothing; so do its questions for an answer, which stand on a connection after the time that they have.',
   ],
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],

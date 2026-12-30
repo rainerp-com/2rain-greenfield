@@ -35,7 +35,8 @@ Which domain, neither the staff's nor the contacts', by a rule in code or by a s
 
 ## Ran and passed on the last text of the second round (sandbox, Node 22.22.2, PostgreSQL 16)
 - **PostgreSQL, 18 files**, at most three at once: all sixteen `outside-*` (the browser with the installed Chromium among them), `application-grants`, `migrations`. The others of the first round (`trust-substrate`, `staff-*`, `three-in-one-service`) touch nothing that changed and did not run again.
-- **Unit:** seven files that name a changed file. ARCHITECTURE
+- **Unit:** seven files that name a changed file.
+- **Architecture suite:** all 55 files. Red as known: three in `dependency-boundaries` and one in `repository-hygiene`, which need a real Docker, and two in `test-lock-observability`, for this sandbox runs as root. One other was red and is cured: `run-commit-check` counts the single questions that a file sends to a pool, now two in `site-main.ts` and not three, for the questions of an answer stand on a connection of their own.
 - **Beside a rush that lasts** (`site-limits`, the clock of the test, two minutes each): one address and one network that ask all they may, evenly or all at once, pages and pictures, of 0.2 and of 2 seconds: whoever asks once in two seconds got 60 of 60 in all sixteen cases, with one question of each kind at a time. By who came first they do not.
 - **Controls, 27, each red for its own reason and back:** the 17 of this packet but `c3-ordered-by-a-field-not-shown` and `c3-site-beside-another-service`, whose files did not change; new are `c3-order-of-records-over-fields` and `c4-whoever-came-first`; and the twelve of C1 on the site.
 - Both parts of the types, lint whole, prettier, the schema snapshot made anew, the application and demo release checks, language coverage, `regen-shared --check`, `check-expected-red.sh` (8,883), new document names.
