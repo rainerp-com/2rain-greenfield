@@ -276,8 +276,8 @@
       "name": "erasing-one-of-two",
       "claim": "A rule one of two approvers signed stays a draft.",
       "file": "db/migrations/0413_erasing_rules.sql",
-      "original": "$$ SELECT count(*)::integer FROM north_star_internal.erasing_approvers(t, e, p) $$",
-      "replacement": "$$ SELECT 0 $$",
+      "original": "SELECT count(*)::integer FROM north_star_internal.erasing_approvers(t, e, p)",
+      "replacement": "SELECT 0",
       "test": {
         "files": ["test/postgres/erasing-rule.test.ts"],
         "namePattern": "^(?:signed by one of two it stays a draft)$"
