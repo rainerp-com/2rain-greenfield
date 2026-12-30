@@ -51,6 +51,7 @@ import { asRuntime } from './record-holds.js';
 import { recordNameSql } from './record-name-sql.js';
 
 type Bind = (value: unknown) => string;
+const RULES_AT_ONCE = 7;
 const monthsBefore = (day: string, months: number): string => {
   const [year, month, date] = day.split('-').map(Number) as [
     number,
@@ -148,7 +149,8 @@ function statementOf(
         : unit
           ? `coalesce(${text(unit.columnId)},'')`
           : "''::text";
-    const months = `make_interval(months=>${bind(rule.months)}::int)`;
+    // A whole number of the design, which not every kind of rule uses.
+    const months = `make_interval(months=>${String(Math.trunc(Number(rule.months)))})`;
     const names = compared.map((_, k) => `a${String(k)}`);
     const alike = (source.takesBack?.alike ?? []).filter(
       (id) => !compared.includes(id),
@@ -163,40 +165,47 @@ function statementOf(
     const filled = compared.length
       ? `(${compared.map((id) => `${raw(id)} IS NOT NULL`).join(is.kind === 'twice' ? ' OR ' : ' AND ')})`
       : 'true';
-    steps.push(`odd_all${n} AS MATERIALIZED (
-      SELECT r.row_id,${thing} AS thing,${raw(rule.day)}::date AS day,${raw(rule.figure)}::numeric AS figure,${per} AS per,
-        ${back} AS back,${hides} AS hides${compared.map((id, k) => `,${text(id)} AS ${names[k]!}`).join('')}${alike.map((id, k) => `,${text(id)} AS ${others[k]!}`).join('')}${
+    // By its letters alone: which order words have in a language says nothing
+    // here, and costs most of the time.
+    const word = (id: string) => `coalesce(${text(id)},'') COLLATE "C"`;
+    const looksBack = compared.length > 0;
+    steps.push(`odd_all${n} AS (
+      SELECT r.row_id,${thing} AS thing,${raw(rule.day)}::date AS day,${raw(rule.figure)}::numeric AS figure,${per} COLLATE "C" AS per,
+        ${back} AS back,${hides} AS hides${compared.map((id, k) => `,${word(id)} AS ${names[k]!}`).join('')}${alike.map((id, k) => `,${word(id)} AS ${others[k]!}`).join('')}${
           is.kind === 'month' ? `,${raw(is.other)}::date AS other_day` : ''
         }
       FROM odd_base r
-      WHERE ${raw(rule.figure)}<>0 AND ${raw(rule.day)}::date BETWEEN (${from}::date-${months})::date AND ${to}::date
+      WHERE ${raw(rule.figure)}<>0 AND ${raw(rule.day)}::date BETWEEN ${looksBack || source.takesBack ? `(${from}::date-${months})::date` : `${from}::date`} AND ${to}::date
         AND ${filled} AND (${back} OR (${keep})))`);
-    shorts.push(
-      `SELECT ${n}::int AS at,count(*) FILTER (WHERE hides)::int AS hidden FROM odd_all${n}`,
-    );
-    const same = [...names, ...others, 'per'];
+    if (hides !== 'false')
+      shorts.push(
+        `SELECT count(*)::int AS hidden FROM odd_all${n} WHERE hides`,
+      );
+    const same = [...names, ...others, 'per', 'size', 'stands'].join(',');
+    // Only among rows with an answer that something takes back is there one to
+    // leave out: the last before it, as brackets close.
     steps.push(
       source.takesBack
-        ? `odd_live${n} AS MATERIALIZED (SELECT * FROM (
-            SELECT *,min(open) OVER (PARTITION BY ${same.join(',')},abs(figure),stands ORDER BY day,back,row_id
-              ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS low FROM (
-              SELECT *,sum(CASE WHEN back THEN -1 ELSE 1 END) OVER (PARTITION BY ${same.join(',')},abs(figure),stands ORDER BY day,back,row_id) AS open
-              FROM (SELECT *,sign(figure)*(CASE WHEN back THEN -1 ELSE 1 END) AS stands FROM odd_all${n} WHERE NOT hides) s) o) l
-          WHERE NOT back AND NOT coalesce(low<open,false))`
+        ? `odd_sized${n} AS MATERIALIZED (SELECT *,abs(figure) AS size,(sign(figure)*(CASE WHEN back THEN -1 ELSE 1 END))::int AS stands FROM odd_all${n} WHERE NOT hides),
+          odd_back${n} AS (SELECT DISTINCT ${same} FROM odd_sized${n} WHERE back),
+          odd_open${n} AS (SELECT *,sum(CASE WHEN back THEN -1 ELSE 1 END) OVER (PARTITION BY ${same} ORDER BY day,back,row_id) AS open
+            FROM odd_sized${n} JOIN odd_back${n} USING (${same})),
+          odd_gone${n} AS (SELECT row_id FROM (SELECT row_id,back,open,min(open) OVER (PARTITION BY ${same} ORDER BY day,back,row_id
+              ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS low FROM odd_open${n}) o WHERE back OR coalesce(low<open,false)),
+          odd_live${n} AS (SELECT s.* FROM odd_sized${n} s WHERE NOT back AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`
         : `odd_live${n} AS (SELECT * FROM odd_all${n} WHERE NOT hides)`,
     );
-    /** The rows before one, on earlier days, no further back than the rule. */
-    const before = `RANGE BETWEEN ${months} PRECEDING AND '1 day'::interval PRECEDING`;
     let found: string;
     switch (is.kind) {
       case 'twice': {
         const key = [...names, 'per', 'figure'].join(',');
-        steps.push(`odd_once${n} AS (SELECT DISTINCT ON (${key},thing) * FROM odd_live${n} ORDER BY ${key},thing,day,row_id),
+        steps.push(`odd_many${n} AS (SELECT ${key} FROM odd_live${n} GROUP BY ${key} HAVING count(*)>1 AND max(day)>=${from}::date),
+          odd_once${n} AS (SELECT DISTINCT ON (${key},thing) * FROM odd_live${n} JOIN odd_many${n} USING (${key}) ORDER BY ${key},thing,day,row_id),
           odd_run${n} AS (SELECT *,sum(starts) OVER (PARTITION BY ${key} ORDER BY day,row_id) AS run FROM (
             SELECT *,CASE WHEN day-lag(day) OVER (PARTITION BY ${key} ORDER BY day,row_id)<=${bind(is.days)}::int THEN 0 ELSE 1 END AS starts
             FROM odd_once${n}) s)`);
         found = `SELECT (array_agg(row_id ORDER BY day DESC,row_id DESC))[1] AS row_id,min(thing) AS thing,max(day) AS day,
-            encode(sha256(convert_to(string_agg(thing,chr(31) ORDER BY thing),'UTF8')),'hex') AS alike,
+            encode(sha256(convert_to(string_agg(thing,chr(31) ORDER BY thing COLLATE "C"),'UTF8')),'hex') AS alike,
             count(*) AS n,NULL::text AS beside,(array_agg(row_id ORDER BY day,row_id))[1] AS other_id
           FROM odd_run${n} GROUP BY ${key},run HAVING count(*)>1`;
         break;
@@ -205,21 +214,24 @@ function statementOf(
       case 'side': {
         if ('must' in is) {
           found = `SELECT row_id,thing,day,NULL::text AS alike,NULL::bigint AS n,NULL::text AS beside,NULL::text AS other_id
-            FROM odd_live${n} WHERE figure ${is.must === 'above' ? '<' : '>'} 0`;
+            FROM odd_live${n} WHERE figure ${is.must === 'above' ? '<' : '>'} 0 AND day>=${from}::date`;
           break;
         }
-        const group = is.kind === 'together' ? ['a0'] : names;
+        const group = (is.kind === 'together' ? ['a0'] : names).join(',');
         // The side a row stands on is its second answer.
-        const second = is.kind === 'together' ? 'a1' : 'sign(figure)::text';
-        steps.push(`odd_days${n} AS (SELECT ${group.join(',')},day,count(*) AS things FROM (
-              SELECT DISTINCT ${group.join(',')},day,thing FROM odd_live${n}) d GROUP BY ${group.join(',')},day),
-          odd_before${n} AS (SELECT ${group.join(',')},day,sum(things) OVER (PARTITION BY ${group.join(',')} ORDER BY day ${before}) AS n FROM odd_days${n}),
-          odd_met${n} AS (SELECT *,count(*) OVER (PARTITION BY ${group.join(',')},${second} ORDER BY day ${before}) AS met,
-              last_value(${is.kind === 'together' ? 'row_id' : 'NULL::text'}) OVER (PARTITION BY ${group.join(',')} ORDER BY day ${before}) AS last
-            FROM odd_live${n})`);
-        found = `SELECT m.row_id,m.thing,m.day,NULL::text AS alike,b.n::bigint AS n,NULL::text AS beside,m.last AS other_id
-          FROM odd_met${n} m JOIN odd_before${n} b USING (${[...group, 'day'].join(',')})
-          WHERE m.met=0 AND b.n>=${bind(is.least)}::int`;
+        const second = is.kind === 'together' ? 'a1' : 'sign(figure)::int';
+        // Which two answers meet for the first time, then what the first one of
+        // them had before: only of those few.
+        steps.push(`odd_met${n} AS (SELECT ${group},${second} AS met,day,min(row_id) AS row_id,min(thing) AS thing FROM odd_live${n} WHERE day>=${from}::date GROUP BY ${group},${second},day),
+          odd_old${n} AS (SELECT ${group},${second} AS met,max(day) AS old FROM odd_live${n} WHERE day<${from}::date GROUP BY ${group},${second}),
+          odd_new${n} AS MATERIALIZED (SELECT m.* FROM (SELECT *,lag(day) OVER (PARTITION BY ${group},met ORDER BY day) AS last FROM odd_met${n}) m
+            LEFT JOIN odd_old${n} o USING (${group},met)
+            WHERE coalesce(greatest(m.last,o.old)<(m.day-${months})::date,true))`);
+        found = `SELECT w.row_id,w.thing,w.day,NULL::text AS alike,count(DISTINCT l.thing) AS n,NULL::text AS beside,
+            (array_agg(l.row_id ORDER BY l.day DESC,l.row_id DESC))[1] AS other_id
+          FROM odd_new${n} w JOIN odd_live${n} l USING (${group})
+          WHERE l.day<w.day AND l.day>=(w.day-${months})::date
+          GROUP BY ${group},w.met,w.day,w.row_id,w.thing HAVING count(DISTINCT l.thing)>=${bind(is.least)}::int`;
         break;
       }
       case 'round':
@@ -257,7 +269,7 @@ function statementOf(
     text: `WITH odd_base AS MATERIALIZED (${typed.text}),
       ${steps.join(',\n      ')},
       odd_every AS MATERIALIZED (${answers.join(' UNION ALL ')})
-      SELECT (SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]') FROM (${shorts.join(' UNION ALL ')}) s) AS hidden,
+      SELECT ${shorts.length ? `(SELECT coalesce(sum(hidden),0)::int FROM (${shorts.join(' UNION ALL ')}) s)` : '0'} AS hidden,
         (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.at,f.thing),'[]') FROM (
           SELECT e.at,e.row_id,e.thing,e.alike,e.n::text AS n,e.beside,(${json('b')}) AS values,
             CASE WHEN o.row_id IS NOT NULL THEN (${json('o')}) END AS other,o.row_id AS other_id
@@ -461,23 +473,28 @@ registerEngineSourceReader({
       if (relation.kind === 'refused') continue;
       if (relation.kind === 'rows' && (relation.partly || relation.unread))
         partly = true;
-      const statement = statementOf(passes, source, relation, at, period);
-      const {
-        rows: [answer],
-      } = await at.client.query<{
-        hidden: { at: number; hidden: number }[];
-        found: Found[];
-      }>(statement.text, statement.values);
-      if (answer!.hidden.some(({ hidden }) => hidden > 0)) partly = true;
-      for (const [i, { rule }] of passes.entries()) {
-        const found = answer!.found.filter((one) => one.at === i);
-        if (found.length > MOST_ODD_ROWS) {
-          unread.push(oddPartId(rule));
-          continue;
-        }
-        rows.push(
-          ...(await rowsOf(at, rule, source, found, detail.rightLists)),
+      // A few rules in each statement, all in this snapshot: a statement has a
+      // time of its own, shorter than that of the whole list.
+      for (let first = 0; first < passes.length; first += RULES_AT_ONCE) {
+        const some = passes.slice(first, first + RULES_AT_ONCE);
+        const statement = statementOf(some, source, relation, at, period);
+        const {
+          rows: [answer],
+        } = await at.client.query<{ hidden: number; found: Found[] }>(
+          statement.text,
+          statement.values,
         );
+        if (answer!.hidden > 0) partly = true;
+        for (const [i, { rule }] of some.entries()) {
+          const found = answer!.found.filter((one) => one.at === i);
+          if (found.length > MOST_ODD_ROWS) {
+            unread.push(oddPartId(rule));
+            continue;
+          }
+          rows.push(
+            ...(await rowsOf(at, rule, source, found, detail.rightLists)),
+          );
+        }
       }
     }
     return {

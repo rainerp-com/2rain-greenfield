@@ -14,6 +14,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  CASK_RULES,
+  oddList,
+  withCasks,
+} from '../helpers/odd-entries-world.js';
+import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
@@ -326,6 +331,13 @@ DESIGNS.push(
       ({ surfaceId }) => surfaceId === 'northstar.aitrail:source.acts',
     )!.ofSource!.ready![0]!.patches,
   ),
+);
+/** EXPLAIN-1: casks with a rule for what is worth a look, and its list. */
+DESIGNS.push(
+  (() => {
+    const ruled = applied(withCasks(kilns as never), CASK_RULES.twice);
+    return applied(ruled, oddList(ruled as never));
+  })(),
 );
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);

@@ -6,7 +6,10 @@
   "obligationKinds": [
     "authoredLanguage:$.oddRules.$presence",
     "authoredLanguage:$.oddRules[].is.kind",
+    "authoredLanguage:$.oddRules[].is.must",
     "authoredLanguage:$.oddRules[].keep.$presence",
+    "authoredLanguage:$.oddRules[].keep.currencies.$presence",
+    "authoredLanguage:$.oddRules[].keep.links.$presence",
     "authoredLanguage:$.oddRules[].right.$presence",
     "authoredLanguage:$.oddRules[].right.whyFieldId.$presence"
   ]
