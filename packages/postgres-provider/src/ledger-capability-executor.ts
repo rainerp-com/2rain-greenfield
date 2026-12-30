@@ -1,4 +1,6 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { storageOf } from './charge-so-far.js';
+import { expectedPostProblem } from './expected-post.js';
 import { randomUUID } from 'node:crypto';
 import {
   resultKinds,
@@ -282,6 +284,7 @@ interface LedgerAction {
     client: PoolClient,
     request: Execution,
     company: string,
+    service: PostgresCapabilityOperationExecutorContext,
   ) => Promise<void>;
   /** The page's text arguments made into the apply's (bank steps only). */
   readonly bankStep?: BankStep;
@@ -703,12 +706,39 @@ const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
  * (DOCUMENT-POSTING slice 1): the target is the draft, the ledger resolves its
  * company, tables and columns from the released binding and storage plan.
  */
+/** ACCRUE-1: a draft made for something missing is asked again at its Post; a
+ * way back, which the same operation posts, never is. */
+async function reviewExpectedDraft(
+  client: PoolClient,
+  request: Execution,
+  company: string,
+  service: PostgresCapabilityOperationExecutorContext,
+): Promise<void> {
+  const { recordId, arguments: given } = request.input as {
+    readonly recordId: string;
+    readonly arguments?: unknown;
+  };
+  if (object(given) && (REVERSAL_DIGEST in given || TURNED_BACK_ON in given))
+    return;
+  const { view } = request;
+  const problem = await expectedPostProblem(client, {
+    view,
+    company,
+    recordId,
+    storage: () => storageOf(service.pool, view),
+    queryGateway: service.queryGateway,
+    policy: service.policy,
+  });
+  if (problem) refused(`ledger.expected: ${problem}`);
+}
+
 const DOCUMENT_POST: LedgerAction = Object.freeze({
   capabilityId: LEDGER_GENERAL_LEDGER_CAPABILITY,
   apply: 'platform.ledger_apply_document_post',
   argumentKeys: Object.freeze([]),
   engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
   target: 'document',
+  review: reviewExpectedDraft,
 });
 
 /**
@@ -1425,7 +1455,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           fence: request.view.pointer.fence,
         },
         async (client) => {
-          await this.action.review?.(client, request, company);
+          await this.action.review?.(client, request, company, this.service);
           const applied = appliedFacts(
             (
               await client

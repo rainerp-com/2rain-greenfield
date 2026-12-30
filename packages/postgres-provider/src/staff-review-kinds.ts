@@ -158,6 +158,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  // ACCRUE-1: what is expected and not here.
+  'declareExpected',
   'declareOwnCompanyBills',
   'declareOrderedCost',
   'declareMadePlan',

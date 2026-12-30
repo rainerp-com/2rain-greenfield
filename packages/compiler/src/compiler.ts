@@ -154,6 +154,7 @@ import { changeHistoryProblem } from '../../canonical-model/src/change-history.j
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { expectedProblem } from '../../canonical-model/src/expected.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -934,6 +935,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ACCRUE-1: the same check Customize apply calls.
+  const expectedWrong = expectedProblem(packageRevision);
+  if (expectedWrong)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.expectedRules',
+            expectedWrong.subject,
+          ),
+          rule: expectedWrong.message,
         },
       ],
       maximumDiagnostics,

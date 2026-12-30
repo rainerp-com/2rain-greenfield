@@ -126,7 +126,10 @@ export type StepEngineKind =
   | 'costsWait'
   | 'costsBack'
   | 'becomeEquipment'
-  | 'backToStock';
+  | 'backToStock'
+  | 'draftExpected'
+  | 'answerExpected'
+  | 'sayExpected';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -578,6 +581,9 @@ const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
+export const EXPECTED_ROWS = 'northstar.expected:source.not_here';
+
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
@@ -3477,6 +3483,128 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
       },
       keys: 'form',
+    },
+  }),
+  // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
+  draftExpected: engine('draftExpected', ['record', 'draft', 'figures'], {
+    notAStep: 'a person reads why it is expected, and says yes to the draft',
+    button: {
+      version: 1,
+      on: { row: EXPECTED_ROWS },
+      label: 'Draft the entry',
+      does: 'It makes one journal draft for what is missing: the cost of the month on its last day, against costs that are owed. The journal says itself that it is turned back on the day after. Where the paper has come in the same month, it drafts the opposite of the entry that stands. Nothing is posted.',
+      asks: [
+        {
+          id: 'account',
+          label: 'Account on the other side',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      keys: 'form',
+      reads: [
+        'why it is expected, and every paper behind the amount',
+        'both lines of the draft, its day and the day it is turned back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need to read everything this is worked out from, and to make journal drafts here. Nothing was made.',
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+        notNow: 'Nothing can be drafted for this now.',
+        noWayBack:
+          'The journal of this company cannot turn itself back. In Customize, give its lines a job or another mark, so that its Post is read first, and put “Reverse on” on its form.',
+      },
+      again: 'A second press opens the draft of the first one.',
+      undo: 'Archive the draft. It can be drafted again then.',
+      compared: 'underLocks',
+    },
+  }),
+  answerExpected: engine('answerExpected', ['record', 'value'], {
+    notAStep: 'a person says what they know of it',
+    button: {
+      version: 1,
+      on: { row: EXPECTED_ROWS },
+      label: 'Say what it is',
+      does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'answer',
+          label: 'What it is',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        { ...REASON, required: false },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      keys: 'form',
+      reads: ['what is expected and why', 'what follows from the answer'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say it another way: the newest answer counts.',
+      compared: 'underLocks',
+    },
+  }),
+  sayExpected: engine('sayExpected', ['record', 'value'], {
+    notAStep: 'a person says what counts as regular in this company',
+    button: {
+      version: 1,
+      on: { row: EXPECTED_ROWS },
+      label: 'What is regular here',
+      does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'scope',
+          label: 'For',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        ...(
+          [
+            ['months', 'Months that are looked at'],
+            ['least', 'It came in at least this many of them'],
+            ['stopAfter', 'No longer expected after this many without it'],
+          ] as const
+        ).map(([id, label]): StepAsk => ({
+          id,
+          label,
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 2,
+        })),
+        {
+          id: 'from',
+          label: 'Only from this amount on (0: any)',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 19,
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      keys: 'form',
+      reads: ['what counts now, and what will count', 'for what it counts'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say other numbers: the newest ones count.',
+      compared: 'underLocks',
     },
   }),
   // BULK-1: an owner sees what runs in the company, and may stop it.

@@ -97,6 +97,8 @@ import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import { expectedEngines } from './expected-action.js';
+import './expected-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -1270,6 +1272,12 @@ export function composeServingGateways(
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...expectedEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     ...codeEngines,
     goToEngine(runtimePool, queryGateway),
     countLineEngine(queryGateway, recordCodes),

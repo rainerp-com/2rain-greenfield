@@ -278,6 +278,7 @@ import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
+import { expectedSentences } from './change-kinds/declare-expected.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1192,6 +1193,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // ACCRUE-1: what is expected and not here.
+  lines.push(
+    ...expectedSentences(from as unknown as Json, to as unknown as Json),
+  );
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
     ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),

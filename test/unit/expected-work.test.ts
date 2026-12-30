@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  EXPECTED_START,
+  expectedNumbersProblem,
+  expectedRows,
+  monthOfPeriod,
+  monthsOfPapers,
+  type CamePaper,
+  type ExpectedAsk,
+  type ExpectedTake,
+} from '../../packages/canonical-model/src/expected-work.js';
+
+const paper = (
+  day: string,
+  amount: number | null,
+  more: Partial<CamePaper> = {},
+): CamePaper => ({
+  id: `${day} ${String(amount)}`,
+  day,
+  amount: amount === null ? null : BigInt(Math.round(amount * 100)),
+  posted: true,
+  ...more,
+});
+/** Six months that come to 410.00 on average. */
+const SIX = [380, 440, 400, 420, 415, 405].map((amount, i) =>
+  paper(`2026-${String(i + 6).padStart(2, '0')}-28`, amount),
+);
+const take = (
+  month: string,
+  end: string,
+  more: Partial<ExpectedTake> = {},
+): ExpectedTake => ({
+  month: `${month}-01`,
+  end: `${end}-01`,
+  draftId: `${month} ${end}`,
+  state: 'posted',
+  amount: 41_000n,
+  turnedBack: false,
+  ...more,
+});
+const ask = (more: Partial<ExpectedAsk> = {}): ExpectedAsk => ({
+  numbers: EXPECTED_START,
+  today: '2027-01-04',
+  closedThrough: '2026-11-30',
+  booksStart: '2026-01-01',
+  papers: SIX,
+  ...more,
+});
+/** Month, month-end, state and amount of each row. */
+const told = (one: ExpectedAsk) =>
+  expectedRows(one).map(
+    ({ month, end, state, amount }) =>
+      `${month.slice(0, 7)} at ${end.slice(0, 7)}: ${state} ${amount === null ? '-' : (Number(amount) / 100).toFixed(2)}`,
+  );
+/** What our entries leave in the costs of a month: each stands on the last day
+ * of its month-end and turns back the day after. */
+const inMonth = (
+  month: string,
+  papers: readonly CamePaper[],
+  takes: readonly ExpectedTake[],
+) =>
+  Number(
+    papers
+      .filter(({ day }) => day.startsWith(month))
+      .reduce((sum, { amount }) => sum + (amount ?? 0n), 0n) +
+      takes.reduce(
+        (sum, one) =>
+          sum +
+          (one.end.startsWith(month) ? one.amount : 0n) -
+          (nextMonth(one.end).startsWith(month) ? one.amount : 0n),
+        0n,
+      ),
+  ) / 100;
+const nextMonth = (month: string) =>
+  new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 1))
+    .toISOString()
+    .slice(0, 10);
+
+void test('the power bill is missing: 410.00 from six months, and the difference falls into the next', () => {
+  assert.deepEqual(told(ask()), ['2026-12 at 2026-12: missing 410.00']);
+  const [row] = expectedRows(ask());
+  assert.equal(row!.why.came.length, 6);
+  assert.deepEqual([row!.why.lowest, row!.why.highest], [38_000n, 44_000n]);
+  const real = [...SIX, paper('2027-01-08', 432)];
+  const takes = [take('2026-12', '2026-12')];
+  assert.equal(inMonth('2026-12', real, takes), 410);
+  assert.equal(inMonth('2027-01', real, takes), 22);
+  // It stays as posted, and names the paper that has come since.
+  const [stands] = expectedRows(
+    ask({ papers: real, takes, today: '2027-01-10' }),
+  );
+  assert.equal(stands!.state, 'stands');
+  assert.equal(stands!.paper!.amount, 43_200n);
+});
+
+void test('a paper of a later month takes no row away and overtakes no draft', () => {
+  const papers = [...SIX, paper('2027-01-08', 432)];
+  // One bill in January is January's own as long as December was not drafted.
+  assert.deepEqual(told(ask({ papers, today: '2027-01-10' })), [
+    '2026-12 at 2026-12: missing 410.00',
+  ]);
+  assert.deepEqual(
+    told(
+      ask({
+        papers,
+        today: '2027-01-10',
+        takes: [take('2026-12', '2026-12', { state: 'draft' })],
+      }),
+    ),
+    ['2026-12 at 2026-12: drafted 410.00'],
+  );
+});
+
+void test('a paper of the month itself overtakes the draft, and stands beside what was posted', () => {
+  const papers = [...SIX, paper('2026-12-28', 432)];
+  assert.deepEqual(told(ask({ papers })), []);
+  const at = (one: Partial<ExpectedTake>) =>
+    told(ask({ papers, takes: [take('2026-12', '2026-12', one)] }));
+  assert.deepEqual(at({ state: 'draft' }), [
+    '2026-12 at 2026-12: overtaken 410.00',
+  ]);
+  assert.deepEqual(at({}), ['2026-12 at 2026-12: both 410.00']);
+  assert.deepEqual(at({ opposite: { draftId: 'x', posted: false } }), [
+    '2026-12 at 2026-12: both 410.00',
+  ]);
+  assert.deepEqual(at({ opposite: { draftId: 'x', posted: true } }), []);
+  // The paper is cancelled after the opposite entry: nothing stands, it is free.
+  assert.deepEqual(
+    told(
+      ask({
+        takes: [
+          take('2026-12', '2026-12', {
+            opposite: { draftId: 'x', posted: true },
+          }),
+        ],
+      }),
+    ),
+    ['2026-12 at 2026-12: missing 410.00'],
+  );
+});
+
+void test('a bill that stays away is carried to every month-end: January shows 410.00, not 0.00', () => {
+  const takes = [take('2026-12', '2026-12')];
+  const same = SIX.map(({ day }) => paper(day, 410));
+  const at = ask({
+    today: '2027-02-03',
+    closedThrough: '2026-12-31',
+    papers: same,
+    takes,
+  });
+  assert.deepEqual(told(at), [
+    '2026-12 at 2027-01: missing 410.00',
+    '2027-01 at 2027-01: missing 410.00',
+  ]);
+  const both = [
+    ...takes,
+    take('2026-12', '2027-01'),
+    take('2027-01', '2027-01'),
+  ];
+  assert.equal(inMonth('2027-01', same, both), 410);
+  // February brings both bills: the first is December's, the second January's.
+  const papers = [...same, paper('2027-02-05', 432), paper('2027-02-06', 400)];
+  const months = monthsOfPapers(papers, new Set(['2026-12-01', '2027-01-01']));
+  assert.equal(months.get('2027-02-05 432'), '2026-12-01');
+  assert.equal(months.get('2027-02-06 400'), '2027-01-01');
+  assert.equal(inMonth('2027-02', papers, both), 12);
+});
+
+void test('a supplier who stopped is not expected for ever, and what is carried stays', () => {
+  const at = (today: string, more: Partial<ExpectedAsk> = {}) =>
+    told(ask({ today, closedThrough: '2027-02-28', ...more }));
+  // December and January went by without one: March is not expected, and what
+  // nobody ever drafted ends with the months that are looked at.
+  assert.ok(at('2027-04-02').every((one) => !one.startsWith('2027-03')));
+  assert.deepEqual(at('2027-09-02', { closedThrough: '2027-07-31' }), []);
+  const takes = [take('2026-12', '2027-07')];
+  assert.deepEqual(at('2027-09-02', { closedThrough: '2027-07-31', takes }), [
+    '2026-12 at 2027-08: missing 410.00',
+  ]);
+  assert.deepEqual(
+    at('2027-09-02', {
+      closedThrough: '2027-07-31',
+      takes,
+      dismissed: new Set(['2026-12-01']),
+    }),
+    ['2026-12 at 2027-08: dismissed 410.00'],
+  );
+});
+
+void test('whose month a paper is: the average counts six months, not five', () => {
+  const four = [7, 8, 9, 10].map((month) =>
+    paper(`2026-${String(month).padStart(2, '0')}-28`, 410),
+  );
+  const papers = [
+    paper('2026-06-28', 410),
+    ...four.slice(0, 3),
+    paper('2026-11-03', 424),
+    paper('2026-11-28', 428),
+  ];
+  const months = monthsOfPapers(papers, new Set());
+  assert.equal(months.get('2026-11-03 424'), '2026-10-01');
+  assert.equal(months.get('2026-11-28 428'), '2026-11-01');
+  const [row] = expectedRows(ask({ papers }));
+  assert.equal(row!.amount, 41_533n);
+  assert.equal(row!.why.came.length, 6);
+});
+
+void test('what a person said and a stated period go before the day; a credit only lowers its month', () => {
+  const months = monthsOfPapers(
+    [
+      paper('2027-01-08', 1, { said: '2026-11-01' }),
+      paper('2027-01-09', 2, {
+        period: { from: '2026-12-15', to: '2027-01-10' },
+      }),
+      paper('2027-01-20', -50),
+    ],
+    new Set(['2026-12-01']),
+  );
+  assert.deepEqual([...months.values()].sort(), [
+    '2026-11-01',
+    '2026-12-01',
+    '2027-01-01',
+  ]);
+  assert.equal(
+    monthOfPeriod({ from: '2026-11-16', to: '2026-12-15' }),
+    '2026-11-01',
+  );
+  // 405.00 less 45.00 in November: 2,415.00 over six months.
+  const papers = [...SIX, paper('2026-11-30', -45)];
+  assert.equal(expectedRows(ask({ papers }))[0]!.amount, 40_250n);
+  // Alone in December it is no bill that came.
+  assert.deepEqual(told(ask({ papers: [...SIX, paper('2026-12-10', -45)] })), [
+    '2026-12 at 2026-12: missing 410.00',
+  ]);
+});
+
+void test('before the month has ended the row stands without a press; an entry by hand is looked at first', () => {
+  const running = (today: string) =>
+    told(ask({ today, closedThrough: '2026-11-30' }));
+  assert.deepEqual(running('2026-12-20'), []);
+  assert.deepEqual(running('2026-12-29'), ['2026-12 at 2026-12: soon 410.00']);
+  // On its last day the month has not ended yet.
+  assert.deepEqual(running('2026-12-31'), ['2026-12 at 2026-12: soon 410.00']);
+  const hand = [{ entry: '118', day: '2026-12-30', amount: 41_000n }];
+  assert.deepEqual(told(ask({ hand })), ['2026-12 at 2026-12: look 410.00']);
+  assert.deepEqual(told(ask({ hand: [{ ...hand[0]!, day: '2026-11-30' }] })), [
+    '2026-12 at 2026-12: missing 410.00',
+  ]);
+});
+
+void test('a paper that is only a draft lowers no amount and says that it is here', () => {
+  const papers = [...SIX, paper('2026-12-28', 5, { posted: false })];
+  const [row] = expectedRows(ask({ papers }));
+  assert.deepEqual([row!.state, row!.amount], ['here', 41_000n]);
+  const later = [...SIX, paper('2027-01-03', 432, { posted: false })];
+  assert.deepEqual(told(ask({ papers: later })), [
+    '2026-12 at 2026-12: missing 410.00',
+  ]);
+});
+
+void test('a type without money, the smallest amount, a closed month, and what a company says of it', () => {
+  const report = [6, 7, 8, 9, 10, 11].map((month) =>
+    paper(`2026-${String(month).padStart(2, '0')}-05`, null),
+  );
+  assert.deepEqual(told(ask({ papers: report })), [
+    '2026-12 at 2026-12: missing -',
+  ]);
+  const numbers = { ...EXPECTED_START, from: 41_001n };
+  assert.deepEqual(told(ask({ numbers })), []);
+  assert.deepEqual(told(ask({ closedThrough: '2026-12-31' })), []);
+  assert.deepEqual(told(ask({ never: '2026-12-01' })), [
+    '2026-12 at 2026-12: dismissed 410.00',
+  ]);
+  assert.equal(expectedNumbersProblem(EXPECTED_START), null);
+  assert.match(
+    expectedNumbersProblem({ ...EXPECTED_START, least: 7 })!,
+    /more months than are looked at/u,
+  );
+});

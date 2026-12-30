@@ -413,6 +413,7 @@ export * from './buying-needs-source.js';
 export * from './buying-needs-types.js';
 export * from './prepared-source.js';
 export * from './engines-in-use.js';
+export * from './expected-source.js';
 export * from './repeat-months-source.js';
 export * from './billing-rhythm.js';
 export * from './due-terms.js';

@@ -1,0 +1,879 @@
+/**
+ * ACCRUE-1: the three presses on a row of "Expected and not here". No operation
+ * carries their whole right, so THIS HALF ASKS IT: whoever drafts reads
+ * everything every rule rests on, or a second draft for one thing could stand
+ * unseen. A draft is made through the journal's own form, asked of the person's
+ * rights, in ONE transaction with the row that takes the month (0414); what is
+ * read again there stands under the company's key. No press takes an amount.
+ */
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  expectedOf,
+  fromMinor,
+  numbersIn,
+  type BoundExpected,
+} from '../../canonical-model/src/expected.js';
+import { restsOfExpected } from '../../canonical-model/src/expected-source.js';
+import {
+  endOfMonth,
+  expectedNumbersProblem,
+} from '../../canonical-model/src/expected-work.js';
+import { restsTogether } from '../../canonical-model/src/engine-sources.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import {
+  monthsOn,
+  monthWords,
+  repeatDayWords,
+} from '../../canonical-model/src/monthly-books.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { booksRefused } from './books-refused.js';
+import { storageOf } from './charge-so-far.js';
+import {
+  amountWords,
+  canDraft,
+  minorUnitOf,
+  noteWords,
+  reachInside,
+  reachOfPage,
+  readExpected,
+  scopesOf,
+  whyWords,
+  type Expected,
+  type ExpectedReach,
+  type ExpectedThing,
+  type FoundRow,
+} from './expected-read.js';
+import { postOf } from './journal-turn-back.js';
+import {
+  withRecordWrite,
+  withRecordWriterChildRequest,
+  writeTogether,
+} from './record-writer-transaction.js';
+import { journalShapeOf, type JournalShape } from './repeating-journals.js';
+import type {
+  StepChoice,
+  StepDone,
+  StepEngine,
+  StepPart,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
+
+const refused = (reason: string, sentence?: string): StepRefused => ({
+  kind: 'refused',
+  reason,
+  ...(sentence && { sentence }),
+});
+
+/** Whether this person may be told everything these rules rest on. */
+export async function mayReadExpected(
+  queryGateway: SemanticQueryGateway,
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  company: string,
+  rules: readonly BoundExpected[],
+): Promise<boolean> {
+  if (!rules.length) return false;
+  const allowed = await restsAsker(
+    { gateway: queryGateway, policy },
+    view,
+    company,
+  )(restsTogether(rules.map(restsOfExpected)));
+  return allowed !== null;
+}
+/** What is refused under the lock: nothing was written. */
+class ExpectedChanged extends Error {}
+
+const LAST = 'northstar.expected/v1';
+interface Draft {
+  readonly draftId: string;
+  readonly number: number;
+  readonly day: string;
+  readonly back: string;
+  readonly currency: string;
+  readonly amount: string;
+  readonly memo: string;
+  readonly part: 'entry' | 'opposite';
+  readonly of: string | null;
+  readonly lines: readonly {
+    readonly account: string;
+    readonly side: 'D' | 'C';
+    readonly amount: string;
+  }[];
+}
+/** The one draft a press on this row makes, with the account that was chosen. */
+function draftOf(
+  company: string,
+  found: FoundRow,
+  { kept }: Expected,
+  account: string,
+): Draft {
+  const { thing, row, take } = found;
+  const opposite = row.state === 'both';
+  const part = opposite ? 'opposite' : 'entry';
+  const number =
+    1 +
+    Math.max(
+      0,
+      ...kept.takes
+        .filter(
+          (one) =>
+            one.rule === thing.rule.id &&
+            one.thing === thing.key &&
+            one.month === row.month &&
+            one.end === row.end &&
+            one.part === part,
+        )
+        .map((one) => one.number),
+    );
+  const amount = fromMinor(row.amount!, minorUnitOf(thing.currency!));
+  const about = `${thing.account!.code} ${thing.account!.label}, ${monthWords(row.month)}`;
+  return {
+    // The same thing has the same draft, whoever presses first.
+    draftId: openedRecordKey(
+      company,
+      JSON.stringify([
+        LAST,
+        thing.rule.id,
+        thing.key,
+        row.month,
+        row.end,
+        part,
+        number,
+      ]),
+    ),
+    number,
+    day: endOfMonth(row.end),
+    back: monthsOn(row.end, 1),
+    currency: thing.currency!,
+    amount,
+    // Whoever reads journals need not know whose bill is missing.
+    memo: opposite
+      ? `Takes entry ${String(take!.entry)} out of ${monthWords(row.end)}: the paper is here`
+      : `Expected and not here: ${about}`,
+    part,
+    of: opposite ? take!.draft : null,
+    lines: opposite
+      ? take!.lines!.map((line) => ({
+          ...line,
+          side: line.side === 'D' ? 'C' : 'D',
+        }))
+      : [
+          { account: thing.account!.code, side: 'D', amount },
+          { account, side: 'C', amount },
+        ],
+  };
+}
+
+export function expectedEngines({
+  pool,
+  policy,
+  queryGateway,
+  operationGateway,
+  mediation,
+}: {
+  readonly pool: Pool;
+  readonly policy: CurrentPolicyGateway;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'invoke' | 'previewTaskEligibility'
+  >;
+  readonly mediation: Pick<
+    SemanticOperationMediationAuthority,
+    'issueInvocation'
+  >;
+}): readonly StepEngine[] {
+  const rulesOf = (view: RequestRuntimeView) =>
+    expectedOf(view.projections.surface.payload);
+  const may = async (view: RequestRuntimeView, thing: StepThing) => {
+    if (!thing.company) return false;
+    const shape = journalShapeOf(view, await storageOf(pool, view));
+    return (
+      shape !== null &&
+      (await operationGateway.previewTaskEligibility(
+        view as never,
+        [shape.create, shape.createLine],
+        thing.company,
+      )) === 'eligible' &&
+      mayReadExpected(queryGateway, policy, view, thing.company, rulesOf(view))
+    );
+  };
+  const find = async (
+    reach: ExpectedReach,
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    { company, rowId }: StepThing,
+  ) => {
+    const all = await readExpected(reach, view, storage, company!);
+    const found = all?.rows.find((one) => one.rowId === rowId);
+    return all && found ? { all, found } : null;
+  };
+  const facts = ({ thing, row }: FoundRow): StepPart => ({
+    kind: 'facts',
+    rows: [
+      { label: 'What', value: thing.rule.label },
+      ...(thing.party && thing.partyName !== null
+        ? [
+            {
+              label: 'With whom',
+              value: {
+                entityId: thing.party.typeId,
+                recordId: thing.party.id,
+                label: thing.partyName,
+              },
+            },
+          ]
+        : []),
+      ...(thing.account
+        ? [
+            {
+              label: 'Account',
+              value: `${thing.account.code} ${thing.account.label}`,
+            },
+          ]
+        : []),
+      { label: 'For the month', value: monthWords(row.month) },
+      { label: 'Owed at', value: repeatDayWords(endOfMonth(row.end)) },
+    ],
+  });
+  /** Every paper behind the amount, each to open. */
+  const behind = ({ thing, row, papers }: FoundRow): StepPart => ({
+    kind: 'table',
+    title: 'What it is worked out from',
+    columns: [
+      { label: 'Month' },
+      { label: 'Paper' },
+      { label: 'Day' },
+      ...(thing.currency
+        ? [{ label: thing.currency, figures: true as const }]
+        : []),
+    ],
+    rows: row.why.came.flatMap(({ month, paperIds }) =>
+      paperIds.map((id) => {
+        const paper = papers.get(id)!;
+        return [
+          monthWords(month),
+          {
+            entityId: paper.typeId,
+            recordId: paper.id,
+            label: paper.name,
+          },
+          paper.day,
+          ...(thing.currency
+            ? [
+                paper.amount === null
+                  ? ''
+                  : fromMinor(paper.amount, minorUnitOf(thing.currency)),
+              ]
+            : []),
+        ];
+      }),
+    ),
+  });
+  const say = (
+    client: PoolClient,
+    view: RequestRuntimeView,
+    company: string,
+    id: string,
+    rule: string,
+    about: string,
+    kind: string,
+    words: object,
+  ) =>
+    client.query('SELECT platform.expected_say($1,$2,$3,$4,$5,$6,$7::jsonb)', [
+      view.release.releaseId,
+      company,
+      id,
+      rule,
+      about,
+      kind,
+      JSON.stringify(words),
+    ]);
+  const create = (
+    view: RequestRuntimeView,
+    company: string,
+    operationId: string,
+    idempotencyKey: string,
+    input: ImmutableJsonValue,
+  ) =>
+    withRecordWriterChildRequest(view, async (child) => {
+      const done = await operationGateway.invoke(
+        child as never,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input,
+          idempotencyKey,
+          confirmationGrant: null,
+        },
+        mediation.issueInvocation(child as never, 'UI', company),
+      );
+      if (done.outcome !== 'succeeded')
+        throw Object.assign(new Error('expected.notAllowed'), {
+          code: 'SEMANTIC_OPERATION_POLICY_DENIED',
+        });
+    });
+  const write = async (
+    view: RequestRuntimeView,
+    company: string,
+    shape: JournalShape,
+    draft: Draft,
+  ) => {
+    const { roles, options } = shape;
+    const part = (name: string) => openedRecordKey(draft.draftId, name);
+    await create(view, company, shape.create, part('create'), {
+      recordId: draft.draftId,
+      legalEntityId: company,
+      values: {
+        [roles.kind]: options.manual,
+        [roles.currency]: draft.currency,
+        [roles.date]: draft.day,
+        [roles.memo]: draft.memo,
+        [roles.reverseOn!]: draft.back,
+      },
+      relations: {},
+    });
+    for (const [at, line] of draft.lines.entries())
+      await create(
+        view,
+        company,
+        shape.createLine,
+        part(`line ${String(at)}`),
+        {
+          recordId: part(`line ${String(at)} record`),
+          legalEntityId: company,
+          values: {
+            [roles.number]: String(at + 1),
+            [roles.account]: line.account,
+            [roles.side]: line.side === 'D' ? options.debit : options.credit,
+            [roles.amount]: line.amount,
+          },
+          relations: { [shape.relationId]: draft.draftId },
+        },
+      );
+  };
+  const inWords = (error: unknown): StepRefused => {
+    if (error instanceof ExpectedChanged) return refused('changed');
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'expected.changed') return refused('changed');
+    if (message === 'expected.notEnded') return refused('notNow');
+    if (message === 'ledger.unavailable') return refused('notAllowed');
+    const books = booksRefused(error);
+    if (books) return refused('refused', books);
+    throw error;
+  };
+  /** One word, said under the company's key and only of what still stands. */
+  const saying = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    agreed: (now: { all: Expected; found: FoundRow }) => unknown,
+    yes: { stillAgreed: (again: unknown) => boolean },
+    word: (client: PoolClient, now: FoundRow) => Promise<unknown>,
+    says: string,
+  ): Promise<StepDone | StepRefused> => {
+    const storage = await storageOf(pool, view);
+    try {
+      await withRecordWrite(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          const now = await find(
+            reachInside(client, true),
+            view,
+            storage,
+            thing,
+          );
+          if (!now || !yes.stillAgreed(agreed(now)))
+            throw new ExpectedChanged();
+          await word(client, now.found);
+        },
+      );
+      return { kind: 'done', says: [says] };
+    } catch (error) {
+      return inWords(error);
+    }
+  };
+
+  return [
+    {
+      kind: 'draftExpected',
+      may,
+      async read(view, thing, answers, { filled }) {
+        if (!(await may(view, thing))) return refused('notAllowed');
+        const storage = await storageOf(pool, view);
+        const now = await find(reachOfPage(pool, view), view, storage, thing);
+        if (!now) return refused('notFound');
+        const { all, found } = now;
+        const { row } = found;
+        const shape = journalShapeOf(view, storage)!;
+        if (row.take && row.state === 'drafted')
+          return {
+            kind: 'nothing',
+            says: `The draft of ${amountWords(row.amount, found.thing.currency)!} is made already. It stands behind this row.`,
+          };
+        if (!canDraft(found))
+          return refused('notNow', noteWords(found, all.kept) ?? undefined);
+        // Only a Post that is read first takes a journal back by itself (0154).
+        const post = postOf(view, shape.entityId);
+        if (!shape.roles.reverseOn || !post || !declaresJournalCostObject(post))
+          return refused('noWayBack');
+        const owed = all.kept.accounts.filter(
+          (one) =>
+            one.active &&
+            one.class === 'liability' &&
+            !all.kept.ofGoods.includes(one.code),
+        );
+        const said = scopesOf(found.thing)
+          .map((scope) =>
+            all.words.findLast(
+              (one) =>
+                one.kind === 'account' &&
+                one.rule === found.thing.rule.id &&
+                one.thing === scope,
+            ),
+          )
+          .find((one) => one !== undefined)?.words.code;
+        const usual = owed.filter(({ kind }) => kind === 'accrued_liability');
+        const start = owed.some(({ code }) => code === said)
+          ? String(said)
+          : usual.length === 1
+            ? usual[0]!.code
+            : '';
+        const opposite = row.state === 'both';
+        const account = opposite ? start : answers.account;
+        if (
+          !opposite &&
+          (!filled || !owed.some(({ code }) => code === account))
+        )
+          return {
+            kind: 'ask',
+            parts: [facts(found)],
+            starts: { account: start },
+            choices: {
+              account: owed.map(({ code, label }) => ({
+                id: code,
+                label: `${code} ${label}`,
+              })),
+            },
+            hints: owed.length
+              ? [whyWords(found) + '.']
+              : [
+                  'There is no account for costs that are owed. Open one of that kind in the chart of accounts first.',
+                ],
+            problem: filled ? 'Choose the account on the other side.' : null,
+          };
+        if (opposite && !filled)
+          return {
+            kind: 'ask',
+            parts: [facts(found)],
+            starts: {},
+            closed: { account: '' },
+            problem: null,
+          };
+        const draft = draftOf(thing.company!, found, all, account ?? '');
+        const named = new Map(
+          all.kept.accounts.map(({ code, label }) => [code, label]),
+        );
+        const agreed = (one: Draft) => ({ ...one, lines: [...one.lines] });
+        return {
+          kind: 'review',
+          parts: [
+            facts(found),
+            {
+              kind: 'table',
+              title: `The draft, dated ${repeatDayWords(draft.day)}`,
+              columns: [
+                { label: 'Account' },
+                { label: `Debit ${draft.currency}`, figures: true },
+                { label: `Credit ${draft.currency}`, figures: true },
+              ],
+              rows: draft.lines.map((line) => [
+                `${line.account} ${named.get(line.account) ?? ''}`.trim(),
+                line.side === 'D' ? line.amount : '',
+                line.side === 'C' ? line.amount : '',
+              ]),
+            },
+            behind(found),
+            {
+              kind: 'follows',
+              sentences: [
+                `${whyWords(found)}.`,
+                ...[noteWords(found, all.kept) ?? []].flat(),
+                `The journal says that it is turned back on ${repeatDayWords(draft.back)}. When the paper comes later, only the difference is left in that month.`,
+                'No job or other mark is filled in. Add it on the draft where the cost belongs to one.',
+                'It stays a draft. Nothing is in the books before a person posts it.',
+              ],
+            },
+          ],
+          agreed: agreed(draft),
+          locks: null,
+          run: async ({ stillAgreed }): Promise<StepDone | StepRefused> => {
+            const company = thing.company!;
+            try {
+              const made = await writeTogether(
+                pool,
+                trustedContextForRequestRuntimeView(view),
+                async () => {
+                  const first = await withRecordWrite(
+                    pool,
+                    trustedContextForRequestRuntimeView(view),
+                    async (client) => {
+                      const again = await find(
+                        reachInside(client, true),
+                        view,
+                        storage,
+                        thing,
+                      );
+                      // Whoever was first has the draft: it is the same one.
+                      if (
+                        again?.found.take &&
+                        again.found.row.state === 'drafted'
+                      )
+                        return again.found.take.draft;
+                      if (
+                        !again ||
+                        !canDraft(again.found) ||
+                        !stillAgreed(
+                          agreed(
+                            draftOf(
+                              company,
+                              again.found,
+                              again.all,
+                              account ?? '',
+                            ),
+                          ),
+                        )
+                      )
+                        throw new ExpectedChanged();
+                      const { rows } = await client.query<{
+                        earlier: string | null;
+                      }>(
+                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric) AS earlier',
+                        [
+                          view.release.releaseId,
+                          company,
+                          found.thing.rule.id,
+                          found.thing.key,
+                          row.month,
+                          row.end,
+                          draft.part,
+                          draft.number,
+                          draft.draftId,
+                          draft.of,
+                          draft.currency,
+                          draft.amount,
+                        ],
+                      );
+                      if (
+                        rows[0]!.earlier === null &&
+                        !opposite &&
+                        account !== start
+                      )
+                        await say(
+                          client,
+                          view,
+                          company,
+                          openedRecordKey(draft.draftId, 'account'),
+                          found.thing.rule.id,
+                          '',
+                          'account',
+                          { code: account },
+                        );
+                      return rows[0]!.earlier;
+                    },
+                  );
+                  if (first === null) await write(view, company, shape, draft);
+                  return first;
+                },
+              );
+              return {
+                kind: 'done',
+                says: [
+                  made === null
+                    ? `The draft is made: ${amountWords(row.amount, draft.currency)!}, dated ${repeatDayWords(draft.day)}. It is not in the books yet.`
+                    : 'Somebody made this draft before. Nothing was made again.',
+                ],
+                made: [
+                  {
+                    entityId: shape.entityId,
+                    recordId: made ?? draft.draftId,
+                    label: 'The journal draft',
+                  },
+                ],
+              };
+            } catch (error) {
+              return inWords(error);
+            }
+          },
+        };
+      },
+    },
+    {
+      kind: 'answerExpected',
+      may,
+      async read(view, thing, answers, { filled }) {
+        if (!(await may(view, thing))) return refused('notAllowed');
+        const storage = await storageOf(pool, view);
+        const now = await find(reachOfPage(pool, view), view, storage, thing);
+        if (!now) return refused('notFound');
+        const { found } = now;
+        const { row, papers } = found;
+        const month = monthWords(row.month);
+        const near = [...papers.values()].filter(
+          ({ id, day }) =>
+            day >= row.month &&
+            !row.why.came.some(({ paperIds }) => paperIds.includes(id)),
+        );
+        const options: readonly StepChoice[] = [
+          ...(row.state === 'dismissed'
+            ? [{ id: 'back', label: 'It is expected again' }]
+            : [
+                { id: 'once', label: `It does not come for ${month}` },
+                {
+                  id: 'good',
+                  label: `It does not come any more, from ${month} on`,
+                },
+              ]),
+          ...(row.hand ?? []).flatMap(({ entry }) => [
+            { id: `is ${entry}`, label: `Entry ${entry} was it` },
+            { id: `not ${entry}`, label: `Entry ${entry} is something else` },
+          ]),
+          ...near.map(({ id, name, day }) => ({
+            id: `paper ${id}`,
+            label: `“${name}” of ${repeatDayWords(day)} is for ${month}`,
+          })),
+        ];
+        const chosen = options.find(({ id }) => id === answers.answer);
+        const reason = (answers.reason ?? '').trim();
+        const needs = chosen !== undefined && !chosen.id.includes(' ');
+        if (!filled || !chosen || (needs && !reason))
+          return {
+            kind: 'ask',
+            parts: [facts(found)],
+            starts: {},
+            choices: { answer: options },
+            hints: [`${whyWords(found)}.`],
+            problem: !filled
+              ? null
+              : chosen
+                ? 'Say why, in a few words.'
+                : 'Choose what it is.',
+            ...(filled && chosen && { problemAt: 'reason' }),
+          };
+        const [kind = '', of = ''] = chosen.id.split(' ');
+        const words: readonly [string, object][] =
+          kind === 'paper'
+            ? [['paper', { paper: of, month: row.month }]]
+            : kind === 'is' || kind === 'not'
+              ? [['hand', { entry: of, month: row.month, is: kind === 'is' }]]
+              : kind === 'back'
+                ? [
+                    ['month', { month: row.month, is: false, reason }],
+                    ['good', { month: row.month, is: false, reason }],
+                  ]
+                : [
+                    [
+                      kind === 'good' ? 'good' : 'month',
+                      { month: row.month, is: true, reason },
+                    ],
+                  ];
+        const agreed = ({ found: one }: { found: FoundRow }) => ({
+          rowId: one.rowId,
+          state: one.row.state,
+          answer: chosen.id,
+          reason,
+        });
+        return {
+          kind: 'review',
+          parts: [
+            facts(found),
+            {
+              kind: 'follows',
+              sentences: [
+                `${chosen.label}.${reason ? ` ${reason}` : ''}`,
+                'It is kept with your name. It counts for everybody in this company, until somebody says it another way.',
+                ...(row.take
+                  ? ['What was drafted or posted for it stays as it is.']
+                  : []),
+              ],
+            },
+          ],
+          agreed: agreed({ found }),
+          locks: null,
+          run: (yes) =>
+            saying(
+              view,
+              thing,
+              agreed,
+              yes,
+              async (client, { thing: about }) => {
+                for (const [i, [what, said]] of words.entries())
+                  await say(
+                    client,
+                    view,
+                    thing.company!,
+                    openedRecordKey(yes.requestKey, `word ${String(i)}`),
+                    about.rule.id,
+                    about.key,
+                    what,
+                    said,
+                  );
+              },
+              `Kept: ${chosen.label.charAt(0).toLowerCase()}${chosen.label.slice(1)}.`,
+            ),
+        };
+      },
+    },
+    {
+      kind: 'sayExpected',
+      may,
+      async read(view, thing, answers, { filled }) {
+        if (!(await may(view, thing))) return refused('notAllowed');
+        const storage = await storageOf(pool, view);
+        const now = await find(reachOfPage(pool, view), view, storage, thing);
+        if (!now) return refused('notFound');
+        const { all, found } = now;
+        const about = found.thing;
+        const scopes = scopesChoices(about);
+        const counts = (scope: string) => numbersFor(all, about, scope);
+        const from = counts(about.key);
+        const currency = about.currency ?? 'CAD';
+        const asked = {
+          months: Number(answers.months),
+          least: Number(answers.least),
+          stopAfter: Number(answers.stopAfter),
+          from: (answers.from ?? '').trim(),
+        };
+        const plain = new RegExp(
+          `^\\d{1,14}(?:\\.\\d{1,${String(minorUnitOf(currency))}})?$`,
+          'u',
+        ).test(asked.from);
+        const problem = !scopes.some(({ id }) => id === answers.scope)
+          ? 'Choose for what it counts.'
+          : !plain
+            ? 'Give the smallest amount as a number, 0 for any.'
+            : expectedNumbersProblem(numbersIn(asked, minorUnitOf(currency)));
+        if (!filled || problem)
+          return {
+            kind: 'ask',
+            parts: [facts(found)],
+            starts: {
+              scope: scopes[0]!.id,
+              months: String(from.months),
+              least: String(from.least),
+              stopAfter: String(from.stopAfter),
+              from: from.from,
+            },
+            choices: { scope: scopes },
+            problem: filled ? problem : null,
+          };
+        const scope = answers.scope === 'all' ? '' : answers.scope!;
+        const old = counts(scope);
+        const agreed = ({ all: one }: { all: Expected }) => ({
+          scope,
+          asked,
+          old: numbersFor(one, about, scope),
+        });
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'changes',
+              rows: (
+                [
+                  ['Months that are looked at', 'months'],
+                  ['It came in at least', 'least'],
+                  ['No longer expected after', 'stopAfter'],
+                  ['Only from this amount on', 'from'],
+                ] as const
+              ).map(([label, key]) => ({
+                label,
+                now: String(old[key]),
+                becomes: String(asked[key]),
+              })),
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                `It counts for: ${scopes.find(({ id }) => id === answers.scope)!.label}.`,
+                'Numbers said for something closer go before these. What was drafted stays.',
+              ],
+            },
+          ],
+          agreed: agreed({ all }),
+          locks: null,
+          run: (yes) =>
+            saying(
+              view,
+              thing,
+              agreed,
+              yes,
+              (client) =>
+                say(
+                  client,
+                  view,
+                  thing.company!,
+                  yes.requestKey,
+                  about.rule.id,
+                  scope,
+                  'numbers',
+                  asked,
+                ),
+              'Kept. The list goes by these numbers now.',
+            ),
+        };
+      },
+    },
+  ];
+}
+/** For what the numbers of a row can be said, the closest first. */
+const scopesChoices = (thing: ExpectedThing): readonly StepChoice[] =>
+  scopesOf(thing).map((scope) =>
+    scope === ''
+      ? { id: 'all', label: `Everything under “${thing.rule.label}”` }
+      : scope === thing.key
+        ? { id: scope, label: 'Only this' }
+        : scope.startsWith('party')
+          ? {
+              id: scope,
+              label: `Everything with ${thing.partyName ?? 'the same one'}`,
+            }
+          : {
+              id: scope,
+              label: `Everything on account ${thing.account!.code}`,
+            },
+  );
+/** The numbers that count for a scope: its own, or those of a wider one. */
+function numbersFor(
+  { words }: Expected,
+  thing: ExpectedThing,
+  scope: string,
+): BoundExpected['numbers'] {
+  const all = scopesOf(thing);
+  for (const one of all.slice(all.indexOf(scope))) {
+    const said = words.findLast(
+      (word) =>
+        word.kind === 'numbers' &&
+        word.rule === thing.rule.id &&
+        word.thing === one,
+    );
+    if (said) return said.words as unknown as BoundExpected['numbers'];
+  }
+  return thing.rule.numbers;
+}

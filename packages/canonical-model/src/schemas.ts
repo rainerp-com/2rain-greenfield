@@ -93,6 +93,7 @@ import {
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
 } from './source-report.js';
+import { expectedSchemas } from './expected.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
@@ -3895,7 +3896,11 @@ const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
-const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+const monthlyBooks = {
+  ...monthlyBookSchemas(CanonicalIdSchema),
+  // ACCRUE-1: what comes every month, so that it is missed when it does not.
+  ...expectedSchemas(CanonicalIdSchema),
+};
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
