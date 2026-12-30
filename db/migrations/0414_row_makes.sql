@@ -158,7 +158,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE north_star_internal.row_make_reader(released, company, k.record_type_id))
   SELECT m.make_id::text, m.thing, m.row_key, m.record_type_id, m.record_id, m.rule_id, m.rule->>'label', CASE WHEN m.books THEN 'yes' ELSE 'no' END,
       CASE WHEN m.by_itself THEN 'yes' ELSE 'no' END, north_star_internal.ledger_business_day(company, m.made_at), a.display_name,
-      CASE WHEN m.live THEN 'stands' ELSE 'undone' END, north_star_internal.ledger_business_day(company, m.undone_at), b.display_name
+      CASE WHEN m.live THEN 'stands' ELSE 'undone' END,
+      CASE WHEN m.undone_at IS NOT NULL THEN north_star_internal.ledger_business_day(company, m.undone_at) END, b.display_name
     FROM mine m LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (m.tenant_id, m.environment_id, m.principal_id)
     LEFT JOIN platform.staff_accounts b ON (b.tenant_id, b.environment_id, b.principal_id) = (m.tenant_id, m.environment_id, m.undone_principal_id)
     WHERE m.record_type_id IN (SELECT s.record_type_id FROM seen s)

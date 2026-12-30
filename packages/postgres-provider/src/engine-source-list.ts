@@ -326,6 +326,8 @@ export function createSourceListReader(options: {
                   view,
                   storage,
                   companies: days,
+                  // Only what this person may read is worked out.
+                  declared: { ...source, columns },
                   ...(reaches && {
                     period: { from: reaches.since, to: today },
                   }),
