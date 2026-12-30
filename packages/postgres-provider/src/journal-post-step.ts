@@ -179,7 +179,8 @@ export function postJournalEngine(options: {
     operationId: string,
     input: ImmutableJsonValue,
     idempotencyKey: string,
-    confirmed: boolean,
+    /** `true`: the yes of whoever runs this; or the grant of its review. */
+    confirmed: boolean | string,
   ) =>
     operationGateway.invoke(
       view as View,
@@ -189,13 +190,16 @@ export function postJournalEngine(options: {
         input,
         idempotencyKey,
         // The person's one yes covers what `agreed` holds.
-        confirmationGrant: confirmed
-          ? mediation.issueConfirmationGrant(
-              view as View,
-              operationId,
-              input as never,
-            )
-          : null,
+        confirmationGrant:
+          typeof confirmed === 'string'
+            ? confirmed
+            : confirmed
+              ? mediation.issueConfirmationGrant(
+                  view as View,
+                  operationId,
+                  input as never,
+                )
+              : null,
       },
       mediation.issueInvocation(view as View, 'UI', thing.company),
     );
@@ -276,21 +280,21 @@ export function postJournalEngine(options: {
         if (!found) return { kind: 'refused', reason: 'unavailable' };
         const problem = problemOf(found);
         if (problem) return problem;
-        const review = acts.reviewed
-          ? (
-              await operationGateway.prepareIssueConfirmation(
-                view as View,
-                acts.post,
-                recordId,
-                thing.company!,
-                undefined,
-                undefined,
-                // The caller's one yes covers it: no token of its own leaves here.
-                false,
-              )
-            ).review
+        // A journal whose lines carry marks (a job, a shop) is posted only with
+        // the grant of its own review. The caller's one yes covers it: the grant
+        // is used below, in this transaction, and leaves this step nowhere.
+        const prepared = acts.reviewed
+          ? await operationGateway.prepareIssueConfirmation(
+              view as View,
+              acts.post,
+              recordId,
+              thing.company!,
+            )
           : null;
-        const input = review?.input ?? { recordId, expectedRevision: revision };
+        const input = prepared?.review.input ?? {
+          recordId,
+          expectedRevision: revision,
+        };
         const { day, currency, debit, credit, places } = found;
         const amount = (text: string) => plain(tenThousandths(text), places!);
         return {
@@ -315,7 +319,7 @@ export function postJournalEngine(options: {
                 acts.post,
                 input as ImmutableJsonValue,
                 yes.requestKey,
-                true,
+                prepared?.grant ?? true,
               );
               return done.outcome === 'succeeded'
                 ? {

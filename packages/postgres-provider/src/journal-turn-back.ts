@@ -237,7 +237,9 @@ export function turnBackEngine(options: {
       // that every month is as it was. No person types this answer.
       if (filled && answers.onItsOwnDay === 'yes') {
         const stands = await read(view, thing, null);
-        if (stands && stands !== 'withheld') day = stands.postedOn;
+        // Inside a transaction nothing can be asked after a refusal.
+        if (stands === 'withheld') return refused('notAllowed');
+        if (stands) day = stands.postedOn;
       }
       const found = await read(view, thing, filled ? (day ?? null) : null);
       if (found === 'withheld') return refused('notAllowed');
@@ -317,7 +319,7 @@ export function turnBackEngine(options: {
                 input,
                 idempotencyKey: requestKey,
                 // The person's one yes covers what `agreed` holds.
-                confirmationGrant: options.mediation.issueConfirmationGrant(
+                confirmationGrant: options.mediation.issueTurnBackGrant(
                   view as never,
                   post.operationId,
                   input,

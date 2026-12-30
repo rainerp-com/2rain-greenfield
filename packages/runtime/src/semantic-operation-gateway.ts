@@ -2373,6 +2373,41 @@ export class SemanticOperationMediationAuthority {
     return input;
   }
 
+  /** BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+   * carry marks, whose Post wants a review of its own. The review of this act is
+   * `ledger_turn_back_review`: its digest over every line and the day is part of
+   * the input, and the ledger compares it before it posts the opposite. For
+   * anything else, or without that digest, no grant is given. */
+  issueTurnBackGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: {
+      readonly recordId: string;
+      readonly expectedRevision: number;
+      readonly arguments: {
+        readonly reversalDigest: string;
+        readonly reverseOn: string;
+      };
+    },
+  ): string {
+    const definition = readPinnedOperationCatalog(view).find(
+      (operation) => operation.operationId === operationId,
+    );
+    const { reversalDigest, reverseOn, ...more } = input.arguments;
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      !('documentPosting' in definition) ||
+      !definition.documentPosting ||
+      declaresLinkedStep(definition) ||
+      Object.keys(more).length > 0 ||
+      !/^[0-9a-f]{64}$/u.test(reversalDigest) ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(reverseOn)
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
+  }
+
   issueConfirmationGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,

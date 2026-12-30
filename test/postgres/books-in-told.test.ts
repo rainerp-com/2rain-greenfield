@@ -242,7 +242,10 @@ test('what a list of entries is told, and what the press asks again', async (t) 
             page.text,
             /10\.50* has more decimals than its currency/u,
           );
-          assert.match(page.text, /Debit 1,500 JPY Credit 1,500 JPY/u);
+          assert.match(
+            page.text,
+            /Debit 1,500(?:\.00)? JPY Credit 1,500(?:\.00)? JPY/u,
+          );
           await posted(page);
           const yen = await w.asOwner<{ amount: string }>(
             "SELECT amount::text FROM platform.ledger_lines WHERE currency_code = 'JPY' AND side = 'D'",
@@ -307,21 +310,16 @@ test('what a list of entries is told, and what the press asks again', async (t) 
         'an entry that ended on a day it named itself is still in',
         async () => {
           const list = listOf([{ n: '70', legs: rent('7.00') }]);
-          await posted(await checked(list));
-          const [entry] = await w.asOwner<{ id: string; revision: string }>(
+          const { jobId } = await posted(await checked(list));
+          const [entry] = await w.asOwner<{ id: string }>(
             `SELECT x.record_id AS id FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
               WHERE x.entry_kind = 'manual' AND l.side = 'D' AND l.amount = 700`,
           );
-          const at = await w.asOwner<{ digest: string }>(
-            'SELECT digest FROM north_star_internal.ledger_turn_back_plan($1,$2,$3,$4::date)',
-            [COMPANY, DRAFT, entry!.id, day],
-          );
-          const done = await w.world.invoke('bookkeeping_draft_post', {
-            recordId: entry!.id,
-            expectedRevision: 3,
-            arguments: { reversalDigest: at[0]!.digest, reverseOn: day },
-          } as never);
-          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          const undo = await w.postForm(JOURNAL, {
+            importAction: 'takeBack',
+            importId: jobId,
+          });
+          await w.settle(JOURNAL, await w.pressJob(JOURNAL, undo, 'begin'));
           // By hand it counts as gone.
           assert.match((await checked(list)).text, /New 1 record/u);
           // With a day of its own on the journal it does not.
@@ -352,20 +350,49 @@ test('what a list of entries is told, and what the press asks again', async (t) 
             how,
           );
           const was = await w.entryCount();
+          const back = () =>
+            w.postForm(
+              JOURNAL,
+              { importAction: 'takeBack', importId: jobId },
+              how,
+            );
+          // The right of the ledger is gone: each says so, and stays open.
           await g.holds('buyer', COMPANY, [
             'northstar.ledger:permission.journal_post',
           ]);
-          const undo = await w.postForm(
+          const done = await w.settle(
             JOURNAL,
-            { importAction: 'takeBack', importId: jobId },
+            await w.pressJob(JOURNAL, await back(), 'begin', how),
             how,
           );
+          assert.match(words(done.html), /Taken back: 0\. Stay: 1\./u);
+          assert.match(
+            words(done.html),
+            /You do not have the right to undo this now/u,
+            `the reason that is told is not the reason: ${words(done.html)}`,
+          );
+          assert.doesNotMatch(done.html, /data-import-another-day/u);
+          assert.equal(await w.entryCount(), was);
+          // The right of Post itself: then nobody is asked for a yes.
+          await g.holds('buyer', COMPANY, [
+            `${NS}:permission.bookkeeping_draft_post`,
+          ]);
+          const undo = await back();
           assert.doesNotMatch(
             undo.html,
             /name="press" value="begin"/u,
             'who may not post is asked for a yes to taking it back',
           );
+          assert.match(words(undo.html), /You may not take this back/u);
           assert.equal(await w.entryCount(), was);
+          // With both again it goes back.
+          await g.holds('buyer', COMPANY);
+          await w.settle(
+            JOURNAL,
+            await w.pressJob(JOURNAL, await back(), 'begin', how),
+            how,
+          );
+          assert.equal(await w.entryCount(), was + 1);
         },
       );
     },

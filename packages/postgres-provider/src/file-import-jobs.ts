@@ -2431,13 +2431,16 @@ export function fileImportJobs(parts: FileJobParts): {
         context(view),
         randomUUID(),
         async () => {
-          const why = await withConfirmedStepRequest(
+          await withConfirmedStepRequest(
             view,
             idOf('request'),
-            undone,
+            async (child) => {
+              const why = await undone(child);
+              // What was begun of it goes with the transaction, in which nothing
+              // can be asked any more where the database itself said no.
+              if (why !== null) throw new StaysAsItIs(why);
+            },
           );
-          // What was begun of it goes with the transaction.
-          if (why !== null) throw new StaysAsItIs(why);
           await withRecordWrite(pool, context(view), async (client) => {
             await client.query('SELECT platform.return_file_import($1,$2)', [
               job.undoOf,
