@@ -43,6 +43,7 @@ export const withBarges = (authored: Json): Json =>
       companyOwnership: 'entityOwned',
       fields: [
         { label: 'Name', type: 'text', required: true },
+        { label: 'Berth', type: 'text' },
         ...WIDE.map((label) => ({ label, type: 'text' })),
       ],
     },
@@ -69,7 +70,7 @@ export const withBarges = (authored: Json): Json =>
     },
   ]);
 
-/** And a report over the fields of their list: a line for each barge. */
+/** And a report over the fields of their list: a line for each berth. */
 export function withBargeReport(authored: Json): Json {
   const own = withBarges(authored);
   const target = reportTargets(own as never).find(
@@ -77,8 +78,8 @@ export function withBargeReport(authored: Json): Json {
   );
   assert.ok(target, 'barges take no report');
   return applied(own, [
-    draftReport(target, 'Barges by name', {
-      dimensions: [{ kind: 'direct', fieldId: barge('name') }],
+    draftReport(target, 'Barges by berth', {
+      dimensions: [{ kind: 'direct', fieldId: barge('berth') }],
       filters: [],
       measures: [
         {
@@ -138,6 +139,7 @@ export async function fillHarbour(
         'custom_barge',
         {
           [barge('name')]: `Barge ${String(at)}`,
+          [barge('berth')]: `Berth ${String(at % 60)}`,
           ...Object.fromEntries(
             // Not all as wide: a page holds now more, now fewer of them.
             WIDE.map((_, n) => [

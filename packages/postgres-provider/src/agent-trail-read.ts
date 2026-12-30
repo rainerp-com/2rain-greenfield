@@ -297,10 +297,15 @@ interface ReadFigure {
   readonly figure: string;
   readonly then: string;
 }
+/** A kept answer has its words in the order of the database, by length and then
+ * by letter; one that is asked again gets the same, else no row is found. */
 const nameOfRow = (row: unknown): string =>
   isBag(row)
-    ? Object.values(row)
-        .map((one) => String(one))
+    ? Object.entries(row)
+        .toSorted(
+          ([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0),
+        )
+        .map(([, one]) => String(one))
         .join(', ')
     : typeof row === 'string'
       ? row

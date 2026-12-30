@@ -105,8 +105,15 @@ test(
           );
           const lines = parts.flatMap((part) => linesOf(part, 'Journal lines'));
           assert.deepEqual(
-            lines.map((cells) => [cells[1], cells[4]]),
-            [['2025-05-10', '1010']],
+            lines.map(({ row, figures }) => [
+              row['Accounting date'],
+              row['Account code'],
+              figures.Credit,
+            ]),
+            [
+              // 4.01 to 4.49.
+              ['2025-05-10', '1010', '208.25 CAD'],
+            ],
           );
           assert.equal(parts.length, 1);
           assert.equal(parts[0]!.given, undefined);

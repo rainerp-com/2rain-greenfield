@@ -19,7 +19,7 @@ import {
   HARBOUR_READ,
   LINE_LINK,
   toTheEnd,
-  withBargeReport,
+  withBarges,
 } from '../helpers/books-read-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -188,7 +188,10 @@ test(
 
         await t.test('whose it is, as far as they may see it', async () => {
           const one = await query(BARGES, { search: 'Barge 17' });
-          assert.deepEqual(one.records[0].links, {
+          const seventeen = (one.records as Bag[]).find(
+            ({ recordId }) => recordId === ids.get('Barge 17'),
+          )!;
+          assert.deepEqual(seventeen.links, {
             [HARBOUR_LINK]: {
               [HARBOUR_NAME]: 'Slatequay',
               recordId: harbours.Slatequay,
@@ -212,105 +215,10 @@ test(
           assert.equal(there.outcome, 'not-found');
           assert.deepEqual(there.records, []);
         });
-
-        await t.test(
-          'rows that came or went between two parts are never lost: it begins again',
-          async () => {
-            const found = /- (\S+) "Barges by name"/u.exec(
-              await session.businessMap(),
-            );
-            assert.ok(found, 'the report is not on the map');
-            const report = found[1]!;
-            const asked: readonly (readonly [string, string, Bag])[] = [
-              ['a list', BARGES, {}],
-              ['the rows of a source', BARGES, { rows: true }],
-              ['a source, added up', BARGES, { by: ['name'] }],
-              ['a report over a list', report, {}],
-              [
-                'a search',
-                `${NS}:query.custom_barge_search`,
-                { text: 'Barge' },
-              ],
-            ];
-            const change = async (work: () => Promise<unknown>) => {
-              const marks = await Promise.all(
-                asked.map(async ([, queryId, args]) => {
-                  const { nextCursor } = await query(queryId, args, {
-                    limit: 20,
-                  });
-                  // Nothing moved: it goes on.
-                  const next = await query(queryId, args, {
-                    limit: 20,
-                    cursor: nextCursor,
-                  });
-                  assert.ok(next.outcome === 'exact', JSON.stringify(next));
-                  return nextCursor as string;
-                }),
-              );
-              const seen = await Promise.all(
-                asked.map(async ([, queryId, args]) =>
-                  JSON.stringify(await query(queryId, args, { limit: 20 })),
-                ),
-              );
-              await work();
-              for (const [i, [name, queryId, args]] of asked.entries()) {
-                // A change behind what was given moves nothing before it.
-                const now = JSON.stringify(
-                  await query(queryId, args, { limit: 20 }),
-                );
-                const first = (text: string) =>
-                  JSON.stringify(
-                    JSON.parse(text).records ?? JSON.parse(text).rows,
-                  );
-                if (first(now) === first(seen[i]!)) continue;
-                moved.add(name);
-                const { content } = await session.call('erp_query', {
-                  queryId,
-                  arguments: args,
-                  limit: 20,
-                  cursor: marks[i],
-                });
-                assert.match(
-                  JSON.stringify(content),
-                  /Begin again without a cursor/u,
-                  name,
-                );
-              }
-            };
-            const moved = new Set<string>();
-            // One of the first twenty of each is taken away.
-            const [listed] = (await query(BARGES)).records as Bag[];
-            const gone = new Set([listed!.recordId as string]);
-            for (const [, queryId, args] of asked.slice(1)) {
-              const { records, rows } = await query(queryId, args);
-              const name =
-                records?.[0].values[barge('name')] ??
-                rows?.[0].Name ??
-                rows?.[0].row;
-              const id = ids.get(String(name));
-              assert.ok(id, `no barge ${String(name)}`);
-              gone.add(id);
-            }
-            await change(() =>
-              Promise.all(
-                [...gone].map((recordId) =>
-                  w.world.invoke('custom_barge_archive', {
-                    recordId,
-                    expectedRevision: 1,
-                  }),
-                ),
-              ),
-            );
-            assert.deepEqual(
-              [...moved],
-              asked.map(([name]) => name),
-            );
-          },
-        );
       },
       false,
       LINEAGE_INSTALL_VOLUME,
-      withBargeReport,
+      withBarges,
     );
   },
 );
