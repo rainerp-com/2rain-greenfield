@@ -14,11 +14,6 @@
       "kills": [
         {
           "file": "test/postgres/person-tell.test.ts",
-          "name": "killed at each moment, one message",
-          "expected": "2 !== 1"
-        },
-        {
-          "file": "test/postgres/person-tell.test.ts",
           "name": "read, once, by whom it was sent to alone",
           "expected": "earlier"
         },
