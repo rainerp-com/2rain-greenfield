@@ -57,9 +57,7 @@ export function outsideSeekSql(
     return value;
   };
   const conditions: string[] = [];
-  const words = [...search.matchAll(/\S+/gu)]
-    .slice(0, 5)
-    .map(([word]) => word);
+  const words = [...search.matchAll(/\S+/gu)].slice(0, 5).map(([word]) => word);
   const texts = (seek?.search ?? []).filter(
     ({ fieldId }) => !hidden.has(fieldId),
   );

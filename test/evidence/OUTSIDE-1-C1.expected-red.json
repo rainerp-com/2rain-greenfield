@@ -59,7 +59,7 @@
     {
       "name": "c1-old-restore-number",
       "claim": "Whoever does not know the restore number of today is told nothing of a site.",
-      "file": "db/migrations/0413_outside_site.sql",
+      "file": "db/migrations/0414_outside_more.sql",
       "original": "\n    AND EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation) = (o.tenant_id, o.environment_id, $2))",
       "replacement": "",
       "test": {

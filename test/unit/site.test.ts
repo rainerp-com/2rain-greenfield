@@ -755,7 +755,9 @@ test('what an address asks and the page does not offer is not looked at', () =>
     ])
       assert.equal(await asks(query), ' {}', query.slice(0, 60));
     assert.equal(
-      await asks(`list=1&find=a%00b%09%09c+${encodeURIComponent('é'.repeat(100))}`),
+      await asks(
+        `list=1&find=a%00b%09%09c+${encodeURIComponent('é'.repeat(100))}`,
+      ),
       ` ${JSON.stringify({ search: `a b c ${'é'.repeat(74)}` })}`,
     );
     // A view that offers nothing is not asked anything.

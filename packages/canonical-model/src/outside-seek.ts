@@ -251,4 +251,3 @@ export const lookingOf = (
     search: (seek?.search ?? []).some(({ fieldId }) => !hidden.has(fieldId)),
   };
 };
-
