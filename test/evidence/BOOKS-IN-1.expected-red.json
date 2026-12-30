@@ -8,7 +8,9 @@
       "file": "packages/postgres-provider/src/record-with-lines.ts",
       "original": "                  if (mark !== job.follow.mark) throw new CameOutOtherwise();\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/books-in-papers.test.ts"] },
+      "test": {
+        "files": ["test/postgres/books-in-papers.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/books-in-papers.test.ts",
@@ -19,16 +21,38 @@
     },
     {
       "name": "books-in-undone-is-gone",
-      "claim": "An entry that was turned back by hand is not taken for one that stands: its row comes in again.",
+      "claim": "An entry that was turned back is not taken for one that stands: its row comes in again. The later cases of the file start from that list and fall with it.",
       "file": "packages/postgres-provider/src/file-import-jobs.ts",
       "original": "        if (now.kind === 'refused' && now.reason === 'already')\n          gone.add(recordId);\n",
       "replacement": "        void now;\n",
-      "test": { "files": ["test/postgres/books-in-entries.test.ts"] },
+      "test": {
+        "files": ["test/postgres/books-in-entries.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/books-in-entries.test.ts",
           "name": "and the same list comes in anew",
-          "expected": "Saved: 2|begin"
+          "expected": "New 0 records"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "one whose month was closed stays, and goes back on a day a person names",
+          "expected": "Each is posted to the books with all its lines"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "two presses at one moment post it once",
+          "expected": "New 0 records"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "one that somebody turned back by hand counts as gone",
+          "expected": "reading 'id'"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "a month that is closed after the check is not posted",
+          "expected": "New 0 records"
         }
       ]
     }
