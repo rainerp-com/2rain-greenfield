@@ -80,7 +80,11 @@ No new right, role, login or table.
 The read of slice 2. The taxes when the pages can be read: page and day on `tax_starter_rates`, "Confirm proposed taxes" over `tax_review` and `tax_confirm`, the source "Taxes not confirmed yet", the sentence of a refused invoice. Then slice 3 (BOOKS-IN-1 part 2).
 
 ## Gates
-Of slice 2: the controls of the ledger's restated functions and some PostgreSQL files are still running; this line is replaced when they are through.
+**Of slice 2**
+- **PostgreSQL, green:** `books-start-clicks` (7 parts, new), `ready-set-first-day` (2 tests, new), `ready-set-back`, `-changed`, `-clicks` (3 parts more), `-people`, `-page-gone`; `ledger-books-by-hand`, `ledger-journal-core`, `ledger-close`, `delegated-ledger`, `tax-settings`, `sales-tax-clicks`, `bank-reconciliation-product`, `role-shared-month`, `books-parts-three`, `books-parts-wall`, `staff-books-start`, `staff-open-kinds`, `starter-install`, `application-grants`, `engine-grants-explicit`, `migrations`.
+- **Types and lint clean**; 45 unit and architecture files these lines touch are green but for the four cases below that need a real Docker. The pins of words in `company-rule` were red since slice 1: compared as text with 15749a4f5b, only this packet's own words differ, and they are taken again.
+- **Controls, red and restored:** the four new ones (first day over an own entry; by the whole sum; accounts without their day; begun over issued papers), six older ones of this packet whose code or cases moved, and 15 of ACCOUNTING-1 and SALES-TAX-T1 that follow the restated functions to 0408.
+- **Not checked:** the whole PostgreSQL suite, the pages in a browser, a real assistant, the hour with a person who is new to it. Node here is 22.24.0, not the pinned 22.22.2.
 **Of slice 1, before:**
 - **The last must and its shoulds (1, 5, 6, 7, 8, 9), PostgreSQL, green:** `ready-set-back` (7 parts), `ready-set-changed` (3), `ready-set-page-gone` (new), `ready-set-people` (5). Types and lint clean. Controls `bs1-named-inside-json` and `bs1-rights-of-before-to-write` red and restored, and again the three whose list of reds grew by the new case.
 - **PostgreSQL, green, before that:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.

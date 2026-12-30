@@ -94,6 +94,11 @@
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "a row that is done and then changed says that this does nothing",
           "expected": "no form for reviewBack|!== 200|200 !=="
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "once all is done it can be done once more, unless an act is done once",
+          "expected": "All of it is done"
         }
       ]
     },
