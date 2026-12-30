@@ -1,6 +1,6 @@
 # OUTSIDE-1-E1 — how long it is kept: the rule, its yes and the list; nothing is erased
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-E1` from main `034915e9e1`. Critical: rights, company separation, a migration (`0413`, provisional).
 **Nothing is erased.** No function here takes a value, a file or a row away from a record, its history or a copy of it. No login is made. The protection of the history is as it was. A yes given now is for the list alone; its page and its terms say so, and E2 asks for a new one.
@@ -46,8 +46,20 @@ One new block, "How long it is kept" (`declareErasing`), for any record type tha
 ## Owed
 **The same version on two records:** a version has one link today, so this cannot be made. `erasing_file_held` asks over every link; the test waits for A6 of the site.
 
-## What ran, on the last text
-RESULTS
+## For the reader: rules of the repository that this piece touched
+- `AUTH006_HARD_DELETE` admits two statements more, in this migration alone: they take rows off `erasing_list` when a record is no longer due or a rule does not hold. The list holds IDs, days and reasons of our own; `mark` can hold the day that made a record due, so rows do go. A test refuses every other `DELETE` there.
+- The assistant's first step stays under its 16,384 bytes: the first sentence of `declareKeptLinks` and of `declareOrderedCost` is shorter, their examples stand in the second.
+- The closed lists of pages, tables, upserts, commits, undo and readers name the new parts, each with its reason; the pins of the words of Customize are taken anew.
+
+## What ran
+- **PostgreSQL, on the last text:** `erasing-columns` 1, `erasing-rule` 12, `erasing-nights` 16, `erasing-copy` 7, `erasing-clicks` 1 (a real browser and passkey; the list read without each right in turn), `application-grants` 4, `migrations` 10, `trust-substrate` 3, `role-choices-role` 1: all green. Schema snapshot made anew and compared: 413 migrations; the two snapshots of a new tenant did not change.
+- **PostgreSQL, once, most of them before the rows of the list were taken off by one helper, and not again:** eight files about history, `file-off`, `document-attachments`, `role-choices-files`, `role-choices`, `outside-door`, `outside-visitor`, `outside-pictures`, `module-storage-transition`, `staff-owner-document-grants`, `engine-grants-explicit`: green.
+- **Red here and on the base alike:** `inventory-backup-restore` (the sandbox's restore gives no check to detach).
+- **Controls:** 23 in `test/evidence/OUTSIDE-1-E1.expected-red.json`, each run red for its own reason and back; all 8,872 of the repository still name live text.
+- **Unit, compiler and integration files** that name a changed file: green, those that were red after their cure. About half ran before the last cures; of these the ones that name what the cures changed ran again. Architecture suite: green but for the six known cases that need Docker or another user. Typecheck in both parts, lint whole, prettier, `regen-shared --check`, document names, `ci-checkout`: green.
+- **One night over 100,000 records,** each with a line and a history, a bill on every tenth: 8 to 13 seconds, the preview 1 second (`scripts/dev/measure-erasing-night.ts`). The first try grew with the square of the number; that is cured.
 
 ## Not checked
-RESTRICT
+- Whether each answer in the list of columns is right: they were read from the tables and their writers, not proved by a search. E2's test that searches is for that.
+- The copy on a folder of another machine, and two workers at once on one copy.
+- A night over records with many lines or files each, and with thousands of rows in every table that holds something.
