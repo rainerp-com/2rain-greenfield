@@ -4,6 +4,8 @@
  * of any type, owed to the company where money came in and by it where money went out, that
  * a released payment of the same company can be used on. It knows such a type by what it is
  * made of, never by its name, and reads only what this person may read whole.
+ * Slice 3: and the same money the other way round, on another own account of the company or
+ * of another own company, as the ledger tells it.
  */
 import type { Pool, PoolClient } from 'pg';
 
@@ -423,6 +425,23 @@ export const ruleOf = (
   };
 };
 
+/** The same money the other way round: an open line of another own account. */
+export interface OwnSide {
+  readonly lineId: string;
+  readonly day: string;
+  readonly words: string;
+  readonly accountId: string;
+  readonly code: string;
+  readonly label: string;
+  /** Of another own company; else of the same one. */
+  readonly company?: OwnCompany;
+}
+export interface OwnCompany {
+  readonly company: string;
+  readonly code: string;
+  readonly name: string;
+}
+
 export interface AskedLine {
   readonly day: string;
   readonly words: string;
@@ -439,6 +458,15 @@ export interface AskedLine {
     readonly entityId: string;
     readonly recordId: string;
   }[];
+  /** What its account is called, and its company. */
+  readonly code?: string;
+  readonly label?: string;
+  readonly own?: OwnCompany;
+  /** What all accounts of the company with statements are called. */
+  readonly accounts?: readonly string[];
+  /** The nearest of the lines that could be its other side, and how many there are. */
+  readonly mirrors: readonly OwnSide[];
+  readonly mirrorsOpen: number;
   readonly open: number;
   readonly entries: readonly {
     readonly entryId: string;
@@ -456,7 +484,14 @@ export const entryKey = (one: {
 export const paperKey = ({ recordId }: { readonly recordId: string }) =>
   `paper_${recordId}`;
 
+export const mirrorKey = ({ lineId }: Pick<OwnSide, 'lineId'>) =>
+  `line_${lineId}`;
+
 export interface Answered {
+  /** Lines that could be the other side, where this person may book such a move. */
+  readonly mirrors: readonly OwnSide[];
+  /** There are some that this person may not book. */
+  readonly mirrorsKept: boolean;
   readonly shapes: readonly PayingShape[];
   readonly papers: readonly OpenPaper[];
   /** Something that is open was not asked about. */
@@ -480,12 +515,15 @@ export async function answersFor(
     policy,
     queryGateway,
     mayPay,
+    mayMove,
   }: {
     readonly pool: Pool;
     readonly policy: CurrentPolicyGateway;
     readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
     /** Whether this person makes, issues and uses such a payment there. */
     readonly mayPay: (shape: PayingShape) => Promise<boolean>;
+    /** Whether this person books money between two own accounts, or two own companies. */
+    readonly mayMove: (side: OwnSide) => Promise<boolean>;
   },
   view: RequestRuntimeView,
   company: string,
@@ -603,6 +641,15 @@ export async function answersFor(
           records.set(one.recordId, one);
     }
   });
+  const mirrors: OwnSide[] = [];
+  // One answer for the own accounts, and one for each company.
+  const moves = new Map<string, boolean>();
+  for (const side of line.mirrors) {
+    const of = side.company?.company ?? '';
+    if (!moves.has(of)) moves.set(of, await mayMove(side));
+    if (moves.get(of)) mirrors.push(side);
+  }
+  const mirrorsKept = mirrors.length < line.mirrors.length;
   const many = papers.length > PAPERS_READ;
   const sign = amount > 0n ? 1 : -1;
   const chosen = new Map<string, number>();
@@ -645,9 +692,33 @@ export async function answersFor(
       days: unpaid,
       ...of(paper),
     })),
+    ...mirrors.map((side): OpenAmount => {
+      const { company: other } = side;
+      return {
+        id: mirrorKey(side),
+        amount: Number(amount),
+        day: side.day,
+        days: booked,
+        // Of another company its name says whose it is; what it calls its account says nothing here.
+        names: [other ? other.name : side.label],
+        mirror: {
+          text: side.words,
+          names: [(other ? line.own?.name : line.label) ?? ''],
+          ...(other && { asks: true as const }),
+        },
+      };
+    }),
   ];
-  const notAll = kept || notOffered || many || line.open > line.entries.length;
+  const notAll =
+    kept ||
+    notOffered ||
+    many ||
+    line.open > line.entries.length ||
+    mirrorsKept ||
+    line.mirrorsOpen > line.mirrors.length;
   return {
+    mirrors,
+    mirrorsKept,
     shapes: may,
     papers,
     notAll,
@@ -664,6 +735,7 @@ export async function answersFor(
           day: one.day,
         })),
         knownNames,
+        ownNames: line.accounts ?? [],
         notAllGiven: notAll,
       },
     ),

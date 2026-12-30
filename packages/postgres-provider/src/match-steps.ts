@@ -47,10 +47,14 @@ import {
   ruleOf,
   type Answered,
   type AskedLine,
+  mirrorKey,
   type OpenPaper,
+  type OwnSide,
   type PayingShape,
   type SaidOfAccount,
 } from './match-papers.js';
+import { intercompanyRefusal } from './intercompany-review.js';
+import { ownMoneyMatch, type MirrorTold } from './match-own-money.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
@@ -108,6 +112,12 @@ interface Line {
   readonly rule: SaidOfAccount;
   readonly others: AskedLine['others'];
   readonly before: AskedLine['before'];
+  readonly code: string;
+  readonly label: string;
+  readonly own: NonNullable<AskedLine['own']>;
+  readonly accounts: readonly string[];
+  readonly mirrors: readonly OwnSide[];
+  readonly mirrorsOpen: number;
   readonly entries: readonly (AskedLine['entries'][number] & {
     readonly number: number;
     readonly of: string;
@@ -121,6 +131,8 @@ interface Made {
   readonly minorUnit: number;
   readonly difference: string;
   readonly posted: boolean;
+  /** It is one side of own money: what the other side is, which goes with it. */
+  readonly mirror?: MirrorTold;
   /** The payments that were made with it, which its undo takes back. */
   readonly payments: readonly {
     readonly entityId: string;
@@ -175,6 +187,15 @@ function sentenceOf(code: string, detail = ''): StepRefused {
       return refused('changed');
     case 'ledger.unavailable':
       return refused('notAllowed');
+    case 'ledger.previewChanged':
+      return refused('changed');
+    case 'ledger.intercompanyNotDesignated':
+    case 'ledger.intercompanyTaxAccount':
+    case 'ledger.intercompanyAccountUnknown':
+      return refused(
+        'refused',
+        `${intercompanyRefusal(code)} Nothing was matched.`,
+      );
     case 'bank.entryLeft': {
       const [number, left, chosen] = detail.split(' ');
       return refused(
@@ -497,6 +518,34 @@ export function bankMatching(options: {
     );
   };
 
+  /** Minor units as a document has them. */
+  const plain = (units: bigint, places: number) => {
+    const digits = units.toString().padStart(places + 1, '0');
+    const cents = places ? digits.slice(-places).replace(/0+$/u, '') : '';
+    return `${places ? digits.slice(0, -places) : digits}${cents && `.${cents}`}`;
+  };
+  const ownMoney = ownMoneyMatch({
+    pool,
+    operationGateway,
+    mediation,
+    deeds: {
+      invoke,
+      revisionOf: (view, company) =>
+        revisionOf(view, operationOf(view)!, company),
+      matched: (view, company, revision, args, key, channel) =>
+        matched(
+          view,
+          operationOf(view)!,
+          company,
+          revision,
+          args,
+          key,
+          channel,
+        ),
+      plain,
+    },
+  });
+
   const mayPay = async (
     view: RequestRuntimeView,
     company: string,
@@ -524,7 +573,7 @@ export function bankMatching(options: {
     line.mayDiffer && !line.most.startsWith('-')
       ? allowedOn(line).toString()
       : '0';
-  const answered = (
+  const answeredAlone = (
     view: RequestRuntimeView,
     company: string,
     line: Line,
@@ -541,12 +590,52 @@ export function bankMatching(options: {
             issue,
             ...opens.map(({ apply }) => apply),
           ]),
+        mayMove: (side) => ownMoney.mayMove(view, company, side),
       },
       view,
       company,
       { ...line, most: mostOf(line) },
       client,
     );
+  /** The line an answer names as its other side. */
+  const sideOf = (
+    { mirrors }: Pick<Answered, 'mirrors'>,
+    { parts }: Pick<NonNullable<Answered['found']['answers'][number]>, 'parts'>,
+  ): OwnSide | undefined =>
+    mirrors.find((one) => parts.some(({ id }) => id === mirrorKey(one)));
+  /**
+   * What a line may stand for. Own money is sure only where it is so from both sides: the
+   * other line is asked too, and has to name this one as its only answer. `other`: that line,
+   * whose account may have a rule of its own.
+   */
+  const answered = async (
+    view: RequestRuntimeView,
+    company: string,
+    lineId: string,
+    line: Line,
+    client?: PoolClient,
+  ): Promise<Answered & { readonly other?: Line }> => {
+    const read = await answeredAlone(view, company, line, client);
+    const [best] = read.found.answers;
+    const side = best && sideOf(read, best);
+    if (!side || read.found.sure === 'ask') return read;
+    const args = { lineId: side.lineId };
+    const other = client
+      ? await toldOn<Line>(client, view, company, args)
+      : await told<Line>(view, company, args);
+    const seen =
+      other && !other.refused && !other.finished
+        ? await answeredAlone(view, company, other, client)
+        : null;
+    return other &&
+      seen?.found.sure === 'exact' &&
+      seen.found.answers[0]!.parts[0]!.id === mirrorKey({ lineId })
+      ? { ...read, other }
+      : {
+          ...read,
+          found: { ...read.found, sure: 'ask', unsure: { why: 'otherSide' } },
+        };
+  };
 
   /** What a line is tied to: each with what of it is used, in minor units. */
   interface Chosen {
@@ -625,13 +714,6 @@ export function bankMatching(options: {
         party: own[0]!.paper,
         amount: own.reduce((sum, one) => sum + one.amount, 0n),
       }));
-  /** Minor units as a document has them. */
-  const plain = (units: bigint, places: number) => {
-    const digits = units.toString().padStart(places + 1, '0');
-    const cents = places ? digits.slice(-places).replace(/0+$/u, '') : '';
-    return `${places ? digits.slice(0, -places) : digits}${cents && `.${cents}`}`;
-  };
-
   /**
    * The press, all of it or nothing: the locks in the one order of the books, a payment for
    * each party used on its papers, and the match with its difference. `again` finds the
@@ -850,7 +932,7 @@ export function bankMatching(options: {
         { label: `Amount, ${line.currency}`, value: money(line.amount) },
       ],
     };
-    const read = await answered(view, company, line);
+    const read = await answered(view, company, rowId, line);
     const { papers, shapes, whose, found } = read;
     const [best, ...others] = found.answers;
     // Of several, the only one whose names or numbers stand in the words.
@@ -858,6 +940,8 @@ export function bankMatching(options: {
       parts.every(({ namedBy }) => namedBy !== null);
     const likely =
       best?.how === 'whole' &&
+      // The amount alone says little of own money.
+      (!sideOf(read, best) || named(best)) &&
       // The text itself says that it is another one.
       found.unsure?.why !== 'namesAnother' &&
       found.unsure?.why !== 'longerName' &&
@@ -872,6 +956,8 @@ export function bankMatching(options: {
       const paper = whose.get(entryKey(one));
       return `Entry ${String(one.number)}, ${paper ? [paper.party, paper.number].filter(Boolean).join(', ') : one.of.replaceAll('_', ' ')}`;
     };
+    const sideWords = ({ code, label, company: other }: OwnSide) =>
+      `${isOut ? 'To' : 'From'} your account ${code} ${label}${other ? ` in ${other.name}` : ''}`;
     const paperWords = ({ party, number }: OpenPaper) =>
       `${[party, number].filter(Boolean).join(', ')}, not paid yet`;
     const asking: StepAsking = {
@@ -893,6 +979,11 @@ export function bankMatching(options: {
             label: `${one.day ?? ''} ${paperWords(one)}`.trim(),
             detail: money(isOut ? -one.left : one.left),
           })),
+          ...read.mirrors.map((one) => ({
+            id: mirrorKey(one),
+            label: `${one.day} ${sideWords(one)}, “${one.words}”`,
+            detail: money(-BigInt(line.left)),
+          })),
         ],
       },
       hints: [
@@ -907,6 +998,16 @@ export function bankMatching(options: {
         ...(read.notOffered
           ? [
               'Some open invoices or bills are not among these: their payment needs more than a match can fill in, or is not booked on a bank account. Pay them on their own page, then match the payment.',
+            ]
+          : []),
+        ...(read.mirrorsKept
+          ? [
+              'The same amount went the other way on another of your accounts, and your role does not book money between them.',
+            ]
+          : []),
+        ...(line.mirrorsOpen > line.mirrors.length
+          ? [
+              `${String(line.mirrorsOpen)} lines of your other accounts have this amount the other way. The ${String(line.mirrors.length)} nearest are shown.`,
             ]
           : []),
         ...(line.open === 0
@@ -935,6 +1036,25 @@ export function bankMatching(options: {
     const ticked = (answers.entries ?? '').split(',').filter(Boolean);
     if (ticked.length === 0)
       return { ...asking, problem: 'Tick what this line stands for.' };
+    const side = read.mirrors.find((one) => ticked.includes(mirrorKey(one)));
+    if (side) {
+      if (ticked.length > 1)
+        return {
+          ...asking,
+          problem:
+            'Money between your own accounts is one line here and one there. Tick nothing beside it.',
+        };
+      return moveReview(
+        view,
+        operation,
+        company,
+        rowId,
+        line,
+        read,
+        side,
+        facts,
+      );
+    }
     const chosen = chosenBy(line, papers, ticked, answers.part === 'yes');
     if (!chosen) return refused('changed');
     const { apart, sum } = chosen;
@@ -1079,6 +1199,105 @@ export function bankMatching(options: {
     };
   };
 
+  /** One line here and one on another own account: what is read before the yes, and the press. */
+  const moveReview = async (
+    view: RequestRuntimeView,
+    operation: Operation,
+    company: string,
+    lineId: string,
+    line: Line,
+    read: Answered,
+    side: OwnSide,
+    facts: StepPart,
+  ): Promise<Awaited<ReturnType<StepEngine['read']>>> => {
+    const money = (units: string) =>
+      units ? shown(units, line.minorUnit) : '';
+    const { from, to } = ownMoney.ends(company, line, side);
+    const day = ownMoney.dayOf(line, side);
+    let rows: Awaited<ReturnType<typeof ownMoney.plan>>;
+    try {
+      rows = await ownMoney.plan(view, company, line, side);
+    } catch (error) {
+      const why = refusalOf(error);
+      if (why) return why;
+      throw error;
+    }
+    const expectedRevision = await revisionOf(view, operation, company);
+    if (expectedRevision === undefined) return refused('notFound');
+    const other = side.company;
+    const proof = proofOf(line, read, view.release.releaseId);
+    return {
+      kind: 'review',
+      parts: [
+        facts,
+        {
+          kind: 'table',
+          title: 'What is posted',
+          columns: [
+            ...(other ? [{ label: 'Company' }] : []),
+            { label: 'Account' },
+            { label: `Debit ${line.currency}`, figures: true },
+            { label: `Credit ${line.currency}`, figures: true },
+          ],
+          rows: rows.map(([of, account, debit, credit]) => [
+            ...(other ? [of!] : []),
+            account!,
+            money(debit!),
+            money(credit!),
+          ]),
+        },
+        {
+          kind: 'follows',
+          sentences: [
+            `The other line is on ${side.code} ${side.label}${other ? ` in ${other.name}` : ''}, ${side.day}: “${side.words}”.`,
+            other
+              ? `One step between the two companies is booked, dated ${day}, and matched with both lines.`
+              : `One entry from ${from.code} ${from.label} to ${to.code} ${to.label} is booked, dated ${day}, and matched with both lines. It is no income and no cost.`,
+            'No bank is told: the money moved already.',
+            'Undone from either line, both are open again and what was booked is taken back.',
+          ],
+        },
+      ],
+      agreed: {
+        company,
+        expectedRevision,
+        line: {
+          day: line.day,
+          words: line.words,
+          left: line.left,
+          currency: line.currency,
+          accountId: line.accountId,
+        },
+        side,
+        rows,
+      },
+      // The ledger locks both accounts itself, in one order.
+      locks: null,
+      run: async ({ requestKey }) => {
+        try {
+          await ownMoney.book(
+            view,
+            company,
+            line,
+            lineId,
+            side,
+            proof,
+            requestKey,
+          );
+        } catch (error) {
+          const why = paymentRefused(error);
+          if (why) return why;
+          throw error;
+        }
+        return {
+          kind: 'done',
+          says: ['Both lines are matched.'],
+          made: await ownMoney.madeBy(view, company, side, requestKey),
+        };
+      },
+    } as Awaited<ReturnType<StepEngine['read']>>;
+  };
+
   const itself: MatchItself = async (
     view,
     company,
@@ -1097,15 +1316,18 @@ export function bankMatching(options: {
         : await told<Line>(view, company, { lineId });
       if (!line || line.refused || line.finished || line.left === '0')
         return null;
-      const read = await answered(view, company, line, client);
+      const read = await answered(view, company, lineId, line, client);
+      const waits = (one: Line) =>
+        waitsFor(
+          read.found,
+          Number(line.left),
+          ruleOf(one.rule, line.minorUnit),
+        );
       return {
         line,
         read,
-        waits: waitsFor(
-          read.found,
-          Number(line.left),
-          ruleOf(line.rule, line.minorUnit),
-        ),
+        // Of own money both accounts have to allow it.
+        waits: waits(line) ?? (read.other ? waits(read.other) : null),
       };
     };
     const first = await ask();
@@ -1114,46 +1336,70 @@ export function bankMatching(options: {
     if (waits)
       return waitsWords(waits, (cents) => shown(BigInt(cents), line.minorUnit));
     const best = read.found.answers[0]!;
-    const chosen = chosenBy(
-      line,
-      read.papers,
-      best.parts.map(({ id }) => id),
-      false,
-    )!;
+    const side = sideOf(read, best);
+    const chosen = side
+      ? null
+      : chosenBy(
+          line,
+          read.papers,
+          best.parts.map(({ id }) => id),
+          false,
+        )!;
     const no = await run.may({
       kind: 'moneyMoving',
-      recordTypeIds: [
-        ...new Set(
-          paymentsOf(chosen.papers, read.shapes).map(
-            ({ shape }) => shape.pays.entityId,
+      recordTypeIds: chosen
+        ? [
+            ...new Set(
+              paymentsOf(chosen.papers, read.shapes).map(
+                ({ shape }) => shape.pays.entityId,
+              ),
+            ),
+          ]
+        : (await ownMoney.madeBy(view, company, side!, requestKey)).map(
+            ({ entityId }) => entityId,
           ),
-        ),
-      ],
       amount: { currency: line.currency, amount: BigInt(line.left) },
     });
     if (no !== null) return no;
+    const proof = {
+      ...proofOf(line, read, view.release.releaseId),
+      run: run.runId,
+    };
+    // Somebody may have paid it, or another line may have come, since.
+    const same = async (client: PoolClient) => {
+      const now = await ask(client);
+      if (
+        !now ||
+        now.waits ||
+        JSON.stringify(now.read.found) !== JSON.stringify(read.found)
+      )
+        throw new TickFiguresChanged();
+    };
     try {
-      await book(
-        view,
-        operation,
-        company,
-        line,
-        lineId,
-        chosen,
-        read.shapes,
-        { ...proofOf(line, read, view.release.releaseId), run: run.runId },
-        requestKey,
-        // Somebody may have paid it, or another line may have come, since.
-        async (client) => {
-          const now = await ask(client);
-          if (
-            !now ||
-            now.waits ||
-            JSON.stringify(now.read.found) !== JSON.stringify(read.found)
-          )
-            throw new TickFiguresChanged();
-        },
-      );
+      if (chosen)
+        await book(
+          view,
+          operation,
+          company,
+          line,
+          lineId,
+          chosen,
+          read.shapes,
+          proof,
+          requestKey,
+          same,
+        );
+      else
+        await ownMoney.book(
+          view,
+          company,
+          line,
+          lineId,
+          side!,
+          proof,
+          requestKey,
+          same,
+        );
     } catch (error) {
       const why = paymentRefused(error);
       if (why)
@@ -1238,6 +1484,18 @@ export function bankMatching(options: {
     if (made.undone)
       return refused('refused', 'This match was undone already.');
     if (made.finished) return sentenceOf('bank.reconciliationLocked');
+    const { mirror } = made;
+    if (mirror?.kept)
+      return refused(
+        'refused',
+        'The other side of this money is in another company, and you do not have the right to take it apart there. Nothing was changed.',
+      );
+    const back = mirror ? await ownMoney.backOf(view, company, mirror) : null;
+    if (mirror && !back)
+      return refused(
+        'refused',
+        'What was booked between your accounts with this match cannot be taken back by you, or not any more. Look at its entry in the journal. Nothing was changed.',
+      );
     const payments = made.payments.length
       ? await madeWith(view, company, made)
       : [];
@@ -1292,11 +1550,18 @@ export function bankMatching(options: {
                 // As it stands now: somebody may have used it on other papers since.
                 `Payment ${number} was made with it. ${uses.length ? `It is taken off ${uses.flatMap(({ live }) => live.map((one) => one.number)).join(', ')}, open again after that, and` : 'It is on no paper any more, and'} is made void today.`,
             ),
-            made.posted
-              ? 'What was booked with it is turned back in the books.'
+            ...(mirror
+              ? [
+                  `Entry ${String(mirror.entry)} was booked between your accounts with it. It is taken back on ${mirror.today}${mirror.transactionId ? ', in both companies' : ''}.`,
+                ]
+              : []),
+            ...(made.posted
+              ? ['What was booked with it is turned back in the books.']
               : payments.length
-                ? 'Its entry is turned back in the books.'
-                : 'Nothing is written into the books.',
+                ? ['Its entry is turned back in the books.']
+                : mirror
+                  ? []
+                  : ['Nothing is written into the books.']),
             'The lines and the entries are open again.',
           ],
         },
@@ -1306,6 +1571,7 @@ export function bankMatching(options: {
         expectedRevision,
         matchSet: rowId,
         made,
+        back,
         payments: payments.map(({ recordId, revision, uses }) => ({
           recordId,
           revision,
@@ -1315,7 +1581,9 @@ export function bankMatching(options: {
       locks: null,
       run: async ({ requestKey }) => {
         try {
-          if (payments.length)
+          if (mirror)
+            await ownMoney.takeBack(view, rowId, mirror, back!, requestKey);
+          else if (payments.length)
             await takeBack(
               view,
               operation,
@@ -1335,11 +1603,12 @@ export function bankMatching(options: {
               requestKey,
             );
         } catch (error) {
-          const why = payments.length
-            ? paymentRefused(error)
-            : error instanceof SemanticOperationPolicyDeniedError
-              ? refused('notAllowed')
-              : refusalOf(error);
+          const why =
+            payments.length || mirror
+              ? paymentRefused(error)
+              : error instanceof SemanticOperationPolicyDeniedError
+                ? refused('notAllowed')
+                : refusalOf(error);
           if (why) return why;
           throw error;
         }

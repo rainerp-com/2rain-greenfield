@@ -173,9 +173,9 @@
     {
       "name": "match-made-is-of-this-press",
       "claim": "Lost payment: a match keeps as made with it only a payment that its own transaction wrote; without it the undo of the match makes void a payment that somebody else made and that stands for itself.",
-      "file": "db/migrations/0414_bank_match_papers.sql",
-      "original": "    WHERE x.xmin = pg_current_xact_id()::xid;\n",
-      "replacement": "    WHERE true;\n",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": "('posting', 'openItem.issue') AND x.xmin = here.xid)",
+      "replacement": "('posting', 'openItem.issue'))",
       "test": {
         "files": ["test/postgres/bank-match.test.ts"]
       },
@@ -190,7 +190,7 @@
     {
       "name": "match-by-itself-only-as-said",
       "claim": "Money booked with nobody asked: what the AI books by itself is refused unless the company said so for that amount, whatever the engine thinks of it.",
-      "file": "db/migrations/0414_bank_match_papers.sql",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
       "original": "  IF itself THEN\n    rule",
       "replacement": "  IF false THEN\n    rule",
       "test": {
@@ -207,10 +207,12 @@
     {
       "name": "match-by-itself-in-their-own-run",
       "claim": "Wider rights: by itself a match is made only in an open run of the AI that belongs to the very person whose rights it uses; without the check the run of anybody carries it.",
-      "file": "db/migrations/0414_bank_match_papers.sql",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
       "original": "         AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)\n",
       "replacement": "\n",
-      "test": { "files": ["test/postgres/bank-match.test.ts"] },
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/bank-match.test.ts",
@@ -261,7 +263,7 @@
     {
       "name": "match-without-a-press-says-its-run",
       "claim": "Money booked with nobody asked: a match whose yes did not come from a press is held to all that is asked of one made by itself, also where its proof names no run; without the check it passes as a person's.",
-      "file": "db/migrations/0414_bank_match_papers.sql",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
       "original": "  itself := coalesce(args->'proof' ? 'run', false) OR NOT EXISTS (",
       "replacement": "  itself := coalesce(args->'proof' ? 'run', false) OR false AND NOT EXISTS (",
       "test": {
