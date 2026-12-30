@@ -1,4 +1,5 @@
 import { STRUCTURAL_LIMITS_V0 } from './constants.js';
+import type { DerivedTerm } from './line-totals-schema.js';
 
 /** The authored nodes use canonical v6. Projection readers pin the position profile. */
 export const VALIDATION_NODE_VERSION = 'v6' as const;
@@ -60,20 +61,29 @@ export type ValidationOperand = Node &
      * asked of it (`required`), never what it leads to. */
     | { readonly kind: 'link'; readonly relationId: string }
   );
+/** FORMULAS-1: what a formula answers, compared with "yes" (`worked-rule.ts`).
+ * Only a rule asks it: a save check, and a check before an action. */
+export type WorkedOperand = Node & {
+  readonly kind: 'worked';
+  readonly expression: DerivedTerm;
+};
+export type RuleOperand = ValidationOperand | WorkedOperand;
 
-export type ValidationPredicate = Node &
+export type ValidationPredicate = PredicateOf<ValidationOperand>;
+export type RulePredicate = PredicateOf<RuleOperand>;
+export type PredicateOf<O> = Node &
   (
-    | { readonly kind: 'required'; readonly operand: ValidationOperand }
+    | { readonly kind: 'required'; readonly operand: O }
     | {
         readonly kind: 'comparison';
         readonly operator: Comparison;
-        readonly left: ValidationOperand;
-        readonly right: ValidationOperand;
+        readonly left: O;
+        readonly right: O;
       }
-    | { readonly kind: 'not'; readonly term: ValidationPredicate }
+    | { readonly kind: 'not'; readonly term: PredicateOf<O> }
     | {
         readonly kind: 'all' | 'any';
-        readonly terms: readonly ValidationPredicate[];
+        readonly terms: readonly PredicateOf<O>[];
       }
   );
 
@@ -110,7 +120,7 @@ export type ValidationRefusal = {
 type Evaluated = { readonly status: 'evaluated'; readonly value: Truth };
 type Evaluation = Evaluated | ValidationRefusal;
 type ReadOperand = (
-  operand: Exclude<ValidationOperand, { kind: 'literal' }>,
+  operand: Exclude<RuleOperand, { kind: 'literal' }>,
 ) => ResolvedOperand;
 
 const invert: Readonly<Record<Truth, Truth>> = {
@@ -280,10 +290,10 @@ function compare(operator: Comparison, balance: Ordering): Truth {
 }
 
 export function inspectValidation(
-  predicate: ValidationPredicate,
+  predicate: RulePredicate,
   read: ReadOperand,
 ): Evaluation {
-  const resolve = (operand: ValidationOperand): ResolvedOperand => {
+  const resolve = (operand: RuleOperand): ResolvedOperand => {
     if (operand.kind === 'literal')
       return { status: 'present', scalar: operand.scalar };
     const resolved = read(operand);
@@ -302,7 +312,7 @@ export function inspectValidation(
       },
     };
   };
-  const walk = (term: ValidationPredicate, depth: number): Evaluation => {
+  const walk = (term: RulePredicate, depth: number): Evaluation => {
     if (
       depth > STRUCTURAL_LIMITS_V0.maximumExpressionDepth ||
       term.schemaVersion !== VALIDATION_NODE_VERSION

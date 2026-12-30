@@ -11,6 +11,9 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { expectedNeedKind } from './declare-expected-need.js';
+import { recordCopyKind } from './declare-record-copy.js';
+import { takenLimitKind } from './declare-taken-limit.js';
+import { newBesideKind } from './declare-new-beside.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -28,6 +31,7 @@ import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { fileImportKind } from './declare-file-import.js';
+import { partnerCodesKind } from './declare-partner-codes.js';
 import { recordCodesKind } from './declare-record-codes.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
@@ -56,6 +60,9 @@ export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { expectedNeedKind } from './declare-expected-need.js';
+export { recordCopyKind } from './declare-record-copy.js';
+export { takenLimitKind } from './declare-taken-limit.js';
+export { newBesideKind } from './declare-new-beside.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -73,6 +80,7 @@ export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { fileImportKind } from './declare-file-import.js';
+export { partnerCodesKind } from './declare-partner-codes.js';
 export { recordCodesKind } from './declare-record-codes.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
@@ -120,6 +128,7 @@ export const CHANGE_KINDS = Object.freeze([
   changeHistoryKind,
   fileImportKind,
   recordCodesKind,
+  partnerCodesKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,
@@ -149,6 +158,9 @@ export const CHANGE_KINDS = Object.freeze([
   resultMarkKind,
   expectedNeedKind,
   farDatesKind,
+  recordCopyKind,
+  takenLimitKind,
+  newBesideKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

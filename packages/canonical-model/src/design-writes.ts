@@ -303,6 +303,22 @@ function operated(def: unknown, one: Row, found: DesignWrite[]) {
   writer(found, named('the step', one.label)).pairs(
     direct.address === undefined ? [] : [part(direct, 'address')],
   );
+  // SETS-1: the parts that a line which stands for a set makes: what its list
+  // says, for one of it and for as many as the line sells.
+  const host = part(part(one, 'lineStock'), 'host');
+  if (host.sets !== undefined) {
+    const sets = part(host, 'sets');
+    const parts = writer(found, named('the set of', one.label));
+    parts.value(host.lines, RECORD);
+    parts.value(sets.of, RECORD);
+    for (const { structure } of rows(def, 'operations').filter(active)) {
+      const list = (structure ?? {}) as Row;
+      parts.copy(host.item, list.item);
+      parts.copy(sets.each, list.quantity, list.batch);
+      parts.copy(host.quantity, list.quantity, list.batch);
+    }
+    parts.copy(host.quantity, sets.quantity);
+  }
   // As a running release has them: its typed units, its fill, and the steps of
   // its action.
   typed(rows(part(one, 'inputContract'), 'quantityEntries'), found);

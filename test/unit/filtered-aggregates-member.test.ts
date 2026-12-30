@@ -113,8 +113,14 @@ test('G13 member: the placed totals bind to the fixture, and the approver reads 
     'as the count of the live Visit records that link to it, counting only those where “Status” is not “Done”',
     'as the sum of “Hours” over the live Visit records that link to it, counting only those whose “Visit date” is from “Start” − 7 days (included) to “Start” (not included)',
     'as the largest “Hours” over the live Visit records that link to it',
+    // TOTALS-FREE-1: the one thing a total of linked records cannot hold.
+    'computed when it is read. However many records there are, it has room for 20 digits before the point; a longer figure says “Too large to show here”, and a rule that goes by it then refuses.',
   ])
     assert.ok(text.includes(phrase), `the diff does not say ${phrase}`);
+  // A count and a largest have no such limit.
+  for (const line of text.split('Shows “').slice(1))
+    if (/ as the (?:count|largest)/u.test(line))
+      assert.doesNotMatch(line, /However many records/u);
 });
 
 test('G13 addValidation: a record lists its totals, and a scripted model compares a field with one; the drafted rule binds', async () => {

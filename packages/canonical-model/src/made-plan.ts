@@ -278,7 +278,7 @@ export interface WorkToMake {
 /** A sentence a person reads instead of a plan that would be wrong. */
 export class MadePlanRefusal extends Error {}
 
-interface Part {
+export interface Part {
   readonly itemId: string;
   /** Exact: `n / d` of the part for one of the made item. */
   readonly n: bigint;
@@ -300,10 +300,13 @@ function up(n: bigint, d: bigint, places = PLACES): bigint {
   return ((n + step - 1n) / step) * 10n ** BigInt(30 - places);
 }
 
-/** The parts of one list, every list built inside it opened, summed by item. */
+/** The parts of one list, every list built inside it opened, summed by item.
+ * SETS-1: `opened` names the list an item is opened by as well, at any level;
+ * the plan opens none, for there a made item is made first. */
 export function partsOfList(
   lists: ReadonlyMap<string, PlanList>,
   listId: string,
+  opened: (itemId: string) => string | null = () => null,
 ): Part[] {
   const parts = new Map<string, Part>();
   const walk = (
@@ -347,6 +350,11 @@ export function partsOfList(
         throw new MadePlanRefusal(
           `A line of “${list.name}” names a list that does not say which item it makes. Say it there, or build that list inside.`,
         );
+      const own = opened(itemId);
+      if (own !== null) {
+        walk(own, top, bottom, [...path, list]);
+        continue;
+      }
       const known = parts.get(itemId);
       parts.set(
         itemId,
@@ -397,7 +405,7 @@ const byDay = (a: { day: string | null }, b: { day: string | null }) =>
         : compareCodeUnits(a.day, b.day);
 
 /** The list that makes an item: the one marked, else the only one. */
-function listOf(lists: readonly PlanList[], itemId: string) {
+export function listOf(lists: readonly PlanList[], itemId: string) {
   const all = lists.filter((l) => l.makes === itemId);
   const marked = all.filter((l) => l.isDefault === true);
   const chosen = marked.length ? marked : all;

@@ -1,0 +1,11 @@
+{
+  "packet": "SETS-1",
+  "rationale": {
+    "unobserved": "SETS-1 lets a line stand for a set (lineStock.host.sets), with what it is sold for where the company says so. No first-party package declares it. lineStockSetsProblem is its one check, called by Customize apply and the compiler; test/unit/line-stock-sets.test.ts observes it present, absent, changed and refused, and test/postgres/line-stock-sets*.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.sets.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.sets.amount.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.sets.currency.$presence"
+  ]
+}

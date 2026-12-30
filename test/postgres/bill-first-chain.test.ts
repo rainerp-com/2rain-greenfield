@@ -27,6 +27,7 @@ import {
   instantOf,
   withBillFirst,
 } from '../helpers/bill-first-world.js';
+import { countBooks } from '../helpers/count-books-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
 const operation = (local: string) => id('operation', local);
@@ -226,6 +227,40 @@ test('BILL-FIRST-1: the paper that came first, in one press', async (t) => {
         );
       },
     );
+
+    await t.test('goods that a count found before their paper', async () => {
+      await w.account('5200', 'stock_differences');
+      const c = await countBooks(
+        {
+          world: w.world,
+          runtime: w.runtime,
+          manager: { headers: { cookie: 'northstar-demo-actor=manager' } },
+          ns: 'northstar.app:',
+          location: w.location,
+          pool: w.pool,
+        } as unknown as Parameters<typeof countBooks>[0],
+        {} as Parameters<typeof countBooks>[1],
+      );
+      const item = await w.item('FOUND');
+      const count = await c.counting([{ item, physical: '10' }]);
+      const step = await c.review(count);
+      await c.post(step, { [count.lines[0]!]: 'CAD 12' });
+      // They came five days ago; the count put them in stock today.
+      const paper = await checked(item);
+      const looked = await w.look(paper, press);
+      assert.ok(looked.grant, 'it is said, not refused');
+      const told = said(looked).join(' ');
+      assert.match(
+        told,
+        new RegExp(
+          `Counted since ${at.came}: .+ by .+\\. If that count found these goods, they are in stock already and would stand twice\\.`,
+          'u',
+        ),
+      );
+      // One of another item that nobody counted says nothing of a count.
+      const other = await w.look(await checked(await w.item('NEW')), press);
+      assert.doesNotMatch(said(other).join(' '), /Counted since/u);
+    });
 
     await t.test('goods that are there, taken in and sent back', async () => {
       const item = await w.item('OWN');

@@ -99,6 +99,7 @@ import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
+  ruledActions,
   moveConditionLines,
   signedGuardRemovedSentence,
 } from './guard-move.js';
@@ -175,9 +176,13 @@ import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
+  childrenOf,
   derivedOperandIds,
   termHeaderReads,
+  MAXIMUM_QUOTIENT_SCALE,
 } from '../../canonical-model/src/line-totals.js';
+import { UNREAD_TOTALS } from '../../canonical-model/src/made-totals.js';
+import { MAXIMUM_TIMED_RECORDS } from '../../canonical-model/src/time-totals.js';
 import type {
   DerivedDecimalDeclaration,
   DerivedTerm,
@@ -276,9 +281,13 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
+import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
+import { newBesideSentences } from './change-kinds/declare-new-beside.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
+import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
+import { recordCopySentences } from './change-kinds/declare-record-copy.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
@@ -327,7 +336,8 @@ import {
 } from './timeline-view-revision.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import type {
-  ValidationOperand,
+  RuleOperand,
+  RulePredicate,
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
@@ -504,6 +514,7 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly ruleId: string;
     readonly targetId: string;
     readonly message: string;
+    readonly taken?: true | undefined;
   }[];
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;
@@ -689,6 +700,81 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     } as unknown as PaperDefinition,
     entityId,
   );
+
+/** TOTALS-RULE-1: the totals a rule reads, and those it wants so much of. */
+function totalsOfRule(definition: Json, rule: Json) {
+  const labels = new Map(
+    ((definition.rollups ?? []) as readonly Json[]).map((one) => [
+      String(one.fieldId),
+      String(one.label),
+    ]),
+  );
+  const fields = new Map(
+    ((definition.fields ?? []) as readonly Json[]).map((one) => [
+      String(one.fieldId),
+      String(one.label),
+    ]),
+  );
+  const [read, atLeast] = [new Set<string>(), new Set<string>()];
+  /** The record's own fields that the rule wants empty. */
+  const empty = new Set<string>();
+  const visit = (part: Json): void => {
+    for (const one of (part.terms ?? []) as readonly Json[]) visit(one);
+    const term = part.term as Json | undefined;
+    if (term) visit(term);
+    const asked = term?.kind === 'required' && (term.operand as Json);
+    const label_ = asked && fields.get(String(asked.fieldId));
+    if (part.kind === 'not' && label_ && asked.kind === 'field')
+      empty.add(label_);
+    const operator = String(part.operator);
+    for (const [side, more] of [
+      ['operand', ''],
+      ['left', 'greaterThan'],
+      ['right', 'lessThan'],
+    ] as const) {
+      const label = labels.get(
+        String((part[side] as Json | undefined)?.fieldId ?? ''),
+      );
+      if (label === undefined) continue;
+      read.add(label);
+      if (more && operator.startsWith(more)) atLeast.add(label);
+    }
+  };
+  visit(rule.predicate as Json);
+  return { read, atLeast, empty };
+}
+
+/** TOTALS-RULE-1: a rule of the company's own that is asked at an action. */
+export function actionRuleSentence(
+  definition: Json,
+  rule: Json,
+): string | null {
+  const bound = rule.boundOperationIds as readonly string[] | undefined;
+  const action = ruledActions(definition, String(rule.targetId)).find(
+    ({ operationIds }) => bound?.some((id) => operationIds.includes(id)),
+  );
+  const type = (definition.entities as readonly Json[]).find(
+    ({ entityId }) => entityId === rule.targetId,
+  );
+  if (!action) return null;
+  const { atLeast, empty, read } = totalsOfRule(definition, rule);
+  // Only a total can change by the steps, so only such a rule is asked again.
+  const again = read.size
+    ? `, and again, as everything then stands, when the action's own steps are done`
+    : '';
+  const usedUp = [...atLeast].map(
+    (total) =>
+      ` This rule wants at least so much of “${total}” after those steps, too: if they use it up themselves, “${action.label}” can never be done.`,
+  );
+  if (read.size)
+    usedUp.push(
+      ...[...empty].map(
+        (field) =>
+          ` This rule wants “${field}” empty after those steps, too: if the action fills it in itself, “${action.label}” can never be done.`,
+      ),
+    );
+  return `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved${again}.${usedUp.join('')} Saving the record is not stopped.`;
+}
 
 /** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the
  * release says of one whose start or grant is gone. */
@@ -1184,6 +1270,14 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
   );
+  // TOTALS-RULE-1: what other records may take from a record.
+  lines.push(
+    ...takenLimitSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // NEW-BESIDE-1: what can be added from a form that links to it.
+  lines.push(
+    ...newBesideSentences(from as unknown as Json, to as unknown as Json),
+  );
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),
@@ -1191,6 +1285,9 @@ export function renderReleaseDiff(input: {
   // SCAN-1: which types have codes.
   lines.push(
     ...recordCodesSentences(from as unknown as Json, to as unknown as Json),
+    // COPY-RECORD-1: what a copy takes along.
+    ...recordCopySentences(from as unknown as Json, to as unknown as Json),
+    ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
   );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
@@ -1950,19 +2047,37 @@ export function renderReleaseDiff(input: {
       );
       return `“${place.label}” (${place.fieldId}${links.length ? ` of ${links.join('; then ')}` : ''})`;
     };
+    /** PAPERS-GAPS-1: what an empty field does, where the company said. */
+    const whenEmpty = ({
+      label,
+      empty,
+    }: {
+      readonly label: string;
+      readonly empty?: 'leaveOut' | 'stop' | undefined;
+    }) =>
+      empty === 'leaveOut'
+        ? ` The line “${label}” is left out when it is empty.`
+        : empty === 'stop'
+          ? ` No paper is made while “${label}” is empty.`
+          : '';
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
           `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(printed).join(', ')}.` +
             (block.currencyFieldId
               ? ` Checks currency using ${block.currencyFieldId}.`
-              : ''),
+              : '') +
+            (block.order
+              ? ` Sorts its lines by ${printed(block.order)}, ${block.order.direction === 'ascending' ? 'lowest or earliest first' : 'highest or latest first'}.`
+              : '') +
+            block.columns.map(whenEmpty).join(''),
         );
       } else if (block.kind === 'field') {
         lines.push(
-          isLinkedPlace(block)
+          (isLinkedPlace(block)
             ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
-            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`) +
+            whenEmpty(block),
         );
       } else if (block.kind === 'worked') {
         lines.push(
@@ -2475,6 +2590,8 @@ export function renderReleaseDiff(input: {
         floor: 'rounded down',
         halfAwayFromZero: 'rounded half away from zero',
         halfEven: 'rounded half to even',
+        awayFromZero: 'rounded up by size',
+        towardZero: 'cut off',
       }[String(term.rounding) as 'ceiling']
     } to ${String(term.scale)} decimal places`;
   // UNIVERSAL-CALCULATIONS-1: an if/else names its condition in words.
@@ -2486,21 +2603,85 @@ export function renderReleaseDiff(input: {
     greaterThan: 'is more than',
     greaterThanOrEqual: 'is at least',
   } as const;
-  const when = (condition: Json): string =>
-    condition.kind === 'compare'
-      ? `${formula(condition.left as Json)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json)}`
-      : `(${((condition.terms ?? []) as Json[])
-          .map(when)
-          .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
+  // FORMULAS-1: an option stands under its own name.
+  const optionNames = new Map(
+    to.fields.flatMap((field) =>
+      (
+        ((field.fieldType as Json | undefined)?.options ??
+          []) as readonly Json[]
+      ).map(
+        (option) => [String(option.optionId), String(option.label)] as const,
+      ),
+    ),
+  );
+  const functionWords: Readonly<Record<string, string>> = {
+    total: 'SUM',
+    smallest: 'MIN',
+    largest: 'MAX',
+    mean: 'the average, the first divided by the second:',
+    only: 'the one value of',
+  };
+  /** Whether a division is kept exact: always; not; right under a rounding;
+   * or where it keeps all its places. */
+  type Kept = boolean | 'under' | 'whole';
+  /** A function, cases, a condition as a value, or something written. */
+  const saidTerm = (term: Json, exact: Kept = false): string | null => {
+    switch (term.kind) {
+      case 'textLiteral':
+        return `“${optionNames.get(String(term.value)) ?? String(term.value)}”`;
+      case 'yesNoLiteral':
+        return term.value === true ? 'yes' : 'no';
+      case 'dateLiteral':
+        return String(term.value);
+      case 'test':
+        return `(whether ${when(term.when as Json, 'whole')})`;
+      case 'call':
+        return `${functionWords[String(term.name)] ?? String(term.name).toUpperCase()}(${(term.args as Json[]).map((arg) => formula(arg, 'whole')).join(', ')})${
+          // An average is exact; so is a root or a power that ends.
+          term.scale === undefined ||
+          term.name === 'average' ||
+          term.name === 'mean'
+            ? ''
+            : `, to ${String(term.scale)} decimal places where it does not end`
+        }`;
+      case 'choose':
+        return `(${(term.cases as Json[])
+          .map(
+            (one) =>
+              `if ${when(one.when as Json, asks(term, exact))} then ${formula(one.then as Json, exact)}`,
+          )
+          .join(
+            '; ',
+          )}; otherwise ${term.else ? formula(term.else as Json, exact) : 'empty'}${term.emptyIs === 'no' ? '; an empty value answers no' : ''})`;
+      default:
+        return null;
+    }
+  };
+  /** How what a condition compares is kept: exact in one typed from now on. */
+  const asks = (term: Json, exact: Kept): Kept =>
+    exact === 'whole' || term.emptyIs === 'no' ? 'whole' : false;
+  const when = (condition: Json, exact: Kept = false): string =>
+    condition.kind === 'not'
+      ? `not (${when(condition.term as Json, exact)})`
+      : condition.kind === 'yes'
+        ? `${formula(condition.of as Json, exact)} is yes`
+        : condition.kind === 'compare'
+          ? `${formula(condition.left as Json, exact)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json, exact)}`
+          : `(${((condition.terms ?? []) as Json[])
+              .map((one) => when(one, exact))
+              .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
   // Fix lane: a priced gross keeps its quotient exact (rounded once, with
   // the line), so the priced preview says so instead of a quotient rounding.
-  const formula = (term: Json, exact = false): string =>
-    term.kind === 'least' || term.kind === 'greatest'
+  // FORMULAS-1: under a rounding a deeper one is kept exact too (`deeper`).
+  const deeper = (exact: Kept): Kept => (exact === 'under' ? 'whole' : exact);
+  const formula = (term: Json, exact: Kept = false): string =>
+    saidTerm(term, exact) ??
+    (term.kind === 'least' || term.kind === 'greatest'
       ? `(the ${term.kind === 'least' ? 'smaller' : 'larger'} of ${formula(term.left as Json, exact)} and ${formula(term.right as Json, exact)})`
       : term.kind === 'round'
-        ? `(${formula(term.operand as Json, exact)}, ${rounded(term)})`
+        ? `(${formula(roundedRoot(term.operand as Json), exact === true || 'under')}, ${rounded(term)})`
         : term.kind === 'conditional'
-          ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
+          ? `(if ${when(term.when as Json, asks(term, exact))} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; ${term.emptyIs === 'no' ? 'an empty value answers no' : 'empty while a compared value is empty'})`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
             : term.kind === 'calendarCount'
@@ -2511,8 +2692,11 @@ export function renderReleaseDiff(input: {
                     days: 'the days left after its whole months and weeks',
                   }[String(term.count) as 'months']
                 } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
-              : formulaBase(term, exact);
-  const formulaBase = (term: Json, exact = false): string =>
+              : formulaBase(term, exact));
+  /** A root right under a rounding is worked out straight to its places. */
+  const roundedRoot = (term: Json): Json =>
+    term.kind === 'call' ? { ...term, scale: undefined } : term;
+  const formulaBase = (term: Json, exact: Kept = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
       : // G16-LINKED-READS-S2: a number of the line's own header.
@@ -2527,12 +2711,12 @@ export function renderReleaseDiff(input: {
               : term.operator === 'divide'
                 ? // FAB-GAPS-2: a quotient names its rounding and what an
                   // empty divisor does.
-                  `(${formula(term.left as Json, exact)} ÷ ${formula(term.right as Json, exact)}, ${exact ? 'kept exact' : rounded(term)}; empty when ${formula(term.right as Json, exact)} is zero)`
-                : `(${formula(term.left as Json, exact)} ${
+                  `(${formula(term.left as Json, deeper(exact))} ÷ ${formula(term.right as Json, deeper(exact))}, ${exact === true || (exact === 'whole' && term.scale === MAXIMUM_QUOTIENT_SCALE) ? 'kept exact' : rounded(term)}; empty when ${formula(term.right as Json, deeper(exact))} is zero)`
+                : `(${formula(term.left as Json, deeper(exact))} ${
                     { add: '+', subtract: '−', multiply: '×' }[
                       String(term.operator) as 'add'
                     ]
-                  } ${formula(term.right as Json, exact)})`;
+                  } ${formula(term.right as Json, deeper(exact))})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
@@ -2641,6 +2825,39 @@ export function renderReleaseDiff(input: {
         : ''
     }`;
   };
+  // TOTALS-FREE-1: linked records have no most, so what a total of them
+  // cannot hold is said before anybody gets there.
+  const wholeDigits = (entry: Json): number | null => {
+    const inner = ((to as { rollups?: readonly Json[] }).rollups ?? []).find(
+      (total) => total.fieldId === entry.aggregandFieldId,
+    );
+    const type = to.fields.find((f) => f.fieldId === entry.aggregandFieldId)
+      ?.fieldType as Json | undefined;
+    const each =
+      entry.operator === 'count'
+        ? null
+        : inner
+          ? wholeDigits(inner)
+          : type
+            ? Number(type.precision) - Number(type.scale)
+            : null;
+    return each !== null && entry.operator === 'sum'
+      ? each + String(entry.maximumLines).length
+      : each;
+  };
+  const roomOfLinked = (entry: Json): string => {
+    if (
+      entry.operator !== 'sum' ||
+      relationOf(String(entry.relationId))?.ownership !== 'reference'
+    )
+      return '';
+    if (clockedTotal(entry.aggregandFieldId))
+      return ` It adds the time of up to ${MAXIMUM_TIMED_RECORDS.toLocaleString('en-US')} records; past that it says “${UNREAD_TOTALS.tooLarge}”, and saving a record is never refused for it.`;
+    const digits = wholeDigits(entry);
+    return digits === null
+      ? ''
+      : ` However many records there are, it has room for ${String(digits)} digits before the point; a longer figure says “${UNREAD_TOTALS.tooLarge}”, and a rule that goes by it then refuses.`;
+  };
   // X12 fix round: every absence default is shown, so the approver reads
   // the formula the server actually runs.
   const defaults = (entry: Json): string =>
@@ -2668,6 +2885,16 @@ export function renderReleaseDiff(input: {
     ].filter((rule): rule is string => rule !== null);
     return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json, true)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a credit line (a negative amount) keeps its sign. A percent outside 0 to 100, a negative amount off or a discount larger than the line is refused when the line is saved. Rules apply to lines saved after they go live: they cannot be added or changed while lines of this type exist, so every document already saved, issued or posted keeps its amounts.${defaults(entry)}`;
   };
+  // FORMULAS-1: a text, a yes/no or a choice is not rounded.
+  const givesNumber = (fieldId: unknown): boolean =>
+    !['textFieldType', 'booleanFieldType', 'enumFieldType'].includes(
+      String(
+        (
+          to.fields.find((field) => field.fieldId === fieldId)?.fieldType as
+            Json | undefined
+        )?.kind,
+      ),
+    );
   // PRICE-LIST-ANY-1: what was typed there until now, said beforehand. The
   // engine works a value out again only when something it is made of changes.
   const savedAmounts = (entry: Json): string => {
@@ -2697,18 +2924,20 @@ export function renderReleaseDiff(input: {
               // X7: a moved date or date-time is not rounded.
               (entry.expression as Json).kind === 'shift'
                 ? 'a missing date or time leaves it blank'
-                : 'rounded half away from zero to its decimal places'
+                : givesNumber(entry.fieldId)
+                  ? 'rounded half away from zero to its decimal places'
+                  : 'and leaves it blank where the answer is empty'
             }; nobody types it in.${savedAmounts(entry)}${defaults(entry)}`,
     ],
     [
       'rollups',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.${roomOfLinked(entry)}`,
     ],
     [
       'derivedTotals',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, ${entry.gives === undefined ? `computed when it is read and rounded to ${String(entry.scale)} decimal places` : 'worked out when somebody looks'}.${defaults(entry)}`,
     ],
     [
       'createOnlyFields',
@@ -2782,7 +3011,10 @@ export function renderReleaseDiff(input: {
     );
   }
   for (const rule of to.formulaRules ?? []) {
-    if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+    if (
+      rule.taken ||
+      from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId)
+    )
       continue;
     // CROSS-RECORD-RULES S1: a guard guardMove wrote reads as its preview.
     const guard = guardMoveRuleSentence(
@@ -2802,6 +3034,7 @@ export function renderReleaseDiff(input: {
         : null;
     lines.push(
       (guard ??
+        actionRuleSentence(to as unknown as Json, rule as unknown as Json) ??
         `Checks ${entityLabel(to, rule.targetId)} on save${facts ? `, in the form, an import and the assistant alike: ${facts}` : '.'} The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
@@ -2814,7 +3047,10 @@ export function renderReleaseDiff(input: {
     );
   }
   for (const rule of from.formulaRules ?? []) {
-    if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+    if (
+      !rule.taken &&
+      !to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId)
+    )
       lines.push(
         // SIGNED-MOVE-1: the approver reads that the action is open again.
         signedGuardRemovedSentence(
@@ -3991,21 +4227,50 @@ const COMPARISON_WORDS: Record<string, string> = {
   greaterThanOrEqual: 'is at least',
 };
 
+/** FORMULAS-1: a formula of a rule as a person would type it. */
+function workedWords(
+  expression: DerivedTerm,
+  label: (fieldId: string) => string,
+  choice: (value: unknown) => string | undefined,
+): string {
+  const options = (term: DerivedTerm): { id: string; label: string }[] => [
+    ...(term.kind === 'textLiteral' && choice(term.value) !== undefined
+      ? [{ id: term.value, label: choice(term.value)! }]
+      : []),
+    ...childrenOf(term).flatMap(options),
+  ];
+  return formulaText(expression as unknown as DerivedValueTerm, [
+    ...[...termHeaderReads(expression)].map(({ relationId, fieldId }) => ({
+      fieldId,
+      label: label(fieldId),
+      relationId,
+      link: label(relationId),
+    })),
+    ...[...derivedOperandIds(expression)].map((fieldId) => ({
+      fieldId,
+      label: label(fieldId),
+      options: options(expression),
+    })),
+  ]);
+}
+
 /** A tone rule's condition in words, for the approval diff (any kernel shape). */
 function describeCondition(
-  when: ValidationPredicate,
+  when: RulePredicate,
   label: (fieldId: string) => string,
   /** The words of a choice, for a value that is one. */
   choice: (value: unknown) => string | undefined,
 ): string {
-  const operand = (o: ValidationOperand): string =>
+  const operand = (o: RuleOperand): string =>
     o.kind === 'literal'
       ? JSON.stringify(choice(o.scalar.value) ?? o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
         : o.kind === 'link'
           ? label(o.relationId)
-          : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
+          : o.kind === 'worked'
+            ? workedWords(o.expression, label, choice)
+            : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
   switch (when.kind) {
     case 'comparison':
       return `${operand(when.left)} ${COMPARISON_WORDS[when.operator] ?? when.operator} ${operand(when.right)}`;

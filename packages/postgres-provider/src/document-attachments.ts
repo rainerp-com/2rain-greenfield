@@ -112,6 +112,7 @@ import {
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
 import {
+  addedOrderReader,
   asIssuedReader,
   linkedRecordReads,
   mayReadLinkedNames,
@@ -1593,6 +1594,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
                   ...(origin !== undefined && { origin }),
                 };
           },
+          addedOrderReader(this.pool, view),
         ),
         brand: await this.companyBrand.resolve(
           view,
@@ -1620,7 +1622,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         409,
         `${leftOutSentence(leftOut)} Nothing was made. ${
           agreedWithout === undefined
-            ? 'Only a whole paper can be sent: ask somebody who may see all of it.'
+            ? leftOut.every(({ untold }) => untold)
+              ? 'Only a whole paper can be sent.'
+              : 'Only a whole paper can be sent: ask somebody who may see all of it.'
             : 'Press Generate PDF again to make it without them. It is then for use inside the company: it cannot be sent or signed.'
         }`,
         { without: leftOutDigest },
@@ -2677,6 +2681,9 @@ function ownPartsOf(template: DocumentTemplateRevision): readonly PaperShows[] {
               queryId: block.queryId,
               fieldIds: fields([
                 block.currencyFieldId,
+                block.order && isOwnPlace(block.order)
+                  ? block.order.fieldId
+                  : null,
                 ...block.columns.filter(isOwnPlace).map((one) => one.fieldId),
               ]),
             },

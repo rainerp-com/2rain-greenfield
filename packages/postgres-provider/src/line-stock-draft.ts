@@ -72,6 +72,7 @@ import {
   LineStockStorage,
   lineStockMachines,
   lineDeliveredSql,
+  linePartsSql,
   slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
@@ -88,7 +89,15 @@ import {
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
-import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import {
+  freeOnShelves,
+  heldForLines,
+  holdColumns,
+  lineStockHoldIdentityKey,
+  lineStockHoldsLive,
+  lineStockRecordHolds,
+} from './line-stock-hold.js';
+import { setWithoutParts } from './set-parts.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
@@ -239,6 +248,8 @@ interface Drafted {
    * back is held for it again.
    */
   readonly holdNotice?: string;
+  /** SETS-1: what the page says beside the slip, of the sets on the record. */
+  readonly notes?: readonly string[];
 }
 
 interface DraftInput {
@@ -387,6 +398,7 @@ export async function readTakePosition(
     number: string;
     item: string | null;
     stocked: boolean;
+    in_parts: boolean;
     direct: boolean;
     quantity: string | null;
     limit_per_slip: string | null;
@@ -399,7 +411,9 @@ export async function readTakePosition(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, names.lineNumber)}::text AS number,
             l.${storage.relation(line, binding.host.item)}::text AS item,
-            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
+            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false)
+              AND NOT ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS stocked,
+            ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS in_parts,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${limit} AS limit_per_slip,
@@ -451,6 +465,7 @@ export async function readTakePosition(
     lineNumber: Number(row.number),
     itemId: row.item,
     stocked: row.stocked,
+    ...(row.in_parts && { inParts: true as const }),
     direct: row.direct,
     quantity: row.quantity,
   }));
@@ -469,6 +484,55 @@ export async function readTakePosition(
   }));
   const position = lineStockPosition(hostLines, slipLines);
   return { lines, position, tracking };
+}
+
+/** What is there for these lines, free or held for them, is less than they
+ * take: each item once, by name; null when nothing is short. */
+async function shortParts(
+  client: PoolClient,
+  input: DraftInput,
+  rows: readonly {
+    readonly lineId: string;
+    readonly item: string;
+    readonly sku: string;
+    readonly location: string;
+    readonly quantity: string;
+  }[],
+): Promise<string | null> {
+  if (!holdColumns(input.target)) return null;
+  const { target, company, tenantId, environmentId } = input;
+  const scope = { tenantId, environmentId };
+  const free = await freeOnShelves(client, target, scope, company, rows);
+  const held = await heldForLines(
+    client,
+    target,
+    scope,
+    company,
+    rows.map(({ lineId }) => lineId),
+  );
+  const short = [
+    ...Map.groupBy(rows, ({ item, location }) =>
+      lineStockHoldIdentityKey(item, location),
+    ),
+  ].flatMap(([key, lines]) => {
+    const sum = (texts: readonly string[]) =>
+      texts.reduce((all, one) => all + decimalUnits(one), 0n);
+    const wanted = sum(lines.map(({ quantity }) => quantity));
+    const shelf = free.get(key) ?? '0';
+    const there =
+      (shelf.startsWith('-') ? 0n : decimalUnits(shelf)) +
+      sum(
+        [...new Set(lines.map(({ lineId }) => lineId))].flatMap((id) =>
+          (held.get(id) ?? []).map(({ quantity }) => quantity),
+        ),
+      );
+    return there < wanted
+      ? [`${lines[0]!.sku} (${unitsDecimal(there)} of ${unitsDecimal(wanted)})`]
+      : [];
+  });
+  return short.length
+    ? `Short here: ${short.join(', ')}. Nothing of it leaves until all of it is there, or less is taken.`
+    : null;
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
@@ -632,8 +696,32 @@ async function draftTake(
       `${sentence(noun)} slip ${stillWaiting.rows[0].name} is waiting. Take or discard it first.`,
     );
 
+  // SETS-1: a line that stands for a set leaves with all its parts or is named.
+  // What a supplier delivers names its own lines, one by one.
+  const notes: string[] = [];
+  if (!input.delivered) {
+    const asked = await setWithoutParts(
+      client,
+      input.target,
+      input.view.projections.operation.payload,
+      binding,
+      hostId,
+      company,
+    );
+    if (asked.refused) refuse(asked.refused);
+    notes.push(...asked.notes);
+  }
+
   // 4. The lines and what Taken slips hold (§4.3).
   const { lines, position, tracking } = await readTakePosition(client, input);
+  // SETS-1: goods of a line whose parts stand for it are out twice over.
+  for (const { lineId, out } of position.lines) {
+    const row = lines.rows.find(({ id }) => id === lineId)!;
+    if (row.in_parts && decimalUnits(out) > 0n)
+      notes.push(
+        `Line ${row.number}: ${out} of it left the stock from the line itself, and its parts stand for it too. Put them back; no more of them is taken.`,
+      );
+  }
   const chosen = input.quantities;
   const scale = slipLine.columns.find(
     (c) => c.canonicalFieldId === issue.roles.quantity,
@@ -727,9 +815,15 @@ async function draftTake(
     );
   if (toTake.length === 0)
     refuse(
-      position.lines.some((p) => p.status.kind === 'toDeliver')
-        ? `Nothing on this record is left to take from stock. What is still open is delivered by the supplier: receive it on its order.`
-        : `Nothing on this record is left to take from stock.`,
+      [
+        `Nothing on this record is left to take from stock.`,
+        ...(position.lines.some((p) => p.status.kind === 'toDeliver')
+          ? [
+              'What is still open is delivered by the supplier: receive it on its order.',
+            ]
+          : []),
+        ...notes,
+      ].join(' '),
     );
   // SHOP-STOCK-1: what the lines before took of each number at a place.
   const taken = new Map<string, bigint>();
@@ -770,6 +864,23 @@ async function draftTake(
           `Line ${row.number}: only ${unitsDecimal(here)} of ${row.trackingNumber} is on hand where this line takes from, and with the lines before it ${unitsDecimal(together)} would be taken.`,
         );
     }
+  }
+
+  // SETS-1: a set leaves whole or not at all, so what is short of it is said
+  // by name now; the confirmation refuses the whole slip.
+  if (binding.host.sets && !input.delivered) {
+    const short = await shortParts(
+      client,
+      input,
+      toTake.map((row) => ({
+        lineId: row.id,
+        item: row.item!,
+        sku: row.sku ?? 'an item',
+        location: (row.location ?? record.location)!,
+        quantity: row.outstanding,
+      })),
+    );
+    if (short) notes.push(short);
   }
 
   // 5. The slip, in Draft, then Ready.
@@ -891,6 +1002,7 @@ async function draftTake(
     slipName,
     discarded,
     ...(holdNotice !== undefined && { holdNotice }),
+    ...(notes.length && { notes }),
   };
 }
 
@@ -1652,6 +1764,7 @@ function draftExecutor(
               ...(drafted.holdNotice !== undefined && {
                 holdNotice: drafted.holdNotice,
               }),
+              ...(drafted.notes && { notes: [...drafted.notes] }),
             },
             command: {
               actionId: r.definition.operationId,
@@ -1741,13 +1854,19 @@ function draftExecutor(
         // record holds stock; the person is told the hold stays (a replay
         // says it again from its receipt).
         ...(() => {
-          const notice =
-            drafted?.holdNotice ??
-            (trust.mutationResult as { holdNotice?: string } | undefined)
-              ?.holdNotice;
-          return notice === undefined
+          const said =
+            drafted ??
+            (trust.mutationResult as
+              Pick<Drafted, 'holdNotice' | 'notes'> | undefined);
+          const { holdNotice, notes } = said ?? {};
+          return holdNotice === undefined && !notes?.length
             ? {}
-            : { capabilityResult: { holdNotice: notice } };
+            : {
+                capabilityResult: {
+                  ...(holdNotice !== undefined && { holdNotice }),
+                  ...(notes?.length && { notes }),
+                },
+              };
         })(),
         trust: {
           changeDocumentId: trust.changeDocumentId,

@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "packet": "NEW-BESIDE-1",
+  "entries": [
+    {
+      "name": "beside-create-right",
+      "claim": "“+ New” stands beside a link only for whoever may add one of that type.",
+      "file": "apps/web/src/new-beside.ts",
+      "original": "      if (may !== 'eligible') return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/new-beside-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "who may not add one reads the page as it was",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "beside-company-right",
+      "claim": "The right to add one in one company offers nothing in another.",
+      "file": "apps/web/src/new-beside.ts",
+      "original": "          [create.operationId],\n          asks ? company : null,\n        )\n        .catch(() => 'ineligible' as const);",
+      "replacement": "          [create.operationId],\n          null,\n        )\n        .catch(() => 'ineligible' as const);",
+      "test": {
+        "files": ["test/postgres/new-beside-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "who may not add one reads the page as it was",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "beside-one-opening",
+      "claim": "One opening of the small form makes one record, pressed twice or sent again after Back.",
+      "file": "apps/web/src/new-beside.ts",
+      "original": "      turn,\n      `beside ${part}",
+      "replacement": "      String(Math.random()),\n      `beside ${part}",
+      "test": {
+        "files": ["test/postgres/new-beside-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "the same form sent twice makes one",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "Back and Save with something else in it: one record, and it can be used",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "beside-ticked-links",
+      "claim": "The small form opens and saves only for a link the company ticked.",
+      "file": "apps/web/src/new-beside.ts",
+      "original": "    !besideAt(entry, linkId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/new-beside-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "offered at the ticked links only",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "no longer offered at that link: the way back holds what was typed",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}

@@ -5,87 +5,23 @@
  * page says the same; what is let go there goes to the next record in line.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { chromium, type Browser, type Page } from '@playwright/test';
-
-import { ownerClicks } from '../helpers/owner-clicks.js';
-import {
-  LINEAGE_INSTALL_VOLUME,
-  withEphemeralPostgres,
-} from '../helpers/postgres.js';
 import {
   ARRIVAL,
   JOB,
-  ns,
   orderingChange,
-  type Json,
   waitsChange,
   withoutOrderingFor,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
-import { partForRecordService } from '../helpers/part-for-record-world.js';
+import { managerClicks } from '../helpers/part-for-record-clicks.js';
 import { waitingSteps } from '../helpers/waiting-stock-steps.js';
-
-/** A business whose owner published `change`, and a manager's own page. */
-async function clicked(
-  slug: string,
-  base: Json,
-  change: unknown,
-  work: (at: {
-    readonly w: Awaited<ReturnType<typeof partForRecordService>>;
-    readonly tab: Page;
-    readonly o: ReturnType<typeof ownerClicks>;
-    readonly page: (type: string, recordId: string) => string;
-  }) => Promise<void>,
-) {
-  await withEphemeralPostgres(
-    slug,
-    async ({ connection, pool }) => {
-      const w = await partForRecordService(
-        base,
-        change,
-        slug,
-        connection,
-        pool,
-      );
-      let browser: Browser | undefined;
-      try {
-        const installed = [
-          chromium.executablePath(),
-          '/opt/pw-browsers/chromium',
-          '/usr/bin/google-chrome',
-        ].find((path) => existsSync(path));
-        browser = await chromium.launch({
-          ...(installed ? { executablePath: installed } : {}),
-        });
-        const context = await browser.newContext();
-        await context.addCookies([
-          { name: 'northstar-demo-actor', value: 'manager', url: w.origin },
-        ]);
-        const tab = await context.newPage();
-        const o = ownerClicks(tab, w.origin, w.origin);
-        const page = (type: string, recordId: string) =>
-          `${w.origin}/?${new URLSearchParams({
-            surface: `${ns}surface.${type}_detail`,
-            record: recordId,
-            [`${ns}parameter.${type}_get_legal_entity_scope`]: w.scope[2]!,
-          }).toString()}`;
-        await work({ w, tab, o, page });
-      } finally {
-        await browser?.close();
-        await w.close();
-      }
-    },
-    LINEAGE_INSTALL_VOLUME,
-  );
-}
 
 test(
   'WAITING-STOCK-1: an arrival says for whom it is held, and the next in line gets what is let go',
   { timeout: 900_000 },
   () =>
-    clicked(
+    managerClicks(
       'waiting-stock-clicks',
       withOrderingFor(),
       waitsChange('Draft'),
@@ -146,7 +82,7 @@ test(
   { timeout: 1_500_000 },
   () => {
     const base = withoutOrderingFor(true);
-    return clicked(
+    return managerClicks(
       'waiting-stock-clicks-open',
       base,
       orderingChange(base),

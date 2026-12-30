@@ -1,0 +1,9 @@
+{
+  "packet": "BATCH-290",
+  "rationale": {
+    "unobserved": "The order of printed lines (PAPERS-GAPS-1) and the code of a partner (PARTNER-CODES-1) meet: lines may be sorted by a partner's code of a linked thing. No first-party template does. linkedPlaceRefusal is the one check of both; test/postgres/partner-codes-issued.test.ts observes a printed list that stands by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].order.via[].partner.$presence"
+  ]
+}

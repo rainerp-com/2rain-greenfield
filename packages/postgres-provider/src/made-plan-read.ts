@@ -36,6 +36,7 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { askingStagesIn } from './first-stage.js';
 import {
   frozenLineStockBindings,
+  linePartsSql,
   lineStockMachines,
   LineStockStorage,
 } from './line-stock-guard.js';
@@ -246,6 +247,7 @@ async function linesOf(
         AND l.${storage.archived(line)} IS NULL
         AND h.${storage.archived(host)} IS NULL
         AND l.${storage.relation(line, flow.itemRelationId)} IS NOT NULL
+        AND NOT ${linePartsSql(storage, demand.lineEntityId, 'l')}
         AND ${state} = ANY($2::text[])
       ORDER BY 1
       LIMIT ${String(MOST_LINES + 1)}`,

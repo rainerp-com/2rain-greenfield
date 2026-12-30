@@ -29,12 +29,13 @@ export class PostgresWorkflowWorker {
     writeInvariants: readonly ModuleWriteInvariantProvider[],
     businessClock?: WorkflowBusinessClock,
     companyCodeHere = false,
+    narrowsNoQuery = false,
   ) {
     this.#consumer = new PostgresWorkflowConsumer(workerPool);
     this.#gateway = new PostgresWorkflowGateway(
       runtimePool,
       writeInvariants,
-      undefined,
+      narrowsNoQuery ? null : undefined,
       companyCodeHere,
     );
     this.#clocks = registerWorkflowClocks((run, each, start) =>
@@ -86,6 +87,9 @@ export interface WorkflowSchedulerConfig {
   readonly runtimeDatabaseUrl: string;
   /** The composition's word that a company's own programs may run beside it. */
   readonly companyCodeHere?: boolean;
+  /** Its word that no query is narrowed beside it, so that a rule may read a
+   * total (G13 B3). Left out, such a rule fails closed. */
+  readonly narrowsNoQuery?: boolean;
 }
 
 export function workflowSchedulerConfig(
@@ -147,6 +151,7 @@ export function startWorkflowScheduler(
     writeInvariants,
     config.businessClock,
     config.companyCodeHere,
+    config.narrowsNoQuery,
   );
   const stop = superviseWorkerPolls(
     [...registrations.map((register) => register(workerPool)), worker],

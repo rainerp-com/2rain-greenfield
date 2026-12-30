@@ -96,8 +96,10 @@ test('a zero divisor leaves the value empty, never an error or an infinity', () 
     precision: 12,
     scale: 2,
   } as const;
+  // FORMULAS-1: empty, and it says why.
   assert.deepEqual(evaluateDerivedField(field, { a: '5', b: '0' }), {
     kind: 'absent',
+    why: 'dividedByNothing',
   });
   assert.deepEqual(evaluateDerivedField(field, { a: '100', b: '3' }), {
     kind: 'value',
@@ -123,6 +125,7 @@ test('a zero divisor leaves the value empty, never an error or an infinity', () 
   );
   assert.deepEqual(evaluateDerivedField(percent, { a: '1', b: '0' }), {
     kind: 'absent',
+    why: 'dividedByNothing',
   });
 });
 

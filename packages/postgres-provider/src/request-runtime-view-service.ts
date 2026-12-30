@@ -1,5 +1,6 @@
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { formerStartsOf } from './former-starting-values.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
@@ -1506,6 +1507,7 @@ function definitionFromSnapshotRows(
     lineTotals.bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    lineTotals.shownFunctions ? FORMULA_FUNCTION_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
       ? bookingAvailabilityReaderFloor(operation.payload)

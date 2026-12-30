@@ -407,6 +407,56 @@ function guardable(source: Source): ReadonlySet<string> {
   );
 }
 
+/**
+ * TOTALS-RULE-1: the actions of a type that a rule can stop, one entry for each
+ * stage they lead to (X3 A3: a rule covers the stage, so every move into it).
+ * None where the system moves the record, or a customer's answer does.
+ */
+export function ruledActions(
+  definition: unknown,
+  entityId: string,
+): readonly {
+  readonly label: string;
+  readonly operationIds: readonly string[];
+}[] {
+  const source = definition as Source;
+  const machine = activeMachine(source, entityId);
+  if (!machine || !guardable(source).has(String(machine.machineId))) return [];
+  const decided = new Set(
+    (source.customerLinks ?? []).flatMap((link) => {
+      const purpose = link.purpose as Row | undefined;
+      return [purpose?.approveOperationId, purpose?.declineOperationId];
+    }),
+  );
+  const into = new Map<string, { labels: string[]; operationIds: string[] }>();
+  for (const move of (machine.transitions ?? []) as Row[]) {
+    const stage = ref(move.toState);
+    const one = into.get(stage) ?? { labels: [], operationIds: [] };
+    into.set(stage, one);
+    if (!one.labels.includes(String(move.label)))
+      one.labels.push(String(move.label));
+    for (const operation of source.operations ?? [])
+      if (
+        operation.lifecycle !== 'retired' &&
+        (operation.effect as Row | undefined)?.kind ===
+          'transitionStateEffect' &&
+        ref((operation.effect as Row).transition) === String(move.transitionId)
+      )
+        one.operationIds.push(String(operation.operationId));
+  }
+  return [...into.values()]
+    .filter(
+      ({ operationIds }) =>
+        operationIds.length > 0 &&
+        operationIds.length <= 16 &&
+        !operationIds.some((id) => decided.has(id)),
+    )
+    .map(({ labels, operationIds }) => ({
+      label: stagesInWords(labels),
+      operationIds: [...operationIds].sort(),
+    }));
+}
+
 /** A link from `entityId` the guard can read: one hop, to a type with stages and a get. */
 function linkedLifecycles(source: Source, entityId: string): GuardMoveLink[] {
   const companyOwned = (id: string) =>

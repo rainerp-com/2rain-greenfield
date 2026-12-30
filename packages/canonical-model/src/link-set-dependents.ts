@@ -38,11 +38,30 @@ export interface LinkDependentRule {
 export const LINK_DEPENDENT_REGISTRY: Readonly<
   Record<string, LinkDependentRule>
 > = Object.freeze({
+  // COPY-RECORD-1: a copy reads the link when it is made, and keeps its own.
+  'recordCopies[].along[]': {
+    class: 'emit',
+    reason: 'a copy reads the link at the press; an earlier one keeps its own',
+  },
+  'recordCopies[].backLink': {
+    class: 'emit',
+    reason: 'filled in once, on the new record; it is a name from then on',
+  },
+  'recordCopies[].asksLink': {
+    class: 'emit',
+    reason: 'whoever presses fills it in on the new record alone',
+  },
   // The set operation itself (S1 writer).
   'operations[].effect.relationId': {
     class: 'emit',
     reason:
       'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
+  },
+  // NEW-BESIDE-1: at which links a new record can be added from a form.
+  'newBeside[].at[]': {
+    class: 'emit',
+    reason:
+      'where a form offers "+ New"; it reads and writes no link of a saved record (new-beside.ts)',
   },
   // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
   // from which day is kept, so a change counts from its own day on (0334).

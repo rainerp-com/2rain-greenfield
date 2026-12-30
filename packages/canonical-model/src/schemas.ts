@@ -73,7 +73,10 @@ import {
   type CanonicalLanguageVersion,
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
-import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import {
+  formulaValidationRuleSchema,
+  validationPredicateSchema,
+} from './formula-validation-schema.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { lineFillSchema } from './line-fill-schema.js';
 import {
@@ -86,7 +89,10 @@ import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
+import { partnerCodeSchemas } from './partner-codes.js';
 import { recordCodeSchemas } from './record-codes.js';
+import { recordCopySchemas } from './record-copy-schema.js';
+import { newBesideSchemas } from './new-beside.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import {
@@ -2987,13 +2993,13 @@ export type ReportRevision = z.infer<typeof ReportRevisionSchema>;
 /** UI-CUSTOM-1: a surface's declared tones and sizing, on the ADR-0076 kernel. */
 export const SurfacePresentationRevisionSchema =
   surfacePresentationRevisionSchema(
-    formulaValidationRuleSchema({
+    validationPredicateSchema({
       canonicalId: CanonicalIdSchema,
       currencyCode: CurrencyCodeSchema,
       date: IsoDateValueSchema,
       decimal: CanonicalSignedDecimalStringSchema,
       integer: CanonicalIntegerStringSchema,
-    }).shape.predicate,
+    }),
   );
 export const CompiledPresentationSchema = compiledPresentationSchema(
   SurfacePresentationRevisionSchema,
@@ -3881,6 +3887,14 @@ export const FormulaValidationRuleDefinitionSchema =
     decimal: CanonicalSignedDecimalStringSchema,
     integer: CanonicalIntegerStringSchema,
   });
+/** The same language without a formula (`validationPredicateSchema`). */
+export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+});
 
 export const CalculatedDisplayFieldDefinitionSchema =
   calculatedDisplayFieldSchema(
@@ -3902,7 +3916,7 @@ const lineTotals = lineTotalsSchemas(
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
   // G13: an aggregate's filter is the validation language over the child.
-  FormulaValidationRuleDefinitionSchema.shape.predicate,
+  ValidationPredicateDefinitionSchema,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
@@ -3962,6 +3976,12 @@ const changeHistory = {
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // SCAN-1: the record types whose records can have codes.
 const recordCodes = recordCodeSchemas(CanonicalIdSchema);
+// COPY-RECORD-1: what a record takes along into a new one.
+const recordCopies = recordCopySchemas(CanonicalIdSchema);
+// PARTNER-CODES-1: the record types whose rows are the codes of a partner.
+const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// NEW-BESIDE-1: the record types people may add from a form that links to them.
+const newBeside = newBesideSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4283,7 +4303,7 @@ export const ScheduledOnFieldTriggerSchema = z
  * operand whose truth can change without a row revision.
  */
 const [conditionRequiredSchema, conditionComparisonSchema] = (
-  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+  ValidationPredicateDefinitionSchema as unknown as {
     readonly options: readonly [
       z.ZodObject<z.ZodRawShape>,
       z.ZodObject<z.ZodRawShape>,
@@ -4568,6 +4588,9 @@ const v6NormalizedShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...recordCopies,
+  ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,
@@ -4772,6 +4795,9 @@ const v6AuthoredShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...recordCopies,
+  ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,

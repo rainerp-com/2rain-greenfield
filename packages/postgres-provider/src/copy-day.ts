@@ -14,6 +14,8 @@ import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.j
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
 import { quotedIdentifier as identifier, recordTable } from './record-table.js';
+import { postedCountsOf } from './inventory-posting-service.js';
+import { countedAfter, type CountedStock } from './later-count.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   catalogOf,
@@ -38,13 +40,12 @@ interface Arrival {
   };
 }
 
-/** The last movement of the items on this document, and of which one. */
-async function lastMoved(
+/** The stock this document is about, line by line. */
+async function stockOn(
   read: PressStepRead,
   recordId: string,
   block: NonNullable<Arrival['documentPosting']>,
-  company: string,
-) {
+): Promise<readonly CountedStock[]> {
   const { client, storage, scope, under } = read;
   const parent = storage.relations.find(
     ({ relationId }) => relationId === block.lines?.relation,
@@ -52,26 +53,97 @@ async function lastMoved(
   const item = storage.relations.find(
     ({ relationId }) => relationId === block.roles?.item,
   );
+  const place = storage.relations.find(
+    ({ relationId }) => relationId === block.roles?.location,
+  );
   const lines = storage.entities.find(
     ({ entityId }) => entityId === parent?.sourceEntityId,
   );
-  if (!parent || !item || !lines) throw new Error('A document has no lines');
+  if (!parent || !item || !place || !lines)
+    throw new Error('A document has no lines');
+  const number = lines.columns.find(
+    ({ canonicalFieldId }) => canonicalFieldId === block.roles?.trackingNumber,
+  );
+  const { rows } = await under(() =>
+    client.query<CountedStock>(
+      `SELECT l.${identifier(item.relationColumn.physicalName)}::text AS "itemId",
+              l.${identifier(place.relationColumn.physicalName)}::text AS "locationId",
+              ${number ? `l.${identifier(number.physicalName)}` : 'NULL::text'} AS "trackingNumber"
+         FROM ${recordTable(lines)} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
+          AND l.${identifier(parent.relationColumn.physicalName)}=$3
+        ORDER BY l.${identifier(lines.recordIdentity.column)}`,
+      [scope.tenantId, scope.environmentId, recordId],
+    ),
+  );
+  return rows;
+}
+
+/** The last movement of these items, and of which one. */
+async function lastMoved(
+  { client, storage, scope, under }: PressStepRead,
+  stocks: readonly CountedStock[],
+  company: string,
+) {
   const { table, column, effectiveAt } = movementsOf(storage);
   const { rows } = await under(() =>
     client.query<{ item: string; at: Date }>(
       `SELECT ${column('itemId')}::text AS item, max(${effectiveAt}) AS at FROM ${table} m
         WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
-          AND ${column('itemId')} IN (SELECT l.${identifier(item.relationColumn.physicalName)} FROM ${recordTable(lines)} l
-            WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
-              AND l.${identifier(parent.relationColumn.physicalName)}=$4)
+          AND ${column('itemId')}=ANY($4::uuid[])
         GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1`,
-      [scope.tenantId, scope.environmentId, company, recordId],
+      [
+        scope.tenantId,
+        scope.environmentId,
+        company,
+        stocks.map(({ itemId }) => itemId),
+      ],
     ),
   );
   return rows[0]
-    ? { entityId: item.targetEntityId, recordId: rows[0].item, at: rows[0].at }
+    ? {
+        entityId: postedCountsOf(storage).itemEntityId,
+        recordId: rows[0].item,
+        at: rows[0].at,
+      }
     : null;
 }
+
+/**
+ * COUNT-ORDER-1: goods whose paper is written down late may have been found by a
+ * count meanwhile, which put them in stock then. Taken in now they would stand
+ * twice, and this document, dated after the count, would say nothing of it.
+ */
+async function countedSince(
+  { client, storage, scope, under }: PressStepRead,
+  stocks: readonly CountedStock[],
+  company: string,
+  since: Date,
+  day: string,
+): Promise<readonly string[]> {
+  const counts = postedCountsOf(storage);
+  const found = await under(() =>
+    countedAfter(client, counts, scope, company, stocks, since.toISOString()),
+  );
+  const each = [
+    ...new Map(
+      found.map((one) => [`${one.itemId} ${one.later.countId}`, one]),
+    ).values(),
+  ];
+  const named = each
+    .slice(0, COUNTS_NAMED)
+    .map(
+      ({ itemId, later }) =>
+        `${namedRecord({ entityId: counts.itemEntityId, recordId: itemId })} by ${namedRecord({ entityId: counts.entityId, recordId: later.countId })}`,
+    );
+  const rest = each.length - named.length;
+  return named.length
+    ? [
+        `Counted since ${day}: ${named.join('; ')}${rest > 0 ? ` and ${String(rest)} more` : ''}. If that count found these goods, they are in stock already and would stand twice.`,
+      ]
+    : [];
+}
+const COUNTS_NAMED = 3;
 
 interface Bill {
   readonly openItem?: {
@@ -256,7 +328,8 @@ export async function copyDay(
         one.header.entity === step.targetEntityId &&
         one.roles?.effectiveAt === fieldId,
     );
-  const last = block && (await lastMoved(read, at.recordId, block, at.company));
+  const stocks = block ? await stockOn(read, at.recordId, block) : [];
+  const last = block && (await lastMoved(read, stocks, at.company));
   if (!last || last.at < start)
     return answer(start.toISOString(), [`It is ${day}.`], zone);
   const after = new Date(last.at.getTime() + 1).toISOString();
@@ -269,6 +342,7 @@ export async function copyDay(
       on === day
         ? `It is ${day}, right after ${namedRecord(last)} last moved that day.`
         : `${namedRecord(last)} moved on ${civil(last.at.toISOString(), zone)}, so these goods come in on ${on}, right after that, and not on ${day}.`,
+      ...(await countedSince(read, stocks, at.company, start, day)),
     ],
     zone,
   );

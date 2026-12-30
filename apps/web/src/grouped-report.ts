@@ -51,8 +51,14 @@ export function reportRequest(
     ...(url.searchParams.has('after') && {
       cursor: url.searchParams.get('after')!,
     }),
-    ...(url.searchParams.get('export') === 'csv' && {
-      export: { resultDigest: url.searchParams.get('result') ?? '' },
+    ...((url.searchParams.get('export') === 'csv' ||
+      url.searchParams.get('export') === 'xlsx') && {
+      export: {
+        resultDigest: url.searchParams.get('result') ?? '',
+        ...(url.searchParams.get('export') === 'xlsx' && {
+          format: 'xlsx' as const,
+        }),
+      },
     }),
   };
 }

@@ -13,6 +13,12 @@ import {
   figuresInList,
 } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
+  dayCell,
+  figureCell,
+  momentCell,
+  type FileCell,
+} from '../../../packages/runtime/src/excel-file.js';
+import {
   hasSource,
   idleColumns,
 } from '../../../packages/canonical-model/src/source-list.js';
@@ -263,6 +269,40 @@ export function engineValueText(
       return value.title ? beside(value.title, values) || 'Open' : 'Open';
     default:
       return stored;
+  }
+}
+
+/** EXCEL-OUT-1: the same value with its kind, for an Excel file. */
+export function engineFileCell(
+  column: EngineColumnDeclaration,
+  values: SemanticRecordDto['values'],
+  words: string,
+  zone: string | null,
+): FileCell {
+  const stored = values[column.columnId];
+  const { value } = column;
+  if (typeof stored !== 'string') return words;
+  switch (value.kind) {
+    case 'money':
+      return figureCell(stored, beside(value.currency, values));
+    case 'quantity': {
+      // A unit is said beside the figure in the CSV; Excel keeps the number.
+      const cell = figureCell(stored);
+      return cell?.kind === 'number'
+        ? { ...cell, unit: beside(value.unit, values) }
+        : cell;
+    }
+    case 'count':
+      return figureCell(stored);
+    case 'date':
+      return dayCell(stored.slice(0, 10));
+    case 'instant':
+      return momentCell(stored, zone);
+    case 'choice':
+    case 'yesNo':
+      return engineValueText(column, values) ?? words;
+    default:
+      return words;
   }
 }
 

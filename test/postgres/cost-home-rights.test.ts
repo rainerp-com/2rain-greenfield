@@ -3,7 +3,8 @@
  * COST-HOME-1 on PostgreSQL: a business with none of the built-in receipts,
  * bills and orders. What its goods cost comes from two of the owner's own
  * record types, and only who may read them ALL is told a cost, on any page.
- * One of the two is then taken out by a rollback: its cost still counts.
+ * One of the two is then taken out by a rollback: its cost still counts, and is
+ * told to who could read that type before, and to nobody else (FINISH-COST-1).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +18,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   deliveriesChange,
   DELIVERY,
+  PURCHASE,
   withoutOrders,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
@@ -253,7 +255,7 @@ test(
           );
 
           await t.test(
-            'a type taken out later: its cost counts, and is told to nobody',
+            'a type taken out later: its cost counts, and is told to who could read it',
             async () => {
               // The return is dated the next whole minute; what follows is later.
               await sleep(61_000 - (Date.now() % 60_000));
@@ -262,32 +264,54 @@ test(
               const told = await valueOf(w.runtime, MANAGER, item);
               assert.ok(typeof told === 'object', String(told));
               assert.equal(told.on_hand, '14');
-              assert.equal(told.inventory_value, null, 'a part is told as all');
-              assert.match(
-                String(told.unvalued_quantity),
-                /^Unstated: a stored/u,
-                'a stored cost is told as none',
-              );
-              const { costs, counts } = await costsToldTo(
-                w,
-                pool,
-                MANAGER,
-                item,
-              );
-              assert.deepEqual(
-                [costs, counts],
-                [false, false],
-                'freight or a count tells a cost a missing type is part of',
-              );
+              assert.equal(told.inventory_value, 'CAD 142.00');
+              const rules = async (who: typeof MANAGER) => {
+                const all = await costsToldTo(w, pool, who, item);
+                return [all.costs, all.counts];
+              };
+              assert.deepEqual(await rules(MANAGER), [true, true]);
               // Work goes on: a take is worked out over all of it, 7 of 14.
               const seven = await slip('7');
-              const taken = await review(w, MANAGER, TAKE, seven);
-              assert.match(
-                taken.review.summary,
-                /not shown to you/u,
-                'the cost of a type nobody can be asked for is told',
+              for (const type of [DELIVERY, `${DELIVERY}_lines`]) {
+                await role([`${type}_read`]);
+                const page = await valueOf(w.runtime, BUYER, item);
+                assert.ok(typeof page === 'object', String(page));
+                assert.equal(
+                  page.inventory_value,
+                  null,
+                  'a part is told as all',
+                );
+                assert.match(
+                  String(page.unvalued_quantity),
+                  /^Unstated: a stored/u,
+                  'a stored cost is told as none',
+                );
+                assert.deepEqual(
+                  await rules(BUYER),
+                  [false, false],
+                  'freight or a count tells a cost a missing type is part of',
+                );
+                const theirs = await review(w, BUYER, TAKE, seven);
+                assert.match(
+                  theirs.review.summary,
+                  /not shown to you/u,
+                  'the cost of a type they could not read is told',
+                );
+                assert.doesNotMatch(JSON.stringify(theirs.review), /71\.00/u);
+              }
+              // What the arrival itself asked to be read is asked for still.
+              await role([`${PURCHASE}_read`]);
+              const part = await valueOf(w.runtime, BUYER, item);
+              assert.ok(typeof part === 'object', String(part));
+              assert.equal(
+                part.inventory_value,
+                null,
+                'an arrival is told to who could not read what it was for',
               );
-              assert.doesNotMatch(JSON.stringify(taken.review), /71\.00/u);
+              await role([]);
+              assert.deepEqual(await rules(BUYER), [true, true]);
+              const taken = await review(w, MANAGER, TAKE, seven);
+              assert.match(JSON.stringify(taken.review.rows), /71\.00/u);
               const done = await press(w, MANAGER, TAKE, taken);
               assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
               assert.equal(await centsOf(pool, seven), '-7100');

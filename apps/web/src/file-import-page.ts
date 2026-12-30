@@ -37,6 +37,7 @@ export interface FileImportPage {
   readonly name?: string;
   readonly choices?: readonly (string | null)[];
   readonly currencies?: readonly (string | null)[];
+  readonly whose?: readonly (string | null)[];
   readonly kinds?: readonly string[];
   /** The files brought in before, and whether this person may take one back. */
   readonly earlier?: {
@@ -70,6 +71,10 @@ const NEW_FIELD_WORDS: Readonly<Record<string, string>> = {
   date: 'date',
   yesNo: 'yes or no',
 };
+const WHOSE = [
+  ['theirs', 'Their numbers'],
+  ['ours', 'Our names and codes'],
+] as const;
 const CURRENCIES = [...ISO_4217_CODES].sort();
 const count = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
 const nobody = 'somebody whose name you may not see';
@@ -104,6 +109,9 @@ export function renderFileImportPage(page: FileImportPage): string {
       .join('') +
     (page.currencies ?? [])
       .map((code, i) => (code ? hidden('currency-' + String(i + 1), code) : ''))
+      .join('') +
+    (page.whose ?? [])
+      .map((one, i) => (one ? hidden('whose-' + String(i + 1), one) : ''))
       .join('') +
     (page.kinds ?? []).map((kind) => hidden('kind:' + kind, 'yes')).join('');
   // Two companies in two tabs look alike: every step names its own.
@@ -195,6 +203,7 @@ export function renderFileImportPage(page: FileImportPage): string {
           : null;
     };
     const money = new Set(match.money);
+    const coded = new Set(match.coded);
     const rows = match.columns
       .map((column, i) => {
         const { proposal } = column;
@@ -227,7 +236,11 @@ export function renderFileImportPage(page: FileImportPage): string {
         const currency = money.size
           ? `<td><select name="currency-${at}" aria-label="Currency of ${h(column.header)}"><option value="">${money.has(choice(i) ?? '') ? 'Say the currency' : 'No amounts'}</option>${CURRENCIES.map((code) => `<option${code === said ? ' selected' : ''}>${code}</option>`).join('')}</select></td>`
           : '';
-        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${at}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${at}" name="column-${at}"><option value="ignore">Leave out</option>${match.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td>${currency}<td>${note}</td></tr>`;
+        // PARTNER-CODES-1: which column goes to such a link is chosen here too.
+        const whose = coded.size
+          ? `<td><select name="whose-${at}" aria-label="Whose numbers ${h(column.header)} holds"><option value="">${coded.has(choice(i) ?? '') ? 'Look for both' : 'No link'}</option>${WHOSE.map(([value, label]) => `<option value="${value}"${match.whose?.[i] === value ? ' selected' : ''}>${label}</option>`).join('')}</select></td>`
+          : '';
+        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${at}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${at}" name="column-${at}"><option value="ignore">Leave out</option>${match.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td>${currency}${whose}<td>${note}</td></tr>`;
       })
       .join('');
     const fieldForms = page.mayPropose
@@ -246,7 +259,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}${coded.size ? '<th scope="col">Whose numbers</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}${coded.size ? `<p>A column that goes to ${h(match.fields.flatMap((field) => (coded.has(field.fieldId) ? [field.label] : [])).join(', '))} may hold the numbers a partner uses, of the partner in the same row, or our own names and codes. Where nobody says it, both are looked for, and a row where they differ is not saved.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(

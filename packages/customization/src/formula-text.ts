@@ -14,7 +14,8 @@
  *   min(a, b)  max(a, b)                   the smaller / larger of two values
  *   round(x, 2)  round(x, 2, half_even)    half_even | half_up | up | down
  *   if([Hours] > 8, a, b)                  =, <>, <, <=, >, >=; and(..), or(..)
- *   days([Start], [End])                   whole calendar days between two
+ *   days([End], [Start])                   whole calendar days between two,
+ *                                          the end first, as in Excel; between
  *                                          DATE fields (a date-time span is
  *                                          rounded half up to whole days)
  *   duration([From], [To], hours, 2, up)   days | hours | minutes, places,
@@ -31,16 +32,53 @@
  *                                          weeks left, the days left; a started
  *                                          day counts
  *
+ * FORMULAS-1: and the functions people know from Excel, by their Excel names in
+ * any case, with a comma or a semicolon between (with semicolons 1,5 is one and
+ * a half), a leading =, "text", &, ^ and 5%: average, abs, mod, power, sqrt,
+ * int, roundup, rounddown, not, ifs, switch, iferror, isblank, today, year,
+ * month, day, edate, eomonth, datedif, networkdays, concat, left, right, mid,
+ * upper, lower, len, trim, find, substitute, text, value; and over the records
+ * a collection holds sumif, sumifs, countif, countifs, averageif, xlookup,
+ * vlookup, index with match. A condition is a yes/no value of its own.
+ *
  * `previewFormula` evaluates the expression Customize places for a parsed
  * term (`placeDerivedTerm`) over sample values with the server's own
  * evaluator (`evaluateDerivedField`), so the live sample result and the
  * stored value cannot drift apart.
  */
 import {
+  childrenOf,
   evaluateDerivedField,
+  fieldsReadByManyRoutes,
+  NOT_A_NUMBER,
   pathOperandKey,
+  termOperandKeys,
+  termReadsToday,
+  TODAY_KEY,
 } from '../../canonical-model/src/line-totals.js';
-import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
+import type {
+  DerivedTerm,
+  ReadAs,
+} from '../../canonical-model/src/line-totals-schema.js';
+import {
+  calculationChildren,
+  termUsesFunctions,
+} from '../../canonical-model/src/derived-calculation.js';
+import {
+  FORMULA_FAULT_SENTENCES,
+  FORMULA_FUNCTIONS,
+  isFormulaFunction,
+  MAXIMUM_CASES,
+  MAXIMUM_FUNCTION_VALUES,
+  writtenDay,
+  type FormulaFault,
+  type FormulaFunction,
+  type FormulaType,
+} from '../../canonical-model/src/formula-functions.js';
+import {
+  choiceRefusal,
+  formulaTyper,
+} from '../../canonical-model/src/formula-types.js';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
 import { placeDerivedTerm } from './apply/derived-value.js';
@@ -48,6 +86,7 @@ import type {
   DerivedValueCondition,
   DerivedValueTerm,
 } from './derived-value.js';
+import { sayingWhatIsRead } from './formula-holds.js';
 
 export interface FormulaField {
   readonly fieldId: string;
@@ -67,6 +106,29 @@ export interface FormulaField {
   readonly collection?: string | undefined;
   /** UNIVERSAL-CALCULATIONS-2 (b): a total of the record, named `[Label]`. */
   readonly total?: boolean | undefined;
+  /** FORMULAS-1: a date, a text, a yes/no or a choice; absent: a number. */
+  readonly date?: boolean | undefined;
+  readonly holds?: ReadAs | undefined;
+  /** The options of a choice, by ID, as people read them. */
+  readonly options?:
+    readonly { readonly id: string; readonly label: string }[] | undefined;
+}
+
+/** FORMULAS-1: what the field holds; absent: a number. */
+export const heldBy = (field: FormulaField): ReadAs | undefined =>
+  field.holds ?? (field.date ? 'date' : undefined);
+
+/** One condition on the records a total counts (`addDerivedValue` `where`). */
+export interface FormulaWhere {
+  readonly fieldId: string;
+  readonly operator:
+    | 'equal'
+    | 'notEqual'
+    | 'lessThan'
+    | 'lessThanOrEqual'
+    | 'greaterThan'
+    | 'greaterThanOrEqual';
+  readonly value: string;
 }
 
 /**
@@ -79,6 +141,7 @@ export interface FormulaAggregate {
   readonly relationId: string;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly aggregandFieldId?: string | undefined;
+  readonly where?: readonly FormulaWhere[] | undefined;
 }
 
 export type FormulaParse =
@@ -87,6 +150,8 @@ export type FormulaParse =
       readonly term: DerivedValueTerm;
       /** Totals the formula computes inline; it is then a derived total. */
       readonly aggregates?: readonly FormulaAggregate[];
+      /** FORMULAS-1: what it gives, where that is no number. */
+      readonly gives?: 'text' | 'yesNo' | 'choice' | 'date';
     }
   | { readonly status: 'refused'; readonly message: string };
 
@@ -127,11 +192,17 @@ type Token =
   | { readonly kind: 'number'; readonly text: string; readonly at: number }
   | { readonly kind: 'name'; readonly text: string; readonly at: number }
   | { readonly kind: 'field'; readonly text: string; readonly at: number }
+  | { readonly kind: 'text'; readonly text: string; readonly at: number }
   | { readonly kind: 'symbol'; readonly text: string; readonly at: number };
 
+const QUOTED = /^"((?:[^"]|"")*)"/u;
 function tokenize(text: string): Token[] | string {
   const tokens: Token[] = [];
   let at = 0;
+  // FORMULAS-1: with semicolons between the values a comma is a decimal one.
+  const semicolons = text
+    .replace(/"(?:[^"]|"")*"|\[[^\]]*\]/gu, '')
+    .includes(';');
   while (at < text.length) {
     const rest = text.slice(at);
     const space = /^\s+/u.exec(rest);
@@ -147,9 +218,23 @@ function tokenize(text: string): Token[] | string {
       at += end + 1;
       continue;
     }
-    const number = /^\d+(?:\.\d+)?/u.exec(rest);
+    if (rest.startsWith('"')) {
+      const quoted = QUOTED.exec(rest);
+      if (!quoted)
+        return `A text opened at character ${String(at + 1)} has no closing ".`;
+      tokens.push({ kind: 'text', text: quoted[1]!.replaceAll('""', '"'), at });
+      at += quoted[0].length;
+      continue;
+    }
+    const number = (semicolons ? /^\d+(?:[.,]\d+)?/u : /^\d+(?:\.\d+)?/u).exec(
+      rest,
+    );
     if (number) {
-      tokens.push({ kind: 'number', text: number[0], at });
+      tokens.push({
+        kind: 'number',
+        text: number[0].replace(',', '.'),
+        at,
+      });
       at += number[0].length;
       continue;
     }
@@ -159,10 +244,14 @@ function tokenize(text: string): Token[] | string {
       at += name[0].length;
       continue;
     }
-    const symbol = /^(?:<=|>=|<>|[-+*/(),=<>.])/u.exec(rest);
+    const symbol = /^(?:<=|>=|<>|[-+*/(),;=<>.&^%])/u.exec(rest);
     if (!symbol)
       return `“${rest[0]!}” at character ${String(at + 1)} is not part of a formula.`;
-    tokens.push({ kind: 'symbol', text: symbol[0], at });
+    tokens.push({
+      kind: 'symbol',
+      text: symbol[0] === ';' ? ',' : symbol[0],
+      at,
+    });
     at += symbol[0].length;
   }
   return tokens;
@@ -183,6 +272,14 @@ export function literal(text: string, negative: boolean): string {
 export function parseFormula(
   text: string,
   fields: readonly FormulaField[],
+  /** FORMULAS-1: a choice the formula fills, whose options may be written. */
+  fills?: Pick<FormulaField, 'holds' | 'options'>,
+  /**
+   * Typed from now on: a comparison with an empty number or date is "no",
+   * also where an if works out a number. Without it such an if stays empty,
+   * as every formula that stands does, and as one is printed.
+   */
+  emptyIsNo = false,
 ): FormulaParse {
   if (!text.trim()) return { status: 'refused', message: 'Type a formula.' };
   if (text.length > MAXIMUM_FORMULA_LENGTH)
@@ -192,7 +289,8 @@ export function parseFormula(
     };
   const tokens = tokenize(text);
   if (typeof tokens === 'string') return { status: 'refused', message: tokens };
-  let position = 0;
+  // As in Excel a formula may begin with "=".
+  let position = tokens[0]?.kind === 'symbol' && tokens[0].text === '=' ? 1 : 0;
   const peek = () => tokens[position];
   const fail = (message: string): never => {
     throw new FormulaError(message);
@@ -216,14 +314,17 @@ export function parseFormula(
   const aggregates: FormulaAggregate[] = [];
   // UNIVERSAL-CALCULATIONS-2 (b): sum / count / lowest / highest over a
   // collection, read by the label of the total it places.
-  const aggregate = (word: keyof typeof AGGREGATE_WORDS): DerivedValueTerm => {
-    expect('(');
-    const named = peek();
+  const aggregate = (
+    word: keyof typeof AGGREGATE_WORDS,
+    ranges?: Ranges,
+  ): DerivedValueTerm => {
+    if (!ranges) expect('(');
+    const named = ranges ? ranges.named : peek();
     if (named?.kind !== 'field')
       fail(
         `${word}() reads a [Collection]${word === 'count' ? '' : '.[Field]'}${where(named)}.`,
       );
-    position += 1;
+    if (!ranges) position += 1;
     const collectionKey = named!.text.trim().toLowerCase();
     const members = fields.filter(
       (field) =>
@@ -250,14 +351,17 @@ export function parseFormula(
     const operator = AGGREGATE_WORDS[word];
     let hit: FormulaField | undefined;
     if (word !== 'count') {
-      const dot = peek();
-      if (dot?.kind !== 'symbol' || dot.text !== '.')
-        fail(`${word}() reads [${named!.text}].[Field]${where(dot)}.`);
-      position += 1;
-      const inner = peek();
-      if (inner?.kind !== 'field')
-        fail(`${word}() reads [${named!.text}].[Field]${where(inner)}.`);
-      position += 1;
+      let inner = ranges?.inner;
+      if (!ranges) {
+        const dot = peek();
+        if (dot?.kind !== 'symbol' || dot.text !== '.')
+          fail(`${word}() reads [${named!.text}].[Field]${where(dot)}.`);
+        position += 1;
+        inner = peek();
+        if (inner?.kind !== 'field')
+          fail(`${word}() reads [${named!.text}].[Field]${where(inner)}.`);
+        position += 1;
+      }
       const key = inner!.text.trim().toLowerCase();
       const hits = members.filter(
         (member) => member.label.trim().toLowerCase() === key,
@@ -267,19 +371,26 @@ export function parseFormula(
           `[${named!.text}].[${inner!.text}] could be more than one field: rename one so each name is distinct.`,
         );
       hit = hits[0];
-      if (!hit)
+      if (!hit || heldBy(hit))
         return fail(
-          `[${named!.text}] has no number named “${inner!.text}”. You can use ${members.map((m) => `[${m.collection!}].[${m.label}]`).join(', ')}.`,
+          `[${named!.text}] has no number named “${inner!.text}”. You can use ${members
+            .filter((m) => !heldBy(m))
+            .map((m) => `[${m.collection!}].[${m.label}]`)
+            .join(', ')}.`,
         );
     }
-    expect(')');
+    if (!ranges) expect(')');
     const collection = members[0]!.collection!;
-    const text = hit
-      ? `${word}([${collection}].[${hit.label}])`
-      : `count([${collection}])`;
-    const label = hit
+    const text =
+      ranges?.text ??
+      (hit
+        ? `${word}([${collection}].[${hit.label}])`
+        : `count([${collection}])`);
+    const plain = hit
       ? `${{ sum: 'Sum', min: 'Lowest', max: 'Highest', count: 'Count' }[operator]} of ${hit.label} (${collection})`
       : `Count of ${collection}`;
+    // FORMULAS-1: with what it counts by, so two conditions are two totals.
+    const label = ranges?.where.length ? named80(plain, ranges.said) : plain;
     // UNIVERSAL-CALCULATIONS-2 fix (L4): the total is placed under this
     // name. A record that already has a value of that name (an earlier
     // formula's total, or an owner's own, perhaps filtered) is never
@@ -302,8 +413,243 @@ export function parseFormula(
         relationId: members[0]!.relationId!,
         operator,
         ...(hit ? { aggregandFieldId: hit.fieldId } : {}),
+        ...(ranges?.where.length ? { where: ranges.where } : {}),
       });
     return { kind: 'value', label };
+  };
+  /** FORMULAS-1: a `[Collection].[Field]` that is read on purpose. */
+  const range = (word: string) => {
+    const named = peek();
+    const dot = tokens[position + 1];
+    const inner = tokens[position + 2];
+    if (
+      named?.kind !== 'field' ||
+      dot?.kind !== 'symbol' ||
+      dot.text !== '.' ||
+      inner?.kind !== 'field'
+    )
+      return fail(`${word}() reads a [Collection].[Field]${where(named)}.`);
+    position += 3;
+    return { named, inner };
+  };
+  /** Whether what stands inside the brackets is a collection. */
+  const overRecords = (): boolean => {
+    const named = tokens[position + 1];
+    if (named?.kind !== 'field') return false;
+    const key = named.text.trim().toLowerCase();
+    const is = (label: string | undefined) =>
+      label !== undefined && label.trim().toLowerCase() === key;
+    return (
+      fields.some((field) => is(field.collection)) &&
+      !(
+        tokens[position + 2]?.text === '.' &&
+        fields.some((field) => kindOf(field) === 'link' && is(field.link))
+      )
+    );
+  };
+  /** `">5"`, `"Open"`, 5 or true, as one condition on the counted records. */
+  const criterion = (
+    word: string,
+    { named, inner }: ReturnType<typeof range>,
+  ): {
+    readonly where: FormulaWhere;
+    readonly said: string;
+    readonly typed: string;
+  } => {
+    const key = (token: Token) => token.text.trim().toLowerCase();
+    const hits = fields.filter(
+      (field) =>
+        field.collection?.trim().toLowerCase() === key(named) &&
+        field.label.trim().toLowerCase() === key(inner),
+    );
+    const field = hits[0];
+    if (!field || hits.length > 1)
+      return fail(
+        hits.length
+          ? `[${named.text}].[${inner.text}] could be more than one field: rename one so each name is distinct.`
+          : `[${named.text}] has no field named “${inner.text}”.`,
+      );
+    const negative = peek()?.text === '-' && peek()?.kind === 'symbol';
+    if (negative) position += 1;
+    const token = peek();
+    const yes =
+      token?.kind === 'name' && Object.hasOwn(YES_NO, token.text)
+        ? YES_NO[token.text as keyof typeof YES_NO]
+        : null;
+    if (token?.kind !== 'number' && token?.kind !== 'text' && yes === null)
+      return fail(
+        `${word}() compares with a value written out, such as "Open", ">5" or 5${where(token)}.`,
+      );
+    position += 1;
+    const typed = `${negative ? '-' : ''}${token!.text}`;
+    const parts =
+      token!.kind === 'text' ? /^(<=|>=|<>|=|<|>)?(.*)$/su.exec(typed)! : null;
+    const sign = (parts?.[1] ?? '=') as keyof typeof COMPARISONS;
+    const rest = (parts ? parts[2]! : typed).trim();
+    const holds = heldBy(field);
+    let value: string | undefined = rest;
+    if (holds === 'yesNo')
+      value =
+        yes !== null
+          ? String(yes)
+          : Object.hasOwn(YES_NO, rest.toLowerCase())
+            ? String(YES_NO[rest.toLowerCase() as keyof typeof YES_NO])
+            : undefined;
+    else if (holds === 'date')
+      value = writtenDay(rest) === null ? undefined : rest;
+    else if (!holds)
+      value = /^-?\d+(?:\.\d+)?$/u.test(rest)
+        ? literal(rest.replace('-', ''), rest.startsWith('-'))
+        : undefined;
+    if (value === undefined || yes !== (holds === 'yesNo' ? yes : null))
+      return fail(
+        `“${rest}” does not fit [${named.text}].[${field.label}], which is ${holds === 'yesNo' ? 'a yes/no' : holds === 'date' ? 'a date (write "2026-12-31")' : holds ? 'a text' : 'a number'}.`,
+      );
+    return {
+      where: { fieldId: field.fieldId, operator: COMPARISONS[sign], value },
+      said: `${field.label} ${sign} ${rest}`,
+      typed: `[${named.text}].[${field.label}], "${`${sign === '=' ? '' : sign}${rest}`.replaceAll('"', '""')}"`,
+    };
+  };
+  /** `sum([X].[Y]...)` where X is no link: a collection, or a wrong name. */
+  const namesRecords = (): boolean => {
+    const [named, dot] = [tokens[position + 1], tokens[position + 2]];
+    return (
+      named?.kind === 'field' &&
+      dot?.text === '.' &&
+      !fields.some(
+        (field) =>
+          kindOf(field) === 'link' &&
+          field.link!.trim().toLowerCase() === named.text.trim().toLowerCase(),
+      )
+    );
+  };
+  const comma = () => {
+    if (peek()?.kind !== 'symbol' || peek()!.text !== ',') return false;
+    position += 1;
+    return true;
+  };
+  const sourceSince = (from: number) =>
+    text.slice(
+      tokens[from]!.at,
+      (tokens[position - 1]?.at ?? 0) + tokens[position - 1]!.text.length,
+    );
+  /** SUMIF, SUMIFS, COUNTIF, COUNTIFS, AVERAGEIF: a total with conditions. */
+  const conditional = (name: string): DerivedValueTerm => {
+    const from = position - 1;
+    expect('(');
+    const several = name.endsWith('ifs');
+    const base = name.replace(/ifs?$/u, '');
+    let over = several && base !== 'count' ? range(name) : undefined;
+    if (over) expect(',');
+    const conditions: ReturnType<typeof criterion>[] = [];
+    let first: ReturnType<typeof range> | undefined;
+    do {
+      const read = range(name);
+      first ??= read;
+      if (
+        read.named.text.trim().toLowerCase() !==
+        (over ?? first).named.text.trim().toLowerCase()
+      )
+        fail(`${name}() reads the fields of one collection.`);
+      expect(',');
+      conditions.push(criterion(name, read));
+      if (!several) break;
+    } while (comma());
+    if (conditions.length > 8) fail(`${name}() takes at most 8 conditions.`);
+    if (!several && base !== 'count') over = comma() ? range(name) : first;
+    expect(')');
+    const ranges = (text: string): Ranges => ({
+      named: (over ?? first)!.named,
+      ...(over ? { inner: over.inner } : {}),
+      where: conditions.map((one) => one.where),
+      said: conditions.map((one) => one.said).join(', '),
+      text,
+    });
+    const typed = sourceSince(from);
+    if (base === 'count') return aggregate('count', ranges(typed));
+    if (base === 'sum') return aggregate('sum', ranges(typed));
+    return {
+      kind: 'call',
+      name: 'mean',
+      args: [
+        aggregate(
+          'sum',
+          ranges(typed.replace(/^\w+/u, name.replace('average', 'sum'))),
+        ),
+        aggregate('count', {
+          ...ranges(
+            `countifs(${conditions.map((one) => one.typed).join(', ')})`,
+          ),
+        }),
+      ],
+    };
+  };
+  /** INDEX with MATCH, XLOOKUP, VLOOKUP: the number of the record that fits. */
+  const lookup = (name: string): DerivedValueTerm => {
+    const from = position - 1;
+    expect('(');
+    let result: ReturnType<typeof range>;
+    let wanted: ReturnType<typeof criterion> & { readonly collection: string };
+    if (name === 'index') {
+      result = range(name);
+      expect(',');
+      if (peek()?.kind !== 'name' || peek()!.text !== 'match')
+        fail(`index() finds its record with match(...)${where(peek())}.`);
+      position += 1;
+      expect('(');
+      wanted = searched('match');
+      if (comma()) {
+        if (peek()?.kind !== 'number' || peek()!.text !== '0')
+          fail(
+            `match() finds what is equal: its last value is 0${where(peek())}.`,
+          );
+        position += 1;
+      }
+      expect(')');
+    } else {
+      wanted = searched(name);
+      expect(',');
+      result = range(name);
+      if (name === 'vlookup' && comma()) {
+        if (peek()?.kind !== 'name' || peek()!.text !== 'false')
+          fail(
+            `vlookup() finds what is equal: its last value is false${where(peek())}.`,
+          );
+        position += 1;
+      }
+    }
+    if (wanted.collection !== result.named.text.trim().toLowerCase())
+      fail(`${name}() reads the fields of one collection.`);
+    expect(')');
+    const ranges: Ranges = {
+      ...result,
+      where: [wanted.where],
+      said: wanted.said,
+      text: sourceSince(from),
+    };
+    return {
+      kind: 'call',
+      name: 'only',
+      args: [aggregate('lowest', ranges), aggregate('highest', ranges)],
+    };
+  };
+  /** `value, [Collection].[Field]`: Excel puts what is sought first. */
+  const searched = (name: string) => {
+    const at = position;
+    if (peek()?.kind === 'symbol' && peek()!.text === '-') position += 1;
+    if (!['number', 'text', 'name'].includes(peek()?.kind ?? ''))
+      fail(
+        `${name}() looks for a value written out, such as "Open" or 5${where(peek())}.`,
+      );
+    position += 1;
+    expect(',');
+    const read = range(name);
+    const end = position;
+    position = at;
+    const found = criterion(name, read);
+    position = end;
+    return { ...found, collection: read.named.text.trim().toLowerCase() };
   };
   // UNIVERSAL-CALCULATIONS-2 (a): `[Link].[Field]`, a number of the record
   // the link points to.
@@ -334,7 +680,7 @@ export function parseFormula(
     const hit = hits[0];
     if (!hit)
       return fail(
-        `The record [${linkText}] points to has no number named “${label}”. You can use ${through.map((f) => `[${f.link!}].[${f.label}]`).join(', ')}.`,
+        `The record [${linkText}] points to has no number or date named “${label}” that can be read here. You can use ${through.map((f) => `[${f.link!}].[${f.label}]`).join(', ')}.`,
       );
     return {
       kind: 'path',
@@ -374,57 +720,429 @@ export function parseFormula(
   };
   const argumentsOf = (name: string, count: number) => {
     expect('(');
-    const terms: DerivedValueTerm[] = [expression()];
+    const terms: DerivedValueTerm[] = [whole()];
     while (peek()?.kind === 'symbol' && peek()!.text === ',') {
       position += 1;
-      terms.push(expression());
+      terms.push(whole());
     }
     if (terms.length !== count)
       fail(`${name}() takes ${String(count)} values.`);
     expect(')');
     return { terms };
   };
-  const condition = (): DerivedValueCondition => {
-    const token = peek();
-    if (
-      token?.kind === 'name' &&
-      (token.text === 'and' || token.text === 'or')
-    ) {
-      position += 1;
-      expect('(');
-      const terms: DerivedValueCondition[] = [condition()];
-      while (peek()?.kind === 'symbol' && peek()!.text === ',') {
-        position += 1;
-        terms.push(condition());
+  const holdsOf = (
+    read: Extract<DerivedValueTerm, { kind: 'field' | 'path' | 'value' }>,
+  ): FormulaField | undefined =>
+    fields.find((field) =>
+      read.kind === 'value'
+        ? field.total === true && field.label === read.label
+        : field.collection === undefined &&
+          field.fieldId === read.fieldId &&
+          (read.kind === 'field') === (field.relationId === undefined) &&
+          (read.kind === 'field' || field.relationId === read.relationIds[0]),
+    );
+  const saying = (term: DerivedValueTerm) =>
+    sayingWhatIsRead(
+      term,
+      (read) => {
+        const field = holdsOf(read);
+        return field && heldBy(field);
+      },
+      false,
+    );
+  /** FORMULAS-1: what the term gives, or the sentence that says it cannot. */
+  const heldType = (
+    read: Extract<DerivedValueTerm, { kind: 'field' | 'path' | 'value' }>,
+  ): FormulaType => {
+    const field = holdsOf(read);
+    const holds = field && heldBy(field);
+    return holds === 'choice'
+      ? { kind: 'choice', options: (field?.options ?? []).map(({ id }) => id) }
+      : holds
+        ? { kind: holds }
+        : PLAIN_NUMBER;
+  };
+  const typer = formulaTyper({
+    today: null,
+    held: heldType,
+    moved: (term) => (term.kind === 'shift' ? given(term.from) : given(term)),
+    number: (term) => {
+      const wrong = (one: DerivedTerm, date: boolean): string | null => {
+        const type = given(one);
+        if (typeof type === 'string') return type;
+        const dated = type.kind === 'date' || type.kind === 'dateTime';
+        return date
+          ? dated
+            ? null
+            : 'Days are counted between two dates.'
+          : type.kind === 'number'
+            ? null
+            : NOT_A_NUMBER[type.kind];
+      };
+      switch (term.kind) {
+        case 'arithmetic':
+          return (
+            wrong(term.left, false) ?? wrong(term.right, false) ?? PLAIN_NUMBER
+          );
+        case 'least':
+        case 'greatest':
+        case 'round': {
+          for (const one of calculationChildren(term)) {
+            const found = wrong(one, false);
+            if (found) return found;
+          }
+          return PLAIN_NUMBER;
+        }
+        case 'duration':
+        case 'dayCount':
+        case 'calendarCount':
+          return wrong(term.from, true) ?? wrong(term.to, true) ?? PLAIN_NUMBER;
+        // A field, a linked field or a value of the record by its name.
+        default:
+          return ['field', 'path', 'value'].includes(term.kind)
+            ? heldType(term as never)
+            : PLAIN_NUMBER;
       }
-      expect(')');
-      if (terms.length < 2 || terms.length > 8)
-        fail(`${token.text}() joins 2 to 8 conditions.`);
-      return { kind: token.text === 'and' ? 'all' : 'any', terms };
-    }
-    const left = expression();
-    const operator = peek();
+    },
+  });
+  const given = (term: DerivedTerm): FormulaType | string => typer.kindOf(term);
+  const typeOf = (term: DerivedValueTerm): FormulaType | string =>
+    given(saying(term) as DerivedTerm);
+  const kindGiven = (term: DerivedValueTerm): FormulaType['kind'] | null => {
+    const type = typeOf(term);
+    return typeof type === 'string' ? null : type.kind;
+  };
+  /** An option written as people read it becomes that option. */
+  const optionOf = (
+    written: string,
+    options: NonNullable<FormulaField['options']>,
+  ): DerivedValueTerm => {
+    const key = written.trim().toLowerCase();
+    const hit =
+      options.find(({ label }) => label.trim().toLowerCase() === key) ??
+      options.find(({ id }) => id === written);
+    return hit
+      ? { kind: 'textLiteral', value: hit.id }
+      : fail(
+          `“${written}” is none of the options: ${options.map(({ label }) => `“${label}”`).join(', ')}.`,
+        );
+  };
+  const optionsOf = (
+    term: DerivedValueTerm,
+  ): NonNullable<FormulaField['options']> | null => {
     if (
-      operator?.kind !== 'symbol' ||
-      !Object.hasOwn(COMPARISONS, operator.text)
-    )
-      return fail(
-        `A condition compares two values with =, <>, <, <=, > or >=${where(operator)}.`,
-      );
-    position += 1;
-    const right = expression();
+      term.kind === 'field' ||
+      term.kind === 'path' ||
+      term.kind === 'value'
+    ) {
+      const field = holdsOf(term);
+      return field?.holds === 'choice' ? (field.options ?? []) : null;
+    }
+    return null;
+  };
+  /** A text beside a date, a choice or a yes/no is one of theirs. */
+  const beside = (
+    one: DerivedValueTerm,
+    other: DerivedValueTerm,
+  ): DerivedValueTerm => {
+    if (one.kind !== 'textLiteral' || one.value === '') return one;
+    const options = optionsOf(other);
+    if (options) return optionOf(one.value, options);
+    const kind = kindGiven(other);
+    if (kind === 'date')
+      return writtenDay(one.value) === null
+        ? fail(`Write a date as "2026-12-31", not “${one.value}”.`)
+        : { kind: 'dateLiteral', value: one.value };
+    const word = one.value.toLowerCase();
+    return kind === 'yesNo' && Object.hasOwn(YES_NO, word)
+      ? { kind: 'yesNoLiteral', value: YES_NO[word as keyof typeof YES_NO] }
+      : one;
+  };
+  const compared = (
+    operator: (typeof COMPARISONS)[keyof typeof COMPARISONS],
+    left: DerivedValueTerm,
+    right: DerivedValueTerm,
+  ): DerivedValueCondition => {
+    // `= ""` asks whether it is empty, as in Excel.
+    const blank = isBlankText(right) ? left : isBlankText(left) ? right : null;
+    if (blank && (operator === 'equal' || operator === 'notEqual')) {
+      const empty: DerivedValueCondition = {
+        kind: 'yes',
+        of: { kind: 'call', name: 'isblank', args: [blank] },
+      };
+      return operator === 'equal' ? empty : { kind: 'not', term: empty };
+    }
     return {
       kind: 'compare',
-      operator: COMPARISONS[operator.text as keyof typeof COMPARISONS],
-      left,
-      right,
+      operator,
+      left: beside(left, right),
+      right: beside(right, left),
     };
   };
+  const NO_CONDITION =
+    'A condition compares two values with =, <>, <, <=, > or >=';
+  const asCondition = (term: DerivedValueTerm): DerivedValueCondition => {
+    if (term.kind === 'test') return term.when;
+    const type = typeOf(term);
+    if (typeof type !== 'string' && type.kind === 'yesNo')
+      return { kind: 'yes', of: term };
+    return fail(
+      typeof type === 'string' && term.kind !== 'field'
+        ? type
+        : `${NO_CONDITION}${where(peek())}.`,
+    );
+  };
+  const condition = (): DerivedValueCondition => asCondition(whole());
+  const valuesOf = (name: string): readonly DerivedValueTerm[] => {
+    expect('(');
+    const terms: DerivedValueTerm[] = [];
+    if (peek()?.kind === 'symbol' && peek()!.text === ')') {
+      position += 1;
+      return terms;
+    }
+    do terms.push(whole());
+    while (comma());
+    expect(')');
+    if (
+      terms.length > MAXIMUM_FUNCTION_VALUES &&
+      name !== 'ifs' &&
+      name !== 'switch'
+    )
+      fail(
+        `${name}() takes at most ${String(MAXIMUM_FUNCTION_VALUES)} values.`,
+      );
+    return terms;
+  };
+  /** Text answers that stand beside a choice or a date read as one of theirs. */
+  const alike = (terms: readonly DerivedValueTerm[]): DerivedValueTerm[] =>
+    terms.map((term) => {
+      const other = terms.find(
+        (one) => one.kind !== 'textLiteral' && one !== term,
+      );
+      return other ? beside(term, other) : term;
+    });
+  /** What an if, IFS or SWITCH answers about an empty value (`emptyIsNo`). */
+  const marked = <T extends DerivedValueTerm>(term: T): T => {
+    const kind = kindGiven(term);
+    return kind !== null && (kind !== 'number' || emptyIsNo)
+      ? { ...term, emptyIs: 'no' }
+      : term;
+  };
+  const chosen = (
+    cases: readonly { when: DerivedValueCondition; then: DerivedValueTerm }[],
+    otherwise: DerivedValueTerm | undefined,
+  ): DerivedValueTerm => {
+    if (!cases.length || cases.length > MAXIMUM_CASES)
+      fail(`Give 1 to ${String(MAXIMUM_CASES)} cases.`);
+    const answers = alike([
+      ...cases.map(({ then }) => then),
+      ...(otherwise ? [otherwise] : []),
+    ]);
+    return marked({
+      kind: 'choose',
+      cases: cases.map(({ when }, at) => ({ when, then: answers[at]! })),
+      ...(otherwise ? { else: answers.at(-1)! } : {}),
+    });
+  };
+  /** The functions Excel people type, over the terms the language holds. */
+  const excel = (name: string): DerivedValueTerm | null => {
+    switch (name) {
+      case 'and':
+      case 'or': {
+        const values = valuesOf(name);
+        const terms = values.map(asCondition);
+        if (terms.length < 2 || terms.length > 8)
+          fail(`${name}() joins 2 to 8 conditions.`);
+        return {
+          kind: 'test',
+          when: { kind: name === 'and' ? 'all' : 'any', terms },
+        };
+      }
+      case 'not': {
+        const values = valuesOf(name);
+        if (values.length !== 1) fail('not() takes one condition.');
+        return {
+          kind: 'test',
+          when: { kind: 'not', term: asCondition(values[0]!) },
+        };
+      }
+      case 'ifs': {
+        const values = valuesOf(name);
+        if (!values.length || values.length % 2)
+          fail('ifs() takes a condition and its answer, again and again.');
+        const pairs = values.flatMap((value, at) =>
+          at % 2 ? [] : [{ asked: value, then: values[at + 1]! }],
+        );
+        const last = pairs.at(-1)!;
+        const other =
+          pairs.length > 1 &&
+          last.asked.kind === 'yesNoLiteral' &&
+          last.asked.value;
+        return chosen(
+          (other ? pairs.slice(0, -1) : pairs).map(({ asked, then }) => ({
+            when: asCondition(asked),
+            then,
+          })),
+          other ? last.then : undefined,
+        );
+      }
+      case 'switch': {
+        const [about, ...rest] = valuesOf(name);
+        if (!about || rest.length < 2)
+          return fail(
+            'switch() takes a value, then what it may be and the answer, again and again.',
+          );
+        const other = rest.length % 2 ? rest.at(-1) : undefined;
+        return chosen(
+          rest
+            .slice(0, rest.length - (rest.length % 2))
+            .flatMap((value, at, all) =>
+              at % 2
+                ? []
+                : [
+                    {
+                      when: compared('equal', about, value),
+                      then: all[at + 1]!,
+                    },
+                  ],
+            ),
+          other,
+        );
+      }
+      case 'roundup':
+      case 'rounddown': {
+        const [operand, places] = valuesOf(name);
+        if (
+          !operand ||
+          places?.kind !== 'decimalLiteral' ||
+          !/^\d{1,2}$/u.test(places.value) ||
+          Number(places.value) > 18
+        )
+          return fail(
+            `${name}() takes a number and 0 to 18 whole decimal places.`,
+          );
+        return {
+          kind: 'round',
+          operand,
+          scale: Number(places.value),
+          rounding: name === 'roundup' ? 'awayFromZero' : 'towardZero',
+        };
+      }
+      case 'networkdays': {
+        const [from, to, ...more] = valuesOf(name);
+        if (!from || !to || more.length)
+          return fail('networkdays() takes two dates.');
+        // Excel counts the last day too.
+        return {
+          kind: 'dayCount',
+          days: 'weekdays',
+          from,
+          to: { kind: 'shift', unit: 'days', from: to, amount: ONE },
+        };
+      }
+      case 'datedif': {
+        const [from, to, unit] = valuesOf(name);
+        const word =
+          unit?.kind === 'textLiteral' ? unit.value.toLowerCase() : '';
+        const count = (
+          part: 'months' | 'weeks' | 'days',
+        ): DerivedValueTerm => ({
+          kind: 'calendarCount',
+          count: part,
+          from: from!,
+          to: to!,
+        });
+        const twelve = { kind: 'decimalLiteral', value: '12' } as const;
+        if (from && to)
+          switch (word) {
+            case 'd':
+              return daysBetween(from, to);
+            case 'm':
+              return count('months');
+            case 'y':
+              return {
+                kind: 'call',
+                name: 'int',
+                args: [
+                  {
+                    kind: 'arithmetic',
+                    operator: 'divide',
+                    left: count('months'),
+                    right: twelve,
+                  },
+                ],
+              };
+            case 'ym':
+              return {
+                kind: 'call',
+                name: 'mod',
+                args: [count('months'), twelve],
+              };
+            case 'md':
+              return {
+                kind: 'arithmetic',
+                operator: 'add',
+                left: {
+                  kind: 'arithmetic',
+                  operator: 'multiply',
+                  left: count('weeks'),
+                  right: { kind: 'decimalLiteral', value: '7' },
+                },
+                right: count('days'),
+              };
+          }
+        return fail(
+          'datedif() takes two dates and "d", "m", "y", "ym" or "md".',
+        );
+      }
+      case 'date': {
+        const parts = valuesOf(name).map((one) =>
+          one.kind === 'decimalLiteral' ? one.value : '',
+        );
+        const value = `${(parts[0] ?? '').padStart(4, '0')}-${(parts[1] ?? '').padStart(2, '0')}-${(parts[2] ?? '').padStart(2, '0')}`;
+        return parts.length === 3 && writtenDay(value) !== null
+          ? { kind: 'dateLiteral', value }
+          : fail(
+              'date() takes a year, a month and a day written out, such as date(2026, 12, 31).',
+            );
+      }
+      case 'sumif':
+      case 'sumifs':
+      case 'countif':
+      case 'countifs':
+      case 'averageif':
+      case 'averageifs':
+        return conditional(name);
+      case 'index':
+      case 'xlookup':
+      case 'vlookup':
+        return lookup(name);
+      default:
+        return null;
+    }
+  };
   const call = (name: Token): DerivedValueTerm => {
+    if (Object.hasOwn(YES_NO, name.text) && peek()?.text !== '(')
+      return {
+        kind: 'yesNoLiteral',
+        value: YES_NO[name.text as keyof typeof YES_NO],
+      };
+    const typed = excel(name.text);
+    if (typed) return typed;
     switch (name.text) {
       case 'min':
       case 'max': {
-        const { terms } = argumentsOf(name.text, 2);
+        if (overRecords())
+          return aggregate(name.text === 'min' ? 'lowest' : 'highest');
+        const terms = valuesOf(name.text);
+        if (terms.length < 2) fail(`${name.text}() takes 2 values or more.`);
+        // Two numbers keep the term they always had.
+        if (terms.length > 2 || kindGiven(terms[0]!) === 'date')
+          return {
+            kind: 'call',
+            name: name.text === 'min' ? 'smallest' : 'largest',
+            args: alike(terms),
+          };
         return {
           kind: name.text === 'min' ? 'least' : 'greatest',
           left: terms[0]!,
@@ -463,22 +1181,22 @@ export function parseFormula(
         expect('(');
         const when = condition();
         expect(',');
-        const then = expression();
-        expect(',');
-        const otherwise = expression();
+        const first = whole();
+        // As in Excel the last answer may be left out: it is then empty.
+        const second = comma() ? whole() : BLANK;
         expect(')');
-        return { kind: 'conditional', when, then, else: otherwise };
+        const [then, otherwise] = alike([first, second]);
+        return marked({
+          kind: 'conditional',
+          when,
+          then: then!,
+          else: otherwise!,
+        });
       }
       case 'days': {
+        // As in Excel: the end stands first.
         const { terms } = argumentsOf('days', 2);
-        return {
-          kind: 'duration',
-          unit: 'days',
-          from: terms[0]!,
-          to: terms[1]!,
-          scale: 0,
-          rounding: 'halfAwayFromZero',
-        };
+        return daysBetween(terms[1]!, terms[0]!);
       }
       // Fix round (L3): every term the language holds has a spelling, so a
       // printed formula re-reads to the same term (hours stay hours).
@@ -594,7 +1312,34 @@ export function parseFormula(
       case 'count':
       case 'lowest':
       case 'highest':
+        if (name.text === 'sum' && !overRecords() && !namesRecords()) {
+          const values = valuesOf(name.text);
+          return { kind: 'call', name: 'total', args: values };
+        }
         return aggregate(name.text as keyof typeof AGGREGATE_WORDS);
+      case 'average': {
+        if (!overRecords())
+          return { kind: 'call', name: 'average', args: valuesOf('average') };
+        const from = position;
+        const sum = aggregate('sum');
+        const end = position;
+        position = from;
+        const { named } = (expect('('), range('average'));
+        position = end;
+        return {
+          kind: 'call',
+          name: 'mean',
+          args: [
+            sum,
+            aggregate('count', {
+              named,
+              where: [],
+              said: '',
+              text: `count([${named.text}])`,
+            }),
+          ],
+        };
+      }
       case 'header': {
         const field = peek();
         if (field?.kind !== 'field')
@@ -602,18 +1347,38 @@ export function parseFormula(
         position += 1;
         return fieldNamed(field!.text, true);
       }
-      default:
+      default: {
+        const word = EXCEL_NAMES[name.text] ?? name.text;
+        if (isFormulaFunction(word) && !HIDDEN.has(word)) {
+          const values = valuesOf(name.text);
+          return {
+            kind: 'call',
+            name: word,
+            args: word === 'iferror' ? alike(values) : values,
+          };
+        }
         return fail(
-          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, months, then_weeks, then_days, duration, shift, divide, sum, count, lowest, highest or header[...].`,
+          `“${name.text}” is not a function. Use ${FUNCTION_WORDS.join(', ')} or header[...].`,
         );
+      }
     }
+  };
+  /** A number as it was typed, with or without a % behind it. */
+  const written = (text: string, negative: boolean): DerivedValueTerm => {
+    const percent = peek()?.kind === 'symbol' && peek()!.text === '%';
+    if (percent) position += 1;
+    return {
+      kind: 'decimalLiteral',
+      value: literal(percent ? hundredth(text) : text, negative),
+    };
   };
   const primary = (): DerivedValueTerm => {
     const token = peek();
     if (!token) return fail('The formula ends too early.');
     position += 1;
-    if (token.kind === 'number')
-      return { kind: 'decimalLiteral', value: literal(token.text, false) };
+    if (token.kind === 'text')
+      return { kind: 'textLiteral', value: token.text };
+    if (token.kind === 'number') return written(token.text, false);
     if (token.kind === 'field') {
       const dot = peek();
       if (dot?.kind === 'symbol' && dot.text === '.') {
@@ -624,20 +1389,24 @@ export function parseFormula(
             `[${token.text}]. is followed by a [field name]${where(linked)}.`,
           );
         position += 1;
+        if (peek()?.kind === 'symbol' && peek()!.text === '.')
+          fail(
+            `A formula goes one step along a link. Calculate [${linked!.text}] on the record [${token.text}] points to first, then read that field here.`,
+          );
         return linkedNamed(token.text, linked!.text);
       }
       return fieldNamed(token.text, false);
     }
     if (token.kind === 'name') return call(token);
     if (token.text === '(') {
-      const inner = expression();
+      const inner = whole();
       expect(')');
       return inner;
     }
     if (token.text === '-' && peek()?.kind === 'number') {
       const number = peek()!;
       position += 1;
-      return { kind: 'decimalLiteral', value: literal(number.text, true) };
+      return written(number.text, true);
     }
     // Fix round: a leading minus on any other value negates it, as -1 x
     // that value (the same currency and unit as the value, unlike 0 - x).
@@ -650,8 +1419,14 @@ export function parseFormula(
       };
     return fail(`“${token.text}”${where(token)} cannot start a value.`);
   };
+  const raised = (): DerivedValueTerm => {
+    const left = primary();
+    if (peek()?.kind !== 'symbol' || peek()!.text !== '^') return left;
+    position += 1;
+    return { kind: 'call', name: 'power', args: [left, primary()] };
+  };
   const product = (): DerivedValueTerm => {
-    let left = primary();
+    let left = raised();
     for (;;) {
       const token = peek();
       if (
@@ -660,7 +1435,7 @@ export function parseFormula(
       )
         return left;
       position += 1;
-      const right = primary();
+      const right = raised();
       left = {
         kind: 'arithmetic',
         operator: token.text === '*' ? 'multiply' : 'divide',
@@ -669,6 +1444,22 @@ export function parseFormula(
       };
     }
   };
+  /** A number of days, the other way round. */
+  const minus = (term: DerivedValueTerm): DerivedValueTerm =>
+    term.kind === 'decimalLiteral'
+      ? {
+          kind: 'decimalLiteral',
+          value: literal(
+            term.value.replace('-', ''),
+            !term.value.startsWith('-'),
+          ),
+        }
+      : {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'decimalLiteral', value: '-1' },
+          right: term,
+        };
   const expression = (): DerivedValueTerm => {
     let left = product();
     for (;;) {
@@ -680,21 +1471,101 @@ export function parseFormula(
         return left;
       position += 1;
       const right = product();
-      left = {
-        kind: 'arithmetic',
-        operator: token.text === '+' ? 'add' : 'subtract',
-        left,
-        right,
-      };
+      const add = token.text === '+';
+      // FORMULAS-1: a date and a number of days, or the days between two.
+      const [a, b] = dates ? [dated(left), dated(right)] : [false, false];
+      left =
+        a && b && !add
+          ? daysBetween(right, left)
+          : a && !b
+            ? {
+                kind: 'shift',
+                unit: 'days',
+                from: left,
+                amount: add ? right : minus(right),
+              }
+            : b && !a && add
+              ? { kind: 'shift', unit: 'days', from: right, amount: left }
+              : {
+                  kind: 'arithmetic',
+                  operator: add ? 'add' : 'subtract',
+                  left,
+                  right,
+                };
     }
   };
+  const dates =
+    fields.some((field) => heldBy(field) === 'date') ||
+    tokens.some(
+      ({ kind, text }) => kind === 'name' && /^(?:today|date)$/u.test(text),
+    );
+  const dated = (term: DerivedValueTerm) => {
+    const kind = kindGiven(term);
+    return kind === 'date' || kind === 'dateTime';
+  };
+  /** Values joined with &. */
+  const joined = (): DerivedValueTerm => {
+    const args: DerivedValueTerm[] = [expression()];
+    while (peek()?.kind === 'symbol' && peek()!.text === '&') {
+      position += 1;
+      args.push(expression());
+    }
+    if (args.length > MAXIMUM_FUNCTION_VALUES)
+      fail(`Join at most ${String(MAXIMUM_FUNCTION_VALUES)} values.`);
+    return args.length > 1 ? { kind: 'call', name: 'concat', args } : args[0]!;
+  };
+  /** A value, or a comparison as a yes/no. */
+  const whole = (): DerivedValueTerm => {
+    const left = joined();
+    const operator = peek();
+    if (
+      operator?.kind !== 'symbol' ||
+      !Object.hasOwn(COMPARISONS, operator.text)
+    )
+      return left;
+    position += 1;
+    const right = joined();
+    const when = compared(
+      COMPARISONS[operator.text as keyof typeof COMPARISONS],
+      left,
+      right,
+    );
+    return when.kind === 'yes' ? when.of : { kind: 'test', when };
+  };
   try {
-    const term = expression();
+    let term = whole();
     if (position < tokens.length)
       fail(`Unexpected “${tokens[position]!.text}”${where(tokens[position])}.`);
-    return aggregates.length
-      ? { status: 'parsed', term, aggregates }
-      : { status: 'parsed', term };
+    if (fills?.holds === 'choice')
+      term = marked(filling(term, fills.options ?? [], optionOf));
+    // FORMULAS-1: each field that is no number says what it holds. What could
+    // be said before is left as it was, and judged by the compiler as before.
+    const said = sayingWhatIsRead(term, (read) => {
+      const field = holdsOf(read);
+      return field && heldBy(field);
+    });
+    let gives: FormulaType['kind'] | undefined;
+    if (termUsesFunctions(said)) {
+      const type = typeOf(term);
+      if (typeof type === 'string') return fail(type);
+      if (fills?.holds === 'choice') {
+        const unfit = choiceRefusal(
+          said as DerivedTerm,
+          (fills.options ?? []).map(({ id }) => id),
+          type,
+        );
+        if (unfit) return fail(unfit);
+        gives = 'choice';
+      } else gives = type.kind;
+    } else if (said.kind === 'shift' || dated(said)) gives = 'date';
+    return {
+      status: 'parsed',
+      term: said,
+      ...(aggregates.length ? { aggregates } : {}),
+      ...(gives && gives !== 'number'
+        ? { gives: gives === 'dateTime' ? 'date' : gives }
+        : {}),
+    };
   } catch (error) {
     if (error instanceof FormulaError)
       return { status: 'refused', message: error.message };
@@ -703,6 +1574,116 @@ export function parseFormula(
 }
 
 class FormulaError extends Error {}
+
+/** FORMULAS-1: the records and conditions a total with conditions reads. */
+interface Ranges {
+  readonly named: Token;
+  readonly inner?: Token;
+  readonly where: readonly FormulaWhere[];
+  /** The conditions in words, for the total's name. */
+  readonly said: string;
+  /** As it was typed. */
+  readonly text: string;
+}
+const YES_NO = { true: true, yes: true, false: false, no: false } as const;
+const BLANK = { kind: 'textLiteral', value: '' } as const;
+const ONE = { kind: 'decimalLiteral', value: '1' } as const;
+const isBlankText = (term: DerivedValueTerm): boolean =>
+  term.kind === 'textLiteral' && term.value === '';
+const PLAIN_NUMBER: FormulaType = Object.freeze({
+  kind: 'number',
+  type: Object.freeze({ precision: 18, scale: 2, currency: null, unit: null }),
+});
+const daysBetween = (
+  from: DerivedValueTerm,
+  to: DerivedValueTerm,
+): DerivedValueTerm => ({
+  kind: 'duration',
+  unit: 'days',
+  from,
+  to,
+  scale: 0,
+  rounding: 'halfAwayFromZero',
+});
+const hundredth = (text: string): string => {
+  const [whole = '0', fraction = ''] = text.split('.');
+  const digits = whole.padStart(3, '0');
+  return literal(
+    `${digits.slice(0, -2)}.${digits.slice(-2)}${fraction}`,
+    false,
+  );
+};
+/**
+ * The name of a total with conditions: what it is, a number made of all of it,
+ * and its conditions as far as the 80 letters of a name go. The number stands
+ * in front, because an ID is made of the first letters of a name and leaves
+ * out the signs.
+ */
+const named80 = (plain: string, said: string): string => {
+  let sum = 0;
+  for (const letter of `${plain}: ${said}`)
+    sum = (sum * 31 + letter.codePointAt(0)!) % 99_991;
+  const [word = '', ...rest] = plain.split(' ');
+  return `${word} #${String(sum)} ${rest.join(' ')}: ${said}`
+    .slice(0, 80)
+    .trim();
+};
+/** Written options in the place of the answer become the choice's own. */
+function filling(
+  term: DerivedValueTerm,
+  options: NonNullable<FormulaField['options']>,
+  optionOf: (
+    written: string,
+    options: NonNullable<FormulaField['options']>,
+  ) => DerivedValueTerm,
+): DerivedValueTerm {
+  const fill = (one: DerivedValueTerm) => filling(one, options, optionOf);
+  switch (term.kind) {
+    case 'textLiteral':
+      return term.value === '' ? term : optionOf(term.value, options);
+    case 'conditional':
+      return { ...term, then: fill(term.then), else: fill(term.else) };
+    case 'choose':
+      return {
+        ...term,
+        cases: term.cases.map((one) => ({ ...one, then: fill(one.then) })),
+        ...(term.else ? { else: fill(term.else) } : {}),
+      };
+    case 'call':
+      return term.name === 'iferror'
+        ? { ...term, args: term.args.map(fill) }
+        : term;
+    default:
+      return term;
+  }
+}
+/** Other names for what the language calls by one. */
+const EXCEL_NAMES: Readonly<Record<string, FormulaFunction>> = Object.freeze({
+  concatenate: 'concat',
+});
+const EXCEL_WORDS: Partial<Record<FormulaFunction, string>> = {
+  total: 'sum',
+  smallest: 'min',
+  largest: 'max',
+};
+/** Names of the language that people do not type. */
+const HIDDEN: ReadonlySet<string> = new Set([
+  'total',
+  'smallest',
+  'largest',
+  'mean',
+  'only',
+]);
+/** Every name a person may type, in the order they are offered. */
+export const FUNCTION_WORDS: readonly string[] = Object.freeze([
+  ...'min max round if days weekdays weekend_days months then_weeks then_days duration shift divide sum count lowest highest'.split(
+    ' ',
+  ),
+  ...'and or not ifs switch roundup rounddown networkdays datedif date sumif sumifs countif countifs averageif index match xlookup vlookup'.split(
+    ' ',
+  ),
+  ...Object.keys(FORMULA_FUNCTIONS).filter((name) => !HIDDEN.has(name)),
+]);
 
 const ROUNDING_TEXT = {
   halfEven: 'half_even',
@@ -726,10 +1707,26 @@ export function formulaText(
     fields.find(
       (field) => field.relationId === relationId && field.link !== undefined,
     )?.link;
-  const when = (condition: DerivedValueCondition): string =>
-    condition.kind === 'compare'
-      ? `${print(condition.left)} ${COMPARISON_TEXT[condition.operator]!} ${print(condition.right)}`
-      : `${condition.kind === 'all' ? 'and' : 'or'}(${condition.terms.map(when).join(', ')})`;
+  // FORMULAS-1: an option is written as people read it.
+  const options = new Map(
+    fields.flatMap((field) =>
+      (field.options ?? []).map(({ id, label }) => [id, label] as const),
+    ),
+  );
+  const quoted = (value: string) =>
+    `"${(options.get(value) ?? value).replaceAll('"', '""')}"`;
+  const when = (condition: DerivedValueCondition): string => {
+    switch (condition.kind) {
+      case 'compare':
+        return `${print(condition.left)} ${COMPARISON_TEXT[condition.operator]!} ${print(condition.right)}`;
+      case 'not':
+        return `not(${when(condition.term)})`;
+      case 'yes':
+        return print(condition.of);
+      default:
+        return `${condition.kind === 'all' ? 'and' : 'or'}(${condition.terms.map(when).join(', ')})`;
+    }
+  };
   const print = (term: DerivedValueTerm, parent = 0): string => {
     switch (term.kind) {
       case 'field':
@@ -747,10 +1744,38 @@ export function formulaText(
         );
       case 'decimalLiteral':
         return term.value;
+      case 'textLiteral':
+        return quoted(term.value);
+      case 'yesNoLiteral':
+        return term.value ? 'yes' : 'no';
+      case 'dateLiteral':
+        return `date(${term.value.split('-').map(Number).join(', ')})`;
+      case 'test':
+        return parent ? `(${when(term.when)})` : when(term.when);
+      case 'choose':
+        return `ifs(${[
+          ...term.cases.flatMap((one) => [when(one.when), print(one.then)]),
+          ...(term.else ? ['true', print(term.else)] : []),
+        ].join(', ')})`;
+      case 'call':
+        if (term.name === 'mean') {
+          const [sum, count] = term.args.map((arg) => print(arg, 2));
+          // Over totals that stand already it is their quotient.
+          return sum!.startsWith('sum')
+            ? `average${sum!.slice(3)}`
+            : parent > 2
+              ? `(${sum!} / ${count!})`
+              : `${sum!} / ${count!}`;
+        }
+        return term.name === 'only'
+          ? print(term.args[0]!)
+          : `${EXCEL_WORDS[term.name] ?? term.name}(${term.args.map((arg) => print(arg)).join(', ')})`;
       case 'least':
       case 'greatest':
         return `${term.kind === 'least' ? 'min' : 'max'}(${print(term.left)}, ${print(term.right)})`;
       case 'round':
+        if (term.rounding === 'awayFromZero' || term.rounding === 'towardZero')
+          return `round${term.rounding === 'awayFromZero' ? 'up' : 'down'}(${print(term.operand)}, ${String(term.scale)})`;
         return `round(${print(term.operand)}, ${String(term.scale)}${term.rounding === 'halfAwayFromZero' ? '' : `, ${ROUNDING_TEXT[term.rounding]}`})`;
       case 'conditional':
         return `if(${when(term.when)}, ${print(term.then)}, ${print(term.else)})`;
@@ -759,12 +1784,12 @@ export function formulaText(
       case 'calendarCount':
         return `${term.count === 'months' ? 'months' : `then_${term.count}`}(${print(term.from)}, ${print(term.to)})`;
       // Fix round (L3): a duration prints its unit, places and rounding
-      // unless it is the plain days(a, b); a shift prints its unit.
+      // unless it is the plain days(end, start); a shift prints its unit.
       case 'duration':
         return term.unit === 'days' &&
           term.scale === 0 &&
           term.rounding === 'halfAwayFromZero'
-          ? `days(${print(term.from)}, ${print(term.to)})`
+          ? `days(${print(term.to)}, ${print(term.from)})`
           : `duration(${print(term.from)}, ${print(term.to)}, ${term.unit}, ${String(term.scale)}, ${ROUNDING_TEXT[term.rounding]})`;
       case 'shift':
         return `shift(${print(term.from)}, ${print(term.amount)}, ${term.unit})`;
@@ -782,6 +1807,34 @@ export function formulaText(
     }
   };
   return print(term);
+}
+
+/** FORMULAS-1: why a formula has no value, as a person reads it. */
+export const sentenceOf = (why: FormulaFault): string =>
+  FORMULA_FAULT_SENTENCES[why];
+
+/**
+ * FORMULAS-1: the formula as it was typed, as long as it still reads to the
+ * same term; after a rename, the names of today.
+ */
+export function shownFormula(
+  term: DerivedValueTerm,
+  typed: string | undefined,
+  fields: readonly FormulaField[],
+  aggregates: readonly FormulaAggregate[] = [],
+  fills?: Pick<FormulaField, 'holds' | 'options'>,
+): string {
+  if (typed) {
+    const same = (emptyIsNo: boolean) => {
+      const again = parseFormula(typed, fields, fills, emptyIsNo);
+      return (
+        again.status === 'parsed' &&
+        JSON.stringify(again.term) === JSON.stringify(term)
+      );
+    };
+    if (same(true) || same(false)) return typed;
+  }
+  return formulaText(term, fields, aggregates);
 }
 
 /** UNIVERSAL-CALCULATIONS-2 (b): the sample key of a total, by its label. */
@@ -802,8 +1855,33 @@ export function formulaSampleKey(entry: FormulaField): string {
 
 export type FormulaPreview =
   | { readonly status: 'value'; readonly value: string }
-  | { readonly status: 'empty' }
+  | {
+      readonly status: 'empty';
+      /** FORMULAS-1: what went wrong, in a sentence; absent: a value is empty. */
+      readonly why?: string;
+    }
   | { readonly status: 'refused'; readonly message: string };
+
+/** FORMULAS-1: a sample as it was typed, as the value the field would hold. */
+export function sampleOf(
+  text: string,
+  field: Pick<FormulaField, 'date' | 'holds' | 'options'>,
+): unknown {
+  if (field.holds === 'yesNo') {
+    const word = text.trim().toLowerCase();
+    return Object.hasOwn(YES_NO, word)
+      ? YES_NO[word as keyof typeof YES_NO]
+      : text;
+  }
+  if (field.holds === 'choice') {
+    const key = text.trim().toLowerCase();
+    return (
+      field.options?.find(({ label }) => label.trim().toLowerCase() === key)
+        ?.id ?? text
+    );
+  }
+  return text;
+}
 
 /**
  * The live sample result: the server's evaluator over `samples` (field ID
@@ -811,8 +1889,16 @@ export type FormulaPreview =
  */
 export function previewFormula(
   term: DerivedValueTerm,
-  target: { readonly precision: number; readonly scale: number },
-  samples: Readonly<Record<string, string>>,
+  target: {
+    readonly precision: number;
+    readonly scale: number;
+    /** FORMULAS-1: a text (its most letters are `precision`), a yes/no, a
+     * choice or a date. */
+    readonly holds?: ReadAs | undefined;
+    readonly options?: FormulaField['options'];
+  },
+  samples: Readonly<Record<string, unknown>>,
+  today?: string,
 ): FormulaPreview {
   try {
     const outcome = evaluateDerivedField(
@@ -822,12 +1908,28 @@ export function previewFormula(
           .expression as unknown as DerivedTerm,
         precision: target.precision,
         scale: target.scale,
+        ...(target.holds ? { valueType: target.holds } : {}),
+        ...(target.holds === 'choice'
+          ? { options: (target.options ?? []).map(({ id }) => id) }
+          : {}),
       },
-      samples,
+      today === undefined ? samples : { ...samples, [TODAY_KEY]: today },
     );
     if (outcome.kind === 'value')
-      return { status: 'value', value: String(outcome.value) };
-    if (outcome.kind === 'absent') return { status: 'empty' };
+      return {
+        status: 'value',
+        value:
+          typeof outcome.value === 'boolean'
+            ? outcome.value
+              ? 'yes'
+              : 'no'
+            : (target.options?.find(({ id }) => id === outcome.value)?.label ??
+              String(outcome.value)),
+      };
+    if (outcome.kind === 'absent')
+      return outcome.why
+        ? { status: 'empty', why: sentenceOf(outcome.why) }
+        : { status: 'empty' };
     return {
       status: 'refused',
       message:
@@ -842,4 +1944,29 @@ export function previewFormula(
         'Give each sample a number, or a date as YYYY-MM-DD for a date field.',
     };
   }
+}
+
+/** FORMULAS-1: the term asks what day it is. */
+export const readsToday = (term: DerivedValueTerm): boolean =>
+  termReadsToday(term as DerivedTerm);
+
+/** FORMULAS-1: the record's own numbers the formula reads, each once and by
+ * one way only (an absence default names a field, not a way to it). */
+export function numbersRead(term: DerivedValueTerm): readonly string[] {
+  const canonical = term as DerivedTerm;
+  const twice = fieldsReadByManyRoutes(canonical);
+  const other = new Set<string>();
+  const seen = (one: DerivedTerm, dates: boolean): void => {
+    if (one.kind === 'field' && (one.as || dates)) other.add(one.fieldId);
+    const inDates =
+      one.kind === 'duration' ||
+      one.kind === 'dayCount' ||
+      one.kind === 'calendarCount';
+    for (const [at, child] of childrenOf(one).entries())
+      seen(child, inDates || (one.kind === 'shift' && at === 0));
+  };
+  seen(canonical, false);
+  return [...termOperandKeys(canonical)].filter(
+    (key) => !key.includes(' ') && !twice.has(key) && !other.has(key),
+  );
 }

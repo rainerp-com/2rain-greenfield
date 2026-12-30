@@ -395,8 +395,13 @@ const DESIGN: Readonly<Record<string, string>> = {
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
+  newBeside: 'names a record type and its fields; no record of it',
   recordCodes:
     'names a record type; a code stays with its record, whose page says where a merged one leads',
+  recordCopies:
+    'names a record type and what of it goes along; no record of it',
+  partnerCodes:
+    'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -415,6 +420,9 @@ const DESIGN: Readonly<Record<string, string>> = {
       'stockBack',
       'fileImports',
       'recordCodes',
+      'recordCopies',
+      'partnerCodes',
+      'newBeside',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -510,6 +518,7 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
   costFor: 'asked: the link of the line to what its parts are for, like any',
+  sets: 'asked: what a line names, and each part of it, are links like any',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

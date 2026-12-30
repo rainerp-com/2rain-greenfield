@@ -58,6 +58,9 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
+import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
+import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
+import { NewBesidePatch } from './change-kinds/declare-new-beside.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -75,6 +78,7 @@ import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { FileImportPatch } from './change-kinds/declare-file-import.js';
+import { PartnerCodesPatch } from './change-kinds/declare-partner-codes.js';
 import { RecordCodesPatch } from './change-kinds/declare-record-codes.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
@@ -432,6 +436,21 @@ const extendLifecycle = z
          * chooses its item later. Said once; it is not taken back.
          */
         itemLater: z.literal(true).optional(),
+        /**
+         * SETS-1: these lines are also made by another lines table of the same
+         * record: `thing` is the link there to a parts list, or to an item,
+         * and `quantity` how many. The link back and "how many for one" are
+         * added with it. null takes the choice off.
+         */
+        sets: z
+          .strictObject({
+            thing: canonicalId,
+            quantity: canonicalId,
+            // What the line is sold for, for a report of its margin.
+            amount: canonicalId.optional(),
+          })
+          .nullable()
+          .optional(),
       })
       .refine(
         (value) =>
@@ -440,7 +459,8 @@ const extendLifecycle = z
           value.beforeApproval !== undefined ||
           value.waitsFrom !== undefined ||
           value.linesFollow !== undefined ||
-          value.itemLater !== undefined,
+          value.itemLater !== undefined ||
+          value.sets !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -1092,6 +1112,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ChangeHistoryPatch,
   FileImportPatch,
   RecordCodesPatch,
+  PartnerCodesPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
@@ -1118,6 +1139,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ResultMarkPatch,
   ExpectedNeedPatch,
   FarDatesPatch,
+  RecordCopyPatch,
+  TakenLimitPatch,
+  NewBesidePatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1333,7 +1357,8 @@ const validationPatch: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
-  rule: FormulaValidationRuleDefinitionSchema,
+  // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
+  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),

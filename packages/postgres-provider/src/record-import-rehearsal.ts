@@ -43,6 +43,7 @@ import {
   withRecordWriterChildRequest,
   recordWriterRequestKey,
   type RecordWriterMode,
+  rowPastOthers,
 } from './record-writer-transaction.js';
 
 interface ScalarRehearsal {
@@ -209,23 +210,25 @@ export async function evaluateScalarRecordRows(
         ...(job.links && { relations: job.links(row) }),
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };
-      const result = await withRecordWriterChildRequest(view, (child) =>
-        gateway.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: job.operationId,
-            input,
-            confirmationGrant: null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              job.jobId,
-              job.revision,
-              row,
-              1,
-            ),
-          },
-          mediation.issueInvocation(child, 'IMPORT'),
+      const result = await rowPastOthers(() =>
+        withRecordWriterChildRequest(view, (child) =>
+          gateway.invoke(
+            child,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: job.operationId,
+              input,
+              confirmationGrant: null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                job.jobId,
+                job.revision,
+                row,
+                1,
+              ),
+            },
+            mediation.issueInvocation(child, 'IMPORT'),
+          ),
         ),
       ).catch((error: unknown) => {
         // Field and validation errors are mapped below. Provider faults keep

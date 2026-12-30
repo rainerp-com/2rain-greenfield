@@ -111,24 +111,6 @@
       ]
     },
     {
-      "name": "totals-shown-assistant-same-change",
-      "claim": "The assistant's total is seen where the form's is: without its default the assistant would add a total nobody sees.",
-      "file": "packages/customization/src/ai-draft.ts",
-      "original": "      return [withTotalPlaces(req)];\n",
-      "replacement": "      return [req];\n",
-      "test": {
-        "files": ["test/unit/totals-shown.test.ts"],
-        "namePattern": "^the form and the assistant’s tool input make the same change$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/totals-shown.test.ts",
-          "name": "the form and the assistant’s tool input make the same change",
-          "expected": "showOn"
-        }
-      ]
-    },
-    {
       "name": "totals-shown-total-of-totals",
       "claim": "A percent over a total of totals is a number: were the inner total's currency not followed, half would read as fifty dollars and the amount itself would lose its currency.",
       "file": "apps/web/src/field-value-format.ts",

@@ -68,6 +68,7 @@ import {
 } from '@north-star/canonical-model';
 import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
+import { namingPartnerCode } from './partner-code-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
@@ -119,7 +120,9 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
@@ -131,6 +134,7 @@ import { lotEngine } from './lot-expiry-action.js';
 import { stockHoldEngines } from './stock-hold-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
+import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
@@ -191,7 +195,7 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
@@ -255,6 +259,7 @@ import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
+  withManyReads,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -589,6 +594,9 @@ export function composeServingGateways(
                       {
                         classification: field.classification,
                         fieldKind: field.fieldType.kind,
+                        ...(field.presence === 'required' && {
+                          required: true as const,
+                        }),
                         ...(field.fieldType.kind === 'moneyFieldType' && {
                           currencyCode: field.fieldType.currencyCode,
                         }),
@@ -1114,6 +1122,14 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+  // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
+  const withLines: RecordWithLinesGateway = recordWithLines(
+    runtimePool,
+    operationGateway,
+    queryGateway,
+    operationMediation,
+    randomBytes(32),
+  );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({
     pool: runtimePool,
@@ -1240,6 +1256,12 @@ export function composeServingGateways(
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    copyRecordEngine({
+      operationGateway,
+      queryGateway,
+      records: withLines,
+      readTogether: (work) => withManyReads(runtimePool, work),
+    }),
     changeLinkEngine({
       ...acting,
       pool: runtimePool,
@@ -1338,6 +1360,7 @@ export function composeServingGateways(
     recordChanges,
     recordCodes,
     fileImports,
+    recordWithLines: withLines,
     pressTold,
     recordMerges,
     companyMoves,
@@ -1983,7 +2006,11 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
       throw await tellingApprovedAmount(
         queryGateway,
         reader,
-        await namingBookedNumber(queryGateway, reader, error),
+        await namingPartnerCode(
+          queryGateway,
+          reader,
+          await namingBookedNumber(queryGateway, reader, error),
+        ),
       );
     }
   }

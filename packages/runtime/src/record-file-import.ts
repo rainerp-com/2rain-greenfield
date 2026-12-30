@@ -164,6 +164,10 @@ export type FileImportState = {
       readonly money: readonly string[];
       /** What the person said, per column. */
       readonly currencies?: readonly (string | null)[];
+      /** PARTNER-CODES-1: the links whose column may hold a partner's codes,
+       * and what the person said of each column. */
+      readonly coded?: readonly string[];
+      readonly whose?: readonly (FileImportWhose | null)[];
       /** The numbers can be read two ways: the person says which. */
       readonly asksStyle?: true;
       /** A person is a customer or a supplier by a role: which these are. */
@@ -251,6 +255,7 @@ export type FileImportState = {
     }
 );
 
+export type FileImportWhose = 'theirs' | 'ours';
 export interface FileImportFile {
   readonly bytes: Uint8Array;
   /** What the person's own computer calls it. */
@@ -261,6 +266,9 @@ export interface FileImportFile {
   readonly repeats?: 'each' | 'one';
   /** One per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
+  /** PARTNER-CODES-1, one per column: `theirs`: the codes of the partner the
+   * row names, and no name; `ours`: names and own codes; null: nobody said. */
+  readonly whose?: readonly (FileImportWhose | null)[];
   /** How the numbers are written, where the file does not say it. */
   readonly style?: 'dot' | 'comma';
   /** The totals the person typed, by column. */

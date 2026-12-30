@@ -1,4 +1,5 @@
 import '../helpers/use-orders-design.js';
+import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,
@@ -65,6 +66,7 @@ import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   BookingSlotPatch,
@@ -582,6 +584,47 @@ function derivedValueCase(): ReplayCase {
   };
 }
 
+/** TOTALS-RULE-1: a limit on a type the destination does not carry. */
+function takenLimitCase(): ReplayCase {
+  const fields = [
+    { label: 'Name', type: 'text' },
+    { label: 'Agreed', type: 'decimal', scale: 2, required: true },
+  ];
+  return {
+    source: applied(base, [
+      { ...record, label: 'Pool', fields },
+      { ...record, label: 'Draw', fields },
+      {
+        kind: 'addLink',
+        entity: id('entity.custom_draw'),
+        target: id('entity.custom_pool'),
+        label: 'Pool',
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: id('entity.custom_pool'),
+        value: {
+          kind: 'total',
+          label: 'Drawn',
+          relationId: id('relation.custom_draw_pool'),
+          operator: 'sum',
+          aggregandFieldId: id('field.custom_draw_agreed'),
+        },
+      },
+    ]),
+    conflict: extended,
+    change: {
+      kind: 'declareTakenLimit',
+      entity: id('entity.custom_pool'),
+      total: id('field.custom_pool_drawn'),
+      atMost: id('field.custom_pool_agreed'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_pool'),
+  };
+}
+
 /** A fee note and a receipt, then the receipt's application, declared. */
 function openItemCase(table: string, subject: string): ReplayCase {
   const built = openItemFixture.patches;
@@ -730,6 +773,10 @@ declaration(
   'entityId',
   COST_LINES.entity as string,
 ).lifecycle = 'retired';
+// COPY-RECORD-1: everything of it that may go along.
+const repairOrderParts = recordCopyOffers(repairOrders as never)
+  .find((one) => one.entityId === id('entity.custom_repair_order'))!
+  .parts.map(({ value }) => value);
 // BOOKS-MONTH-1: the journal draft, and the same retired.
 const retiredJournal = structuredClone(base);
 declaration(
@@ -771,6 +818,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_unit'),
+).lifecycle = 'retired';
+// PARTNER-CODES-1: the types, before the rows of one are codes.
+const tagTypes = applied(base, gardenTypes()) as Base;
+const retiredTagTypes = structuredClone(tagTypes);
+declaration(
+  retiredTagTypes,
+  'entities',
+  'entityId',
+  TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
@@ -1999,6 +2055,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // PARTNER-CODES-1: a retired type of codes identifies it.
+  declarePartnerCodes: {
+    source: tagTypes,
+    conflict: retiredTagTypes,
+    change: { ...TAGS_ARE_CODES },
+    code: 'RETIRED_TARGET',
+    subject: TAGS_ARE_CODES.entity,
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,
@@ -2251,6 +2315,41 @@ const cases = {
     change: { ...EXPECTED },
     code: 'RETIRED_TARGET',
     subject: EXPECTED.entity,
+  },
+  // COPY-RECORD-1: a retired record type identifies it.
+  declareRecordCopy: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareRecordCopy',
+      entity: id('entity.custom_repair_order'),
+      name: 'Again',
+      along: repairOrderParts,
+      starts: 'asTheyWere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // TOTALS-RULE-1: the destination has no such record type.
+  declareTakenLimit: takenLimitCase(),
+  // NEW-BESIDE-1: a retired record type identifies it. Something links to it.
+  declareNewBeside: {
+    source: applied(repairOrders, [
+      changeSet(record, {
+        kind: 'addLink',
+        entity: equipment,
+        target: id('entity.custom_repair_order'),
+        label: 'Repair',
+      }),
+    ]),
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareNewBeside',
+      entity: id('entity.custom_repair_order'),
+      where: 'everywhere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
