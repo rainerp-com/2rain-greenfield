@@ -225,7 +225,9 @@ export interface EngineRecordAt {
 
 /** OUTSIDE-1-B1: what a question is asked about, by the names of its asks. A
  * minute is its instant, in the company's zone; a record is one this person may
- * open in this company, and no two lines differ in how many alone. */
+ * open in this company, and no two lines differ in how many alone. How many of
+ * several lines together is written with the places of the finest of them:
+ * two halves are 1.0, so that nobody takes them for one whole. */
 export interface EngineAsked {
   readonly once: Readonly<Record<string, string>>;
   readonly lines: readonly Readonly<Record<string, string>>[];
@@ -234,8 +236,9 @@ export type EngineAnswered =
   /** Yes or no for each line, in their order; null: it cannot be said. Why not
    * is told to nobody, so an engine keeps it to itself. */
   | { readonly lines: readonly (EngineAnswer | null)[] }
-  /** What was typed cannot be asked. It is about what the person typed alone. */
-  | { readonly problem: { readonly ask: string; readonly says: string } };
+  /** What was typed cannot be asked: at which box of those said once, and no
+   * more. The sentence is that ask's own, `refused` in the catalogue. */
+  | { readonly problem: { readonly ask: string } };
 
 export interface EngineSourceReader {
   readonly provider: string;

@@ -22,20 +22,28 @@ import {
 import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { entity, shop } from '../helpers/role-reads-fixture.js';
+import { entity, permission, shop } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import {
   ASKS_PAGE,
   asksPage,
+  BABBLED,
   BABBLES,
+  DESK_PAGE,
+  deskPage,
+  EITHER,
   forEveryone,
   GLINT,
   glint,
   glintAsked,
+  glintSays,
+  NO_DAY,
   OFFICE,
   onTheSite,
+  ownQuillons,
   QUILLON,
   SAID,
+  TECHNICIAN,
   TRIP,
   tryItRelease,
   TYPES,
@@ -48,10 +56,17 @@ registerEngineSourceProvider(glint);
 registerEngineSourceReader(glint);
 
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
-const LISTED = [onTheSite, forEveryone, readyList(DOORS_SOURCE)];
+const LISTED = [
+  onTheSite,
+  forEveryone,
+  readyList(DOORS_SOURCE),
+  ownQuillons,
+  deskPage,
+];
 const design = shop(...TYPES, asksPage(), ...LISTED).authored;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 const ids: Record<string, string> = {};
+let zone: string;
 before(async () => {
   const release = tryItRelease(...LISTED);
   w = await roleReadsWorldOf('try-it', release);
@@ -59,6 +74,17 @@ before(async () => {
     ids[name] = await w.made(ZIBBET, { name });
   ids.Vorpal = await w.made(VORPAL, { name: 'Vorpal one' });
   ids.Quillon = await w.made(QUILLON, { name: 'Quill' });
+  ids.Kept = await w.made(
+    QUILLON,
+    { name: 'Kept by Ben' },
+    { keeper: w.ben.worker },
+  );
+  zone = (
+    await w.admin.query<{ time_zone: string }>(
+      'SELECT time_zone FROM platform.inventory_tenant_calendars WHERE tenant_id=$1',
+      [w.tenant],
+    )
+  ).rows[0]!.time_zone;
   ids.Trip = await w.made(TRIP, { name: 'A trip' });
   ids.Other = await w.made(
     ZIBBET,
@@ -105,10 +131,11 @@ const asked = async (
   question: string,
   typed: Record<string, string>,
   company: string = COMPANY,
+  own: string = ASKS_PAGE,
 ) => {
   const prefix = `try.${place(question)}.`;
   const query = new URLSearchParams({
-    own: ASKS_PAGE,
+    own,
     company,
     ...Object.fromEntries(
       Object.entries({ _press: 'ask', ...typed }).map(([name, value]) => [
@@ -134,9 +161,9 @@ const asked = async (
     part,
     said: [
       ...part.matchAll(
-        /data-try-answer="(\w+)"><strong>([^<]*)<\/strong> <span>([^<]*)</gu,
+        /<li data-try-answer><strong>([^<]*)<\/strong> <span>([^<]*)</gu,
       ),
-    ].map(([, as, words, about]) => ({ as, words, about })),
+    ].map(([, words, about]) => ({ words, about })),
     problem: /data-field-error><span[^>]*>Error: <\/span>([^<]*)/u.exec(
       part,
     )?.[1],
@@ -159,8 +186,19 @@ const zibbets = (
   });
 const TAKEN = ['2027-06-11T09:00', '2027-06-11T17:00'] as const;
 const LATER = ['2027-07-11T09:00', '2027-07-11T17:00'] as const;
+/** Which of the three it was: read off the words, as nothing else tells it. */
 const as = ({ said }: Awaited<ReturnType<typeof asked>>) =>
-  said.map((one) => one.as);
+  said.map(
+    ({ words }) => Object.entries(SAID).find(([, one]) => one === words)?.[0],
+  );
+/** A minute of the company's wall clock, so many hours from now. */
+const hoursFromNow = (hours: number) =>
+  new Date(Date.now() + hours * 3_600_000)
+    .toLocaleString('sv-SE', { timeZone: zone })
+    .slice(0, 16)
+    .replace(' ', 'T');
+const withoutTime = (html: string) =>
+  html.replaceAll(/<time[^>]*>[^<]*<\/time>/gu, '');
 
 test('the page draws each question by what it asks, and answers nothing before it is asked', async () => {
   const page = await asked(FREE, { _press: '' });
@@ -189,6 +227,84 @@ test('free or not, in the words of the company, for each line', async () => {
   assert.deepEqual(as(await zibbets(...LATER, [ids.Amber!])), ['yes']);
 });
 
+test('a time that has begun or is over is never a yes, for a thing without hours', async () => {
+  // Birch was never booked: by the count alone it is free at all these times.
+  const birch = async (from: string, until: string) =>
+    as(await zibbets(from, until, [ids.Birch!]));
+  assert.deepEqual(await birch(hoursFromNow(-1), hoursFromNow(24)), ['unsure']);
+  assert.deepEqual(await birch('2020-06-01T09:00', '2020-06-02T09:00'), [
+    'unsure',
+  ]);
+  assert.deepEqual(await birch(hoursFromNow(1), hoursFromNow(24)), ['yes']);
+  // Nor is one a no: what is taken now is told as little as what is free.
+  assert.deepEqual(
+    as(
+      await asked(HOURS, {
+        from: '2020-06-01T09:00',
+        until: '2020-06-01T12:00',
+        'lines.0.thing': ids.Vorpal!,
+      }),
+    ),
+    ['unsure'],
+  );
+});
+
+test('no half of a thing is there or not, also as two halves', async () => {
+  const birch = async (...howMany: readonly string[]) =>
+    as(
+      await zibbets(
+        ...LATER,
+        ...howMany.map((many) => [ids.Birch!, many] as const),
+      ),
+    );
+  assert.deepEqual(await birch('0.5'), ['unsure']);
+  assert.deepEqual(await birch('0.5', '0.5'), ['unsure', 'unsure']);
+  assert.deepEqual(await birch('1.0'), ['yes']);
+  assert.deepEqual(await birch('2'), ['no']);
+});
+
+test('a day at the edge of the calendar is not known, and no fault', async () => {
+  for (const [from, until] of [
+    ['9999-12-31T20:00', '9999-12-31T23:59'],
+    ['0000-01-01T09:00', '0000-01-02T09:00'],
+  ] as const) {
+    const page = await zibbets(from, until, [ids.Birch!]);
+    assert.doesNotMatch(page.main, /data-own-failed/u, from);
+    assert.deepEqual(as(page), ['unsure'], from);
+  }
+});
+
+test('which answer it was is told nowhere: the same sentence is the same page', async () => {
+  const page = async (all: 'yes' | 'no' | null) => {
+    glintSays.all = all;
+    try {
+      return await asked(
+        GLINT,
+        {
+          day: '2027-06-11',
+          'glints.0.which': ids.Quillon!,
+          'glints.0.sunny': 'yes',
+        },
+        COMPANY,
+        DESK_PAGE,
+      );
+    } finally {
+      delete glintSays.all;
+    }
+  };
+  const [no, unsure, yes] = [
+    await page('no'),
+    await page(null),
+    await page('yes'),
+  ];
+  assert.deepEqual(
+    no.said.map(({ words }) => words),
+    [EITHER],
+  );
+  assert.equal(withoutTime(no.main), withoutTime(unsure.main));
+  assert.equal(yes.said[0]!.words, SAID.yes);
+});
+
 test('the made-up third question is answered on the same page', async () => {
   const { said } = await asked(GLINT, {
     day: '2027-06-11',
@@ -205,7 +321,7 @@ test('the made-up third question is answered on the same page', async () => {
 
 test('whatever an engine says beside yes and no never leaves', async () => {
   const { html, said } = await asked(GLINT, {
-    day: '2027-01-01',
+    day: BABBLED.asAnswer,
     'glints.0.which': ids.Quillon!,
     'glints.0.sunny': 'yes',
   });
@@ -220,6 +336,27 @@ test('whatever an engine says beside yes and no never leaves', async () => {
   assert.doesNotMatch(
     own.part,
     /available|remaining|segments|shortfall|conflict/u,
+  );
+});
+
+test('of what cannot be asked an engine names the box alone, and the catalogue says the sentence', async () => {
+  const on = (day: string) =>
+    asked(GLINT, {
+      day,
+      'glints.0.which': ids.Quillon!,
+      'glints.0.sunny': 'yes',
+    });
+  const problem = await on(BABBLED.asProblem);
+  assert.doesNotMatch(problem.html, /4711|Secret Customer/u);
+  assert.equal(problem.problem, NO_DAY);
+  assert.deepEqual(problem.said, []);
+  // A box there is none of is told as an answer there is none of.
+  const box = await on(BABBLED.asBox);
+  assert.doesNotMatch(box.html, /4711|Secret Customer/u);
+  assert.equal(box.problem, undefined);
+  assert.deepEqual(
+    box.said.map(({ words }) => words),
+    [SAID.unsure],
   );
 });
 
@@ -282,6 +419,50 @@ test('a record of another company, one that may not be read and one that is not 
   assert.deepEqual(glintAsked, []);
 });
 
+test('who may not read the type, or is kept to their own, is answered as if it were not there', async () => {
+  const quillon = async (which: string) => {
+    glintAsked.length = 0;
+    const page = await asked(GLINT, {
+      day: '2027-06-11',
+      'glints.0.which': which,
+      'glints.0.sunny': 'yes',
+    });
+    return {
+      said: page.said,
+      part: withoutTime(page.part).replaceAll(which, 'ID'),
+      reached: glintAsked.length,
+    };
+  };
+  const nobody = randomUUID();
+  // The question stays theirs to ask; only the type is not theirs to read.
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => !id.includes(`:permission.${QUILLON}_`),
+  });
+  const kept = await quillon(ids.Quillon!);
+  assert.deepEqual(
+    kept.said.map(({ words }) => words),
+    [SAID.unsure],
+  );
+  assert.equal(kept.reached, 0);
+  assert.deepEqual(kept, await quillon(nobody));
+  // A technician reads the Quillons they keep, and Quill is nobody's.
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+  const others = await quillon(ids.Quillon!);
+  assert.deepEqual(
+    others.said.map(({ words }) => words),
+    [SAID.unsure],
+  );
+  assert.equal(others.reached, 0);
+  assert.deepEqual(others, await quillon(nobody));
+  const own = await quillon(ids.Kept!);
+  assert.deepEqual(
+    own.said.map(({ words }) => words),
+    [SAID.yes],
+  );
+  assert.equal(own.reached, 1);
+});
+
 test('who may not ask what is free does not meet the question, and meets the others', async () => {
   await w.holdsOnly(w.ben, {
     key: OFFICE,
@@ -292,6 +473,22 @@ test('who may not ask what is free does not meet the question, and meets the oth
   assert.equal(part, '');
   assert.doesNotMatch(main, /Is a Zibbet free|data-own-failed/u);
   assert.match(main, /Is it warm/u);
+  // Nor who may ask it and not read the type: every answer would be the same.
+  const denied = async () =>
+    (
+      await w.admin.query<{ count: string }>(
+        `SELECT count(*) FROM platform.trust_action_invocations WHERE outcome='DENIED'`,
+      )
+    ).rows[0]!.count;
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => id !== permission(`${ZIBBET}_read`),
+  });
+  const before = await denied();
+  const unread = await zibbets(...LATER, [ids.Birch!]);
+  assert.equal(unread.part, '');
+  assert.match(unread.main, /Is it warm/u);
+  assert.equal(await denied(), before);
 });
 
 test('a thing with working hours is free only while it works', async () => {

@@ -10,8 +10,10 @@
  * 2. Every record that is named is read first, as this person and in this
  *    company. One they may not read and one that is not there never reach the
  *    engine, and are answered alike.
- * 3. An answer is one of three sentences of the company. A number, a name or a
- *    reason that an engine gives instead is not told: it reads “cannot be said”.
+ * 3. An answer is one of three sentences of the company, and which of the three
+ *    it was is not told beside it. A number, a name or a reason that an engine
+ *    gives instead reads “cannot be said”. Of what was typed wrong it names the
+ *    box alone; the sentence there is the catalogue's.
  * 4. Nothing is written, held or booked.
  */
 import type { Pool } from 'pg';
@@ -46,7 +48,6 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { wrongAnswer, type StepAskShown } from './step-engines.js';
 
-export type SaidAs = 'yes' | 'no' | 'unsure';
 export interface QuestionShown {
   readonly label: string;
   readonly about: string;
@@ -67,7 +68,6 @@ export interface QuestionShown {
     readonly once: readonly QuestionAsked[];
     readonly lines: readonly {
       readonly asked: readonly QuestionAsked[];
-      readonly as: SaidAs;
       readonly words: string;
     }[];
   };
@@ -224,7 +224,7 @@ export function engineQuestionsGateway(options: {
         ),
       );
       const key = JSON.stringify(line).toLowerCase();
-      const many = (howMany && of(howMany)) || '1';
+      const many = plainDecimal((howMany && of(howMany)) || '1');
       const group = groups.get(key);
       groups.set(key, {
         line,
@@ -252,14 +252,16 @@ export function engineQuestionsGateway(options: {
         question.questionId,
         about,
       );
-      if ('problem' in answered)
-        return {
-          ...form,
-          problem: { at: answered.problem.ask, says: answered.problem.says },
-        };
-      asked.forEach((group, i) => {
-        for (const at of group.at) answersAt.set(at, answered.lines[i]);
-      });
+      if ('problem' in answered) {
+        // The box and its sentence are the catalogue's; an engine that names no
+        // such box is told as one that cannot say.
+        const box = once.find(({ id }) => id === answered.problem.ask);
+        if (box?.refused)
+          return { ...form, problem: { at: box.id, says: box.refused } };
+      } else
+        asked.forEach((group, i) => {
+          for (const at of group.at) answersAt.set(at, answered.lines[i]);
+        });
     }
     const words = (one: EngineGivenAsk, id: string): QuestionAsked[] => {
       const value = valueOf(id);
@@ -287,19 +289,21 @@ export function engineQuestionsGateway(options: {
         once: once.flatMap((one) => words(one, one.id)),
         lines: filled.map((at) => ({
           asked: each.asks.flatMap((one) => words(one, idIn(at, one.id))),
-          ...sentenceOf(part, answersAt.get(at)),
+          words: sentenceOf(part, answersAt.get(at)),
         })),
       },
     };
   };
 }
 
-/** The company's sentence for what an engine gave. Whatever it is beside yes and
- * no is not told, and not that it gave something. */
-function sentenceOf({ says }: TryPart, given: unknown) {
-  const as: SaidAs = given === 'yes' || given === 'no' ? given : 'unsure';
-  return { as, words: says[as] };
-}
+/** The company's sentence for what an engine gave, and nothing beside it.
+ * Whatever it is but yes and no is not told, and not that it gave something. */
+const sentenceOf = ({ says }: TryPart, given: unknown): string =>
+  given === 'yes' || given === 'no' ? says[given] : says.unsure;
+
+/** 1.50 is 1.5, and 1.0 is 1. */
+const plainDecimal = (value: string): string =>
+  value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 

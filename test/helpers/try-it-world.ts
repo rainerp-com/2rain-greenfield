@@ -24,7 +24,9 @@ import { OFFICE, officeRole } from './first-page-fixture.js';
 import {
   entity,
   field,
+  hide,
   permission,
+  relation,
   roleReadsRelease,
   TECHNICIAN,
 } from './role-reads-fixture.js';
@@ -41,6 +43,15 @@ export const ASKS_PAGE = 'northstar.app:page.custom_counter';
 export const GLINT = 'example.glint:question.warm';
 export const BABBLES = '4711 of Secret Customer Ltd';
 export const glintAsked: unknown[] = [];
+/** What it answers, whatever it is asked, while this is set. */
+export const glintSays: { all?: 'yes' | 'no' | null } = {};
+/** Days on which it says more than it may, each in a way of its own. */
+export const BABBLED = {
+  asAnswer: '2027-01-01',
+  asProblem: '2027-01-02',
+  asBox: '2027-01-03',
+};
+export const NO_DAY = 'The glints do not know that day.';
 export const glint: EngineSourceProvider & EngineSourceReader = {
   provider: 'example.glint',
   questions: (revision): readonly EngineQuestionDeclaration[] =>
@@ -61,6 +72,7 @@ export const glint: EngineSourceProvider & EngineSourceReader = {
                   type: 'day',
                   required: true,
                   starts: 'empty',
+                  refused: NO_DAY,
                 },
               ],
               each: {
@@ -89,7 +101,8 @@ export const glint: EngineSourceProvider & EngineSourceReader = {
             },
             rests: {
               queryIds: [],
-              readQueryIds: [`northstar.app:query.${QUILLON}_get`],
+              // Not on the type it asks about: the door asks that by itself.
+              readQueryIds: [`northstar.app:query.${TRIP}_get`],
               fieldIds: [],
             },
           },
@@ -97,13 +110,24 @@ export const glint: EngineSourceProvider & EngineSourceReader = {
       : [],
   answer: (_at, _question, asked) => {
     glintAsked.push(asked);
+    const { day } = asked.once;
+    if (day === BABBLED.asProblem || day === BABBLED.asBox)
+      return Promise.resolve({
+        problem: {
+          ask: day === BABBLED.asBox ? BABBLES : 'day',
+          says: BABBLES,
+        } as { ask: string },
+      });
+    const { all } = glintSays;
     return Promise.resolve({
       lines: asked.lines.map(({ sunny }) =>
-        asked.once.day === '2027-01-01'
+        day === BABBLED.asAnswer
           ? (BABBLES as never)
-          : sunny === 'yes'
-            ? 'yes'
-            : 'no',
+          : all !== undefined
+            ? all
+            : sunny === 'yes'
+              ? 'yes'
+              : 'no',
       ),
     });
   },
@@ -160,7 +184,19 @@ export const SAID = {
   unsure: 'Ring the counter',
 };
 export const TYPES: readonly unknown[] = [
-  set([type('Zibbets'), type('Vorpals'), type('Quillons'), type('Trips')]),
+  set([
+    type('Zibbets'),
+    type('Vorpals'),
+    type('Quillons'),
+    type('Trips'),
+    {
+      kind: 'addLink',
+      entity: entity(QUILLON),
+      label: 'Keeper',
+      target: entity('party'),
+      required: false,
+    },
+  ]),
   books(ZIBBET, 'zibbet'),
   books(VORPAL, 'vorpal'),
   hours,
@@ -186,6 +222,24 @@ export const asksPage = (more: Row = {}) => ({
 });
 export const tryItRelease = (...more: readonly unknown[]) =>
   roleReadsRelease(...TYPES, asksPage(), ...more);
+/** One sentence for two answers: nobody is to tell which of them it was. */
+export const EITHER = 'Ask at the desk';
+export const DESK_PAGE = 'northstar.app:page.custom_desk';
+export const deskPage = {
+  kind: 'declareFirstPage',
+  title: 'Desk',
+  roles: [OFFICE],
+  menu: 'top',
+  asks: [
+    { question: GLINT, yes: SAID.yes, no: EITHER, unsure: EITHER, most: 1 },
+  ],
+  parts: ['question 1'],
+};
+/** A technician is kept to the Quillons they keep. */
+export const ownQuillons = {
+  ...hide(QUILLON),
+  ownBy: relation(`${QUILLON}_keeper`),
+};
 /** What a visitor may see one day, so that there are pages to open. */
 export const forEveryone = {
   kind: 'declareOutsideView',

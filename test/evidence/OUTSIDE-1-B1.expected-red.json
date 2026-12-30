@@ -6,8 +6,8 @@
       "name": "outside-b1-bare-number",
       "claim": "What an engine gives beside yes and no is told to nobody: not the number, not a name, not a reason.",
       "file": "packages/postgres-provider/src/engine-questions.ts",
-      "original": "  return { as, words: says[as] };\n",
-      "replacement": "  return { as, words: as === 'unsure' && given ? String(given) : says[as] };\n",
+      "original": "  given === 'yes' || given === 'no' ? says[given] : says.unsure;\n",
+      "replacement": "  given === 'yes' || given === 'no'\n    ? says[given]\n    : given\n      ? String(given)\n      : says.unsure;\n",
       "test": {
         "files": ["test/postgres/try-it.test.ts"],
         "namePattern": "whatever an engine says beside yes and no never leaves"
@@ -17,6 +17,64 @@
           "file": "test/postgres/try-it.test.ts",
           "name": "whatever an engine says beside yes and no never leaves",
           "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-words-of-an-engine",
+      "claim": "Of what was typed wrong an engine names the box alone: a sentence it brings along is told to nobody.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "          return { ...form, problem: { at: box.id, says: box.refused } };\n",
+      "replacement": "          return {\n            ...form,\n            problem: {\n              at: box.id,\n              says: String((answered.problem as { says?: string }).says),\n            },\n          };\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "of what cannot be asked an engine names the box alone, and the catalogue says the sentence"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "of what cannot be asked an engine names the box alone, and the catalogue says the sentence",
+          "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-which-answer",
+      "claim": "Where the company gave two answers one sentence, nothing in the page tells which of them it was.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "          words: sentenceOf(part, answersAt.get(at)),\n",
+      "replacement": "          words: sentenceOf(part, answersAt.get(at)),\n          as: answersAt.get(at),\n",
+      "test": {
+        "files": ["test/postgres/try-it-count.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-count.test.ts",
+          "name": "too few and not known, told alike, are alike",
+          "expected": "it tells which"
+        },
+        {
+          "file": "test/postgres/try-it-count.test.ts",
+          "name": "how many are free is told to nobody",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-time-begun",
+      "claim": "A time that has begun or is over is never a yes, also of a thing without working hours.",
+      "file": "packages/postgres-provider/src/booking-free-read.ts",
+      "original": "  if (!(Date.parse(from) > Date.parse(String(asOf)))) return null;\n",
+      "replacement": "  if (planned && !(Date.parse(from) > Date.parse(String(asOf)))) return null;\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "a time that has begun or is over is never a yes, for a thing without hours"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "a time that has begun or is over is never a yes, for a thing without hours",
+          "expected": "'yes'"
         }
       ]
     },

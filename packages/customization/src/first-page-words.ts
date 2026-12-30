@@ -135,7 +135,7 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
             part.kind === 'words'
               ? `Text: “${part.text}”`
               : part.kind === 'try'
-                ? `Try it${part.title ? ` (“${part.title}”)` : ''}: ${(questions ??= engineQuestions(def)).get(part.question)?.label ?? part.question}. It answers “${part.says.yes}”, “${part.says.no}” or “${part.says.unsure}”, never how many, and asked for more than ${String(part.most)} of one thing always “${part.says.unsure}”. Nothing is saved or held`
+                ? `Try it${part.title ? ` (“${part.title}”)` : ''}: ${(questions ??= engineQuestions(def)).get(part.question)?.label ?? part.question}. It answers “${part.says.yes}”, “${part.says.no}” or “${part.says.unsure}”, never how many, and asked for more than ${String(part.most)} of one thing always “${part.says.unsure}”.${part.most > 1 ? ` Up to ${String(part.most)}, asking for 1, 2, 3 and so on finds how many there are.` : ''} Nothing is saved or held`
                 : (names.get(pagePartKey(part)) ?? pagePartKey(part));
           return `${String(at + 1)}. ${what}`;
         })

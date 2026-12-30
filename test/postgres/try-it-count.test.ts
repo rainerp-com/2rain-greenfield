@@ -34,13 +34,20 @@ test('how many are free is told to nobody', { timeout: 900_000 }, (t) =>
   withProofWorld('try-it-count', [...KIND_STEPS('stop'), page], async (w) => {
     await w.clock('2027-06-01T09:00');
     const y = await kindYard(w);
-    const ask = (...howMany: readonly string[]) =>
+    const asked = (
+      howMany: readonly string[],
+      /** The company's words, where they are other ones. */
+      says: Partial<TryPart['says']> = {},
+      from = FROM,
+      until = TO,
+    ) =>
       w.world.runtime.entry.run(manager, async (view) => {
-        const part = ownPagesOf(view.projections.surface.payload)[0]!
+        const drawn = ownPagesOf(view.projections.surface.payload)[0]!
           .parts[0] as TryPart;
+        const part = { ...drawn, says: { ...drawn.says, ...says } };
         const answers = Object.fromEntries([
-          ['from', FROM],
-          ['until', TO],
+          ['from', from],
+          ['until', until],
           ...howMany.flatMap((many, at) => [
             [`lines.${String(at)}.thing`, y.kind],
             [`lines.${String(at)}.howMany`, many],
@@ -61,6 +68,8 @@ test('how many are free is told to nobody', { timeout: 900_000 }, (t) =>
         };
       });
 
+    const ask = (...howMany: readonly string[]) => asked(howMany);
+
     await t.test('enough, too few, and above what may be asked', async () => {
       assert.equal(await y.free(), 3);
       assert.deepEqual((await ask('3')).words, [SAID.yes]);
@@ -69,6 +78,34 @@ test('how many are free is told to nobody', { timeout: 900_000 }, (t) =>
       // Two lines about one kind are counted together.
       assert.deepEqual((await ask('2', '2')).words, [SAID.no, SAID.no]);
       assert.deepEqual((await ask('1', '2')).words, [SAID.yes, SAID.yes]);
+    });
+
+    await t.test('too few and not known, told alike, are alike', async () => {
+      // Four were counted and are not there; five nobody counted. Which of the
+      // two it was stands nowhere beside the sentence the company gave both.
+      const alike = { no: 'Ask us', unsure: 'Ask us' };
+      const [four, five] = await Promise.all([
+        asked(['4'], alike),
+        asked(['5'], alike),
+      ]);
+      assert.deepEqual(four.words, ['Ask us']);
+      assert.equal(
+        four.whole.replaceAll('"4"', '"5"'),
+        five.whole,
+        'it tells which',
+      );
+    });
+
+    await t.test('a time that has begun, and half a one', async () => {
+      // It is 1 June, 9:00, by the clock the count goes by.
+      const from = (at: string) => asked(['1'], {}, at, TO);
+      assert.deepEqual((await from('2027-06-01T08:00')).words, [SAID.unsure]);
+      assert.deepEqual((await from('2027-06-01T10:00')).words, [SAID.yes]);
+      assert.deepEqual(
+        (await asked(['1'], {}, '2027-05-01T09:00', '2027-05-02T09:00')).words,
+        [SAID.unsure],
+      );
+      assert.deepEqual((await ask('1.5')).words, [SAID.unsure]);
     });
 
     await t.test('the same answer with three free and with two', async () => {

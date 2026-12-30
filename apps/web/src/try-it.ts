@@ -124,7 +124,7 @@ export function tryItPart(
     ? `<div role="status" data-try-said>${said.once.length ? `<p>${h(words(said.once))}</p>` : ''}<ul>${said.lines
         .map(
           (line) =>
-            `<li data-try-answer="${line.as}"><strong>${h(line.words)}</strong> <span>${h(words(line.asked))}</span></li>`,
+            `<li data-try-answer><strong>${h(line.words)}</strong> <span>${h(words(line.asked))}</span></li>`,
         )
         .join(
           '',

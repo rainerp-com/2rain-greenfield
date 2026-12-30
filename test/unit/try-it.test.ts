@@ -121,7 +121,13 @@ test('a page asks, is changed and stops asking; the design holds the words of th
   const [words] = firstPageSentences(plain, design);
   assert.match(
     words!,
-    /1\. Try it \(“Is a Zibbet free\?”\): Is it free: Zibbets\. It answers “Yes, it is yours”, “Sorry, not then” or “Ring the counter”, never how many, and asked for more than 2 of one thing always “Ring the counter”\. Nothing is saved or held/u,
+    /Up to 2, asking for 1, 2, 3 and so on finds how many there are\. Nothing is saved/u,
+  );
+  // Where no more than one may be asked for, there is nothing to find.
+  assert.equal(words!.match(/finds how many/gu)!.length, 1);
+  assert.match(
+    words!,
+    /1\. Try it \(“Is a Zibbet free\?”\): Is it free: Zibbets\. It answers “Yes, it is yours”, “Sorry, not then” or “Ring the counter”, never how many, and asked for more than 2 of one thing always “Ring the counter”\. /u,
   );
 });
 
@@ -186,6 +192,35 @@ test('the form writes what the assistant writes, and shows it again', () => {
   ]);
   const input = changeKindFormInput(firstPageKind, offer, form);
   assert.deepEqual(input.asks, asksPage().asks);
+  // One that is emptied keeps its place, and the others the number they are
+  // placed by.
+  const emptied = changeKindFormInput(firstPageKind, offer, {
+    ...form,
+    'asks:1:question': '',
+    ...Object.fromEntries(
+      asksPage().roles.map((role) => [`roles:${role}`, 'yes']),
+    ),
+    ...Object.fromEntries(
+      ['question 2', 'question 3'].map((part, at) => [
+        `parts:${String(at + 1)}`,
+        part,
+      ]),
+    ),
+  });
+  const [, second, third] = asksPage().asks;
+  assert.deepEqual(emptied.asks, [null, second, third]);
+  const now = made(asksPage(), { kind: 'declareFirstPage', ...emptied });
+  assert.deepEqual(
+    ownPagesOf(now)[0]!.parts.map(
+      (part) => part.kind === 'try' && part.question,
+    ),
+    [second!.question, third!.question],
+  );
+  // The box says what a higher number gives away.
+  assert.match(
+    field.of!.find(({ name }) => name === 'most')!.label,
+    /finds how many there are/u,
+  );
 });
 
 test('an older runtime refuses a release whose page asks, and no other', () => {
@@ -219,7 +254,11 @@ test('closed by its own word in all three places, alone and in a set, and by no 
 });
 
 test('enough is a yes, too few a no, and what nobody counted neither', () => {
-  const of = (one: Row) => freeOf({ resources: [one] }, false);
+  const asOf = '2027-01-01T08:00:00Z';
+  const from = '2027-01-04T09:00:00Z';
+  const plain = { from, howMany: '1', planned: false };
+  const of = (one: Row, howMany = '1') =>
+    freeOf({ asOf, resources: [one] }, { ...plain, howMany });
   assert.equal(of({ kind: 'unit', unit: null, fits: true }), 'yes');
   assert.equal(of({ kind: 'unit', unit: null, fits: false }), 'no');
   assert.equal(of({ kind: 'class', unit: 'each', fits: false }), 'no');
@@ -229,14 +268,26 @@ test('enough is a yes, too few a no, and what nobody counted neither', () => {
   );
   assert.equal(of({ kind: 'pool', unit: null, fits: false }), null);
   assert.equal(of({ unit: null, fits: false }), null);
-  assert.equal(freeOf({ resources: [] }, false), null);
+  assert.equal(freeOf({ asOf, resources: [] }, plain), null);
+  // Begun, over, or no clock to tell it by.
+  const unit = { kind: 'unit', unit: null, fits: true };
+  for (const at of [from, '2027-01-04T10:00:00Z', undefined])
+    assert.equal(freeOf({ asOf: at, resources: [unit] }, plain), null);
+  // Finer than it is counted: half a thing, and what a pool does not keep.
+  assert.equal(of(unit, '0.5'), null);
+  assert.equal(of(unit, '1.0'), null);
+  const pool = { kind: 'pool', unit: 'each', fits: true };
+  assert.equal(of({ ...pool, available: '3' }, '1.5'), null);
+  assert.equal(of({ ...pool, available: '3.00' }, '1.5'), 'yes');
+  assert.equal(of({ ...pool, available: '3.00' }, '1.505'), null);
   const hours = (start: string | null) =>
     freeOf(
       {
+        asOf,
         resources: [{ fits: true }],
         firstAvailable: { resources: [{ start }] },
       },
-      true,
+      { ...plain, planned: true },
     );
   assert.equal(hours('2027-01-04T09:00:00Z'), 'yes');
   // Free by the count, and closed at that hour.

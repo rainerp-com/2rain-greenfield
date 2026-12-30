@@ -34,7 +34,8 @@ export interface PageFormAsk {
 }
 export interface PageFormWords {
   readonly texts: readonly string[];
-  readonly asks?: readonly PageFormAsk[];
+  /** Null: a place left empty. */
+  readonly asks?: readonly (PageFormAsk | null)[];
   readonly parts: readonly string[];
 }
 
@@ -125,7 +126,7 @@ export function partsOfPageForm<P extends ListedPagePart>(
     (text, at) => text.trim() !== '' && !placed.has(`text ${String(at + 1)}`),
   );
   const unasked = asks.findIndex(
-    (_, at) => !placed.has(`question ${String(at + 1)}`),
+    (ask, at) => ask !== null && !placed.has(`question ${String(at + 1)}`),
   );
   if (unasked >= 0)
     return `Question ${String(unasked + 1)} stands nowhere on the page. Choose its place, or leave it empty.`;

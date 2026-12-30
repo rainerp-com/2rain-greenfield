@@ -470,6 +470,9 @@ export interface EngineOnly {
 export type EngineGivenAsk = StepAsk & {
   /** Of an ask for a record, and of no other: the type it is one of. */
   readonly ofType?: string;
+  /** Of an ask that is said once: the sentence at its box when the engine
+   * cannot take what stands in it. An engine names the box, never the words. */
+  readonly refused?: string;
 };
 /**
  * OUTSIDE-1-B1: a question an engine answers about what it is given. Every one

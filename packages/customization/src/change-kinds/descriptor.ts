@@ -90,7 +90,8 @@ export interface ChangeKindBuilderField {
   readonly label: string;
   /** `ordered`: so many choices, one under the other, kept in that order.
    * `texts`: so many text boxes; one that is empty keeps its place.
-   * `groups`: so many times the same few boxes (`of`), one thing each. */
+   * `groups`: so many times the same few boxes (`of`), one thing each;
+   * one that is empty keeps its place, as null. */
   readonly control:
     | 'text'
     | 'textarea'

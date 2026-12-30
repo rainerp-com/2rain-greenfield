@@ -22,14 +22,35 @@ import { registerEngineSourceReader } from './engine-source-reads.js';
 /** The longest stretch whose working hours are asked at once (migration 0197). */
 const MOST_SECONDS = 31 * 86_400;
 
+interface FreeAsked {
+  /** The instant it begins. */
+  readonly from: string;
+  readonly howMany: string;
+  /** It keeps working hours. */
+  readonly planned: boolean;
+}
+/** Decimal places as they are written. */
+const placesOf = (value: unknown): number =>
+  /^\d+(?:\.(\d+))?$/u.exec(String(value))?.[1]?.length ?? 0;
+
 /** Yes or no out of what the database counted; null where it does not know. */
 export function freeOf(
   counted: unknown,
-  planned: boolean,
+  { from, howMany, planned }: FreeAsked,
 ): EngineAnswer | null {
-  const { resources, firstAvailable } = (counted ?? {}) as Json;
+  const { resources, firstAvailable, asOf } = (counted ?? {}) as Json;
   const [one, ...more] = rows({ resources }, 'resources');
   if (!one || more.length > 0) return null;
+  // A time that has begun or is over can be booked by nobody, whatever is free.
+  // By the clock the count went by: no other says what a booking would.
+  if (!(Date.parse(from) > Date.parse(String(asOf)))) return null;
+  // Nor half a thing, nor finer than this one is counted: what is free is
+  // written with as many places as it is kept in.
+  if (
+    placesOf(howMany) >
+    (one.kind === 'unit' || one.kind === 'class' ? 0 : placesOf(one.available))
+  )
+    return null;
   if (planned) {
     // Asked for the whole stretch: a start that is found is its own start.
     const [found] = rows(firstAvailable, 'resources');
@@ -54,8 +75,11 @@ registerEngineSourceReader({
     const seconds = (Date.parse(until) - Date.parse(from)) / 1_000;
     if (!(seconds > 0))
       return {
-        problem: { ask: 'until', says: '“Until” comes after “From”.' },
+        problem: { ask: 'until' },
       };
+    // Beyond the calendar the count takes: not known, and never a fault.
+    if (![from, until].every((at) => /^(?!0000)\d{4}-/u.test(at)))
+      return { lines: asked.lines.map(() => null) };
     const queries = rows(view.projections.query.payload, 'queries');
     const entityId = [
       ...new Set(queries.map((one) => String(one.sourceEntityId))),
@@ -81,8 +105,6 @@ registerEngineSourceReader({
         (compareDecimal(howMany, '1') !== 0 || seconds > MOST_SECONDS)
       )
         return null;
-      // What is over already was never free, and never taken either.
-      if (planned && Date.parse(from) < Date.now()) return null;
       try {
         const { outcome, records } = await queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -103,7 +125,7 @@ registerEngineSourceReader({
         });
         const [record] = records;
         return outcome === 'exact' && record && !record.archived
-          ? freeOf(record.values[field], planned)
+          ? freeOf(record.values[field], { from, howMany, planned })
           : null;
       } catch (error) {
         if (refuses(error)) return null;

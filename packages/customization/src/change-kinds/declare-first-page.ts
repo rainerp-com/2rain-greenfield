@@ -56,7 +56,7 @@ interface OwnPageOffer {
     readonly opensFirstFor: readonly string[];
     readonly menu: string;
     readonly texts: readonly string[];
-    readonly asks?: readonly PageFormAsk[];
+    readonly asks?: readonly (PageFormAsk | null)[];
   };
 }
 export type FirstPageOffer = RolePageOffer | OwnPageOffer;
@@ -91,18 +91,20 @@ export const FirstPagePatch = z.strictObject({
     .max(LIMITS.texts)
     .optional(),
   /** OUTSIDE-1-B1: what the page asks, and its answers in the company's words;
-   * `parts` places them, as "question 1". Closed in the real sign-in by this
-   * very word (`staff-review-kinds.ts`). */
+   * `parts` places them, as "question 1"; null is a place left empty. Closed in
+   * the real sign-in by this very word (`staff-review-kinds.ts`). */
   asks: z
     .array(
-      z.strictObject({
-        question: draftId,
-        title: draftName.optional(),
-        yes: answerWords,
-        no: answerWords,
-        unsure: answerWords,
-        most: z.int().min(1).max(MOST_TO_ASK),
-      }),
+      z
+        .strictObject({
+          question: draftId,
+          title: draftName.optional(),
+          yes: answerWords,
+          no: answerWords,
+          unsure: answerWords,
+          most: z.int().min(1).max(MOST_TO_ASK),
+        })
+        .nullable(),
     )
     .max(MAX_OWN_PAGE_QUESTIONS)
     .optional(),
@@ -296,7 +298,10 @@ export const firstPageKind = defineChangeKind({
         groups: (offer) =>
           (own(offer)?.page?.asks ?? []).map((one) =>
             Object.fromEntries(
-              Object.entries(one).map(([name, value]) => [name, String(value)]),
+              Object.entries(one ?? {}).map(([name, value]) => [
+                name,
+                String(value),
+              ]),
             ),
           ),
         of: [
@@ -335,7 +340,8 @@ export const firstPageKind = defineChangeKind({
           },
           {
             name: 'most',
-            label: 'Highest number that may be asked of one thing',
+            label:
+              'Highest number that may be asked of one thing. Up to it, asking for 1, 2, 3 and so on finds how many there are',
             control: 'number',
             starts: '1',
           },

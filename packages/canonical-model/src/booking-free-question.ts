@@ -6,6 +6,7 @@
 import { BOOKING_AVAILABILITY_BINDING } from './booking.js';
 import type { EngineQuestionDeclaration } from './engine-sources.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { recordReadQuery } from './record-read-query.js';
 
 const P = 'northstar.booking';
 export const FREE_QUESTION = `${P}:question.free.`;
@@ -43,6 +44,10 @@ export function freeQuestions(
     const entityId = String(entity.entityId);
     const queryId = active(entity) && freeQueryOf(queries, entityId);
     if (!queryId || chosen.has(entityId)) return [];
+    // Who may not read the type could name nothing here: they do not meet it.
+    const read = recordReadQuery(revision as Json, entityId) as
+      { readonly queryId: string } | undefined;
+    if (!read) return [];
     const called = String(entity.label);
     return [
       {
@@ -65,6 +70,7 @@ export function freeQuestions(
               type: 'minute',
               required: true,
               starts: 'empty',
+              refused: '“Until” comes after “From”.',
             },
           ],
           each: {
@@ -92,7 +98,11 @@ export function freeQuestions(
           },
         },
         howMany: 'howMany',
-        rests: { queryIds: [], readQueryIds: [queryId], fieldIds: [] },
+        rests: {
+          queryIds: [],
+          readQueryIds: [queryId, read.queryId],
+          fieldIds: [],
+        },
       },
     ];
   });

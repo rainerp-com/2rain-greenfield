@@ -56,7 +56,7 @@ export function applyOwnPage(
     // Nobody who names it anew, or writes on it, means to take it off.
     if (
       patch.texts?.some((text) => text !== '') ||
-      patch.asks?.length ||
+      patch.asks?.some((ask) => ask !== null) ||
       (patch.title && patch.title !== before.title)
     )
       return refuse(
