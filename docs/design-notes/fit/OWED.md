@@ -117,10 +117,10 @@ Counted by the script that writes `OWED.json` (`leaks`).
 
 **Met at every customer or every look**
 
-6. "Payment terms" on each customer. The program's own words are that it "is not read" (`due-terms.ts:349`). The part makes another field beside it (13). `RAN` + `READ`.
+6. "Payment terms" on each customer. The program's own words are that it "is not read" (`postgres-provider/src/due-terms.ts:349`). The part makes another field beside it (13). `RAN` + `READ`.
 7. "Who owes us": late by 30, 60, 90 days, while the made invoice has no due date, so all stands under "No due date" (11, 12). `RAN`
 8. The same page: "Compared with the ledger" (17). `RAN`
-9. The page is ours, not a list a company can change, and its link asks the design, not the person's rights (7). `READ` `surface-runtime.ts:23104`.
+9. The page is ours, not a list a company can change, and its link asks the design, not the person's rights (7). `READ` `surface-runtime.ts:23108`.
 
 **Met once or seldom**
 
@@ -187,10 +187,10 @@ Only due terms (`remove`), the page for open bills, and the rule "part of the pr
 
 | Limit | Where | What G feels |
 |---|---|---|
-| 10,000 facts for one company and side; paid and void papers and their uses count too | `open-accounts.ts:540`, `declared-report.ts:91`; the read leaves out only drafts (`:189`) | "Who owes us" ends with "too many documents to add up". This comes with time alone, for E as well |
-| 500 groups, 2 seconds a statement, 5 seconds in all | `declared-report.ts:92` | the same |
+| 10,000 facts for one company and side; paid and void papers and their uses count too | `postgres-provider/src/open-accounts.ts:540`, `runtime/src/declared-report.ts:91`; the read leaves out only drafts (`:189`) | "Who owes us" ends with "too many documents to add up". This comes with time alone, for E as well |
+| 500 groups, 2 seconds a statement, 5 seconds in all | `runtime/src/declared-report.ts:92` | the same |
 | 100 papers in one use of a payment | `open-item-capability-executor.ts:240` | a chain store that pays 300 invoices at once |
-| 50 ticked rows, 10 groups in one press | `tick-actions.ts:46` | paying 60 suppliers takes several presses |
+| 50 ticked rows, 10 groups in one press | `canonical-model/src/tick-actions.ts:46` | paying 60 suppliers takes several presses |
 | 5,000 reminders in the list | `reminder-source.ts:20` | enough |
 | 64 kinds of paper, 64 kinds of use | `open-item-schema.ts:341` | enough |
 | One due date for a paper | `open-item-schema.ts` | no instalments, no amount held back |
@@ -202,7 +202,7 @@ Only due terms (`remove`), the page for open bills, and the rule "part of the pr
 
 | Who | Needs | Spared today? |
 |---|---|---|
-| Driver, mechanic | nothing; perhaps "paid at the door" | mostly. The menu link "Who owes us" asks the design alone |
+| Driver, mechanic | nothing; perhaps "paid at the door" | mostly. The menu link "Who owes us" asks the design alone (READ) |
 | Clerk who bills | invoice, Issue, Sent, credit | each act has its own right. But they read accounts and roles before every Issue, once there are books |
 | Bookkeeper | all, with accounts | yes |
 | Salesperson | does this customer owe much | gets the whole page or nothing |
