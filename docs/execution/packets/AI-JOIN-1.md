@@ -1,6 +1,6 @@
 # AI-JOIN-1: the five AI packets, and the forms of buttons, as one branch
 
-Status: BUILDING (second step, on main; the first step is ACCEPTED at 24ca2bebca, `claude/review-AI-JOIN-1-join`)
+Status: CODE FINAL (second step, on main; the first step is ACCEPTED at 24ca2bebca, `claude/review-AI-JOIN-1-join`)
 CI tier: pull request
 Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286). Merged, each in a commit of its own and in this order: BUTTON-FORMS-1 274ca0cd1a, AI-BASE-1 62ef5e1a36, PAGES-1 c563d73d57, CHAT-BLOCK-1 aa75ca19f8, ASK-PERSON-1 b4af75048e, BULK-1 cc67407b22. **Second step:** main b4d5630f7b (batches 287 and 288, BUILT-IN-OUT-1) merged into it in one commit, 5362121a9d; see 'Second step: on main'. What stands above that part tells of the first step, but for the numbers and the owner's part, which are of today.
 
@@ -65,6 +65,7 @@ Both pictures of the database were made anew: that of the kernel is what the mer
 - **The first request of "Describe a change" was three bytes over its limit**, as both sides had added words. One word less in the line for pages.
 - **Nine shards were over their time**, filled by both sides. Twelve files moved.
 - **A refusal in a job began with the code of the engine**, such as `INVENTORY_COUNTED_LATER:`. The person reads the sentence alone.
+- **A page of the company's own was measured against one list** of 10,000 records. LIST-SPEED-1 made that list's page 111 ms where it was 2,000, so the page was "slower" without having changed (195 ms, 206 to 225 before, the same 157 statements). It may cost no more than its parts as lists of their own: in milliseconds less than was allowed before. `own-pages-speed`.
 - **"Such as placing a purchase order"** on the form of a limit says "the order"; a comment names no built-in record.
 - **Two counts of one shelf in two jobs**, the later one first: BULK-1 had it as a limit. COUNT-ORDER-1 cures it; proved for two jobs in `bulk-stock-days`, and its Limits say so.
 - Looked at and right: a job goes in the order of the days beside COUNT-ORDER-1, TAX-IN-COST-1 and MADE-COST-1; the operations of MADE-COST-1 are "Money, stock and postings" for `risk.ts`, so a limit holds them; its buttons, and those for own equipment, are pressed by a person alone, as all buttons of an engine; an action with a step of BILL-FIRST-1 beside it stays refused to the AI and to a job, as every action with such a step; "the same paper is never taken twice" is asked where the deed is done, so it holds for the AI as for a person. Main has no new source of lists, so none needs an answer for what the AI reads. The list of steps and the two groups "posts" and "sends" hold both sides.
@@ -74,6 +75,39 @@ Both pictures of the database were made anew: that of the kernel is what the mer
 - A bill that was issued is "not done" when the AI is told to issue it again; the built-in one was "left as it is". The engine of a company's own bills says no itself. Nothing is booked twice.
 - Bills in place of invoices with goods sent out: "nothing to bill" is a bill without a line.
 - `look` and `document-stock-valued` stay on the frozen design, as main put them there: they look at the retired pages and post the retired receipt themselves. What the AI pieces changed in them is proved on own types in `assistant-panel`, `bulk-stock-days` and `bulk-rest`.
+
+**What ran on main** (Node 22.22.2, PostgreSQL 16, the machine's Chromium; no more than what the merge could touch)
+| What | Result |
+|---|---|
+| `ai-five-together`, `scan-turn-clicks` | 7 of 7, 1 of 1 |
+| PostgreSQL: all of the five packets, the new ones of 287, 288 and BUILT-IN-OUT-1, `source-rights-everywhere`, and lists, counts and transfers whose code clashed | 76 files, 617 tests, 0 red at the end |
+| Unit, agent, compiler and integration files that either side changed, `company-rule`, `design-writes` and `role-shared-tables` among them | 194 files, 3,082 tests, 0 red at the end |
+| `part-pairs` | 11 files, 1,926 tests, 0 red |
+| `compile-perf`, alone on the machine | 5 of 5 |
+| The whole `test/architecture` | 56 files; red are the six tests below, which this machine cannot run |
+| Browser specs `assistant-chats`, `assistant-panel`, `look`, `planner-map`, `meta-sales` | 10 of 10 |
+| Controls that quote what the merge put together, or run on a test that is new here, by the official runner: `ls1-other-company-counted`, `x6-w5-count`, `list-filters-count-equals-list`, `today-sum-ignores-matching-records`, `b270-post-refusal-lost`, `bulk-asked-again-after-a-deadlock`, `ask-hidden-amount`, `bulk-shipped-stock-in-its-order` | 8 red as declared, restored |
+| Types (both projects), eslint and prettier on all that differs from main, `regen-shared --check`, `check-expected-red`, `check:schema` (411 migrations), `check:boundaries`, the shipped and the demo release as compiled | clean |
+| Both pictures of the database, made anew | the same bytes as committed |
+
+**Every red seen, and its cause**
+- The faults of the merge named above: `agent-limits-amount` (currency), `customization-two-stage-draft` (three bytes), `test-reachability` (shards), `own-pages-speed` (the measure).
+- `surface-data-binding`, `company-rule`: recorded pages and pins, taken again and compared.
+- `bulk-shipped-stock-in-its-order`: without the order of the days COUNT-ORDER-1 now stops the second test's harm by itself, and says so. The control names that reason; before the repair it was red for another one than it declared.
+- `agent-run-worker`, `bulk-agent`, `ai-limits-button`, `bulk-stock-days`, `figure-lists`: my own steps while I moved them to own types (a release that did not go live, a reference left out, the end of a word, a bound that said nothing). `figure-lists` has a new case for a list read behind a record: 206,620 lines read, 376,600 without the cure; its bound lies between.
+- `record-claim-fidelity`: a scratch file of mine lay in the tree; green without it.
+- **For a machine with a real Docker, or a user who is not root:** the same as in the first step: `dependency-boundaries` 17 to 19, `repository-hygiene` 10, and `test-lock-observability` 8 and 20 ("the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease"); that file ran to its end this time.
+
+**Not run:** the full CI; the other PostgreSQL, unit and browser files; the other controls; a real AI service; the real sign-in; an upgrade of a company that has data from main to this.
+
+**What a reader reads now** (only what is new since 24ca2bebca)
+1. The merge 5362121a9d, in `module-runtime-interpreter.ts` (`listSharedRecords`, `listPageByRowSql`: `behind`, `uncounted`), `list-behavior/index.ts`, `composition-root.ts`.
+2. The currency: `#unsupportedValue` in `packages/operations-agent/src/session.ts`, six lines.
+3. What a job says of a refusal: `withoutCode` in `bulk-jobs.ts`.
+4. Two sentences: the hint in `ai-limits-action.ts`, the line for pages in `declare-first-page.ts`.
+5. The tests on own types: `barrel-orders.ts`, `bulk-stock-days`, `bulk-agent`; the new case in `figure-lists-cases.ts`; the measure in `own-pages-speed`; the control `bulk-shipped-stock-in-its-order`.
+6. FOR THE OWNER: the sentence on amounts held back, "asks before every change", and the last paragraph.
+The four migrations are the same bytes under new numbers. No right, login or function is new.
 
 ## FOR THE OWNER: everything new, in one place (it takes the place of the tables of the five)
 Nothing lands before your yes. "The pages" is the program that answers a person's browser; "the worker" is the program that goes on in the background. Both have a login since long.
@@ -200,7 +234,7 @@ The list of questions of workflows (`workflow_proposals`) is there already; it n
 
 This list was held against the picture of the database, made anew: between main b4d5630f7b and this head there are 11 new tables, 36 new functions that a login can call, 19 that none can, 2 changed ones, 29 guards on tables, no new login, and no right on a table for either login. Each stands above; nothing else is new there.
 
-## What ran, on the joined program (Node 22.22.2, PostgreSQL 16, the machine's Chromium)
+## What ran in the first step, on the joined program (Node 22.22.2, PostgreSQL 16, the machine's Chromium)
 | What | Result |
 |---|---|
 | All five at once: `ai-five-together` (new), six parts by clicks, on a type called Barrels and a scripted model | 6 of 6 |
