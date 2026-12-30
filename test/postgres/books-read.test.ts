@@ -189,7 +189,10 @@ test(
             { limit: 10, cursor: part.nextCursor },
           );
           assert.equal(next.outcome, 'exact', JSON.stringify(next));
-          assert.match(String(next.given), /^11 to 20 of/u);
+          const names = [part, next].flatMap(({ rows }) =>
+            (rows as Bag[]).map(({ row }) => String(row)),
+          );
+          assert.equal(new Set(names).size, 20, JSON.stringify(names));
         });
 
         await t.test('a mark of one person, sent by another', async () => {
@@ -216,8 +219,8 @@ test(
             `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
              SELECT DISTINCT tenant_id,environment_id,$2::uuid,permission_id,resource_id
                FROM platform.current_policy_permission_grants
-              WHERE tenant_id=$1 AND permission_id=$3 AND revoked_at IS NULL`,
-            [w.scope[0], role!.role_id, BARGE_READ],
+              WHERE tenant_id=$1 AND permission_id<>$3 AND revoked_at IS NULL`,
+            [w.scope[0], role!.role_id, HARBOUR_READ],
           );
           await w.pool.query(
             `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)

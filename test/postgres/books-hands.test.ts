@@ -180,11 +180,11 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       const broken = assistantOf({
         app: {
           ...w.app,
-          runtime: Object.create(w.app.runtime, {
-            journalNumber: {
-              value: () => Promise.reject(new Error('canceling statement')),
-            },
-          }) as typeof w.app.runtime,
+          runtime: {
+            ...w.app.runtime,
+            journalNumber: () =>
+              Promise.reject(new Error('canceling statement')),
+          },
         },
       });
       const alone = (await broken.look(DRAFT, said.target)) as Json;
