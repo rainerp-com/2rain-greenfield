@@ -355,6 +355,33 @@ test('of which records is said anew, taken off again, and never twice the same',
     refused(asks(NOTE), asks(NOTE, null)),
     /of every record already/u,
   );
+  // A design that is live has its parts in another order than one just written.
+  const turned = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(turned)
+      : typeof value === 'object' && value !== null
+        ? Object.fromEntries(
+            Object.entries(value)
+              .reverse()
+              .map(([key, one]) => [key, turned(one)]),
+          )
+        : value;
+  const live = turned(
+    authored(first, asks(PLONK_NAMED, DEAR()), asks(PLONK_AGREED, DEAR())),
+  ) as Row;
+  const changed = applied(live, [
+    asks(NOTE, TOTAL_ABOVE('2000')),
+    asks(PLONK_NAMED, null),
+    asks(PLONK_AGREED, DEAR('7')),
+  ]);
+  assert.ok(changed.status === 'applied', JSON.stringify(changed));
+  const after = changed.authored as Row;
+  assert.deepEqual(
+    [...(moveOf(after).conditions as Row[]), ...guards(after)].map(
+      (one) => one.askedWhen,
+    ),
+    [TOTAL_ABOVE('2000'), undefined, DEAR('7')],
+  );
   // A guard rule is changed where it stands, not written a second time.
   const guarded = authored(
     asks(PLONK_NAMED),

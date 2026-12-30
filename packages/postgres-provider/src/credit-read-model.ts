@@ -155,7 +155,12 @@ export function storedCredit(
   view: RequestRuntimeView,
   ns: string,
   values: SemanticRecordDto['values'],
-) {
+): {
+  readonly own: ReturnType<typeof companyCreditLimit>;
+  readonly hold: boolean;
+  readonly limitCents: ReturnType<typeof creditLimitCents>;
+  readonly limitCurrency: string | null;
+} {
   const field = (name: string) => `${ns}:field.${name}`;
   // CREDIT-LIMIT-2: where the company's own records keep to this limit, zero
   // is nothing on credit.

@@ -15,6 +15,8 @@
  * derives the same ID; the runtime recognises a guard this member wrote by that
  * prefix and only then names the blocking record (note §2.5, A8).
  */
+import { canonicalize } from '@north-star/canonical-model';
+
 import {
   askedProblem,
   askedWhenValues,
@@ -686,7 +688,8 @@ type AskedThing = Row & { askedWhen?: Condition };
 function askedThings(source: Source, entityId: string) {
   const found = new Map<string, AskedThing[]>();
   const add = (key: unknown, one: Row) => {
-    const name = JSON.stringify(key);
+    // A live design has its parts in another order than one just written.
+    const name = canonicalize(key);
     found.set(name, [...(found.get(name) ?? []), one]);
   };
   const machine = activeMachine(source, entityId);
@@ -757,9 +760,7 @@ export function applyGuardMove(
   let changed = false;
   for (const key of adds)
     for (const one of now.get(key) ?? []) {
-      if (
-        JSON.stringify(one.askedWhen) === JSON.stringify(askedWhen ?? undefined)
-      )
+      if (canonicalize([one.askedWhen ?? null]) === canonicalize([askedWhen]))
         continue;
       changed = true;
       if (askedWhen === null) {
