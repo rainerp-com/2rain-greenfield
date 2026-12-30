@@ -377,29 +377,37 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         'what it is linked to stands above its words, or there is no yes',
         async () => {
           await signed.goLive({
-            kind: 'addLink',
-            entity: ZIBBET,
-            target: QUILLON,
-            label: 'Place',
+            kind: 'changeSet',
+            patches: ['Place', 'Depot'].map((label) => ({
+              kind: 'addLink',
+              entity: ZIBBET,
+              target: QUILLON,
+              label,
+            })),
           });
           if ((await signed.choose()) === 'needsPasskey') await signed.sign();
           const place = `${NS}relation.custom_zibbet_place`;
-          const [oak, elm] = [
+          const [oak, elm, fir] = [
             await signed.quillon('Oak'),
             await signed.quillon('Elm'),
+            await signed.quillon('Fir'),
           ];
           const id = await ask({
             act: act('create'),
             values: { [field('name')]: 'Linked' },
-            links: { [place]: oak.recordId },
+            links: {
+              [place]: oak.recordId,
+              [`${NS}relation.custom_zibbet_depot`]: fir.recordId,
+            },
             says: 'It goes to Elm.',
           });
           try {
             const review = await list.review('sayYes', id);
             assert.match(
               review.says,
-              /Value Place Oak .*Name Linked .*Yard Planner writes It goes to Elm/u,
+              /Value .*Place Oak .*Name Linked .*Yard Planner writes It goes to Elm/u,
             );
+            assert.match(review.says, /Depot Fir .*Yard Planner writes/u);
             assert.doesNotMatch(asRead(review.says), AN_ID);
             // The name is a part of what is agreed to.
             const named = await signed.tableOf('custom_quillon');
@@ -431,8 +439,10 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
               const kept = await list.review('sayYes', id);
               assert.match(
                 kept.says,
-                /names a record that you cannot open: Place\. So you cannot answer it with yes/u,
+                // Both, and neither by its name.
+                /names a record that you cannot open: (?:Place, Depot|Depot, Place)\. So you cannot answer it with yes/u,
               );
+              assert.doesNotMatch(kept.says, /\b(?:Oak|Fir)\b/u);
               assert.match(await kept.yes(), /nothing to say yes to/u);
               await review.yes();
               assert.equal((await stands(id)).stands, 'waits');
@@ -485,40 +495,52 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
       );
 
       await t.test(
-        'a move that got an approval later goes through it',
+        'a move that got an approval or steps later goes through it',
         async () => {
           const open = await signed.create('custom_zibbet', {
             name: 'Guarded',
+            rate: '3000',
           });
           const finish = () => ({
             act: act('action_finish'),
             record: open.recordId,
             revision: 1,
           });
-          const before = await ask(finish());
-          const review = await list.review('sayYes', before);
-          await signed.goLive({
-            kind: 'requireApproval',
-            entity: ZIBBET,
-            action: 'Finish',
-          });
           const stage = async () =>
             JSON.stringify(await zibbet(open.recordId)).includes('_done');
-          await review.yes();
-          assert.equal(await stage(), false, 'the yes to it as it was');
-          const later = await send('ask', { ...finish(), key: randomUUID() });
-          if (later.status === 200) {
-            const anew = await list.review('sayYes', later.body.ask!);
-            await anew.yes();
-            assert.equal(await stage(), false, 'nor the yes to it as it is');
-          }
-          assert.equal((await stands(before)).stands, 'lapsed');
-          await signed.goLive({
+          const before = await ask(finish());
+          const review = await list.review('sayYes', before);
+          const approval = {
             kind: 'requireApproval',
             entity: ZIBBET,
             action: 'Finish',
-            required: false,
-          });
+          };
+          for (const more of [
+            {},
+            // Who approves goes by what it adds up to, one after the other.
+            {
+              amount: { fieldId: field('rate') },
+              steps: [
+                { above: '1000.00', approver: { kind: 'owner' } },
+                {
+                  above: '2000.00',
+                  approver: { kind: 'role', roleKey: 'admin' },
+                },
+              ],
+            },
+          ]) {
+            await signed.goLive({ ...approval, ...more });
+            await review.yes();
+            assert.equal(await stage(), false, 'the yes to it as it was');
+            const later = await send('ask', { ...finish(), key: randomUUID() });
+            if (later.status === 200) {
+              const anew = await list.review('sayYes', later.body.ask!);
+              await anew.yes();
+              assert.equal(await stage(), false, 'nor the yes to it as it is');
+            }
+            assert.equal((await stands(before)).stands, 'lapsed');
+          }
+          await signed.goLive({ ...approval, required: false });
           if ((await signed.choose()) === 'needsPasskey') await signed.sign();
           assert.equal((await zibbet(open.recordId)).revision, 1);
           // The act is what it was again, and with it the first question.
@@ -909,7 +931,10 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             });
             const read = await list.review('sayYes', line);
             const told = read.says.indexOf(number);
-            assert.ok(told > 0, read.says);
+            assert.ok(
+              told > 0,
+              `the number of the order is missing: ${read.says}`,
+            );
             assert.ok(told < read.says.indexOf(`For ${other}, as agreed`));
             assert.match(read.says, new RegExp(`Order ${number}`, 'u'));
             assert.doesNotMatch(asRead(read.says), AN_ID);

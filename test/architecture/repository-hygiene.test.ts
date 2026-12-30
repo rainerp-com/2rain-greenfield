@@ -270,6 +270,7 @@ const suiteDefinitions = [
       'test/unit/facts-of-dates-design.test.ts',
       'test/unit/fee-with-time.test.ts',
       'test/unit/field-validation.test.ts',
+      'test/unit/fields-naming-records.test.ts',
       'test/unit/file-import-design.test.ts',
       'test/unit/file-import-plan.test.ts',
       'test/unit/file-words.test.ts',

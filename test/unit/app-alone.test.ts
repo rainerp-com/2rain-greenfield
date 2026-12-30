@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   aloneActs,
   askableActs,
+  gateIds,
 } from '../../packages/canonical-model/src/app-alone.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
@@ -439,6 +440,163 @@ test('nor what a total over the records that link to it adds up', () => {
     names(ofLines(ruled, '_create')!.fields)!.includes('weight'),
     'the weight of its own line',
   );
+});
+
+test('nor what a value or a link starts from, in whichever place it is asked', () => {
+  const QUILLON = `${NS}entity.custom_quillon`;
+  const WUMPLE = `${NS}entity.custom_wumple`;
+  const PERSON = `${NS}entity.custom_person`;
+  const named = (label: string, ...more: object[]) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }, ...more],
+  });
+  const link = (entity: string, label: string, target: string) => ({
+    kind: 'addLink',
+    entity,
+    label,
+    target,
+  });
+  const checked = { label: 'Checked', type: 'yesNo' };
+  const on = [
+    named('Person'),
+    named('Zibbet', checked),
+    stages,
+    named('Wumple', checked),
+    named('Quillon', checked),
+    {
+      ...stages,
+      entity: QUILLON,
+    },
+    link(ZIBBET, 'Keeper', PERSON),
+    link(WUMPLE, 'Keeper', PERSON),
+    link(QUILLON, 'Keeper', PERSON),
+    link(QUILLON, 'Wumple', WUMPLE),
+    link(QUILLON, 'Spare', WUMPLE),
+    link(QUILLON, 'Zibbet', ZIBBET),
+  ];
+  const own = {
+    checked: `${NS}field.custom_quillon_checked`,
+    keeper: `${NS}relation.custom_quillon_keeper`,
+  };
+  type What = keyof typeof own;
+  const of = (type: string, what: What) =>
+    `${NS}${what === 'checked' ? 'field' : 'relation'}.custom_${type}_${what}`;
+  /** “Take it from the wumple; where there is none, from ...”: the zibbet is
+   * asked in this place. */
+  const startsIn = (place: 1 | 2 | 3, what: What) => {
+    const zibbet = `${NS}relation.custom_quillon_zibbet ${of('zibbet', what)}`;
+    const others = ['wumple', 'spare'].map(
+      (by) => `${NS}relation.custom_quillon_${by} ${of('wumple', what)}`,
+    );
+    const [from, otherwise, otherwiseNext] = [
+      ...others.slice(0, place - 1),
+      zibbet,
+    ];
+    return {
+      kind: 'declareStartingValue',
+      entity: QUILLON,
+      fieldId: own[what],
+      from,
+      ...(otherwise && { otherwise }),
+      ...(otherwiseNext && { otherwiseNext }),
+    };
+  };
+  /** “It is saved only when Checked is Yes”, or “when it has a keeper”. */
+  const saved = (what: What) => ({
+    kind: 'addValidation',
+    whenThen: true,
+    rule: {
+      kind: 'validationRule',
+      schemaVersion: 'v6',
+      ruleId: `${NS}rule.custom_only_when_${what}`,
+      targetId: QUILLON,
+      boundOperationIds: [`${NS}operation.custom_quillon_create`],
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
+      absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'Somebody has to look at it first.',
+      fieldAnchors: [own[what]],
+      predicate:
+        what === 'checked'
+          ? {
+              schemaVersion: 'v6',
+              kind: 'comparison',
+              operator: 'equal',
+              left: {
+                schemaVersion: 'v6',
+                kind: 'field',
+                fieldId: own.checked,
+                select: 'value',
+              },
+              right: {
+                schemaVersion: 'v6',
+                kind: 'literal',
+                scalar: { kind: 'boolean', value: true },
+              },
+            }
+          : {
+              schemaVersion: 'v6',
+              kind: 'required',
+              operand: {
+                schemaVersion: 'v6',
+                kind: 'link',
+                relationId: own.keeper,
+              },
+            },
+    },
+  });
+  const zibbetAlone = (design: Row) => {
+    const { fields, links } = act(design, 'create')!;
+    return [names(fields), names(links)];
+  };
+  const free = designOf(...on);
+  assert.deepEqual(zibbetAlone(free), [['checked', 'name'], ['keeper']]);
+  for (const place of [1, 2, 3] as const) {
+    const starts = designOf(
+      ...on,
+      startsIn(place, 'checked'),
+      startsIn(place, 'keeper'),
+    );
+    // What a value starts from an app never writes; a link that nobody waits for
+    // stays a name.
+    assert.deepEqual(
+      zibbetAlone(starts),
+      [['name'], ['keeper']],
+      `place ${place}`,
+    );
+    assert.ok(!gateIds(starts).has(field('checked')));
+    const waits = designOf(
+      ...on,
+      startsIn(place, 'checked'),
+      startsIn(place, 'keeper'),
+      saved('checked'),
+      saved('keeper'),
+    );
+    assert.deepEqual(zibbetAlone(waits), [['name'], []], `place ${place}`);
+    // The gate says it by itself: a form for strangers asks nothing else.
+    for (const what of ['checked', 'keeper'] as const)
+      assert.ok(
+        gateIds(waits).has(of('zibbet', what)),
+        `saved, ${what}, place ${place}`,
+      );
+    // The same where a move of the other record waits for it.
+    const moved = with_(starts, {
+      formulaRules: [
+        {
+          boundOperationIds: [`${NS}operation.custom_quillon_action_finish`],
+          reads: [own.checked, own.keeper],
+        },
+      ],
+    });
+    for (const what of ['checked', 'keeper'] as const)
+      assert.ok(
+        gateIds(moved).has(of('zibbet', what)),
+        `moved, ${what}, place ${place}`,
+      );
+  }
 });
 
 test('of a record that is there an app never changes what it amounts to', () => {

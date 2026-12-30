@@ -23,6 +23,12 @@ import {
   linkUses,
 } from './link-start.js';
 import { allSettableFields } from './linked-step.js';
+import {
+  startingValueFields,
+  startingValueReads,
+  startingValues,
+  type StartingValueDeclaration,
+} from './starting-value-schema.js';
 import { proposalProblem } from './workflow-rests.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -219,8 +225,20 @@ function proofFields(design: unknown): ReadonlySet<string> {
       for (const [below, one] of Object.entries(value)) walk(one, below);
   };
   walk(rowsOf(design, 'resolvedValues'), '');
+  for (const { reads } of startsOf(design))
+    for (const id of reads) found.add(id);
   return found;
 }
+/** What each value or link that starts from another record is written to, its
+ * evidence too, and all that it may start from: the first place and those after
+ * it ("where there is none, take it from ..."). */
+const startsOf = (design: unknown) =>
+  startingValues(
+    rowsOf(design, 'resolvedValues') as readonly StartingValueDeclaration[],
+  ).map((rule) => ({
+    writes: startingValueFields(rule),
+    reads: startingValueReads(rule),
+  }));
 
 /** Whether a role that names these permissions reads all that the act works with.
  * The twin of the database's `program_role_selection`. */
@@ -251,8 +269,11 @@ const WORKED_OUT = [
  * saved can only refuse that record; but what it reads of ANOTHER one, through a
  * link or in a total over the records that link to it, lets a colleague's next
  * record pass, so that counts too. Not what a line reads of the record it stands
- * in, nor a total over a record's own lines: that is the same draft. */
-function gateIds(design: unknown): ReadonlySet<string> {
+ * in, nor a total over a record's own lines: that is the same draft. Where what is
+ * looked at, a field or a link, starts from others, those count wherever they
+ * stand: nobody may have looked at what was filled in. A form for strangers asks
+ * this too, for each field and each link. */
+export function gateIds(design: unknown): ReadonlySet<string> {
   const found = new Set<string>();
   const take = (value: unknown): void => {
     if (typeof value === 'string') found.add(value);
@@ -279,6 +300,11 @@ function gateIds(design: unknown): ReadonlySet<string> {
     ),
   );
   const worked = WORKED_OUT.flatMap((section) => rowsOf(design, section));
+  const starts = startsOf(design);
+  const takeStarts = (id: string): void => {
+    for (const { reads, writes } of starts)
+      if (writes.includes(id)) take(reads);
+  };
   const toItsHeader = new Set(
     rowsOf(design, 'relations')
       .filter(({ ownership }) => ownership === 'parentScopedChild')
@@ -290,6 +316,7 @@ function gateIds(design: unknown): ReadonlySet<string> {
     const seen = new Set<Row>();
     const walk = (value: unknown): void => {
       if (typeof value === 'string') {
+        takeStarts(value);
         for (const one of worked)
           if (one.fieldId === value && !seen.has(one)) {
             seen.add(one);
@@ -305,8 +332,13 @@ function gateIds(design: unknown): ReadonlySet<string> {
       } else if (Array.isArray(value)) value.forEach(walk);
       else if (isRow(value)) {
         const { fieldId, relationIds } = value;
-        if (!Array.isArray(relationIds)) Object.values(value).forEach(walk);
-        else if (relationIds.every((id) => toItsHeader.has(id))) walk(fieldId);
+        if (!Array.isArray(relationIds)) {
+          Object.values(value).forEach(walk);
+          return;
+        }
+        // Which record it reads is what the link was filled in with.
+        for (const id of relationIds) takeStarts(String(id));
+        if (relationIds.every((id) => toItsHeader.has(id))) walk(fieldId);
         else take(fieldId);
       }
     };
@@ -320,6 +352,7 @@ function gateIds(design: unknown): ReadonlySet<string> {
   for (let before = -1; before !== found.size;) {
     before = found.size;
     for (const one of worked) if (found.has(String(one.fieldId))) take(one);
+    for (const id of [...found]) takeStarts(id);
   }
   return found;
 }

@@ -1631,7 +1631,7 @@
         {
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "an order and its line: the number anew, the price as it is at the yes",
-          "expected": "It makes: Sales order line"
+          "expected": "the number of the order is missing"
         }
       ]
     },
@@ -1649,6 +1649,23 @@
           "file": "test/unit/app-alone.test.ts",
           "name": "nor what a total over the records that link to it adds up",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-start-lets-it-through",
+      "claim": "What a value or a link starts from, in whichever place it is asked, is never written alone where a rule on saving or a move reads it.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "if (writes.includes(id)) take(reads);",
+      "replacement": "if (writes.includes(id)) take(reads[0]);",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "nor what a value or a link starts from, in whichever place it is asked",
+          "expected": "place 2"
         }
       ]
     },

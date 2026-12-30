@@ -379,6 +379,7 @@ export const reachabilityProducers = [
     'test/unit/price-days.test.ts',
     'test/unit/declare-record-codes-customize.test.ts',
     'test/unit/named-records.test.ts',
+    'test/unit/fields-naming-records.test.ts',
     'test/unit/search-key.test.ts',
     'test/unit/canonical-model/negative-contracts.test.ts',
     'test/unit/plan-dates.test.ts',
