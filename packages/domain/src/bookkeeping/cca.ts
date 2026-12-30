@@ -224,9 +224,11 @@ function nonNegative(value: bigint, what: string) {
     );
 }
 
+/** One year of one class by the table the caller names: until a person confirmed
+ * version 2 that is version 1, and an asset worked out keeps the one it had. */
 export function ccaPoolYear(
   input: CcaPoolYearInput,
-  rows: readonly CcaClassRow[] = CCA_CLASS_ROWS,
+  rows: readonly CcaClassRow[],
 ): CcaPoolYearResult {
   if (input.currency !== 'CAD')
     throw new CcaRefusal(
@@ -366,8 +368,8 @@ export function ccaPoolYear(
  */
 export function ccaPoolSchedule(
   years: readonly Omit<CcaPoolYearInput, 'openingUccMinor'>[],
+  rows: readonly CcaClassRow[],
   openingUccMinor = 0n,
-  rows: readonly CcaClassRow[] = CCA_CLASS_ROWS,
 ): readonly CcaPoolYearResult[] {
   const results: CcaPoolYearResult[] = [];
   let opening = openingUccMinor;

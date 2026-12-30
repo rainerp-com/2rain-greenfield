@@ -199,6 +199,30 @@ export const taxSources = (
       { columnId: C.wearClass, direction: 'ascending' },
     ],
     limits: { rows: 2_000 },
+    ready: [
+      {
+        label: 'Wear for tax: classes and first year',
+        views: [
+          {
+            label: 'All classes',
+            columns: [
+              C.wearClass,
+              C.words,
+              C.rate,
+              C.acquiredFrom,
+              C.acquiredBefore,
+              C.usedFrom,
+              C.usedBefore,
+              C.firstYear,
+              C.leftOut,
+              C.version,
+              C.confirmed,
+              C.address,
+            ],
+          },
+        ],
+      },
+    ],
   };
   if (!taxedDesign((name) => rows(definition, name))) return [wear];
   const { cameFrom, party, settles } = paperColumns(definition);

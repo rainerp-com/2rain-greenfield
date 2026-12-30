@@ -14,6 +14,7 @@ import { isOneOf } from '../../packages/canonical-model/src/source-condition.js'
 import {
   TAX_COLUMNS,
   TAX_RETURNS_SOURCE,
+  TAX_WEAR_SOURCE,
 } from '../../packages/canonical-model/src/tax-sources.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
 import { READY_SOURCE_REPORTS } from '../../packages/customization/src/ready-source-reports.js';
@@ -35,6 +36,7 @@ import { visibleText } from './visible-text.js';
 
 type Json = Record<string, unknown>;
 const JOURNALS = `${NS}:surface.bookkeeping_draft_list`;
+export const WEAR_LIST = `${NS}:surface.custom_wear_for_tax_classes_and_first_year_list`;
 export const RETURNS_LIST = `${NS}:surface.custom_tax_returns_filed_list`;
 
 export interface Added {
@@ -86,6 +88,13 @@ export function taxParts(added: Added) {
       );
       assert.equal(buttons.length, 2, 'the list comes without its buttons');
       added.listPatches = ready;
+      return ready;
+    },
+    (authored: Json) => {
+      const ready = customizationTargets(authored as never).lists.find(
+        ({ surfaceId }) => surfaceId === TAX_WEAR_SOURCE,
+      )?.ofSource?.ready?.[0]?.patches as readonly Json[] | undefined;
+      assert.ok(ready, 'Customize offers no wear table');
       return ready;
     },
     (authored: Json) => {
@@ -177,9 +186,9 @@ export async function taxBoxesWorld(
     record: log,
     [`${NS}:parameter.${LOG}_get_legal_entity_scope`]: COMPANY,
   }).toString()}`;
-  const listUrl = (company: string) =>
+  const listUrl = (company: string, surface = RETURNS_LIST) =>
     `/?${new URLSearchParams({
-      surface: RETURNS_LIST,
+      surface,
       [`${NS}:parameter.bookkeeping_draft_list_legal_entity_scope`]: company,
     }).toString()}`;
   /** One person at the button on the made-up record type. */

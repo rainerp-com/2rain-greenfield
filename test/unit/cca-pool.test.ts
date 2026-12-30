@@ -11,8 +11,8 @@ import {
   type CcaClassRow,
 } from '../../packages/domain/src/bookkeeping/cca-catalog.js';
 import {
-  ccaPoolSchedule,
-  ccaPoolYear,
+  ccaPoolSchedule as scheduleBy,
+  ccaPoolYear as yearBy,
   CcaRefusal,
   type CcaPoolYearInput,
 } from '../../packages/domain/src/bookkeeping/cca.js';
@@ -21,6 +21,16 @@ import {
   Fraction,
   decimal,
 } from '../../packages/domain/src/billing/fraction.js';
+
+/** The table in use, named here once: the function itself never picks one. */
+const ccaPoolYear = (
+  input: CcaPoolYearInput,
+  rows: readonly CcaClassRow[] = CCA_CLASS_ROWS,
+) => yearBy(input, rows);
+const ccaPoolSchedule = (
+  years: Parameters<typeof scheduleBy>[0],
+  opening = 0n,
+) => scheduleBy(years, CCA_CLASS_ROWS, opening);
 
 const calendarYear = (year: number) => ({
   taxYearStart: `${year}-01-01`,
@@ -774,7 +784,7 @@ test('TAX-BOXES-1 class 8, 200.00 acquired in 2025, gives 60.00 in the first yea
   const proposed = ccaPoolYear(year, CCA_CLASS_ROWS_OF[2]);
   assert.equal(proposed.maximumMinor, 6_000n);
   assert.equal(proposed.catalogVersion, 2);
-  // Nobody named the proposal: the version in use stays, day or no day.
+  // By the version in use nothing changes, day or no day.
   for (const one of [year, bought(undefined, '2025-05-01')]) {
     const kept = ccaPoolYear(one);
     assert.equal(kept.maximumMinor, 4_000n);
@@ -812,4 +822,36 @@ test('TAX-BOXES-1 the proposal goes by both days: acquired before 2025 reads as 
   );
   for (const row of CCA_CLASS_ROWS_OF[2])
     assert.equal(row.confirmation, 'accountantToConfirm');
+});
+
+test('TAX-BOXES-1 the proposal has one row for every pair of days, before and after each border', () => {
+  const borders = CCA_CLASS_ROWS_OF[2].flatMap((row) =>
+    row.firstYearFactors.flatMap((one) => [
+      one.from,
+      one.to,
+      one.acquiredFrom,
+      one.acquiredTo,
+    ]),
+  );
+  const days = [...new Set(borders)].flatMap((day) => {
+    if (!day) return [];
+    const at = Date.parse(day);
+    return [at - 86_400_000, at]
+      .map((ms) => new Date(ms).toISOString().slice(0, 10))
+      .filter((one) => one >= '2016-01-01' && one <= '2040-01-01');
+  });
+  const missed: string[] = [];
+  for (const { classId } of CCA_CLASS_ROWS_OF[2])
+    for (const acquired of days)
+      for (const used of days) {
+        if (used < acquired) continue;
+        const input = { ...bought(acquired, used), classId };
+        const under = (version: 1 | 2) =>
+          outcome(() => yearBy(input, CCA_CLASS_ROWS_OF[version]));
+        // Version 1 may refuse a day itself; the proposal refuses no other.
+        if (under(1) === 'computed' && under(2) !== 'computed')
+          missed.push(`${classId} ${acquired} ${used} ${under(2)}`);
+      }
+  assert.deepEqual(missed, []);
+  assert.ok(days.length > 10);
 });

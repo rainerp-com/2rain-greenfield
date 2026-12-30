@@ -13,7 +13,8 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { taxBoxesWorld } from '../helpers/tax-boxes-world.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { taxBoxesWorld, WEAR_LIST } from '../helpers/tax-boxes-world.js';
 
 const Q2 = ['2026-04-01', '2026-06-30'] as const;
 const OWED = 'Owed; with a minus, to get back';
@@ -220,6 +221,16 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               '2026-04-01 2026-06-30 0 filed 0',
             ]);
             assert.equal((await w.books(shop.id))['2300'], undefined);
+          },
+        );
+        await t.test(
+          'the wear table is a page a person opens, with the proposal marked as one',
+          async () => {
+            const page = await w.get(w.base + w.listUrl(COMPANY, WEAR_LIST));
+            assert.equal(page.status, 200, page.text.slice(0, 600));
+            // Class 8 at 20 %: 40 % by the version in use, 60 % by the proposal.
+            assert.match(page.text, /2, a proposal/u);
+            assert.match(page.text, /confirm with your accountant/u);
           },
         );
       } finally {
