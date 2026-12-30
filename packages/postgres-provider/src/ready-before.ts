@@ -43,7 +43,6 @@ import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import {
   pressUnderWay,
-  type PressUnderWay,
   readyBeforePress as waitsFor,
 } from '../../runtime/src/ready-before-press.js';
 import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
@@ -604,11 +603,6 @@ export interface AskedPress {
     },
   ) => Promise<void>;
 }
-/** By its name, or by its engine where that is what the receipt names. */
-const waitsOf = (press: PressUnderWay, actionId: string) => {
-  const own = waitsFor(press.view, press.operationId);
-  return own?.capabilityId === actionId ? own : waitsFor(press.view, actionId);
-};
 export function asksOfPress(
   pool: Pool,
   context: TrustedRequestContext,
@@ -647,7 +641,7 @@ export function asksOfPress(
       writing.run(here, async () => {
         const press = pressUnderWay();
         // A part of another press waits for its own lists as well.
-        const waits = press && waitsOf(press, actionId);
+        const waits = press && waitsFor(press.view, actionId);
         if (
           press &&
           waits &&
@@ -697,7 +691,7 @@ export async function settlePress(
     !press ||
     !invocationId ||
     typeof record !== 'string' ||
-    !waitsOf(press, operationId)
+    !waitsFor(press.view, operationId)
   )
     return;
   const { rows } = await client.query<{ now: boolean }>(
@@ -721,7 +715,7 @@ export async function settlePart(
   const here = writing.getStore();
   const press = pressUnderWay();
   if (here) return settlePress(here.pool, here.context, client, written);
-  const waits = press && waitsOf(press, written.operationId);
+  const waits = press && waitsFor(press.view, written.operationId);
   // Nobody here can ask, so nobody can say that its lists are empty.
   if (waits)
     throw refused(
@@ -752,13 +746,8 @@ export async function askAhead(
       writing.run({ pool, context, answers: [] }, async () => {
         const { rowCount } = await client.query(
           `SELECT FROM platform.semantic_operation_receipts
-            WHERE tenant_id = $1 AND environment_id = $2 AND action_id = ANY ($3) AND idempotency_key = $4`,
-          [
-            context.tenantId,
-            context.environmentId,
-            [operationId, waits.capabilityId ?? operationId],
-            key,
-          ],
+            WHERE tenant_id = $1 AND environment_id = $2 AND action_id = $3 AND idempotency_key = $4`,
+          [context.tenantId, context.environmentId, operationId, key],
         );
         if (rowCount) return;
         const company = await companyOf(pool, client, view, {

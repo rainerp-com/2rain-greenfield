@@ -77,7 +77,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF found_check IS NULL THEN RAISE EXCEPTION 'readyBefore.noSuchCheck'; END IF;
     -- Going past is a person's own press on a page, and only where the company allows it for this check.
     IF answer->>'reason' IS NOT NULL AND ((found_check->'mayPass') IS DISTINCT FROM 'true'::jsonb
-        OR pressed.action_id NOT IN (answer->>'operation', coalesce(press->>'capabilityId', ''))
+        OR answer->>'operation' IS DISTINCT FROM pressed.action_id
         OR pressed.channel <> 'UI' OR pressed.execution_principal_kind <> 'HUMAN') THEN
       RAISE EXCEPTION 'readyBefore.notPassable'; END IF;
     INSERT INTO platform.ready_before_answers (tenant_id, environment_id, invocation_id, company_id, operation_id,

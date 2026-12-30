@@ -440,6 +440,12 @@ export function readyCheckProblem(
   return null;
 }
 
+/** Whether somebody confirms this press: only there is a place for a reason. */
+export const hasAYes = (press: unknown): boolean =>
+  (press as Json | undefined)?.confirmation === 'humanRequired';
+export const noPlaceForAReason = (label: string): string =>
+  `Nobody confirms “${label}”, so there is no place for a reason. Its lists cannot be gone past.`;
+
 /** What does not hold together in a design, in words, or null. */
 export function readyBeforeProblem(
   def: unknown,
@@ -457,14 +463,8 @@ export function readyBeforeProblem(
         operationId,
         message: `“${label}” cannot wait for a list, because ${why}.`,
       };
-    if (
-      press?.confirmation !== 'humanRequired' &&
-      checks.some(({ mayPass }) => mayPass)
-    )
-      return {
-        operationId,
-        message: `Nobody confirms “${label}”, so there is no place for a reason. Its lists cannot be gone past.`,
-      };
+    if (checks.some(({ mayPass }) => mayPass) && !hasAYes(press))
+      return { operationId, message: noPlaceForAReason(label) };
     for (const check of checks) {
       const problem = readyCheckProblem(
         def,
@@ -659,8 +659,6 @@ export function compileListEmpty(
 export interface BoundReadyBefore {
   readonly operationId: string;
   readonly entityId: string;
-  /** The engine of the press: some keep its receipt under this name. */
-  readonly capabilityId?: string;
   readonly label: string;
   /** Which argument of the press is its day; none: the company's today. */
   readonly dayArgument?: string;
@@ -675,7 +673,6 @@ export const bindReadyBefore = (def: unknown): readonly BoundReadyBefore[] =>
     return {
       operationId,
       entityId: pressedTypeOf(def, operation)!,
-      ...(capabilityOf(operation) && { capabilityId: capabilityOf(operation) }),
       label: String(operation.label ?? operationId),
       ...(day && { dayArgument: day }),
       checks: checks.flatMap((check) => compileListEmpty(def, check) ?? []),

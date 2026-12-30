@@ -1,3 +1,4 @@
+import type { ReadyBeforeGateway } from '../../../../packages/runtime/src/ready-before-press.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
 import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
 import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
@@ -55,6 +56,7 @@ interface EngineReads {
   readonly linkedFigures: LinkedFiguresGateway;
   readonly bookedStock: BookedStockGateway;
   readonly pressTold: PressToldGateway;
+  readonly readyBefore: ReadyBeforeGateway;
   readonly chargesSoFar: {
     quoteFor(view: RequestRuntimeView, entityId: string): string | null;
     read(

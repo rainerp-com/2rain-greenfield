@@ -25,7 +25,6 @@ import {
   bookingRuleBase,
   statusValue,
 } from '../helpers/booking-rule-fixture.js';
-import { interval } from '../helpers/booking-slot-ui-world.js';
 import { fabricationAuthored, STEP, WORK } from '../helpers/clocks-fixture.js';
 import { clocksWorld } from '../helpers/clocks-world.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
@@ -34,7 +33,7 @@ import {
   MANAGER,
   prepareLineStockWorld,
 } from '../helpers/line-stock-world.js';
-import type { Json } from '../helpers/monthly-books-designs.js';
+import { NS, type Json } from '../helpers/monthly-books-designs.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import {
   CHORE,
@@ -76,7 +75,8 @@ const refusal = async (work: Promise<unknown>): Promise<string> => {
     return String((error as Error).message);
   }
 };
-const HELD = /Kiln chore[^:]*: 1 open \(Sweep\)/u;
+const TAB = `${NS}:list_view.custom_${CHORE}_list_not_done_yet`;
+const HELD = /Kiln chore: Not done yet: 1 open \(Sweep\)/u;
 type World = Pick<AgentWorld, 'create' | 'invoke'>;
 const chore = (world: World) => world.create(CHORE, { name: 'Sweep' });
 const done = async (world: World, one: { recordId: string }) => {
@@ -99,17 +99,16 @@ test('parts are not taken from stock while the list is open', async () => {
   await withEphemeralPostgres('ready-stock', async ({ connection, pool }) => {
     const w = await prepareLineStockWorld(connection, pool, 'ready-stock');
     try {
-      for (const one of chores) await w.ship(one);
-      await w.ship(
-        readyBefore(
-          ISSUE.split('operation.')[1]!,
-          choreList,
-          `${choreList.replace(':surface.', ':list_view.')}_not_done_yet`,
-          {
+      // One change, as a person makes it who has the whole of it in mind.
+      await w.ship({
+        kind: 'changeSet',
+        patches: [
+          ...chores,
+          readyBefore(ISSUE.split('operation.')[1]!, choreList, TAB, {
             past: 'yes',
-          },
-        ),
-      );
+          }),
+        ],
+      });
       const { recordId } = await w.order('RP-1', [
         { description: 'Hose', qty: '2', item: w.item, price: '85' },
       ]);
@@ -209,7 +208,11 @@ test('a booking is not confirmed while the list is open', async () => {
         arguments: {
           resourceId: unit.recordId,
           quantity: '1',
-          interval: interval('09:00', '12:00'),
+          interval: {
+            kind: 'time',
+            start: '2031-03-04T09:00',
+            end: '2031-03-04T12:00',
+          },
         },
       });
       const { bookingId } = held.capabilityResult as { bookingId: string };

@@ -13,6 +13,7 @@ import './history.js';
 import './journals.js';
 import './papers.js';
 import './presses.js';
+import './readiness.js';
 import './stock.js';
 import './supply.js';
 import './time.js';

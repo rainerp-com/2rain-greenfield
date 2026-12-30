@@ -5,6 +5,8 @@ import {
   readyBeforeOf,
   readyCheckProblem,
   readyKey,
+  hasAYes,
+  noPlaceForAReason,
   readyPressRefusal,
   type ReadyBefore,
   type ReadyCheck,
@@ -61,6 +63,8 @@ export function applyReadyBefore(
     guardableMachineIds(authored as never),
   );
   if (why) return refuse(`“${label}” cannot wait for a list, because ${why}.`);
+  if (check.mayPass && !hasAYes(operation))
+    return refuse(noPlaceForAReason(label));
   const problem = readyCheckProblem(
     authored,
     check,

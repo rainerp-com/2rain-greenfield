@@ -9,11 +9,16 @@ import {
   typeParts,
   recordColumns,
 } from './engine-listed-types.js';
+import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import {
   registerEngineSourceProvider,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
-import { declaresReadyBefore } from './ready-before.js';
+import {
+  declaresReadyBefore,
+  pressedTypeOf,
+  readyBeforeOf,
+} from './ready-before.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 export const GONE_PAST_PROVIDER = 'northstar.readiness';
@@ -30,6 +35,17 @@ export const GONE_PAST = {
   day: column('up_to'),
   reason: column('reason'),
 } as const;
+
+/** What holds this one record back now: a part of its page, where the company
+ * places it. */
+export const OPEN_BEFORE_SOURCE = `${GONE_PAST_PROVIDER}:source.open_before`;
+export const OPEN_BEFORE_COLUMNS = toldColumns(GONE_PAST_PROVIDER, [
+  ['open_step', 'Step'],
+  ['open_list', 'Waits for'],
+  ['open_what', 'What is open'],
+  ['open_who', 'Who has it'],
+  ['open_until', 'Until'],
+]);
 
 /** The type of our own companies, on which a step of a whole company stands. */
 const companyTypes = (revision: unknown) =>
@@ -82,6 +98,18 @@ registerEngineSourceProvider({
       value: { kind: 'text' as const },
     });
     return [
+      ...sourceOfOneRecord(revision, {
+        sourceId: OPEN_BEFORE_SOURCE,
+        label: 'Ready before',
+        row: 'One thing that is still open in a list a step of this record waits for.',
+        columns: OPEN_BEFORE_COLUMNS,
+        typeIds: readyBeforeOf(revision).flatMap(({ operationId }) => {
+          const press = rows(revision, 'operations').find(
+            (one) => one.operationId === operationId,
+          );
+          return (press && pressedTypeOf(revision, press)) ?? [];
+        }),
+      }),
       {
         sourceId: GONE_PAST_SOURCE,
         label: 'Open lists somebody went past',
