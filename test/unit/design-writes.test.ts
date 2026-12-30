@@ -126,8 +126,8 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
-  'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
-    'addAiLimit liftAiLimit answerAsk',
+  'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
+    'addAiLimit liftAiLimit answerAsk send',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack',
   'the clock says it': 'clockIn clockOut',

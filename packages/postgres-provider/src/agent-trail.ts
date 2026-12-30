@@ -28,7 +28,8 @@ export type TrailHead =
       readonly kind: 'act';
       readonly runId?: string;
       readonly operationId: string;
-      readonly recordTypeId: string;
+      /** None: it is about no record, and told to its own person alone. */
+      readonly recordTypeId?: string;
       readonly recordId?: string;
       readonly many?: true;
       readonly under: TrailUnder;

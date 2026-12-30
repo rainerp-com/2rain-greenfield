@@ -85,6 +85,8 @@ export interface RunMoves {
       { readonly currency: string; readonly amount: string } | null
     >
   > | null;
+  /** How many records it was about, or people it went to; `null`: not known. */
+  readonly many?: number | null;
 }
 
 /** For each limit, up to which step of each run a yes has answered it. */

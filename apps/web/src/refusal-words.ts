@@ -1578,6 +1578,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This form was used for another limit already. Open the page again and add the limit once more.',
   'agent.limitsByOwner':
     'Only an owner of the business can add or lift a limit on the AI. An AI never can.',
+  'agent.tellOther':
+    'This form sent another message already. Open a new one to send this.',
   'agent.stopFirst':
     'This chat is still at work. Stop it first, then erase what was said in it.',
   'assistant.sessionRequired':

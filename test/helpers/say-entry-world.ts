@@ -84,6 +84,8 @@ export function limitedAssistant(
     ...(kept
       ? {
           keeper: {
+            chat: 'none',
+            hears: () => Promise.resolve(null),
             limits: () => Promise.resolve(limits()),
             may: (steps) => {
               size = steps.length;

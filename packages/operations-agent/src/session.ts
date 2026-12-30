@@ -202,6 +202,7 @@ import {
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
+import { catalogueActId } from '../../canonical-model/src/step-catalog.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
@@ -210,6 +211,7 @@ import { blackedOut } from './trail-black-out.js';
 import {
   amountWords,
   HOW_WORDS,
+  manyInChat,
   sumSentence,
   WHEN_WORDS,
 } from './limit-words.js';
@@ -224,7 +226,16 @@ import {
   type AiLimit,
   type AiMay,
   type DoneDeed,
+  type LimitedKind,
 } from './run-rights.js';
+import {
+  actAsked,
+  actEntry,
+  actThing,
+  type ActAsked,
+  type ActDeed,
+  type ActHeard,
+} from './step-acts.js';
 import {
   asData,
   operationsAgentTools,
@@ -254,7 +265,10 @@ import {
   type FileImportPageOffered,
   type FileJobState,
 } from '../../runtime/src/record-file-import.js';
-import type { AssistantAct } from '../../postgres-provider/src/assistant-acts.js';
+import type {
+  ActRead,
+  AssistantAct,
+} from '../../postgres-provider/src/assistant-acts.js';
 import type {
   BulkJob,
   BulkPreview,
@@ -347,14 +361,19 @@ export interface PlanForApproval {
     /** What was chosen by name, by its ID: a new name is still the same one. */
     readonly chosen?: ReviewChosen;
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
+    /** AI-SEND-1: the review of an act of the catalogue, as a person gets it. */
+    readonly facts?: ActRead['facts'];
+    readonly follows?: ActRead['follows'];
   }[];
 }
 
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
-  readonly kind: ConfirmationClass;
+  readonly kind: LimitedKind;
   /** What the design says that it is besides (`run-rights.ts`). */
   readonly also: readonly ConfirmationClass[];
+  /** How many records it is about, or people it goes to. */
+  readonly many: number;
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount or a posting rule
@@ -382,7 +401,7 @@ export interface PlannedDeed extends DeedFacts {
   /** A person said yes to exactly this plan, or pressed Undo. */
   readonly byPerson: boolean;
   /** Its amounts as they were on the card; `null`: not known then. */
-  readonly shown: Pick<DeedFacts, 'amount' | 'by'>;
+  readonly shown: Pick<DeedFacts, 'amount' | 'by' | 'many'>;
 }
 
 /**
@@ -392,6 +411,14 @@ export interface PlannedDeed extends DeedFacts {
  * the host carries it out (`carryOut`). Every deed is written down first.
  */
 export interface DeedKeeper {
+  /** AI-SEND-1: the chat whose plans these are. */
+  readonly chat: string;
+  /**
+   * AI-SEND-1: whether this may be told to that person: what they may not see is
+   * looked for in it. `null`: nothing is in the way; else the words for the AI.
+   * `again`: right before it goes, when only what is found counts.
+   */
+  hears(told: ActHeard, again: boolean): Promise<string | null>;
   /** The limits that hold now: which amounts of a record have to be read. */
   limits(): Promise<readonly AiLimit[]>;
   /** What the company's limits say to a plan with these steps, read now. */
@@ -771,6 +798,16 @@ interface PlannedAct {
   readonly writes: readonly string[];
   /** The number made for it with the plan (`ActKey.own`). */
   readonly number: string;
+  /** The record it is about; null: none. */
+  readonly on: ActAsked['on'];
+  /** AI-SEND-1: of one that the assistant may do by itself, under the limits of
+   * the company: what it is to them, whom it tells what, and the review of a
+   * person, in pairs and in sentences. */
+  readonly alone?: {
+    readonly deed: ActDeed;
+    readonly facts: ActRead['facts'];
+    readonly follows: ActRead['follows'];
+  };
 }
 
 interface ChildSnapshot {
@@ -2634,6 +2671,22 @@ export class OperationsAgentSession {
     step: PlanStep,
     partOf: PartOfTypes,
   ): DeedFacts {
+    if (step.act?.alone) {
+      const { deed } = step.act.alone;
+      const [kind, ...also] = deed.kinds;
+      return {
+        kind: kind!,
+        also: also.filter((one) => one !== 'askPerson'),
+        many: deed.many,
+        amount: null,
+        by: null,
+        steps: [step.operation.operationId],
+        stepTypes: [step.entity],
+        // It is about that record and changes nothing of it.
+        recordId: null,
+        recordTypeIds: step.entity ? [step.entity, ...partOf(step.entity)] : [],
+      };
+    }
     const catalog = pinnedCatalog(view);
     // LINES-AT-ONCE-1: every kind of line made with a record is a step on its
     // own type, and each line is an act: thirty of them are many at once.
@@ -2662,6 +2715,7 @@ export class OperationsAgentSession {
     ];
     return {
       ...amountsOf(step),
+      many: manyOf(step),
       steps: done,
       stepTypes: step.file?.stepTypes ?? [
         ...(step.act?.types ?? [catalog.operationEntity(step.operation)]),
@@ -4722,6 +4776,9 @@ export class OperationsAgentSession {
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
+      /** All but the acts of the catalogue, which their engine has read. */
+      const ofTheDesign = () =>
+        [...steps.entries()].filter(([, step]) => !step.act);
       const checks: ImmutableJsonValue[] = [];
       const acts = await this.#acts(view);
       // What is missing names the design: only of what this person may use.
@@ -4862,7 +4919,10 @@ export class OperationsAgentSession {
         ? null
         : ((steps[0]?.together
             ? null
-            : await this.#unsupportedValue(view, steps)) ??
+            : await this.#unsupportedValue(
+                view,
+                ofTheDesign().map(([, step]) => step),
+              )) ??
           (await this.#entryRefused(
             view,
             catalog,
@@ -4876,20 +4936,28 @@ export class OperationsAgentSession {
           reason: unsupported,
           note: 'nothing was written; the plan was not created',
         };
+      // What a colleague may not see is looked for before anything is planned,
+      // for all of them at once.
+      const held: string[] = [];
+      for (const { act } of steps)
+        for (const told of act?.alone?.deed.hears ?? []) {
+          const why = await this.#options.keeper!.hears(told, false);
+          if (why !== null) held.push(why);
+        }
+      if (held.length > 0) throw new ToolInputError(held.join('. '));
       if (!personsUndo) await this.#markOwn(view, catalog, steps, groups);
       const planId = this.#mint();
       if (groups.length) this.#groups.set(planId, groups);
       // The person's words for each record (X16): presentation only.
       const words = businessWords(view, catalog);
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         steps[index] = {
           ...step,
           ...(step.bulk
             ? { noun: words.typeLabel(step.entity) }
             : await this.#noun(view, catalog, words, step)),
         };
-      for (const [index, step] of steps.entries()) {
-        if (step.act) continue;
+      for (const [index, step] of ofTheDesign()) {
         const templateRequest = await this.#templateRequest(
           view,
           step,
@@ -4898,7 +4966,7 @@ export class OperationsAgentSession {
         );
         if (templateRequest) steps[index] = { ...step, templateRequest };
       }
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         if (returnedUnitBooking(step.operation))
           steps[index] = await this.#returnStep(view, catalog, words, step);
       for (const [index, step] of steps.entries())
@@ -4909,7 +4977,7 @@ export class OperationsAgentSession {
         )
           steps[index] = await this.#moneyStep(view, catalog, words, step);
       // GREEN-TAG-1: the record a step opens is named before the yes.
-      for (const [index, step] of steps.entries()) {
+      for (const [index, step] of ofTheDesign()) {
         const { opens, operationId } = step.operation;
         const sentence =
           !step.act &&
@@ -4923,7 +4991,7 @@ export class OperationsAgentSession {
             opening: { ...openingOf(opens), sentence },
           };
       }
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         if (
           'documentSend' in step.operation &&
           step.operation.documentSend?.action === 'notSent'
@@ -4931,7 +4999,7 @@ export class OperationsAgentSession {
           steps[index] = await this.#takeBackStep(view, step);
       // COUNT-BOOKS-1: a yes to money nobody was shown is no yes, and the card
       // has no place for these figures: the document's own page has.
-      for (const step of steps)
+      for (const [, step] of ofTheDesign())
         if (
           postsStockDifference(step.operation) &&
           (await this.#options.runtime.operationGateway.showsFiguresFirst(
@@ -4947,8 +5015,7 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'This company keeps its stock in the books, so posting this books money. A person reads what it books and says yes on the document itself: open the document and press Post there. Everything before that can still be planned here.',
           );
-      for (const [index, step] of steps.entries()) {
-        if (step.act) continue;
+      for (const [index, step] of ofTheDesign()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // BULK-1: each of its records is read and compared at its own turn.
         if (step.bulk) continue;
@@ -5006,7 +5073,7 @@ export class OperationsAgentSession {
       // AI-BASE-1: a key that lets something be booked is never kept.
       if (keeper || limits) {
         const holding = await (keeper ? keeper.limits() : limits!.read());
-        for (const [index, step] of steps.entries()) {
+        for (const [index, step] of ofTheDesign()) {
           if (step.issue && keeper)
             steps[index] = { ...step, issue: { review: step.issue.review } };
           if (
@@ -5018,8 +5085,9 @@ export class OperationsAgentSession {
               .slice(0, index)
               .some(
                 (earlier) =>
-                  earlier.recordId === step.recordId ||
-                  partOf(earlier.entity).includes(step.entity),
+                  !earlier.act &&
+                  (earlier.recordId === step.recordId ||
+                    partOf(earlier.entity).includes(step.entity)),
               )
           )
             steps[index] = {
@@ -5031,7 +5099,7 @@ export class OperationsAgentSession {
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         // BULK-1: a record with a warning is left out of a job, with the words.
         if (
           !step.bulk &&
@@ -5060,7 +5128,9 @@ export class OperationsAgentSession {
       // hand, and every act, waits for their yes wherever a plan could go on.
       const byWord =
         !personsUndo &&
-        steps.some((step) => step.act ?? sidedPaper(step.operation));
+        steps.some((step) =>
+          step.act ? !step.act.alone : sidedPaper(step.operation),
+        );
       const proposed = steps.flatMap((step) => step.proposed ?? []);
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
@@ -5164,6 +5234,10 @@ export class OperationsAgentSession {
         steps: steps.map((step) => ({
           step: step.step,
           operationId: step.operation.operationId,
+          ...(step.act?.alone && {
+            facts: step.act.alone.facts,
+            follows: step.act.alone.follows,
+          }),
           operationLabel:
             step.act?.label ??
             (effectKind(step.operation) === 'registeredCapabilityEffect'
@@ -5223,7 +5297,10 @@ export class OperationsAgentSession {
             : {}),
           effect:
             step.file?.sentence ??
-            step.act?.sentences.join('. ').replaceAll('..', '.') ??
+            (step.act &&
+              (step.act.alone
+                ? actSentence(step.act.alone)
+                : step.act.sentences.join('. ').replaceAll('..', '.'))) ??
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             (step.issue &&
               [step.issue.review.summary, step.books?.says]
@@ -5264,7 +5341,9 @@ export class OperationsAgentSession {
             ...(step.arguments !== undefined
               ? { arguments: step.arguments }
               : {}),
-            ...(step.act ? { answers: step.act.answers } : {}),
+            ...(step.act && !step.act.alone
+              ? { answers: step.act.answers }
+              : {}),
           },
         })),
       };
@@ -5296,7 +5375,10 @@ export class OperationsAgentSession {
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
       const stepClasses = ai
-        ? facts.flatMap(({ kind, also }) => [kind, ...also])
+        ? facts.flatMap(({ kind, also }) =>
+            // An AI employee does no act of the catalogue.
+            kind === 'askPerson' ? [] : [kind, ...also],
+          )
         : [];
       const confirmationClass = ai
         ? planConfirmationClass(stepClasses, steps.length)
@@ -5416,6 +5498,63 @@ export class OperationsAgentSession {
           : { next: 'do not execute; ask the person what to change' }),
       };
     });
+  }
+
+  /**
+   * AI-SEND-1: an act that the assistant may do by itself, under the limits of
+   * the company. It needs no button of a design, so its engine alone says who
+   * may, and it is about one record of any type, or none.
+   */
+  async #aloneStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    intent: Record<string, ImmutableJsonValue>,
+    step: number,
+  ): Promise<PlanStep> {
+    const { runtime, companyId, keeper } = this.#options;
+    const wrong = (says: string) =>
+      new ToolInputError(`step ${String(step)}: ${says}`);
+    // Only a chat that is kept has a key for it that outlives this process.
+    if (!runtime.assistantActs || !keeper || this.#options.aiEmployee)
+      throw wrong('an act of the program cannot be planned here.');
+    const types = new Set(
+      catalog.queries.map(({ sourceEntityId }) => sourceEntityId),
+    );
+    const asked = actAsked(intent, (name) => matchId(name, types));
+    if (typeof asked === 'string') throw wrong(asked);
+    const { act: name, on } = asked;
+    const read = await runtime.assistantActs.read(
+      view,
+      name,
+      actThing(companyId, on),
+      asked.answers,
+      keeper.chat,
+    );
+    if (read.kind === 'refused') throw wrong(read.sentence);
+    const { kind: _kind, deed, facts, follows, label, ...shown } = read;
+    void _kind;
+    if (!deed) throw new Error(`${name} does not say what it is to a limit`);
+    return {
+      step,
+      operation: actOperation(name, label),
+      entity: on?.entityId ?? '',
+      recordId: '',
+      pinnedRevision: null,
+      risk: { riskClass: 'needsYes', reason: follows.join(' ') },
+      targetLabel: null,
+      act: {
+        ...shown,
+        act: name,
+        label,
+        effects: [],
+        operationIds: [],
+        types: [],
+        writes: [],
+        number: this.#mint(),
+        on,
+        alone: { deed, facts, follows },
+      },
+    };
   }
 
   async #planStep(
@@ -6866,6 +7005,7 @@ export class OperationsAgentSession {
   ): Promise<PlanStep> {
     const gateway = this.#options.runtime.assistantActs;
     const name = requiredText(intent.act, `step ${String(step)} act`);
+    if (actEntry(name)) return this.#aloneStep(view, catalog, intent, step);
     const where = `step ${String(step)} (${name})`;
     const idle = Object.keys(intent).filter(
       (key) => !['act', 'target', 'answers'].includes(key),
@@ -6969,8 +7109,9 @@ export class OperationsAgentSession {
       throw new ToolInputError(
         `${where}: no ${localName(act.entityId)} ${target} is visible to the person`,
       );
-    const { kind: _kind, sentences, ...shown } = read;
-    void _kind;
+    // A card of this kind shows its sentences and its table.
+    const { answers, digest, sentences, columns, rows, money } = read;
+    const shown = { answers, digest, columns, rows, ...(money && { money }) };
     const others = alike.filter(({ recordId }) => recordId !== target);
     return {
       step,
@@ -7000,8 +7141,28 @@ export class OperationsAgentSession {
         ),
         writes: act.writes,
         number: this.#mint(),
+        on: { entityId: act.entityId, recordId: target },
       },
     };
+  }
+
+  /** Whether the engine of an act says that it was done under this key. */
+  async #actDid(
+    view: RequestRuntimeView,
+    { act, on, number }: PlannedAct,
+    key: string | undefined,
+  ): Promise<boolean> {
+    return (
+      key !== undefined &&
+      Boolean(
+        await this.#options.runtime.assistantActs?.did(
+          view,
+          act,
+          actThing(this.#options.companyId, on),
+          { receipt: key, own: number },
+        ),
+      )
+    );
   }
 
   /** The yes to an act: its engine reads again, compares and does it once. */
@@ -7009,26 +7170,30 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     step: PlanStep,
     act: PlannedAct,
-    recordId: string,
     key: string,
   ) {
     const done = await this.#options.runtime.assistantActs!.run(
       view,
       act.act,
-      this.#thing(step.entity, recordId),
+      actThing(this.#options.companyId, act.on),
       act.answers,
       act.digest,
       { receipt: key, own: act.number },
+      this.#options.keeper?.chat ?? null,
     );
     if (done.kind === 'refused') throw new ToolInputError(done.sentence);
-    const get = pinnedRecordReadQuery(view, step.entity);
+    // What the assistant may do by itself changes no record.
+    const get =
+      act.alone || !act.on
+        ? undefined
+        : pinnedRecordReadQuery(view, step.entity);
     const readBack = get
       ? await readRecord(
           this.#options.runtime,
           view,
           pinnedCatalog(view),
           get.queryId,
-          recordId,
+          act.on!.recordId,
           this.#options.companyId,
         ).catch(() => null)
       : null;
@@ -7410,7 +7575,7 @@ export class OperationsAgentSession {
       /** Asks the limits of a session without a keeper, and counts the deed. */
       const asked = async (
         facts: DeedFacts,
-        shown: Pick<DeedFacts, 'amount' | 'by'>,
+        shown: PlannedDeed['shown'],
       ): Promise<string | null> => {
         const { limits } = this.#options;
         if (!limits || keeper || this.#undoPlans.has(planId)) return null;
@@ -7450,7 +7615,10 @@ export class OperationsAgentSession {
           const facts = await this.#run(async (view) =>
             this.#factsOf(view, step, await this.#partOf(view)),
           );
-          const refused = await asked(facts, amountsOf(step));
+          const refused = await asked(facts, {
+            ...amountsOf(step),
+            many: manyOf(step),
+          });
           if (refused !== null) {
             stopped = true;
             results.push({
@@ -7484,7 +7652,7 @@ export class OperationsAgentSession {
           const about = await this.#run(async (view) =>
             this.#factsOf(view, step, await this.#partOf(view)),
           );
-          const shown = amountsOf(step);
+          const shown = { ...amountsOf(step), many: manyOf(step) };
           const facts = {
             ...about,
             shown,
@@ -7521,15 +7689,34 @@ export class OperationsAgentSession {
           await settle();
           continue;
         }
+        // AI-SEND-1: what the receiver may not see, once more, right before.
+        let heldBack: string | null = null;
+        for (const told of step.act?.alone?.deed.hears ?? [])
+          heldBack ??= await kept(() => keeper!.hears(told, true));
+        if (heldBack !== null) {
+          stopped = true;
+          results.push({
+            step: step.step,
+            operationId: step.operation.operationId,
+            outcome: 'not-run',
+            recordId: null,
+            revision: null,
+            error: heldBack,
+          });
+          continue;
+        }
         const recordId = resolveRef(step.recordId, results);
         const keys = new Set(
           step.operation.inputContract?.closedArgumentKeys ?? [],
         );
         const operationInput: Record<string, ImmutableJsonValue> = (step.act
           ? {
-              recordId,
+              ...(!step.act.alone && { recordId }),
+              // What its engine is asked by, should the answer be lost.
               act: step.act.act,
+              on: step.act.on && { ...step.act.on },
               answers: step.act.answers,
+              number: step.act.number,
               digest: step.act.digest,
             }
           : undefined) ??
@@ -7650,7 +7837,7 @@ export class OperationsAgentSession {
           const facts = looked
             ? await this.#factsNow(view, step, recordId, looked)
             : null;
-          const shown = amountsOf(step);
+          const shown = { ...amountsOf(step), many: manyOf(step) };
           if (facts) notBegun = await asked(facts, shown);
           if (notBegun !== null) return null;
           if (keeper) {
@@ -7690,13 +7877,19 @@ export class OperationsAgentSession {
           // BOOKS-PROOF-1: written down first, under the key of the act, and
           // tied to it by the database in the act's own transaction.
           await this.#proveAct(view, plan, step, idempotencyKey, {
-            recordId,
+            ...(step.act
+              ? step.act.on && { recordId: step.act.on.recordId }
+              : { recordId }),
             looked,
-            content: {
-              given: step.act ? { answers: step.act.answers } : input,
-              ...(step.prior && { before: step.prior }),
-              ...(step.amount && { amount: { ...step.amount } }),
-            },
+            // Of what tells somebody something only to how many: never its
+            // answers, which hold the words and who gets them.
+            content: step.act?.alone
+              ? { many: step.act.alone.deed.many }
+              : {
+                  given: step.act ? { answers: step.act.answers } : input,
+                  ...(step.prior && { before: step.prior }),
+                  ...(step.amount && { amount: { ...step.amount } }),
+                },
           });
           const planned = step.act;
           if (planned) actKey = idempotencyKey;
@@ -7738,7 +7931,7 @@ export class OperationsAgentSession {
           // SAY-ENTRY-1: an act is done by its engine, under the same proof.
           const act = async () =>
             planned
-              ? this.#doAct(view, step, planned, recordId, idempotencyKey)
+              ? this.#doAct(view, step, planned, idempotencyKey)
               : invoke();
           const { agentTrail } = this.#options.runtime;
           return agentTrail ? agentTrail.during(idempotencyKey, act) : act();
@@ -7782,7 +7975,7 @@ export class OperationsAgentSession {
           const read = step.uses?.line ?? step.entity;
           this.#touch(read, result.readBack, true);
           this.#learn(read, [result.readBack]);
-        } else this.#noteWrote(recordId);
+        } else if (recordId) this.#noteWrote(recordId);
         const posted = result.readBack;
         // It is posted by now: what cannot be read of it changes nothing.
         const entryNumber =
@@ -7794,12 +7987,15 @@ export class OperationsAgentSession {
           step: step.step,
           operationId: step.operation.operationId,
           outcome: 'succeeded',
-          recordId: result.readBack?.recordId ?? step.uses?.reads ?? recordId,
+          recordId:
+            result.readBack?.recordId ?? step.uses?.reads ?? (recordId || null),
           revision: result.readBack?.revision ?? null,
           ...(result.readBack
             ? { values: compactValues(result.readBack.values) }
             : {}),
-          ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
+          ...(result.readBack || step.act?.alone
+            ? committedNotes(result.capabilityResult)
+            : {}),
           ...(entryNumber ? { entryNumber } : {}),
           ...(actKey === undefined ? {} : { actKey }),
         });
@@ -8433,6 +8629,7 @@ export class OperationsAgentSession {
         steps,
         stepTypes,
         amount: step.amount ?? null,
+        many: manyOf(step),
         byPerson: plan.approvedByPerson,
         showed,
       });
@@ -8483,9 +8680,14 @@ export class OperationsAgentSession {
         {
           kind: 'act',
           ...(this.#options.runId && { runId: this.#options.runId }),
-          operationId: step.operation.operationId,
-          recordTypeId: step.entity,
-          ...(recordId === undefined ? { many: true as const } : { recordId }),
+          operationId: step.act
+            ? catalogueActId(step.act.act)
+            : step.operation.operationId,
+          // An act of the catalogue may be about no record at all.
+          ...(step.entity && { recordTypeId: step.entity }),
+          ...(recordId !== undefined
+            ? { recordId }
+            : !step.act && { many: true as const }),
           under: {
             how: this.#undoPlans.has(plan.planId)
               ? 'undo'
@@ -8493,10 +8695,13 @@ export class OperationsAgentSession {
                 ? 'yes'
                 : 'alone',
             ...(looked?.length && {
-              limits: looked.map(({ how, above, when }) => ({
+              limits: looked.map(({ how, above, aboveMany, when }) => ({
                 how: HOW_WORDS[how],
                 when: WHEN_WORDS[when],
                 ...(above && { above: amountWords(above) }),
+                ...(aboveMany !== undefined && {
+                  above: manyInChat(aboveMany),
+                }),
               })),
             }),
           },
@@ -8594,6 +8799,16 @@ export class OperationsAgentSession {
         const result = execution.results.find(
           (entry) => entry.step === step.step,
         )!;
+        // There is no record to read back: its engine is asked by its key.
+        if (step.act?.alone && result.outcome === 'succeeded') {
+          const did = await this.#actDid(view, step.act, result.actKey);
+          checks.push({
+            step: step.step,
+            verified: did,
+            ...(!did && { reason: 'its engine does not say that it was done' }),
+          });
+          continue;
+        }
         if (result.outcome !== 'succeeded' || !result.recordId) {
           checks.push({
             step: step.step,
@@ -8621,18 +8836,7 @@ export class OperationsAgentSession {
               effect: Record<string, unknown>;
             }
           ).effect;
-          if (
-            step.act &&
-            !(
-              result.actKey !== undefined &&
-              (await this.#options.runtime.assistantActs?.did(
-                view,
-                step.act.act,
-                this.#thing(step.entity, result.recordId),
-                { receipt: result.actKey, own: step.act.number },
-              ))
-            )
-          )
+          if (step.act && !(await this.#actDid(view, step.act, result.actKey)))
             mismatches.push('its engine does not say that it was done');
           if (putsAway(step.operation) && !record.archived)
             mismatches.push('the record is not archived');
@@ -9091,6 +9295,8 @@ const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
 
 /** How the card for a yes names the record of a step. */
 function targetWords(step: PlanStep) {
+  // What an act is about stands in its review.
+  if (step.act?.alone) return { targetText: null };
   if (typeof step.recordId !== 'string')
     return { targetText: refText(step.recordId) };
   // A record that is only made has no number yet, and no page.
@@ -9265,6 +9471,9 @@ function executionReport(
           }
         : {}),
       ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
+      ...(plan.steps[result.step - 1]?.act?.alone && result.notes
+        ? { says: result.notes }
+        : {}),
       ...(fresh
         ? fresh.has(result.step)
           ? { values: fresh.get(result.step)! }
@@ -9283,6 +9492,35 @@ function executionReport(
 /** What the operation says that its approval goes by. */
 const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
   'approval' in effect ? effect.approval?.amount : undefined;
+
+/** How many records a step is about; all of them for a job. */
+const manyOf = ({ bulk, act, together }: PlanStep): number =>
+  act?.alone?.deed.many ??
+  (bulk
+    ? bulk.job.total - bulk.job.skipped
+    : (together?.request.lines ?? []).reduce(
+        (sum, { rows }) => sum + rows.length,
+        1,
+      ));
+
+/** What stands for an operation where the step is an act of the catalogue. */
+const actOperation = (act: string, label: string) =>
+  ({
+    operationId: catalogueActId(act),
+    label,
+    lifecycle: 'active',
+    confirmation: 'none',
+    effect: { kind: 'catalogueAct' },
+    readBackQueryId: '',
+  }) as unknown as RegisteredOperationDefinition;
+/** Whom it goes to, or what it is about, for the head of its card. */
+const actSentence = ({
+  deed,
+  facts,
+}: NonNullable<PlannedAct['alone']>): string =>
+  deed.hears.length > 0
+    ? `to ${deed.hears.map(({ name }) => name).join(', ')}`
+    : (facts[0]?.value ?? '');
 
 /** Its own amount, and those of its record where the step names none itself. */
 const amountsOf = ({

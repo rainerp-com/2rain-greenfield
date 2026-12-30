@@ -76,9 +76,9 @@ import {
 import {
   deedAmount,
   deedMay,
+  type LimitedKind,
   type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
-import type { ConfirmationClass } from '../../operations-agent/src/risk.js';
 import { hasLines, holdItsLines, linesSeen, momentsOf } from './lines-seen.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
@@ -137,7 +137,7 @@ export interface BulkJob {
 /** What the AI does with a job, in the words its limits are asked in. All
  * records together count as one amount: never less than the largest of them. */
 export interface BulkDeed {
-  readonly kinds: readonly ConfirmationClass[];
+  readonly kinds: readonly LimitedKind[];
   readonly recordTypeIds: readonly string[];
   /** Its operation, and of which type it is: a limit may name steps. */
   readonly steps?: readonly string[];
@@ -148,6 +148,8 @@ export interface BulkDeed {
   /** The limits whose sums stood on the card of that yes. It answers no other
    * limit with an amount, such as one that was set since. */
   readonly showed?: readonly string[];
+  /** AI-SEND-1: how many records it was to change when it was begun. */
+  readonly many?: number;
 }
 export type BulkRecordState =
   'open' | 'alone' | 'begun' | 'done' | 'skipped' | 'failed';
@@ -1405,6 +1407,8 @@ export class BulkJobs {
     if (!deed) return false;
     const limits = await this.limits(view, job.companyId);
     const amount = deedAmount(deed.amount?.currency, deed.amount?.total);
+    // All that it was begun for, also what is done.
+    const many = deed.many ?? job.total;
     return deed.kinds.some(
       (kind) =>
         deedMay(
@@ -1419,6 +1423,7 @@ export class BulkJobs {
             ...(deed.steps && { steps: deed.steps }),
             ...(deed.stepTypes && { stepTypes: deed.stepTypes }),
             amount,
+            many,
           },
           1,
           // What was done before was added up when it was begun.
@@ -1427,6 +1432,7 @@ export class BulkJobs {
             ? {
                 showed: (limitId) => deed.showed?.includes(limitId) === true,
                 amount,
+                many,
               }
             : null,
         ).may !== 'do',

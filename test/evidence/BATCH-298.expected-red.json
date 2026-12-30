@@ -108,6 +108,74 @@
           "expected": "begin"
         }
       ]
+    },
+    {
+      "name": "b298-lines-uncounted",
+      "claim": "A limit with a number counts the lines of a record that is made with them at once. The mutant counts one record.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        (sum, { rows }) => sum + rows.length,\n        1,\n",
+      "replacement": "        (sum) => sum,\n        1,\n",
+      "test": {
+        "files": ["test/postgres/record-with-lines-assistant.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-assistant.test.ts",
+          "name": "BATCH-298: a limit with a number counts its lines too",
+          "expected": "begin"
+        }
+      ]
+    },
+    {
+      "name": "b298-act-word-shut",
+      "claim": "Beside the message, the word for an act of a plan takes the acts of a design too. The mutant lets the message alone be named.",
+      "file": "packages/operations-agent/src/step-acts.ts",
+      "original": "                    'act' in intents.items.properties\n",
+      "replacement": "                    'none' in intents.items.properties\n",
+      "test": {
+        "files": ["test/unit/send-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/send-step.test.ts",
+          "name": "BATCH-298: beside the acts of a design, the word for an act takes them all",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-repeat-without-proof",
+      "claim": "A journal that the assistant sets to repeat is an act with its proof, though the ledger leaves no receipt of it. The mutant sets it up as a person's press does.",
+      "file": "packages/postgres-provider/src/journal-repeat-step.ts",
+      "original": "            const no = byAi\n",
+      "replacement": "            const no = byAi && false\n",
+      "test": {
+        "files": ["test/postgres/say-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry.test.ts",
+          "name": "BATCH-298: both acts stand in the proof, by their own names",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-missing-names-all",
+      "claim": "What a plan is missing names the design, so it is told only to who may use the operation. The mutant tells everybody.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "            (await usable([intent.operationId])))\n",
+      "replacement": "            true)\n",
+      "test": {
+        "files": ["test/postgres/books-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read.test.ts",
+          "name": "BATCH-298: what is missing is named only to who may use it",
+          "expected": "begin"
+        }
+      ]
     }
   ]
 }

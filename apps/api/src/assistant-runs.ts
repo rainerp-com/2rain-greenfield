@@ -45,6 +45,7 @@ import {
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
 import type { SeenField } from '../../../packages/operations-agent/src/ask-figures.js';
+import { actThing } from '../../../packages/operations-agent/src/step-acts.js';
 import {
   keptFrom,
   seenFields,
@@ -263,6 +264,21 @@ export function createAssistantRuns(
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
     somebodyThere: (runId) => there.in(runId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
+    async actDid({ ownerId, companyId }, asked, key) {
+      const cookie = await cookieOf(ownerId);
+      return (
+        (await runtime.entry.run(
+          { headers: { cookie } },
+          async (view) =>
+            (await runtime.assistantActs?.did(
+              view,
+              asked.act,
+              actThing(companyId, asked.on),
+              { receipt: key, own: asked.number ?? key },
+            )) ?? null,
+        )) !== null
+      );
+    },
     async jobBegan({ ownerId, companyId }, jobId, key) {
       const { bulkJobs } = runtime;
       if (!bulkJobs) return false;

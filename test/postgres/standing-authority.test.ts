@@ -1179,10 +1179,14 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
       ],
-      // ASK-PERSON-1 (batch 293): who may be asked a question by an AI.
+      // ASK-PERSON-1, AI-SEND-1: who is asked or told something, and who tells it.
       'north_star_internal.person_works_in': [
-        'north_star_internal.person_works_in($1,$2,$3,$4)',
-        [tenantId, environmentId, w.west, p],
+        'north_star_internal.person_works_in($1,$2,$4,$3) OR north_star_internal.person_askable($1,$2,$4,$3)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.person_tell': [
+        `platform.person_tell($1,$2,$3,'{"words":"Hello"}')->>'stands'`,
+        [w.west, some, w.bob.principalId],
       ],
       // OUTSIDE-1: who writes down, signs, holds open, closes or reads of a door.
       'north_star_internal.outside_decision_authority': [

@@ -374,6 +374,13 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
           });
         }
       }
+      for (const one of step.facts || []) {
+        const row = item.appendChild(element('div', null, 'live-words'));
+        row.setAttribute('data-live-fact', one.label);
+        row.appendChild(element('strong', one.label + ': '));
+        row.appendChild(element('span', one.value));
+      }
+      for (const sentence of step.follows || []) item.appendChild(element('div', sentence, 'live-muted'));
       for (const input of step.inputs || []) {
         const row = item.appendChild(element('div', null, 'live-muted'));
         row.appendChild(element('strong', input.field));
@@ -451,7 +458,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const asked = (event) => {
     const box = log.appendChild(element('section', null, 'live-between'));
     box.setAttribute('data-live-asked', event.type);
-    box.appendChild(element('p', (event.type === 'askEnd' ? 'Answer of ' : event.held ? 'Not sent, because your company wants a person to ask it: to ' : 'Asked ') + event.name, event.held ? 'live-error' : 'live-muted'));
+    box.appendChild(element('p', (event.type === 'askEnd' ? 'Answer of ' : event.told ? 'Sent to ' : event.held ? 'Not sent, because your company wants a person to ask it: to ' : 'Asked ') + event.name, event.held ? 'live-error' : 'live-muted'));
     box.appendChild(element('div', event.text, 'live-words'));
     if (event.options && event.options.length) box.appendChild(element('div', 'To choose from: ' + event.options.join(', '), 'live-muted'));
     const said = event.answer;

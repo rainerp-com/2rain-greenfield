@@ -20,6 +20,11 @@
  * posts or sends says so in `onlyByYes`: it runs under a person's yes that
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
+ *
+ * An entry with `byAssistant` the AI of a person may do as well, by its name, for
+ * that person and under the limits of the company (`run-rights.ts`): its plan is
+ * the very review that a person gets, and the same engine does it.
+ * Never by a company rule, and never by code of a company's own.
  */
 import {
   DOCUMENT_SEND_REASON_MAXIMUM,
@@ -70,6 +75,7 @@ import {
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { REMEMBERED_SOURCE } from './starting-value-schema.js';
+import { wayFor } from './send-ways.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 
@@ -167,6 +173,7 @@ export type StepEngineKind =
   | 'goTo'
   | 'countLine'
   | 'openCamera'
+  | 'send'
   | 'chooseCosts'
   | 'costsWait'
   | 'costsBack'
@@ -303,11 +310,17 @@ export interface StepCatalogEntry {
    */
   readonly workflowMayPrepare?: true;
   /**
-   * SAY-ENTRY-1: the company's assistant may do it for a person, by the same
-   * engine as a button, on a card that the person says yes to. The closed list is
-   * this mark: each act gets it after a review of its own. Never with `ownerOnly`.
+   * The company's assistant may do it for a person, by its name and by the same
+   * engine as a button. The closed list is this mark: each act gets it after a
+   * review of its own. Absent means never, and never with `ownerOnly`.
+   *
+   * `withYes` (SAY-ENTRY-1): on a card that the person says yes to, where the
+   * design has the act and with the right to the operations it runs.
+   * `alone` (AI-SEND-1): under the limits of the company, asked first only where
+   * one of them says so. It rests on no operation: its engine alone says who
+   * may, and says what it is to those limits (`StepReading.deed`).
    */
-  readonly byAssistant?: true;
+  readonly byAssistant?: 'withYes' | 'alone';
 }
 
 const EFFECTS = {
@@ -355,7 +368,7 @@ export type StepOn =
 export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
-  /** A record, looked for by its name. */
+  /** A record, or a person of the company, looked for by its name. */
   | 'record'
   /** A company this person works in. */
   | 'company'
@@ -916,8 +929,6 @@ const listsRecords = (surface: Row): boolean => {
   );
 };
 const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const queries = new Map(
     part('queries').map((one) => [String(one.queryId), one]),
   );
@@ -949,8 +960,6 @@ const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
 /** The types whose saved records are filled in with lines, on a form of theirs,
  * where a line links to another record. */
 const countedLines = ({ part, operationsOf }: DesignIndex) => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const relations = new Map(
     part('relations').map((one) => [String(one.relationId), one]),
   );
@@ -971,24 +980,15 @@ const countedLines = ({ part, operationsOf }: DesignIndex) => {
       : [];
   });
 };
-/** SCAN-1: every type and every source of rows that has a page, once the camera
- * may read codes. The query it names is that of the type the camera is for. */
-const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
-  const queries = part('queries');
-  const coded = part('recordCodes').find(({ camera }) => camera === true);
-  const read = queries.find(
-    (one) =>
-      one.queryType === 'get' &&
-      one.lifecycle !== 'retired' &&
-      !one.readModel &&
-      idOf(one.sourceEntity) === coded?.entityId,
-  );
-  if (!coded || !read) return [];
-  const operationIds = [String(read.queryId)];
+const idOf = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+/** Every type and every source of rows that has a page. */
+const everyPage = (
+  { part }: DesignIndex,
+  offer: Pick<StepOffer, 'operationIds' | 'needs'>,
+): readonly StepOffer[] => {
   const typeOf = new Map(
-    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+    part('queries').map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
   );
   return part('surfaces').flatMap((surface): StepOffer[] => {
     if (
@@ -999,11 +999,27 @@ const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
     const entityId = typeOf.get(idOf(surface.dataSource));
     const sourceId = (surface.list as Row | undefined)?.sourceId;
     return entityId
-      ? [{ entityId, operationIds }]
+      ? [{ ...offer, entityId }]
       : typeof sourceId === 'string'
-        ? [{ sourceId, operationIds }]
+        ? [{ ...offer, sourceId }]
         : [];
   });
+};
+/** SCAN-1: all of them, once the camera may read codes. The query it names is
+ * that of the type the camera is for. */
+const cameraPages = (index: DesignIndex): readonly StepOffer[] => {
+  const { part } = index;
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  return everyPage(index, { operationIds: [String(read.queryId)] });
 };
 const CODE_REFUSALS = {
   ...BUTTON_REFUSALS,
@@ -2987,7 +3003,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Answer',
-      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned. Of a message it only says that this person has read it.',
       asks: [
         {
           id: 'how',
@@ -4180,7 +4196,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'posts',
-    byAssistant: true,
+    byAssistant: 'withYes',
     ticked: {
       by: 'row',
       together: ['each'],
@@ -4240,7 +4256,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         keys: 'derived',
       },
     }),
-    byAssistant: true,
+    byAssistant: 'withYes',
   },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
@@ -4486,6 +4502,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'now',
         },
+        // AI-SEND-1: in place of an amount, never beside one.
+        {
+          id: 'many',
+          label:
+            'Only above so many in one chat: records, or people who are told something (empty: any number)',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
         {
           id: 'goesBy',
           label:
@@ -4534,6 +4559,64 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // AI-SEND-1: a message, by the first way that fits who receives it
+  // (`send-ways.ts`). Today that is a person of the company, in the program.
+  send: {
+    ...engine('send', ['record', 'person', 'value'], {
+      notAStep: 'a person writes the words and reads them before they go',
+      button: {
+        version: 1,
+        on: 'page',
+        label: 'Send a message',
+        does: 'It puts a message into the list of what is asked of one person of this company. That person marks it as read; nothing else follows from it. On the page of a record the message names that record, and only who may open the record can open it from there.',
+        asks: [
+          {
+            id: 'to',
+            label: 'To',
+            type: 'record',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'words',
+            label: 'Message',
+            type: 'text',
+            required: true,
+            starts: 'empty',
+            maximumLength: wayFor('colleague', 'words')!.longest,
+          },
+        ],
+        anywhere: true,
+        offered: {
+          byDesign: (index) =>
+            everyPage(index, { operationIds: [], needs: 'any' }),
+        },
+        whoMay: 'a person who works in this company',
+        reads: [
+          'who gets it and from whom',
+          'the words',
+          'the record it names',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'Only somebody who works in this company can send a message here.',
+          notFound: 'The record is not here, or you cannot open it.',
+          gone: 'This person cannot be sent anything in this company now. Nothing was sent.',
+          closed: 'Messages are not open in this company yet.',
+        },
+        again:
+          'The same form sends one message. Another form sends another one.',
+        undo: 'A message that went cannot be taken back.',
+        compared: {
+          before:
+            'Who gets it, the words and the record are compared. Whether that person still works here is asked again when it is sent.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: 'alone',
+  },
   // BULK-1: an owner sees what runs in the company, and may stop it.
   stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
     notAStep: BY_AN_OWNER,
@@ -5039,6 +5122,18 @@ export function buttonEntry(kind: string): StepButtonEntry | null {
     ? (entry as StepButtonEntry)
     : null;
 }
+
+/** AI-SEND-1: what stands for an operation where an entry was done by itself: in
+ * a plan, in a limit and on its receipt. */
+export const catalogueActId = (kind: string): string =>
+  `northstar.steps:act.${kind.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
+
+/** The entry that such a name stands for; null: it is an operation's, or gone. */
+export const entryOfActId = (actId: string): StepButtonEntry | null =>
+  buttonEntry(
+    Object.keys(STEP_CATALOG).find((kind) => catalogueActId(kind) === actId) ??
+      '',
+  );
 
 export interface OfferedStep {
   readonly entry: StepButtonEntry;

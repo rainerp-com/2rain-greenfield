@@ -2452,7 +2452,8 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
     () => {
       const offers = buttonOffers(def);
       assert.equal(offers.size, always + 101);
-      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
+      // With what stands on every page of its own: a message (AI-SEND-1).
+      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 4);
       assert.equal(offers.get('made.up:source.rows')!.length, 1);
     },
   );
@@ -2548,6 +2549,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'countLine.what': 'scan-units-clicks',
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
+  'send.to': 'person-tell-clicks',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

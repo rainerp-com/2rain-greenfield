@@ -80,6 +80,7 @@ const ADMITTED: readonly {
       'request-context.ts': 1,
       // The answers of two reports, each read as that report by itself.
       'source-beside-sql.ts': 1,
+      'send-step.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,
     },

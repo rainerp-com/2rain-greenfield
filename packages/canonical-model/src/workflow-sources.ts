@@ -8,6 +8,7 @@
  * Both are `judged`: who is told of a row is asked for each row, of the act's
  * own right, the record's own read and all that the run had read before.
  */
+import type { Condition } from './condition.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
@@ -25,8 +26,12 @@ export const WORKFLOW_FAILED_SOURCE = `${P}:source.failed`;
 /** ASK-PERSON-1: the part of `open` with the questions to the person looking.
  * They are of no record type, and nobody else is told of them. */
 export const WORKFLOW_ASKS_PART = `${P}:part.asks`;
+/** AI-SEND-1: the part of `open` with the messages to the person looking, by
+ * the step `send`. They wait for no answer but that they were read. */
+export const WORKFLOW_TELLS_PART = `${P}:part.messages`;
 export const WORKFLOW_COLUMN = {
   record: `${P}:column.record`,
+  sort: `${P}:column.sort`,
   title: `${P}:column.title`,
   act: `${P}:column.act`,
   says: `${P}:column.says`,
@@ -41,6 +46,12 @@ export const WORKFLOW_COLUMN = {
   yours: `${P}:column.yours`,
   owner: `${P}:column.owner`,
   goesOn: `${P}:column.goes_on`,
+} as const;
+/** AI-SEND-1: what a row of `open` is, by the option of the column. */
+export const WORKFLOW_SORTS = {
+  act: `${P}:sort.act`,
+  question: `${P}:sort.question`,
+  message: `${P}:sort.message`,
 } as const;
 /** How a step of a run stands, by the option of the column. */
 export const WORKFLOW_STANDS = {
@@ -64,8 +75,8 @@ export const WORKFLOW_YOURS = {
 } as const;
 /** SOURCES-MORE-1: what waits for this person and is no row of the list. */
 export const WORKFLOW_ELSEWHERE = {
-  one: 'more thing a workflow asks waits for you outside this list, such as in another company',
-  many: 'more things that workflows ask wait for you outside this list, such as in another company',
+  one: 'more thing waits for you outside this list, such as in another company',
+  many: 'more things wait for you outside this list, such as in another company',
 } as const;
 /** The most rows one read goes over; more is a refusal in words. */
 export const WORKFLOW_ROWS_LIMIT = 500;
@@ -225,10 +236,26 @@ export const workflowColumns = (
             flows ? 'What it would do' : 'What to do',
             false,
           ),
-          text(
-            WORKFLOW_COLUMN.says,
-            flows ? 'What the workflow says' : 'What is asked',
-          ),
+          // Of an act, a question and a message alike.
+          text(WORKFLOW_COLUMN.says, 'What it says'),
+          {
+            columnId: WORKFLOW_COLUMN.sort,
+            label: 'Kind',
+            value: {
+              kind: 'choice' as const,
+              options: [
+                ...(flows
+                  ? [{ optionId: WORKFLOW_SORTS.act, label: 'Yes or no' }]
+                  : []),
+                { optionId: WORKFLOW_SORTS.question, label: 'Question' },
+                {
+                  optionId: WORKFLOW_SORTS.message,
+                  label: 'Message',
+                  opens: 'Open',
+                },
+              ],
+            },
+          },
           // Every kind of asker by its name; a question has no workflow.
           text(WORKFLOW_COLUMN.asker, 'Asked by', false),
           ...(flows ? [text(WORKFLOW_COLUMN.workflow, 'Workflow')] : []),
@@ -286,6 +313,26 @@ export const workflowColumns = (
             },
           },
         ];
+
+const oldestFirst = [
+  { column: WORKFLOW_COLUMN.since, direction: 'ascending' as const },
+];
+/** Whether a row is a message, which waits for no answer. */
+const messages = (operator: 'equal' | 'notEqual'): Condition => ({
+  schemaVersion: 'v6',
+  kind: 'comparison',
+  operator,
+  left: {
+    kind: 'engine',
+    schemaVersion: 'v6',
+    valueId: WORKFLOW_COLUMN.sort,
+  },
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'text', value: WORKFLOW_SORTS.message },
+  },
+});
 
 registerEngineSourceProvider({
   provider: P,
@@ -393,8 +440,8 @@ registerEngineSourceProvider({
           sourceId: WORKFLOW_OPEN_SOURCE,
           label,
           row: acted.length
-            ? 'One act that a workflow of your own has prepared and that waits for a person, or one question that waits for your answer.'
-            : 'One question that waits for your answer.',
+            ? 'One act that a workflow of your own has prepared and that waits for a person, one question that waits for your answer, or one message that you have not read.'
+            : 'One question that waits for your answer, or one message that you have not read.',
           columns: workflowColumns(
             WORKFLOW_OPEN_SOURCE,
             typeIds(acted),
@@ -405,6 +452,12 @@ registerEngineSourceProvider({
             {
               partId: WORKFLOW_ASKS_PART,
               label: 'Questions to you',
+              rests: { queryIds: [], fieldIds: [] },
+              toViewer: true as const,
+            },
+            {
+              partId: WORKFLOW_TELLS_PART,
+              label: 'Messages to you',
               rests: { queryIds: [], fieldIds: [] },
               toViewer: true as const,
             },
@@ -431,12 +484,21 @@ registerEngineSourceProvider({
                     WORKFLOW_COLUMN.asker,
                     WORKFLOW_COLUMN.since,
                   ],
-                  sort: [
-                    {
-                      column: WORKFLOW_COLUMN.since,
-                      direction: 'ascending' as const,
-                    },
+                  sort: oldestFirst,
+                  conditions: messages('notEqual'),
+                },
+                // AI-SEND-1: its count is that of any view of a list.
+                {
+                  label: 'Not read',
+                  columns: [
+                    ...(acted.length ? [WORKFLOW_COLUMN.title] : []),
+                    WORKFLOW_COLUMN.act,
+                    WORKFLOW_COLUMN.says,
+                    WORKFLOW_COLUMN.asker,
+                    WORKFLOW_COLUMN.since,
                   ],
+                  sort: oldestFirst,
+                  conditions: messages('equal'),
                 },
               ],
               buttons: [

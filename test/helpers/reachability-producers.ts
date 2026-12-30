@@ -372,6 +372,7 @@ export const reachabilityProducers = [
     'test/unit/agent-task-list.test.ts',
     'test/unit/statement-file.test.ts',
     'test/unit/amount-words.test.ts',
+    'test/unit/send-step.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

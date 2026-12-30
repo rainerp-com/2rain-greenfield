@@ -929,6 +929,7 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       workflowAnswers,
       engines,
+      // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,
       matchItself,
       figuresOfRecord,

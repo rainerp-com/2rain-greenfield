@@ -633,38 +633,39 @@ export function repeatingJournals(
       view: RequestRuntimeView,
       company: string,
       words: RepeatWords,
+      /** The transaction of whoever calls, where something stands beside it. */
+      within: <T>(work: (client: PoolClient) => Promise<T>) => Promise<T> = (
+        work,
+      ) =>
+        withRecordWrite(pool, trustedContextForRequestRuntimeView(view), work),
     ): Promise<number | 'withheld'> {
       if (!(await shaped(view, company))) return 'withheld';
-      return withRecordWrite(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        async (client) => {
-          const { version } = (
-            await client.query<{ version: number }>(
-              'SELECT platform.ledger_repeat_put($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::jsonb,$10) AS version',
-              [
-                view.release.releaseId,
-                company,
-                words.repeatId,
-                words.expected,
-                words.source,
-                words.from,
-                words.until,
-                words.day,
-                words.journal === null ? null : JSON.stringify(words.journal),
-                words.second === true,
-              ],
-            )
-          ).rows[0]!;
-          if (words.byRun !== undefined)
-            await prepare(client, view, company, {
-              ...words,
-              version,
-              byRun: words.byRun,
-            });
-          return version;
-        },
-      );
+      return within(async (client) => {
+        const { version } = (
+          await client.query<{ version: number }>(
+            'SELECT platform.ledger_repeat_put($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::jsonb,$10) AS version',
+            [
+              view.release.releaseId,
+              company,
+              words.repeatId,
+              words.expected,
+              words.source,
+              words.from,
+              words.until,
+              words.day,
+              words.journal === null ? null : JSON.stringify(words.journal),
+              words.second === true,
+            ],
+          )
+        ).rows[0]!;
+        if (words.byRun !== undefined)
+          await prepare(client, view, company, {
+            ...words,
+            version,
+            byRun: words.byRun,
+          });
+        return version;
+      });
     },
 
     /** Says whether the drafts of one journal are prepared by themselves. */

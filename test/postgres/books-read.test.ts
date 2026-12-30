@@ -295,6 +295,26 @@ test(
           );
         });
 
+        await t.test(
+          'BATCH-298: what is missing is named only to who may use it',
+          async () => {
+            const said = async () => {
+              const one = { operationId: BARGE_CREATE, values: {} };
+              const { content } = await person(w, company).session.call(
+                'erp_plan',
+                { intents: [one, one] },
+              );
+              return JSON.stringify(content);
+            };
+            assert.match(await said(), /This is missing: custom_barge_create/u);
+            await withoutRight(w)(BARGE_CREATES, async () => {
+              const none = await said();
+              assert.match(none, /denied/u);
+              assert.doesNotMatch(none, /is missing|berth/iu);
+            });
+          },
+        );
+
         await t.test('a word that is not known gives nothing', async () => {
           for (const input of [
             { arguments: { from_day: '2025-05-01' } },

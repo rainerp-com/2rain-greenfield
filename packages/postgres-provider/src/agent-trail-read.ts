@@ -112,6 +112,9 @@ async function rowsFor(
     if (row.kind === 'answer') return open.has(TRAIL_MINE_PART) ? [row] : [];
     // One that the guard made names no type: its step does.
     const of = row.recordTypeId ?? typeOfAct(view, row.operationId!);
+    // About no record at all: its own person's, as their answers are.
+    if (of === null && row.recordId === null)
+      return row.mine && open.has(TRAIL_MINE_PART) ? [row] : [];
     return of !== null && types.includes(of)
       ? [{ ...row, recordTypeId: of }]
       : [];

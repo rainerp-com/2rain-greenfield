@@ -139,6 +139,8 @@ export function assistantOf(
     ...(letters && { maximumResultCharacters: letters }),
     ...(kept && {
       keeper: {
+        chat: 'none',
+        hears: () => Promise.resolve(null),
         limits: () => Promise.resolve(limits),
         may: (steps) => Promise.resolve(planMay(limits, true, steps)),
         begin: ({ input }: PlannedDeed) =>

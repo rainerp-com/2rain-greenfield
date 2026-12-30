@@ -2,8 +2,10 @@
  * SAY-ENTRY-1: the acts of the step catalogue that the company's assistant may do
  * for a person, through the engines behind the buttons and nothing beside them.
  * It knows no act, type or page by name: which acts there are is the mark
- * `byAssistant` of the catalogue, where they are there is told by the design, who
- * may is the engine's own `may` with the operations it rests on.
+ * `byAssistant` of the catalogue. One done `withYes` is there where the design
+ * has it, and who may is the engine's own `may` with the operations it rests on.
+ * One it may do `alone` (AI-SEND-1) rests on no operation and is there on every
+ * record: its engine alone says who may, and what it is to the limits.
  *
  * What was read is held to one digest, as for a button: at the yes the engine
  * reads again, and a reading that differs is refused before anything is done.
@@ -11,6 +13,7 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 
 import {
+  buttonEntry,
   buttonOffers,
   stepEffects,
   type StepAsk,
@@ -18,6 +21,7 @@ import {
   type StepButtonEntry,
   type StepOffer,
 } from '../../canonical-model/src/step-catalog.js';
+import type { ActDeed } from '../../operations-agent/src/step-acts.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -26,6 +30,9 @@ import {
   type FormReceipts,
   type StepAlike,
   type StepAnswers,
+  type StepByAi,
+  type StepChoice,
+  type StepEngine,
   type StepEngines,
   type StepPart,
   type StepRefused,
@@ -62,6 +69,12 @@ export interface ActRead {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
   readonly money?: { readonly currency: string; readonly total: string };
+  readonly label: string;
+  /** The same review in pairs, and what follows from the yes. */
+  readonly facts: readonly { readonly label: string; readonly value: string }[];
+  readonly follows: readonly string[];
+  /** What it is to the limits of the company, and whom it tells what. */
+  readonly deed?: ActDeed;
 }
 export type ActAnswer =
   ActRead | { readonly kind: 'refused'; readonly sentence: string };
@@ -77,6 +90,8 @@ export interface AssistantActs {
     act: string,
     thing: StepThing,
     answers: StepAnswers,
+    /** The kept chat it is planned in, if it is one. */
+    chat?: string | null,
   ): Promise<ActAnswer>;
   /** What else these words may mean; empty where the act has no such question. */
   alike(
@@ -94,6 +109,7 @@ export interface AssistantActs {
     answers: StepAnswers,
     digest: string,
     key: ActKey,
+    chat?: string | null,
   ): Promise<ActDone>;
   /** Whether it was done under this key. */
   did(
@@ -115,6 +131,35 @@ interface Stands {
   readonly offer: StepOffer & { readonly entityId: string };
   readonly writes: readonly string[];
 }
+interface Found {
+  readonly entry: StepButtonEntry;
+  readonly offer: Pick<StepOffer, 'operationIds' | 'needs'>;
+  readonly engine: StepEngine;
+}
+/** Asks that are answered by the name of one of what the engine offers. */
+const NAMED: ReadonlySet<StepAskType> = new Set([
+  'choice',
+  'record',
+  'company',
+]);
+const same = (text: string) => text.trim().toLocaleLowerCase('en');
+/** One of what the engine offers, by its ID or by exactly its name. */
+function chosen(
+  label: string,
+  value: string,
+  offered: readonly StepChoice[],
+): { readonly id: string } | { readonly says: string } {
+  const by = offered.find(({ id }) => id === value);
+  if (by) return by;
+  const named = offered.filter((one) => same(one.label) === same(value));
+  if (named.length === 1) return named[0]!;
+  return {
+    says:
+      named.length > 1
+        ? `more than one is called ${JSON.stringify(value)} under “${label}”: ask the person you work for which one`
+        : `there is nobody and nothing called ${JSON.stringify(value)} under “${label}”. ${offered.length > 0 ? `There is: ${offered.map((one) => one.label).join(', ')}` : 'There is nothing to choose there'}`,
+  };
+}
 /** Asks of a kind that a plan can answer in words: no list, no group of lines. */
 const SAID: ReadonlySet<StepAskType> = new Set([
   'day',
@@ -130,7 +175,9 @@ const asksOf = ({ button }: StepButtonEntry) =>
 export function assistantStands(definition: unknown): readonly Stands[] {
   return [...buttonOffers(definition).values()].flatMap((all) =>
     all.flatMap(({ entry, offer }) =>
-      entry.byAssistant && !entry.button.ownerOnly && offer.entityId
+      entry.byAssistant === 'withYes' &&
+      !entry.button.ownerOnly &&
+      offer.entityId
         ? [
             {
               entry,
@@ -184,7 +231,14 @@ export function assistantActs(options: {
     view: RequestRuntimeView,
     act: string,
     thing: StepThing,
-  ) => {
+  ): Promise<Found | null> => {
+    const alone = buttonEntry(act);
+    if (alone?.byAssistant === 'alone') {
+      const engine = options.engines.of(act);
+      return engine
+        ? { entry: alone, offer: { operationIds: [], needs: 'any' }, engine }
+        : null;
+    }
     const stands = (await options.stands(view.release.releaseId)).find(
       ({ entry, offer }) =>
         entry.kind === act && offer.entityId === thing.entityId,
@@ -192,7 +246,6 @@ export function assistantActs(options: {
     const engine = stands && options.engines.of(act);
     return engine ? { ...stands, engine } : null;
   };
-  type Found = NonNullable<Awaited<ReturnType<typeof find>>>;
   const may = async (
     view: RequestRuntimeView,
     { offer, engine }: Found,
@@ -226,6 +279,7 @@ export function assistantActs(options: {
     found: Found,
     thing: StepThing,
     given: StepAnswers,
+    byAi: StepByAi,
   ) => {
     const { entry, engine } = found;
     const asks = asksOf(entry);
@@ -238,7 +292,7 @@ export function assistantActs(options: {
       );
     if (!(await may(view, found, thing, given)))
       return why(found, { reason: 'notAllowed' });
-    const at = { search: {}, byButton: [] };
+    const at = { search: {}, byButton: [], byAi };
     const open = await engine.read(view, thing, {}, { ...at, filled: false });
     if (open.kind === 'refused') return why(found, open);
     const answers: Record<string, string> = {};
@@ -249,10 +303,32 @@ export function assistantActs(options: {
         open.kind === 'ask' && ask.starts === 'now'
           ? (open.unsaid?.[ask.id] ?? open.starts[ask.id])
           : undefined;
-      const value = said ? said : (stands ?? '');
-      const problem = SAID.has(ask.type)
-        ? wrongAnswer(ask, ask.label, value)
-        : `“${ask.label}” is chosen on the page.`;
+      let value = said ? said : (stands ?? '');
+      if (value && NAMED.has(ask.type)) {
+        const offers = async (search: string) => {
+          const seen = await engine.read(view, thing, answers, {
+            ...at,
+            search: { [ask.id]: search },
+            filled: false,
+          });
+          return seen.kind === 'ask' ? (seen.choices?.[ask.id] ?? []) : seen;
+        };
+        let offered = await offers(value);
+        // Nothing like it: the assistant is told what there is.
+        if (Array.isArray(offered) && !offered.length)
+          offered = await offers('');
+        if ('kind' in offered)
+          return offered.kind === 'refused'
+            ? why(found, offered)
+            : no(entry.button.refusals.unavailable!);
+        const one = chosen(ask.label, value, offered);
+        if ('says' in one) return no(one.says);
+        value = one.id;
+      }
+      const problem =
+        SAID.has(ask.type) || NAMED.has(ask.type)
+          ? wrongAnswer(ask, ask.label, value)
+          : `“${ask.label}” is chosen on the page.`;
       if (problem) wrong.push(problem);
       else if (value) answers[ask.id] = value;
     }
@@ -291,7 +367,11 @@ export function assistantActs(options: {
     }
   };
   const keyOf = ({ entry }: Found, key: ActKey) =>
-    entry.button.keys === 'derived' ? key.own : key.receipt;
+    // What is done alone is done under the key that was written down for it: by
+    // that the database knows it for a deed of the assistant.
+    entry.button.keys === 'derived' && entry.byAssistant !== 'alone'
+      ? key.own
+      : key.receipt;
   const did = async (
     view: RequestRuntimeView,
     found: Found,
@@ -332,18 +412,20 @@ export function assistantActs(options: {
             : [],
       );
     },
-    async read(view, act, thing, answers) {
+    async read(view, act, thing, answers, chat = null) {
       const found = await find(view, act, thing);
       if (!found) return NOT_HERE;
-      const read = await reading(view, found, thing, answers);
+      const read = await reading(view, found, thing, answers, { chat });
       if (read.kind === 'refused') return read;
       const { seen } = read;
       return {
         kind: 'review',
         answers: read.answers,
         digest: read.digest,
+        label: found.entry.button.label,
         ...told(seen.parts),
         ...(seen.money && { money: seen.money }),
+        ...(seen.deed && { deed: seen.deed }),
       };
     },
     async alike(view, act, thing, means) {
@@ -352,12 +434,12 @@ export function assistantActs(options: {
         ? found.engine.alike(view, thing, means)
         : [];
     },
-    async run(view, act, thing, answers, digest, key) {
+    async run(view, act, thing, answers, digest, key, chat = null) {
       const found = await find(view, act, thing);
       if (!found) return NOT_HERE;
       const before = await did(view, found, thing, key);
       if (before) return before;
-      const read = await reading(view, found, thing, answers);
+      const read = await reading(view, found, thing, answers, { chat });
       if (read.kind === 'refused') return read;
       if (read.digest !== digest)
         return no(
@@ -369,7 +451,7 @@ export function assistantActs(options: {
         proof: null,
         stillAgreed: () => true,
         carry: null,
-        by: 'AGENT',
+        byAi: { chat },
       });
       return done.kind === 'refused'
         ? why(found, done)
@@ -388,13 +470,21 @@ const plain = (value: StepValue) =>
  * sentences, and its tables as one. */
 function told(
   parts: readonly StepPart[],
-): Pick<ActRead, 'sentences' | 'columns' | 'rows'> {
+): Pick<ActRead, 'sentences' | 'columns' | 'rows' | 'facts' | 'follows'> {
   const sentences: string[] = [];
+  const facts: { label: string; value: string }[] = [];
+  const follows: string[] = [];
   const columns: string[] = [];
   const rows: string[][] = [];
   for (const part of parts)
     switch (part.kind) {
       case 'facts':
+        facts.push(
+          ...part.rows.map(({ label, value }) => ({
+            label,
+            value: plain(value),
+          })),
+        );
         sentences.push(
           part.rows
             .map(({ label, value }) => `${label}: ${plain(value)}`)
@@ -402,6 +492,7 @@ function told(
         );
         break;
       case 'follows':
+        follows.push(...part.sentences.map(plainSentence));
         sentences.push(...part.sentences.map(plainSentence));
         break;
       case 'withheld':
@@ -427,5 +518,5 @@ function told(
         // An act that shows more than a card holds is not for the assistant.
         throw new Error(`A card of the assistant does not show “${part.kind}”`);
     }
-  return { sentences, columns, rows };
+  return { sentences, columns, rows, facts, follows };
 }

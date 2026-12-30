@@ -456,6 +456,24 @@ test(
       });
 
       await t.test(
+        'BATCH-298: both acts stand in the proof, by their own names',
+        async () => {
+          const { rows } = await w.pool.query<{ act: string; done: number }>(
+            `SELECT split_part(t.operation_id,'.',-1) AS act,
+                (count(*) FILTER (WHERE EXISTS(SELECT FROM platform.agent_trail_ties y WHERE y.proof_id=t.proof_id)))::int AS done
+              FROM platform.agent_trail t
+              WHERE t.kind='act' AND t.operation_id LIKE 'northstar.steps:act.%'
+              GROUP BY 1 ORDER BY 1`,
+          );
+          assert.deepEqual(rows, [
+            { act: 'repeat', done: 1 },
+            // The one that was refused at the yes did nothing.
+            { act: 'turn_back', done: 3 },
+          ]);
+        },
+      );
+
+      await t.test(
         'words alone are no proof: a chat that goes on by itself waits',
         async () => {
           const k = assistantOf(w, { kept: true });

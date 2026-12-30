@@ -87,6 +87,7 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
     seenIn: 'test/postgres/returned-unit-assistant.test.ts',
   },
   // By its engine, on a card, as the button does it (SAY-ENTRY-1).
+  send: { does: [], seenIn: 'test/postgres/person-tell.test.ts' },
   turnBack: { does: [], seenIn: 'test/postgres/say-entry.test.ts' },
   repeat: { does: [], seenIn: 'test/postgres/say-entry.test.ts' },
   // A person's own.

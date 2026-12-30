@@ -413,7 +413,7 @@ export function turnBackEngine(options: {
         money: { currency: found.currency, total: movedBy(found.rows) },
         // The journal, the books and its accounts, found under the first lock.
         locks: null,
-        run: async ({ requestKey, by }) => {
+        run: async ({ requestKey, byAi }) => {
           try {
             const done = await options.operationGateway.invoke(
               view as never,
@@ -431,7 +431,7 @@ export function turnBackEngine(options: {
               },
               options.mediation.issueInvocation(
                 view as never,
-                by ?? 'UI',
+                byAi ? 'AGENT' : 'UI',
                 thing.company ?? undefined,
               ),
             );

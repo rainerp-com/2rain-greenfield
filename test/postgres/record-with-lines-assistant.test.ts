@@ -258,6 +258,49 @@ test('the assistant makes a record with its lines in one act', async (t) => {
       assert.equal(asked.length, 2);
     });
 
+    await t.test(
+      'BATCH-298: a limit with a number counts its lines too',
+      async () => {
+        const asks: unknown[] = [];
+        const held = new OperationsAgentSession({
+          runtime: w.f.app.runtime,
+          personHeaders: { cookie: 'northstar-demo-actor=manager' },
+          companyId: w.f.scope,
+          approve: (card) => {
+            asks.push(card);
+            return Promise.resolve(false);
+          },
+          immediateEdits: [],
+          limits: {
+            read: () =>
+              Promise.resolve([
+                {
+                  limitId: 'many',
+                  kinds: 'all' as const,
+                  recordTypeIds: 'all' as const,
+                  how: 'never' as const,
+                  when: 'always' as const,
+                  above: null,
+                  aboveMany: 5,
+                },
+              ]),
+            somebodyThere: () => true,
+          },
+        });
+        const { content } = await held.call('erp_plan', plan(kites(8), []));
+        assert.match(
+          JSON.stringify(content),
+          /Your company does not let the AI do this/u,
+        );
+        assert.deepEqual(asks, []);
+        const { content: few } = await held.call(
+          'erp_plan',
+          plan(kites(3), []),
+        );
+        assert.match(JSON.stringify(few), /declined by the person/u);
+      },
+    );
+
     await t.test('every price that differs is on the card', async () => {
       const rows = kites(25);
       for (const row of rows) row.relations = { maker: 'BW' };

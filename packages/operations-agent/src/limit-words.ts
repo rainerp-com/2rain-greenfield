@@ -3,7 +3,12 @@
  * review of who adds or lifts it, and in its result.
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
-import type { AiLimit, LimitedKind, LimitSum } from './run-rights.js';
+import type {
+  AiLimit,
+  LimitCount,
+  LimitedKind,
+  LimitSum,
+} from './run-rights.js';
 
 export const DEED_WORDS: Readonly<Record<LimitedKind, string>> = {
   read: 'Looking things up',
@@ -16,7 +21,7 @@ export const DEED_WORDS: Readonly<Record<LimitedKind, string>> = {
   signForBusiness: 'Signing for the business',
   outwardSend: 'Sending something out of the company',
   moneyMoving: 'Money, stock and postings',
-  askPerson: 'Asking another person something',
+  askPerson: 'Asking or telling a colleague something',
 };
 /**
  * The kinds the host asks the limits about today: every write the AI has. It
@@ -84,6 +89,13 @@ export interface LimitWords {
 }
 
 const EVERY_AMOUNT = 'Any amount';
+/** What a limit with a number counts. */
+export const COUNTS = 'How many records, or people told or asked';
+const manyWords = (many: number): string =>
+  many.toString().replace(/\B(?=(?:\d{3})+$)/gu, ',');
+/** The number of a limit, on the limit and in the proof of an act alike. */
+export const manyInChat = (many: number): string =>
+  `${manyWords(many)} in one chat`;
 
 /** "Site entry" as people say several of them within a sentence. */
 function several(label: string): string {
@@ -108,6 +120,7 @@ export function limitWords(
     steps,
     stepsThen,
     goesBy,
+    aboveMany,
   }: Omit<AiLimit, 'limitId'>,
   names: LimitNames,
 ): LimitWords {
@@ -137,8 +150,16 @@ export function limitWords(
         ? ALL_RECORDS
         : recordTypeIds.map((id) => names.type(id)).join(', '),
     when: WHEN_WORDS[when],
-    above: above ? `${amountWords(above)} in one chat` : EVERY_AMOUNT,
-    by: above ? amount || 'What the step itself names or books' : '',
+    above: above
+      ? `${amountWords(above)} in one chat`
+      : aboveMany !== undefined
+        ? manyInChat(aboveMany)
+        : EVERY_AMOUNT,
+    by: above
+      ? amount || 'What the step itself names or books'
+      : aboveMany !== undefined
+        ? COUNTS
+        : '',
   };
   const by = amount ? ` by ${amount}` : '';
   const sentence =
@@ -147,18 +168,33 @@ export function limitWords(
           `${how === 'ask' ? 'Asks first before' : 'Never does'} ${named.join(' or ')} on ${several(names.type(typeId))}`,
           ...(when === 'always' ? [] : ['only when nobody is in the chat']),
           ...(above ? [`above ${amountWords(above)}${by}`] : []),
+          ...(aboveMany === undefined ? [] : [`above ${words.above}`]),
         ]
       : [
           `${words.how}: ${words.deeds}`,
           words.records,
           words.when,
           ...(above ? [`above ${words.above}${by}`] : []),
+          ...(aboveMany === undefined ? [] : [`above ${words.above}`]),
         ];
   return { ...words, sentence: `${sentence.join(', ')}${also}` };
 }
 
 /** On the card, for each limit with an amount: what the yes then answers. */
-export function sumSentence({
+export function sumSentence(sum: LimitSum | LimitCount): string {
+  return 'aboveMany' in sum ? countSentence(sum) : amountSentence(sum);
+}
+function countSentence({ aboveMany, before, total, now }: LimitCount): string {
+  const wants = `Your company wants to be asked above ${manyWords(aboveMany)} in one chat.`;
+  if (now === null)
+    return `${wants} How many this is about is not known before it is done. Your yes covers it, whatever it is.`;
+  if (total === null)
+    return `${wants} How many were done before is not known; this is ${manyWords(now)}.`;
+  return !before
+    ? `${wants} This is ${manyWords(total)}.`
+    : `${wants} With the ${manyWords(before)} that this chat and those it opened did since your last yes to this, it comes to ${manyWords(total)}.`;
+}
+function amountSentence({
   above,
   before,
   total,
@@ -180,4 +216,4 @@ export function sumSentence({
 }
 /** What no limit with an amount adds together. */
 export const NOT_ADDED =
-  'Amounts are added up over one chat and the chats it opens, from one yes to the next. A change to many records counts whole from its beginning, also when it was stopped. A second chat, and a routine that begins a new chat each day, are counted by themselves.';
+  'Amounts and numbers are added up over one chat and the chats it opens, from one yes to the next. A change to many records counts whole from its beginning, also when it was stopped. A second chat, and a routine that begins a new chat each day, are counted by themselves.';

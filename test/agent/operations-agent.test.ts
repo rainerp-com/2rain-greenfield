@@ -854,6 +854,8 @@ test('the limits of the company hear what a deed moves, where its review says so
   const asked: DeedFacts[] = [];
   const agent = world.session({
     keeper: {
+      chat: 'made-up',
+      hears: () => Promise.resolve(null),
       limits: () => Promise.resolve([]),
       may: (steps) => {
         asked.push(...steps);

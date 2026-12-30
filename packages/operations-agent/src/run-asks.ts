@@ -19,10 +19,11 @@ import { figuresIn, judgeFigures, type SeenField } from './ask-figures.js';
 import { isRecord } from './catalog.js';
 import type { ToolCall } from './model.js';
 import { toolEntries, type ChatHand } from './run-chats.js';
-import type { AiMay } from './run-rights.js';
+import { ASKING_TOOL, type AiMay } from './run-rights.js';
 import type { RunState } from './run-state.js';
 import { doubtOf, type TalkWord, type TalkWordOf } from './run-talk.js';
 import type { HeldRun, WorkEntry } from './run-worker.js';
+import type { ActHeard } from './step-acts.js';
 import type { ModelToolDefinition } from './tools.js';
 
 export const ASK_KINDS = ['done', 'text', 'number', 'day', 'choice'] as const;
@@ -111,7 +112,7 @@ const DAY = 86_400_000;
 
 export const ASK_TOOLS: readonly ModelToolDefinition[] = Object.freeze([
   {
-    name: 'person_ask',
+    name: ASKING_TOOL,
     description:
       'Ask one other person of this company to do or answer something, by name. It stands in their list until they answer; you do not wait for it and can go on, or finish your answer: what they say is given to you when it comes. Say in "question" everything they need, and nothing they need not know. Better a number, a day or a choice than a text. If you do not know who, ask the person you work for.',
     inputSchema: {
@@ -236,7 +237,7 @@ export class RunAsks {
   async call(call: ToolCall): Promise<void> {
     const input = isRecord(call.input) ? call.input : {};
     try {
-      if (call.name === 'person_ask') await this.#ask(call, input);
+      if (call.name === ASKING_TOOL) await this.#ask(call, input);
       else this.#end(call, input);
     } catch (error) {
       // Nothing was asked.
@@ -265,7 +266,10 @@ export class RunAsks {
         {},
         [{ what: 'askHeld', body: { name, ...body } }],
       );
-    await this.#tellsNothingKept(personId, name, body);
+    await this.#tellsNothingKept(personId, name, [
+      body.question,
+      ...(body.options ?? []),
+    ]);
     const days =
       typeof input.days === 'number' && Number.isInteger(input.days)
         ? Math.min(Math.max(input.days, 1), ASK_LIMITS.days)
@@ -333,17 +337,44 @@ export class RunAsks {
     });
   }
 
+  /**
+   * AI-SEND-1: a message goes past the same as a question. `null`: nothing is in
+   * the way; else what the AI is told, which the run keeps. `again`: right
+   * before it goes, when only what is found to be kept from them counts.
+   */
+  async keeps(
+    { personId, name, words }: ActHeard,
+    again: boolean,
+  ): Promise<string | null> {
+    try {
+      await this.#tellsNothingKept(personId, name, [words], again);
+      return null;
+    } catch (error) {
+      if (!(error instanceof Not)) throw error;
+      if (error.words.length > 0)
+        this.hand.note({
+          event: { kind: 'spent', amount: 0 },
+          words: error.words,
+        });
+      return error.message;
+    }
+  }
+
+  /** `again`: only for a message, whose words are planned already. */
   async #tellsNothingKept(
     personId: string,
     name: string,
-    body: AskBody,
+    texts: readonly string[],
+    again?: boolean,
   ): Promise<void> {
+    const [sent, it, go] =
+      again === undefined
+        ? ['asked', 'question', 'ask']
+        : ['sent', 'message', 'send it'];
     const { talk, held } = this.hand;
     const sees = await this.host.sees(held, personId);
     const isCurrency = (code: string) => this.host.isCurrency(code);
-    const figures = [body.question, ...(body.options ?? [])].flatMap((text) =>
-      figuresIn(text, isCurrency),
-    );
+    const figures = texts.flatMap((text) => figuresIn(text, isCurrency));
     if (figures.length > 0) {
       const { refused, doubted } = await judgeFigures(
         figures,
@@ -353,18 +384,19 @@ export class RunAsks {
       );
       if (refused.length > 0)
         throw new Not(
-          `not asked: ${name} may not see ${refused.map(({ shown, label }) => `“${shown}” (${label})`).join(', ')}. Ask without it`,
+          `not ${sent}: ${name} may not see ${refused.map(({ shown, label }) => `“${shown}” (${label})`).join(', ')}. ${again === undefined ? 'Ask' : 'Send it'} without it`,
         );
-      const again = doubted.filter(
-        (one) => !talk.askDoubts.has(doubtOf(personId, one)),
-      );
-      if (again.length > 0)
+      const open = again
+        ? []
+        : doubted.filter((one) => !talk.askDoubts.has(doubtOf(personId, one)));
+      if (open.length > 0)
         throw new Not(
-          `not asked yet: ${again.map((one) => `“${one}”`).join(', ')} stands nowhere that ${name} may look. Leave it out, or say where they can see it`,
+          `not ${sent} yet: ${open.map((one) => `“${one}”`).join(', ')} stands nowhere that ${name} may look. Leave it out, or say where they can see it`,
           {},
-          [{ what: 'askDoubt', body: { personId, figures: again } }],
+          [{ what: 'askDoubt', body: { personId, figures: open } }],
         );
     }
+    if (again) return;
     // Before each question, of all that was read by then: each kind once for
     // each person.
     const told = talk.askTold.get(personId) ?? [];
@@ -373,7 +405,7 @@ export class RunAsks {
     );
     if (kept.length > 0)
       throw new Not(
-        `not asked yet. ${name} may not see these things, which you have looked at: ${kept.join(', ')}. Your question must tell nothing of them, not in other words either. Look at it again, then ask`,
+        `not ${sent} yet. ${name} may not see these things, which you have looked at: ${kept.join(', ')}. Your ${it} must tell nothing of them, not in other words either. Look at it again, then ${go}`,
         {},
         [{ what: 'askTold', body: { personId, kinds: kept } }],
       );

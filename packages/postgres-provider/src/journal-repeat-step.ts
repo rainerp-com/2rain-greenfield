@@ -18,8 +18,12 @@ import { moneyText } from '../../canonical-model/src/money-text.js';
 import { approvalFieldWords } from '../../runtime/src/approval-card.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { Pool, PoolClient } from 'pg';
+
+import { withActReceipt } from './act-receipt.js';
 import type { repeatingJournals } from './repeating-journals.js';
 import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
+import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 const MOST_MONTHS = 120;
 const refused = (reason: string, sentence?: string): StepRefused => ({
@@ -69,6 +73,8 @@ export function journalRepeatEngine(options: {
     ReturnType<typeof repeatingJournals>,
     'read' | 'journal' | 'put' | 'beside'
   >;
+  readonly pool: Pool;
+  readonly actorIssuer: TrustedActorEnvelopeIssuer;
 }): StepEngine {
   const { repeats } = options;
   const setUp = async (view: RequestRuntimeView, company: string) => {
@@ -221,17 +227,46 @@ export function journalRepeatEngine(options: {
         money: { currency: journal.currency, total },
         // The ledger takes the key of the journal itself, last.
         locks: null,
-        run: async ({ requestKey }) => {
+        run: async ({ requestKey, byAi }) => {
+          const put = (
+            within?: <T>(
+              work: (client: PoolClient) => Promise<T>,
+            ) => Promise<T>,
+          ) =>
+            repeats.put(
+              view,
+              at.company,
+              {
+                repeatId: idOf(requestKey),
+                expected: 0,
+                source: at.recordId,
+                ...months,
+                journal,
+                byRun,
+              },
+              within,
+            );
           try {
-            const done = await repeats.put(view, at.company, {
-              repeatId: idOf(requestKey),
-              expected: 0,
-              source: at.recordId,
-              ...months,
-              journal,
-              byRun,
-            });
-            if (done === 'withheld') return refused('notAllowed');
+            // The ledger leaves no receipt of it. What the assistant did has
+            // one all the same, in the same transaction, which its proof ties.
+            const no = byAi
+              ? await withActReceipt(
+                  options,
+                  view,
+                  {
+                    ...{ kind: 'repeat', company: at.company, people: 0 },
+                    about: { entityId: thing.entityId!, recordId: at.recordId },
+                    ...{ key: requestKey, agreed, byAi: true },
+                  },
+                  async (client) =>
+                    (await put((work) => work(client))) === 'withheld'
+                      ? refused('notAllowed')
+                      : null,
+                )
+              : (await put()) === 'withheld'
+                ? refused('notAllowed')
+                : null;
+            if (no) return no;
           } catch (error) {
             if ((error as Error).message === 'ledger.repeatTwice')
               return refused('already');

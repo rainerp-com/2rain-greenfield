@@ -43,7 +43,9 @@ test("only the acts that are opened are the assistant's", () => {
     assistantStands(booksAuthored([])).map(({ entry }) => entry.kind),
     ['turnBack'],
   );
-  const opened = Object.values(STEP_CATALOG).filter((one) => one.byAssistant);
+  const opened = Object.values(STEP_CATALOG).filter(
+    (one) => one.byAssistant === 'withYes',
+  );
   assert.deepEqual(opened.map(({ kind }) => kind).sort(), [
     'repeat',
     'turnBack',
@@ -70,8 +72,10 @@ function bench({ may = true, eligible = true } = {}) {
               ],
               agreed: { figure, day },
               locks: null,
-              run: ({ requestKey, by }) => {
-                done.push(`${requestKey} ${String(by)} ${figure} ${day}`);
+              run: ({ requestKey, byAi }) => {
+                done.push(
+                  `${requestKey} ${byAi ? 'AGENT' : 'UI'} ${figure} ${day}`,
+                );
                 return Promise.resolve({
                   kind: 'done' as const,
                   says: ['Done.'],
@@ -191,6 +195,8 @@ test('a repeat says what it does not copy, to a person and on the card', async (
             },
           }),
       } as never,
+      pool: null as never,
+      actorIssuer: null as never,
     }).read(
       {
         projections: {
