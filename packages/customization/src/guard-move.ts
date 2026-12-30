@@ -96,6 +96,7 @@ import {
   wordsByTitle,
   wordsChangedSentence,
 } from './words-agreed-draft.js';
+import { changeHistoriesOf } from '../../canonical-model/src/change-history.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
@@ -1588,7 +1589,12 @@ function wholeConditionSentence(
   if (condition.kind === 'billsPaid')
     return billsPaidSentence(source, entityId, actions, condition);
   if (condition.kind === 'wordsAgreed')
-    return wordsAgreedSentence(type, moves, condition);
+    return wordsAgreedSentence(
+      type,
+      moves,
+      condition,
+      changeHistoriesOf(source).includes(entityId),
+    );
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'

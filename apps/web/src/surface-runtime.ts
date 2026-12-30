@@ -192,7 +192,10 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import { type DuePageGateway } from './due-again.js';
-import { WORDS_READ, wordsReadOf } from '../../../packages/canonical-model/src/words-agreed.js';
+import {
+  WORDS_READ,
+  wordsReadOf,
+} from '../../../packages/canonical-model/src/words-agreed.js';
 import {
   wordsQuestion,
   wordsStillToRead,

@@ -92,11 +92,7 @@ export function applyWordsAgreed(
     (one) => one.kind === 'wordsAgreed' && sameTitle(one.consent.title, title),
   );
   const older = at < 0 ? undefined : (had[at] as WordsAgreed).consent;
-  if (
-    older?.text === text &&
-    older.title === title &&
-    older.locale === locale
-  )
+  if (older?.text === text && older.title === title && older.locale === locale)
     return `“${where.action}” on ${where.type} already asks to agree to exactly these words.`;
   if (!older && had.length >= MAX_MOVE_CONDITIONS)
     return `“${where.action}” on ${where.type} already looks at ${String(MAX_MOVE_CONDITIONS)} things.`;
@@ -123,8 +119,10 @@ export const wordsAgreedSentence = (
   type: string,
   moves: string,
   { consent }: WordsAgreed,
+  /** Whether the page of the type shows its changes (`changeHistories`). */
+  told: boolean,
 ): string =>
-  `${moves} on ${type} is refused until a person has agreed to these words for that record. “${consent.title}” (version ${String(consent.revision)}, ${consent.locale}): “${consent.text}” ${WORDS_AGREED_WORDS}`;
+  `${moves} on ${type} is refused until a person has agreed to these words for that record. “${consent.title}” (version ${String(consent.revision)}, ${consent.locale}): “${consent.text}” ${WORDS_AGREED_WORDS}${told ? '' : ` The page of a ${type} does not show its changes yet: switch that on to read who agreed. What is agreed before that is kept as well and is then shown too.`}`;
 
 /** Said when the words under a title change, beside the sentence above. */
 export const wordsChangedSentence = (

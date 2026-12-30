@@ -251,8 +251,8 @@ export function moveConditionProblem(
                         : c.kind === 'wordsAgreed'
                           ? `words:${c.consent.title.toLowerCase()}`
                           : c.kind === 'hasLine'
-                          ? `any:${c.relationId}`
-                          : c.kind,
+                            ? `any:${c.relationId}`
+                            : c.kind,
           ),
         ).size !== conditions.length
       )
