@@ -34,6 +34,7 @@ import {
   stepEngines,
   type StepAnswer,
   type StepAnswers,
+  type StepAsking,
   type StepButtonGateway,
   type StepEngine,
 } from '../../packages/postgres-provider/src/step-engines.js';
@@ -173,6 +174,8 @@ export async function withMadeUp<T>(
     readonly companies?: readonly string[];
     /** BOOKS-EASE-1: the reader of the sources its questions name. */
     readonly rowsOfRecord?: SourceRowsOfRecord;
+    /** What its engine offers, and which of it is only a part. */
+    readonly offers?: Pick<StepAsking, 'choices' | 'partly' | 'starts'>;
     /** The ask whose answer is the company of the form. */
     readonly companyAsk?: string;
     readonly inputs?: (
@@ -243,7 +246,7 @@ export async function withMadeUp<T>(
               ],
             },
           ],
-          starts: { insured: 'yes' },
+          starts: { insured: 'yes', ...options.offers?.starts },
           choices: {
             toCompany: [
               { id: NORTH, label: 'North Pottery' },
@@ -260,7 +263,9 @@ export async function withMadeUp<T>(
               label.toLowerCase().includes((search.pot ?? '').toLowerCase()),
             ),
             'lines.item': pots,
+            ...options.offers?.choices,
           },
+          partly: options.offers?.partly ?? [],
           hints: [
             { ask: 'pot', says: 'Not in the list? Type a part of its name.' },
             { ask: 'leaves', says: 'The carrier comes on working days.' },

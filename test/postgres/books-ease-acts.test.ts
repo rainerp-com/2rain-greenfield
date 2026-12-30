@@ -404,6 +404,9 @@ test(
         assert.equal((await stepsFor('manager'))?.steps.length, 1);
         await g.holds('buyer', COMPANY, [], [], [POST]);
         assert.deepEqual((await stepsFor('buyer'))?.steps, []);
+        // And one who may in the other alone learns nothing here.
+        await g.holds('buyer', other, [], [], [POST]);
+        assert.equal(await stepsFor('buyer'), null);
         await runtime.end();
         await g.holds('buyer', null, [
           'northstar.ledger:permission.journal_read',

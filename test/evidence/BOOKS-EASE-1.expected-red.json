@@ -40,8 +40,8 @@
       "name": "be-steps-of-another",
       "claim": "A step between two own companies is told only to who may post one in both. The mutant tells it to who may in one.",
       "file": "db/migrations/0408_books_ease.sql",
-      "original": "          AND north_star_internal.ledger_may(CASE company WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END,\n            'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')\n",
-      "replacement": "",
+      "original": "\n        WHERE north_star_internal.ledger_may(p.other,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')),",
+      "replacement": "),",
       "test": {
         "files": ["test/postgres/books-ease-acts.test.ts"]
       },
@@ -118,6 +118,108 @@
           "file": "test/unit/ask-from-list.test.ts",
           "name": "who may not see the list answers nothing, and learns nothing",
           "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "be-steps-of-this",
+      "claim": "Such steps are told to nobody who may not post one in this company. The mutant asks the right in the other alone.",
+      "file": "db/migrations/0408_books_ease.sql",
+      "original": "    OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')\n    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
+      "replacement": "    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "two own companies, each by its name",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "be-bought-things",
+      "claim": "What was bought is told to nobody who may not read the journals. The mutant tells it to who may choose such things.",
+      "file": "db/migrations/0408_books_ease.sql",
+      "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE\n    OR NOT north_star_internal",
+      "replacement": "  IF NOT north_star_internal",
+      "test": {
+        "files": ["test/postgres/books-ease-written.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "a thing bought long before many others",
+          "expected": "entryNumber"
+        }
+      ]
+    },
+    {
+      "name": "be-empty-menu",
+      "claim": "A question with nothing to pick is written. The mutant leaves an empty menu.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "      (ask.written === true && !waits && !choices?.length));",
+      "replacement": "      false);",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "nothing to pick is no empty menu: it is written, and that is said",
+          "expected": "ask:crate"
+        }
+      ]
+    },
+    {
+      "name": "be-only-a-part",
+      "claim": "What a list that is only a part does not have goes on as it was written. The mutant calls it missing.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "(!choices.length || seen.partly?.includes(offeredAs) === true);",
+      "replacement": "!choices.length;",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "of a list that is only a part, what is not on it goes on as written",
+          "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "be-picked-words",
+      "claim": "The yes is to what was picked as it stands on its list. The mutant agrees to its number alone, and another line has that number later.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "agreed: { input, picked: words },",
+      "replacement": "agreed: input,",
+      "test": {
+        "files": ["test/postgres/books-ease-written.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "a bank fee is named by its day, words and amount, on the account of the form",
+          "expected": "Something changed"
+        }
+      ]
+    },
+    {
+      "name": "be-busy-books",
+      "claim": "Books with more entries than are added up in one read still offer their accounts, without amounts. The mutant offers none.",
+      "file": "packages/postgres-provider/src/accounts-source-read.ts",
+      "original": "          amounts = false;\n          holds.clear();\n          break;\n",
+      "replacement": "          return { kind: 'tooMany' };\n",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "books too busy to add up now still have their list",
+          "expected": "there is no menu for bankAccountId"
         }
       ]
     }

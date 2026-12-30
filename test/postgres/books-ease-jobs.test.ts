@@ -472,6 +472,40 @@ test(
               }
             },
           );
+          await t.test(
+            'an account that is switched off stays on the record that has it',
+            async () => {
+              for (const [code, kind, name] of [
+                ['6000', 'expense', 'Rent'],
+                ['6100', 'bank_fees', 'Bank fees'],
+              ] as const)
+                await w.asOwner(
+                  'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,false)',
+                  [
+                    COMPANY,
+                    w.accounts.get(`${COMPANY} ${code}`),
+                    code,
+                    `northstar.ledger:role.${kind}`,
+                    name,
+                  ],
+                );
+              const j = new Job(page);
+              const change = async (fill: () => Promise<void>) => {
+                await list(BUDGET_ROW);
+                await page.locator('main tbody a').first().click();
+                await page.waitForLoadState();
+                await j.press(/^Edit/u);
+                await fill();
+                await j.press('Save');
+              };
+              await change(() => j.type('Amount', '950'));
+              await list(BUDGET_ROW);
+              await said(/6000.*950/u);
+              // No other one that is switched off comes in its place.
+              await change(() => j.type('Account', 'fees'));
+              await said(/Nothing on the list has “fees”/u);
+            },
+          );
         } finally {
           await browser.close();
         }

@@ -417,7 +417,10 @@ test('no question of the books is without a way to answer it', async (t) => {
         'buyer',
       );
       // The books judge the number: nothing calls it missing from a list.
-      assert.match(gone.text, /earlier month of this asset is not depreciated/u);
+      assert.match(
+        gone.text,
+        /earlier month of this asset is not depreciated/u,
+      );
     });
 
     await t.test('an older deposit is written by its number', async () => {

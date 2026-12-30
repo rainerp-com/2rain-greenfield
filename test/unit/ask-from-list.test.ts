@@ -313,6 +313,127 @@ test('a ticked row that changed or went asks for a new look', async () => {
   );
 });
 
+/** What an engine itself offers, and a person can write as well. */
+const CRATE = {
+  id: 'crate',
+  label: 'Which crate',
+  type: 'choice',
+  required: true,
+  starts: 'empty',
+  written: true,
+} as const;
+const CRATES = { ...CRATE, id: 'crates', type: 'several' } as const;
+const crate = (at: number) => ({
+  id: String(at),
+  label: `Crate ${String(at)}`,
+  amount: { value: '1.00', currency: 'CAD' },
+});
+const crates = (count: number) =>
+  Array.from({ length: count }, (_, at) => crate(at + 100));
+
+test('nothing to pick is no empty menu: it is written, and that is said', async () => {
+  await withMadeUp({ asks: [CRATE] }, async (made) => {
+    const { html } = await send(made, {});
+    assert.match(html, /<input name="ask:crate"[^>]*required/u);
+    assert.doesNotMatch(html, /<select name="ask:crate"/u);
+    assert.match(html, /Nothing is listed here for you\. Write it/u);
+    const review = await send(made, {
+      stepStage: 'review',
+      'ask:crate': '77',
+    });
+    assert.equal(review.answer.kind, 'review');
+    assert.equal(made.readWith.at(-1)!.crate, '77');
+  });
+  await withMadeUp({ asks: [CRATES] }, async (made) => {
+    const { html } = await send(made, {});
+    assert.match(html, /There is nothing to tick here now/u);
+    assert.match(html, /By its number <input name="ask:crates@\+"/u);
+    const review = await send(made, {
+      stepStage: 'review',
+      'ask:crates@+': '77, 78',
+    });
+    assert.equal(review.answer.kind, 'review');
+    assert.equal(made.readWith.at(-1)!.crates, '77, 78');
+  });
+  // One that nobody can write is told apart: no box that leads nowhere.
+  await withMadeUp(
+    { asks: [{ ...CRATE, written: undefined }] as never },
+    async (made) =>
+      assert.doesNotMatch((await send(made, {})).html, /Write it if you/u),
+  );
+});
+
+test('of a list that is only a part, what is not on it goes on as written', () =>
+  withMadeUp(
+    {
+      asks: [CRATE],
+      offers: { choices: { crate: crates(20) }, partly: ['crate'] },
+    },
+    async (made) => {
+      for (const [words, sent] of [
+        ['crate 105', '105'],
+        // 11 is another crate than 110 to 119, though they begin like it.
+        ['11', '11'],
+        ['4711', '4711'],
+      ] as const) {
+        const { answer } = await send(made, {
+          stepStage: 'review',
+          'find:crate': words,
+        });
+        assert.equal(answer.kind, 'review', words);
+        assert.equal(made.readWith.at(-1)!.crate, sent);
+      }
+      const several = await send(made, {
+        stepStage: 'review',
+        'find:crate': 'crate',
+      });
+      assert.match(several.html, /20 have “crate”/u);
+    },
+  ));
+
+test('a short list that is only a part is a box too, and a whole one is judged', async () => {
+  await withMadeUp(
+    {
+      asks: [CRATE],
+      offers: { choices: { crate: crates(2) }, partly: ['crate'] },
+    },
+    async (made) => {
+      const { html } = await send(made, {});
+      assert.match(html, /<input name="find:crate"[^>]*list=/u);
+      assert.doesNotMatch(html, /<select name="ask:crate"/u);
+    },
+  );
+  await withMadeUp(
+    { asks: [CRATE], offers: { choices: { crate: crates(20) } } },
+    async (made) =>
+      assert.match(
+        (await send(made, { stepStage: 'review', 'find:crate': '4711' })).html,
+        /Nothing on the list has “4711”/u,
+      ),
+  );
+});
+
+test('more rows to tick than a form carries: the first, the ticked, and a box', () =>
+  withMadeUp(
+    { asks: [CRATES], offers: { choices: { crates: crates(620) } } },
+    async (made) => {
+      const rows = (html: string) =>
+        [...html.matchAll(/name="ask:crates@\d+"/gu)].length;
+      const { html } = await send(made, {});
+      assert.equal(rows(html), 500);
+      assert.match(html, /The first 500 of 620 stand here/u);
+      const form = { 'ask:crates@100': 'yes', 'ask:crates@+': '700' };
+      const added = await send(made, { stepStage: 'edit', ...form });
+      assert.equal(rows(added.html), 501);
+      assert.match(added.html, /2 ticked, CAD 2\.00\./u);
+      const review = await send(made, { stepStage: 'review', ...form });
+      assert.equal(review.answer.kind, 'review');
+      const done = await send(made, engineForm(review.html, 'review'));
+      assert.equal(done.answer.kind, 'done', done.html);
+      assert.match(made.readWith.at(-1)!.crates!, /^100, ?700$/u);
+    },
+  ));
+
 test('only what this person may read, in the company of the form', async () => {
   const both = { [NORTH]: NORTHERN, [SOUTH]: SOUTHERN };
   const asks = [
