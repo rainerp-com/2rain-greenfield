@@ -700,8 +700,11 @@ export function stockSetupTaskInputReview(pool: Pool) {
       const notice = [
         prepared.notice,
         costsOffered(
-          (view.projections.operation.payload as { operations?: unknown } | null)
-            ?.operations,
+          (
+            view.projections.operation.payload as {
+              operations?: unknown;
+            } | null
+          )?.operations,
           prepared.action.operationId,
         ),
       ]
