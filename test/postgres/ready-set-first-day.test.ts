@@ -42,6 +42,8 @@ test(
               'accounts.0.name': 'Bank',
               'accounts.1.code': '1020',
               'accounts.1.name': 'Savings',
+              'accounts.2.code': '1030',
+              'accounts.2.name': 'Chest',
             },
             'review',
           );
@@ -68,18 +70,23 @@ test(
               review.text,
               /First day \(To do\).*No first day: this company keeps no books.*1020.*1010/su,
             );
-            const heal = await s.cutAt('1020', 'back');
+            const heal = await s.cutAt('1030', 'back');
             await yard.yesBack(review);
             await heal();
             // Halfway the company can issue already: the day went first.
             assert.equal(await s.firstDay(), null);
-            assert.deepEqual(await s.accounts(), ['1010 Bank', '1020 Savings']);
+            assert.deepEqual(await s.accounts(), [
+              '1010 Bank',
+              '1020 Savings',
+              '1030 Chest',
+            ]);
             await bill('Tar again');
             const over = await yard.press((await yard.open()).form('goOn'));
             assert.match(over.text, /It was taken back/u);
             assert.deepEqual(await s.accounts(), [
               '1010 Bank off',
               '1020 Savings off',
+              '1030 Chest off',
             ]);
             await bill('Oakum');
             assert.equal(
@@ -101,10 +108,20 @@ test(
             const stopped = await yard.press((await yard.open()).form('goOn'));
             assert.match(stopped.text, /It stopped here/u);
             assert.match(stopped.text, /already hold an entry/u);
-            assert.deepEqual(await s.accounts(), ['1010 Bank', '1020 Savings']);
+            assert.deepEqual(await s.accounts(), [
+              '1010 Bank',
+              '1020 Savings',
+              '1030 Chest',
+            ]);
             const back = await yard.press(stopped.form('reviewBack'));
-            assert.equal(back.text.match(/\(Stays\)/gu)?.length, 3);
-            assert.match(back.text, /because “First day” stays and needs it/u);
+            assert.equal(back.text.match(/\(Stays\)/gu)?.length, 4);
+            // Also the one that nothing uses.
+            assert.equal(
+              back.text.match(/because “First day” stays and needs it/gu)
+                ?.length,
+              3,
+              'an account goes without its day',
+            );
             assert.equal(await s.firstDay(), '2026-02-01');
           },
         );

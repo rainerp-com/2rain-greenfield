@@ -89,6 +89,11 @@
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "a taking back that is cut off is put back",
           "expected": "not what was agreed to"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a row that is done and then changed says that this does nothing",
+          "expected": "no form for reviewBack|!== 200|200 !=="
         }
       ]
     },
@@ -384,7 +389,7 @@
         {
           "file": "test/postgres/ready-set-first-day.test.ts",
           "name": "another first day; an entry before the step keeps all of it",
-          "expected": "!== 3|null|undefined"
+          "expected": "!== 4|3 !== "
         }
       ]
     },
