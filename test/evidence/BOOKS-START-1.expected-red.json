@@ -414,6 +414,108 @@
           "expected": "200 !== 422"
         }
       ]
+    },
+    {
+      "name": "bs1-first-day-over-a-carried-paper",
+      "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id, i.environment_id, i.company_id) = (t, e, company) AND i.released_at IS NULL)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the first day stays while a paper that was carried in stands, also when two come to nothing together",
+          "expected": "the first day went while a carried paper stands"
+        }
+      ]
+    },
+    {
+      "name": "bs1-go-on-over-issued-papers",
+      "claim": "A yes of which nothing is done yet does not begin books over papers that were issued since.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "        if (run.state === 'agreed' && !run.standing.length) {\n",
+      "replacement": "        if (run.state === 'open') {\n",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a yes of last week does not begin books over papers issued since",
+          "expected": "200 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "bs1-switched-on-without-books",
+      "claim": "Without a first day an account can be switched off and nothing else. The mutant lets it be switched on.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "OR args->>'active' = 'no' AND args->>'expectedActive' = 'yes')",
+      "replacement": "OR args->>'expectedActive' IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an account put before books start refuses by name",
+          "expected": "an account was switched on before books start"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-a-closed-month",
+      "claim": "The first day neither moves nor goes once a month is closed.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "    IF books.closed_through IS NOT NULL OR EXISTS",
+      "replacement": "    IF EXISTS",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "nothing closed, no statement, no stock",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-a-statement",
+      "claim": "The first day neither moves nor goes once a statement of a bank is begun.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "AND b.state <> 'discarded') THEN",
+      "replacement": "AND false) THEN",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "nothing closed, no statement, no stock",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-what-is-done-put-away",
+      "claim": "A run of which something is done is never put away: it could not be taken back any more.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "    IF v.state NOT IN ('open','agreed') OR jsonb_array_length(stands)<>0 THEN",
+      "replacement": "    IF v.state NOT IN ('open','agreed') THEN",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

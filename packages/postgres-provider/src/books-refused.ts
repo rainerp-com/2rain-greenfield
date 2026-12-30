@@ -10,7 +10,7 @@ const CODE =
 /** Why the first day of the books stays as it is. */
 export const FIRST_DAY_STAYS: Readonly<Record<string, string>> = {
   'ledger.booksStartLocked':
-    'The books of this company already hold an entry, so the day they start can no longer change. Only openings that were taken back whole do not count.',
+    'The books of this company already hold an entry, or a paper that was brought in as open, so the day they start can no longer change. Only openings that were taken back whole do not count.',
   'ledger.booksStartUsed':
     'A month of this company is closed, or a statement of a bank is begun, so the day the books start can no longer change.',
   'ledger.booksStartStock':

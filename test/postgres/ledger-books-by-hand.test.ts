@@ -1134,6 +1134,21 @@ test(
                 /ledger\.booksNotStarted/u,
                 `an account put before books start was not refused by name: ${outcome}`,
               );
+              // BOOKS-START-1: off is open without a first day, on is not.
+              const on = outcomeOf(
+                await tryPut({
+                  who: unscoped,
+                  company: companyB,
+                  active: 'yes',
+                  expectedLabel: 'Petty cash',
+                  expectedActive: 'no',
+                }),
+              );
+              assert.match(
+                on,
+                /ledger\.booksNotStarted/u,
+                `an account was switched on before books start: ${on}`,
+              );
             },
           );
           await t.test(

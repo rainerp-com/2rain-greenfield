@@ -248,6 +248,12 @@ export interface ReadySetGateway {
     view: RequestRuntimeView,
     at: ReadySetAt,
   ): Promise<ReadySetAnswer<ReadySetShown> | null>;
+  /** Puts away what was begun, while nothing of it is done; then the set is as
+   * it was before that. */
+  putAway(
+    view: RequestRuntimeView,
+    at: ReadySetAt,
+  ): Promise<ReadySetAnswer<ReadySetShown> | null>;
 }
 export interface ReadySetAt {
   readonly company: string;
@@ -1226,6 +1232,12 @@ export function createReadySetGateway(options: {
         if (!step || now() > until) return shownOf(found);
         if (run.state === 'agreed' && found.cannot)
           return refused(found.cannot);
+        // The yes may be of last week: what holds the set back may have come
+        // since, and is asked as long as nothing of it stands.
+        if (run.state === 'agreed' && !run.standing.length) {
+          const held = await heldBack(view, at.company, found.set);
+          if (held) return refused(held);
+        }
         try {
           // Its receipt is known by its operation: done by another one, it would
           // be done and never count as done.
@@ -1291,6 +1303,18 @@ export function createReadySetGateway(options: {
           return opened(after) ? shownOf(after) : after;
         }
       }
+    },
+    async putAway(view, at) {
+      if (!personHere(view))
+        return refused(readySetSentence('readySet.onlyAPerson')!);
+      const found = await find(view, at.company, at.setId);
+      if (!opened(found)) return found;
+      try {
+        await go(view, at, found.needs, 'away', {});
+      } catch (error) {
+        return keptOr(error, 'this was put away');
+      }
+      return gateway.open(view, at.company, at.setId);
     },
   };
   return Object.freeze(gateway);

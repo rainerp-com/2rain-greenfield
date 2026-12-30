@@ -47,6 +47,7 @@ const invoiceType = {
 };
 const OTHER_YARD = '10000000-0000-4000-8000-0000000000ac';
 const THIRD_YARD = '10000000-0000-4000-8000-0000000000ad';
+const FOURTH_YARD = '10000000-0000-4000-8000-0000000000ae';
 const NS = 'northstar.app';
 
 test(
@@ -61,6 +62,7 @@ test(
         for (const [recordId, name] of [
           [OTHER_YARD, 'Second Yard'],
           [THIRD_YARD, 'Third Yard'],
+          [FOURTH_YARD, 'Fourth Yard'],
         ] as const) {
           const made = await w.world.invoke('legal_entity_create', {
             recordId,
@@ -190,6 +192,35 @@ test(
           assert.equal(review.status, 422);
           assert.match(review.text, /has issued papers already/u);
         });
+
+        await t.test(
+          'a yes of last week does not begin books over papers issued since',
+          async () => {
+            const fourth = s.at(START_THE_BOOKS.setId, FOURTH_YARD);
+            const review = await fourth.save(
+              await fourth.open(),
+              { day, place: 'other' },
+              'review',
+            );
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            const heal = await s.cutAt('first day');
+            assert.match((await fourth.yes(review)).text, /not known yet/u);
+            await heal();
+            await invoice('Since the yes', '12', FOURTH_YARD);
+            const waits = await fourth.open();
+            assert.match(waits.text, /Step 1 of 1/u);
+            const goes = await fourth.press(waits.form('goOn'));
+            assert.equal(goes.status, 409, goes.text.slice(0, 700));
+            assert.match(goes.text, /has issued papers already/u);
+            assert.equal(await s.firstDay(FOURTH_YARD), null);
+            // The yes that can do nothing any more is put away.
+            const away = await fourth.press(waits.form('putAway'));
+            assert.doesNotMatch(away.text, /began this/u);
+            const today = (await s.today(FOURTH_YARD)).text;
+            assert.doesNotMatch(today, /begun and is not done yet/u);
+            assert.match(today, /has issued papers already/u);
+          },
+        );
 
         await t.test('the accounts of its place are proposed', async () => {
           const first = await start.open();

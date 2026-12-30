@@ -394,6 +394,48 @@ test(
         );
 
         await t.test(
+          'an old page changes nothing of a newer run, and that one can be put away',
+          async () => {
+            const more = s.at(MORE_ID);
+            const done = await more.open();
+            const old = done.form('again');
+            let page = await more.press(old);
+            // As often as the run before it was kept.
+            for (let at = 1; at < Number(old.setRevision); at += 1)
+              page = await more.save(page, {
+                'accounts.0.code': '1097',
+                'accounts.0.name': `Hook ${String(at)}`,
+              });
+            assert.match(page.html, /value="1097"/u);
+            assert.match(
+              (await more.press(old)).text,
+              /Somebody went on with this/u,
+            );
+            const now = await more.open();
+            assert.match(now.html, /value="1097"/u);
+            // Nothing of it was done: it goes, and the one before is there.
+            const accounts = await s.accounts();
+            assert.match((await s.today()).text, /begun and is not done yet/u);
+            const before = await more.press(now.form('putAway'));
+            assert.match(before.text, /All of it is done/u);
+            assert.doesNotMatch(
+              (await s.today()).text,
+              /begun and is not done yet/u,
+            );
+            assert.deepEqual(await s.accounts(), accounts);
+            assert.match(
+              (await more.press(before.form('reviewBack'))).text,
+              /1095/u,
+            );
+            // What is done is not put away, also not by a form nobody was shown.
+            assert.throws(() => before.form('putAway'), /no form for putAway/u);
+            const forced = await more.press({ ...old, setStage: 'putAway' });
+            assert.match(forced.text, /Somebody went on with this/u);
+            assert.match((await more.open()).text, /All of it is done/u);
+          },
+        );
+
+        await t.test(
           'an answer that never came is said, and the page knows',
           async () => {
             const more = s.at(MORE_ID, COMPANY);

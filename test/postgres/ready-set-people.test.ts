@@ -232,6 +232,8 @@ test(
             ['step', { key: 'nobody' }],
             ['end', {}],
             ['back', { plan: [], digest: 'a'.repeat(64) }],
+            // Nor is a run put away of which something is done.
+            ['away', {}],
             ['anything', {}],
           ] as const)
             await assert.rejects(

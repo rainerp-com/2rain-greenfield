@@ -173,6 +173,16 @@ function open(
     status: 200,
     html: `${heading(set.label)}<p>${h(set.about)}</p>${begun ? `<p data-ready-set-begun>${h(begun.by ?? 'Somebody')} began this on ${h(begun.at.slice(0, 10))}.</p>` : ''}${html}`,
   });
+  // What was begun and never done may go again, so that Today is rid of it.
+  const putAway =
+    begun && !editing && !steps.some((one) => one.state === 'done')
+      ? form(
+          drawing,
+          'putAway',
+          revision,
+          '<button class="secondary-action">Put this away</button><small class="form-hint">Nothing of it is done. What was filled in is not offered here any more.</small>',
+        )
+      : '';
   if (state === 'asking' || editing)
     return whole(
       form(
@@ -181,7 +191,7 @@ function open(
         revision,
         `${questions(set, answers)}<small class="form-hint">Leave out what you do not know yet. Nothing is done before you read all of it and say yes.</small>${state === 'asking' ? '<button class="secondary-action" name="setThen" value="stay">Save for later</button>' : ''}<button class="primary-action" name="setThen" value="review">Read what it does</button>`,
         ' data-step-ask',
-      ),
+      ) + putAway,
     );
   const list = `<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, false)).join('')}</ol>`;
   const at = steps.findIndex((one) => one.state === 'todo');
@@ -243,7 +253,9 @@ function open(
             'edit',
             revision,
             '<button class="secondary-action">Change what is left</button>',
-          ) + takeBack
+          ) +
+          takeBack +
+          putAway
     }`,
   );
 }
@@ -401,6 +413,8 @@ export async function readySetPage(
       });
     case 'goOn':
       return draw(await gateway.goOn(view, here), { going: true });
+    case 'putAway':
+      return draw(await gateway.putAway(view, here));
     case 'open':
       return draw(await gateway.open(view, company, setId));
     default:
