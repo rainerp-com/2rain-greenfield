@@ -57,7 +57,7 @@ export interface Page {
 }
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
-function fieldsOf(html: string): Record<string, string> {
+export function fieldsOf(html: string): Record<string, string> {
   // One without an address of its own, or that of the ticked rows.
   const form =
     /<form method="post"(?:>| action="[^"]*"[^>]*>(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(

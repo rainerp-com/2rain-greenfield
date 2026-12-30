@@ -19,6 +19,7 @@ import {
   isCalledOff,
   type StageMove,
 } from './bill-stages.js';
+import type { CompiledAskedWhen } from './asked-when-schema.js';
 
 /** Another type's records a move waits for: at least one. The stages it waits
  * for say which link counts, never which record is still live. */
@@ -27,6 +28,9 @@ export interface WaitsFor {
   readonly relationId: string;
   readonly entityId: string;
   readonly stateFieldId: string;
+  /** OUTSIDE-1-A1: it waits only with some records; who knows the record leaves
+   * the others out (`billed-stands.ts`). */
+  readonly askedWhen?: CompiledAskedWhen | undefined;
 }
 export interface BookedMove extends StageMove {
   readonly waitsFor: readonly WaitsFor[];

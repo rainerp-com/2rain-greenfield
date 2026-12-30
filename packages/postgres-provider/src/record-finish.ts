@@ -474,10 +474,14 @@ export function mustGiveBack(
     effect.kind === 'transitionStateEffect' && effect.cancels === true;
   // An action the owner told to wait for the clocks asks the same clocks by
   // itself (`clocksStopped`), and says how many to whoever may read the time.
+  // OUTSIDE-1-A1: one that asks only of some leaves the others to this check.
   const waits =
     effect.kind === 'transitionStateEffect' &&
     (effect.conditions ?? []).some(
-      (one) => one.kind === 'clocksStopped' && one.otherwise === 'refuse',
+      (one) =>
+        one.kind === 'clocksStopped' &&
+        one.otherwise === 'refuse' &&
+        one.askedWhen === undefined,
     );
   // What this very action gives back by its own step is not kept: End takes
   // the loader to its check, and its booking is returned before or after. A

@@ -6,13 +6,17 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  parseCustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -30,6 +34,7 @@ import {
   PLONK_NAMED,
   QUILLON,
   relation,
+  SET,
   text,
   through,
   today,
@@ -37,6 +42,8 @@ import {
   ZIBBET,
   ZIBBET_DESIGN,
 } from '../helpers/asked-when-design.js';
+import { fieldsOf } from '../helpers/monthly-books-world.js';
+import { tickedButton } from '../helpers/ticked-buttons.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -167,19 +174,37 @@ const CHAIN = [
   },
 ];
 
+/** A button that files every ticked Quillon, each by itself. */
+const FILE_THEM = () => {
+  const made = applyCustomizationPatches(
+    JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as Record<string, unknown>,
+    CHAIN.map(parsed),
+  );
+  assert.ok(made.status === 'applied', JSON.stringify(made));
+  return tickedButton(made.authored as Record<string, unknown>, {
+    list: `${NS}:surface.custom_quillon_list`,
+    label: 'File them',
+    action: operation('custom_quillon_action_file_it'),
+    together: 'each',
+  });
+};
+const parsed = (patch: unknown) => {
+  const read = parseCustomizationPatch(patch);
+  assert.ok(read.status === 'parsed', JSON.stringify([patch, read]));
+  return read.patch;
+};
+
 test('asked only when', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     NAME,
-    async ({ connection: c }) => {
+    async ({ connection: c, pool }) => {
       const options = {
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         tenantSlug: NAME,
         compiledApplication: installableRelease(
-          CHAIN.map((patch) => {
-            const read = parseCustomizationPatch(patch);
-            assert.ok(read.status === 'parsed', JSON.stringify([patch, read]));
-            return read.patch;
-          }),
+          [...CHAIN, FILE_THEM()].map(parsed),
         ),
       };
       const app = await startComposedApplication({ ...options, port: 0 });
@@ -363,7 +388,100 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
               'file_it',
             );
           assert.equal(await filed('1000'), 'succeeded');
-          assert.match(await filed('1000.01'), /“Photo”/u);
+          assert.match(await filed('1000.01'), /“Photo”/u, 'OUTSIDE-1-A1 file');
+        });
+
+        await t.test('of many records at once, each by itself', async () => {
+          const at: string[] = [];
+          for (const [name, fee] of [
+            ['QA', '1000'],
+            ['QB', '1000.01'],
+            ['QC', '5'],
+          ] as const)
+            at.push(await made('quillon', { name, fee }));
+          const url = new URL('/', app.baseUrl);
+          url.searchParams.set('surface', `${NS}:surface.custom_quillon_list`);
+          url.searchParams.set(
+            `${NS}:parameter.custom_quillon_list_legal_entity_scope`,
+            COMPANY,
+          );
+          const page = async (body?: Readonly<Record<string, string>>) => {
+            const answer = await fetch(url, {
+              headers: {
+                ...manager.headers,
+                ...(body && { origin: url.origin }),
+              },
+              ...(body && { method: 'POST', body: new URLSearchParams(body) }),
+            });
+            const html = await answer.text();
+            return /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html;
+          };
+          const list = await page();
+          const ticks = Object.fromEntries(
+            at.map((one) => [
+              `tick_${one}`,
+              new RegExp(
+                `name="tick_${one}" type="checkbox" value="([^"]+)"`,
+                'u',
+              ).exec(list)![1]!,
+            ]),
+          );
+          const read = await page({ tickButton: 'File them', ...ticks });
+          // Before the yes: who is left out, and why.
+          assert.match(
+            read,
+            /Left out[\s\S]*QB[\s\S]*“Photo” is empty/u,
+            'OUTSIDE-1-A1 many',
+          );
+          await page({ ...fieldsOf(read), tickStep: 'press' });
+          const stages = await Promise.all(
+            at.map(async (one) =>
+              Object.values(
+                (await world.read('custom_quillon', one)).values,
+              ).find((value) => String(value).startsWith(`${NS}:state.`)),
+            ),
+          );
+          assert.deepEqual(
+            stages.map((one) => String(one).split('quillon_')[1]),
+            ['filed', 'draft', 'filed'],
+            'OUTSIDE-1-A1 many',
+          );
+        });
+
+        await t.test('closed in the database, alone and in a set', async () => {
+          const ask = async (sql: string, values: readonly unknown[]) =>
+            (await pool.query<{ said: boolean }>(sql, [...values])).rows[0]!
+              .said;
+          const row = (change: unknown) =>
+            ask(
+              'SELECT north_star_internal.staff_member_closed_part($1::jsonb) AS said',
+              [JSON.stringify(change)],
+            );
+          const waits = (...patches: readonly unknown[]) =>
+            ask(
+              'SELECT north_star_internal.staff_part_waits($1,$2,$3::jsonb) AS said',
+              [
+                randomUUID(),
+                randomUUID(),
+                JSON.stringify({ kind: 'changeSet', patches }),
+              ],
+            );
+          const link = {
+            kind: 'linkedIn',
+            link: relation('custom_zibbet_plonk'),
+            states: ['Agreed'],
+          };
+          assert.equal(await row(asks(link)), false);
+          for (const when of [TOTAL_ABOVE('1000'), null])
+            assert.equal(await row(asks(link, when)), true, 'OUTSIDE-1-A1 row');
+          const { signed, beside } = SET;
+          assert.equal(await waits(signed, beside), false);
+          for (const when of [TOTAL_ABOVE('1000'), null])
+            assert.equal(
+              await waits({ ...signed, askedWhen: when }, beside),
+              true,
+              'OUTSIDE-1-A1 set',
+            );
         });
 
         await t.test('a warning too', async () => {

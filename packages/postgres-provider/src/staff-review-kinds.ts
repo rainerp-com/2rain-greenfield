@@ -613,8 +613,9 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * with the first bill of its time (FEE-AT-28-1), a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
- * the account each of its lines was billed to (BATCH-276). No name opens them
- * inside a set.
+ * the account each of its lines was billed to (BATCH-276), a rule on an action
+ * that is asked only of some records (OUTSIDE-1-A1). No name opens them inside a
+ * set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -654,6 +655,8 @@ const onNoForm = (change: unknown): boolean => {
             'byKind',
             'moments',
           ].some((part) => carries(one, part))) ||
+        // OUTSIDE-1-A1: of which records an action asks something at all.
+        (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
