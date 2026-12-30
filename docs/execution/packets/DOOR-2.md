@@ -7,7 +7,7 @@ The read of a64f8f412d (`claude/review-DOOR-2-code-r3`) asked for two small must
 3. **The cheap tests of its shoulds:** two links to records that the person may not open, both told and neither by its name; a move that got steps later; the control on a link that is not told names the sentence that is missing.
 4. **Written down, not built** (shoulds 1 to 3 of that read): a link that moves from one hidden record to another shows no change; a read of the links that fails counts as "no links"; the design does not say what the place of a goods receipt names.
 
-**Run for this round** (Node 22.22.2, PostgreSQL 16): `program-app-ask` 16 steps, `-acts` 4, `-do` 13; units `app-alone` 13 (one new), `named-records` 1, `fields-naming-records` 1; @@ARCH@@ types, eslint, prettier, `regen-shared --check`: green. What comes out on the application as we ship it is the same, byte for byte.
+**Run for this round** (Node 22.22.2, PostgreSQL 16): `program-app-ask` 16 steps, `-acts` 4, `-do` 13; units `app-alone` 13 (one new), `named-records` 1, `fields-naming-records` 1; the five architecture files that what changed touches (hygiene, reachability, boundaries, purity, live controls) and `general-blocks`, but for the nine tests in the first and third that ask for Docker, which is not on this machine; types, eslint, prettier, `regen-shared --check`: green. What comes out on the application as we ship it is the same, byte for byte.
 Controls, each red and restored: new `door-2-a-start-lets-it-through`; `a-link-that-is-not-told`; the nine others on `app-alone.ts`. One of those, `an-app-opens-the-gate`, had not named two tests that came after it, and would have failed at the join; it names them now.
 
 ## The third round, 30 December 2026
