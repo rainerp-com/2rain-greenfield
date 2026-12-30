@@ -1,6 +1,6 @@
 # DOOR-2, slice 3: how many a day, the stop, what an app did, the word on a draft
 
-Status: BUILDING (all is written and tried; the controls run). Branch `packet/DOOR-1`, on slice 2. Migration `0404_program_door.sql`. Critical: rights.
+Status: CODE FINAL. Branch `packet/DOOR-1`, on slice 2. Migration `0404_program_door.sql`. Critical: rights.
 CI tier: pull request
 
 ## For the owner: every new right of this slice
@@ -36,4 +36,9 @@ One row for each change: when, which app, what it did, the record, what it wrote
 The number: reached, one more, sent again, fewer, more, none. The list and Undo of a change, of a new record, and of one that a person worked on. The word before a move, and gone after a person's change. The burst at exactly five times and one above, the count on the first page, Pause, and the next call refused.
 **Not tried:** Undo over many ticked rows with real apps (the same half as for one row); a list with tens of thousands of changes.
 
-## Gates
+## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
+- On PostgreSQL: `program-app-told` 4 steps (new), `program-app-do` 13, `program-door` 24, `program-app-acts` 4, `program-app-rights` 8, `program-app-fields` 8, `program-apps` 11, `role-choices-role` 1: all pass.
+- Units: `step-buttons` 80, `company-rule` 18, `source-lists` 13, `find-and-notice` 14, `ticked-button-customize` 12, `expected-red-live-target` 13: pass.
+- **Five controls, each red and restored:** past the number; more a day holds at once; Undo over a person's work; a draft that says nothing; a burst that is silent.
+- **Found by a pin:** a ready list with a button over ticked rows got new IDs at every look, so the same offer was never the same. The button has fixed IDs now, like the one beside a row.
+- Types, eslint, prettier, `regen-shared --check`, `check-expected-red`: green. The full run is GitHub's.
