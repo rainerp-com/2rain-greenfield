@@ -1,0 +1,57 @@
+{
+  "act": "take a payment off a bill again (open item, unapply)",
+  "entry": [
+    "packages/postgres-provider/src/open-item-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/open-item-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "this.kind": "unapply",
+    "binding.bindingVersion": "openItem.unapply/v1",
+    "isOpenItemIssue(binding)": false,
+    "isOpenItemIssueApply(binding)": false,
+    "isOpenItemTargetIssue(binding)": false,
+    "isOpenItemCarryIn(binding)": false,
+    "leg": false
+  },
+  "stop": {
+    "open-item-capability-executor\\.ts##(?:issue\\w*|apply|carryIn|void|credit\\w+|billedSince|suppliedFence|returnCredits|lockCreditedInvoice|draftAmounts|byTaxRules|reviewVisibleDraft|visibleCredit|holdHeldFor|withinWorth|unused\\w+|costedTwice)$": "the other acts of the same executor",
+    "return-credit-plan\\.ts|unused-time-plan\\.ts|line-stock-guard\\.ts|supplied-line-words\\.ts|bill-void\\w*\\.ts": "only a void or a credit reads them",
+    "^sql:north_star_internal\\.(?:ledger_write_entry|ledger_recognition_\\w+|bill_\\w+|supplier_credit_\\w+|tax_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|card_\\w+|bank_\\w+|open_item_(?:post_(?:credit|account|base|scheduled|marked|claim|role|months)\\w*|line_accounts|months_account)|reservation_\\w+)$": "the ledger, or a trigger that asks after an issue or a void"
+  },
+  "sorted": [
+    {
+      "in": "prepareAuthorization",
+      "says": ".*(?:alreadyUnapplied|recordChanged).*",
+      "kind": "moment"
+    },
+    {
+      "code": "openItem\\.(?:alreadyUnapplied|recordChanged|recordMissing|targetHeld|notOpen)",
+      "kind": "moment"
+    },
+    {
+      "code": "openItem\\.(?:figureMissing|applicationMismatch|companyMismatch|counterpartyMismatch|storage\\w*)",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:open_item_\\w+|ledger_\\w+|record_\\w+|require_grant\\w*|lock_current\\w+|business_day)",
+      "kind": "guard"
+    },
+    {
+      "in": "(?:item|table|column|entity|cell|company|relation|join|writerConnection|execute|#application|#lock|#update|#post|#counterparty|#ledgerSum|#unapply|units|unquote|quote)",
+      "kind": "guard"
+    },
+    {
+      "in": "assertRecordStateMove|requireBookingsReleased|requireNothingOut",
+      "kind": "moment"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "refused\\(\\)",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:docgen_restore_raised|lines_stand_elsewhere)",
+      "kind": "guard"
+    }
+  ]
+}

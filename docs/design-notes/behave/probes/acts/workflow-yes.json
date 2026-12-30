@@ -1,0 +1,40 @@
+{
+  "act": "say yes to what a workflow asks (workflow)",
+  "entry": [
+    "sql:platform.workflow_decide_approval",
+    "sql:platform.workflow_take_proposal",
+    "packages/postgres-provider/src/workflow-answers.ts#yes"
+  ],
+  "fixed": {},
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|bank_\\w+|card_\\w+)$": "another engine"
+  },
+  "sorted": [
+    {
+      "in": ".*workflow_take_proposal",
+      "kind": "guard"
+    },
+    {
+      "code": "workflow\\.(?:nothingDone|changedMeanwhile)",
+      "kind": "moment"
+    },
+    {
+      "in": "yes",
+      "kind": "moment"
+    },
+    {
+      "in": "pressed",
+      "kind": "moment",
+      "code": "",
+      "says": ".*outcome.*"
+    },
+    {
+      "in": "askAct",
+      "kind": "moment"
+    },
+    {
+      "in": ".*",
+      "kind": "guard"
+    }
+  ]
+}

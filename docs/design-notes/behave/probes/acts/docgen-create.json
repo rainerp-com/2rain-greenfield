@@ -1,0 +1,66 @@
+{
+  "act": "make a record out of a record (docgen, create)",
+  "entry": [
+    "packages/postgres-provider/src/docgen-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/docgen-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "generation.target.kind": "create",
+    "target.kind": "create",
+    "generation.target.perLinked": false,
+    "isTakeBack(generation)": false,
+    "isLineMove(generation)": false
+  },
+  "stop": {
+    "packages/postgres-provider/src/(?:docgen-(?:bill|time|collect|credit|per-linked)|press-taken-back|lines-moved|line-moving|return-credit-plan|unused-time-plan)\\.ts#": "other targets of the same button",
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+)$": "another engine behind a shared trigger"
+  },
+  "sorted": [
+    {
+      "says": ".*leaves something empty that the new line.*",
+      "kind": "must",
+      "value": "what the new line is made from, on the source"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "says": "`\\$\\{label\\}: \\$\\{problem\\}`",
+      "kind": "must",
+      "value": "the lines that are ticked"
+    },
+    {
+      "in": "requireGate",
+      "kind": "moment"
+    },
+    {
+      "in": "serialize",
+      "says": ".*you need permission.*",
+      "kind": "guard"
+    },
+    {
+      "in": "serialize",
+      "kind": "moment"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "kind": "moment"
+    },
+    {
+      "in": "rowOf|requireAmountAsApproved",
+      "kind": "moment"
+    },
+    {
+      "code": "DOCGEN_TARGET_INVALID",
+      "kind": "guard"
+    },
+    {
+      "in": "dueStorage|column|join|dateTimeWriteAt",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:docgen_record_raised|lines_stand_elsewhere)",
+      "kind": "guard"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "act": "close a month (ledger, books close)",
+  "entry": [
+    "packages/postgres-provider/src/ledger-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/ledger-capability-executor.ts#execute",
+    "sql:platform.ledger_apply_books_close"
+  ],
+  "fixed": {
+    "this.action.bankStep": false,
+    "this.action.fixedAssetRun": false
+  },
+  "stop": {
+    "ledger-capability-executor\\.ts##recognition\\w+": "another act",
+    "(?:bank|fixed-asset|intercompany|gathered)\\w*-\\w+\\.ts#": "another act of the same executor",
+    "^sql:north_star_internal\\.(?:stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|bank_\\w+|card_\\w+)$": "another engine behind a shared trigger",
+    "^sql:north_star_internal\\.ledger_recognition_account$": "another act: reached by a guard's name alone",
+    "journal-reversals\\.ts#|ledger-capability-executor\\.ts#(?:stockCostRefused|bankedTwice)$": "the words of another act of the same executor"
+  },
+  "sorted": [
+    {
+      "in": ".*ledger_apply_books_close",
+      "code": "ledger\\.invalidOperation",
+      "kind": "must",
+      "value": "the last day"
+    },
+    {
+      "in": ".*ledger_apply_books_close",
+      "code": "ledger\\.closeExceptionsChanged.*",
+      "kind": "must",
+      "value": "the yes to what is missing"
+    },
+    {
+      "in": ".*ledger_apply_books_close",
+      "code": "ledger\\.booksNotStarted",
+      "kind": "must",
+      "value": "the first day of the books, given elsewhere"
+    },
+    {
+      "in": ".*business_day",
+      "kind": "must",
+      "value": "the calendar of the company, given elsewhere"
+    },
+    {
+      "in": ".*(?:ledger_apply_books_close|recognition_close_guard)",
+      "kind": "moment"
+    },
+    {
+      "in": ".*(?:ledger_require_writer|ledger_civil_date|closed_through_audited)",
+      "kind": "guard"
+    },
+    {
+      "in": "prepareAuthorization|execute|#priorRefused|join",
+      "kind": "guard"
+    }
+  ]
+}
