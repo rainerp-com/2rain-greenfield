@@ -55,6 +55,121 @@
           "expected": "New 0 records"
         }
       ]
+    },
+    {
+      "name": "books-in-later-day-for-closed-only",
+      "claim": "A later day takes only an entry that stayed because the month of its own day was closed. One whose turn never came, or that stayed for another reason, never goes back on that day.",
+      "file": "db/migrations/0412_books_in.sql",
+      "original": "CASE WHEN later IS NOT NULL AND tried.stays='closed' THEN",
+      "replacement": "CASE WHEN later IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/books-in-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "a day to come: it stays, with the reason, and another day can be named",
+          "expected": "the day does not stand on the page before the yes"
+        },
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "the untried ones go back on their own day, the closed one on the later",
+          "expected": "the day does not stand on the page before the yes"
+        },
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "what stayed can be tried again, on its own day",
+          "expected": "back: 1 record"
+        }
+      ]
+    },
+    {
+      "name": "books-in-twice-is-asked",
+      "claim": "An entry whose rows stand twice in one file is not posted with double the amount without a word.",
+      "file": "packages/postgres-provider/src/file-rows.ts",
+      "original": "      if (together && !same) continue;\n",
+      "replacement": "      if (group.rows.length > 0) continue;\n",
+      "test": {
+        "files": ["test/postgres/books-in-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "it is named with its rows before anything is checked",
+          "expected": "nobody was asked"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "without an answer they stay out, and are named",
+          "expected": "New 1 record with 2 lines"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "one answer for all, and another for two of them",
+          "expected": "New 4 records with 10 lines"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "the same file again brings nothing, whatever is said",
+          "expected": "In already, not added again 4 records"
+        }
+      ]
+    },
+    {
+      "name": "books-in-chat-money-limit",
+      "claim": "A file whose records are posted is what a limit on money moving is about, both ways.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];\n",
+      "replacement": "          [];\n    void runs;\n",
+      "test": {
+        "files": ["test/postgres/books-in-chat.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "“never” on what moves money refuses the plan",
+          "expected": "the plan was made"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "one that is set between the card and the yes stops it",
+          "expected": "does not let the AI do this"
+        }
+      ]
+    },
+    {
+      "name": "books-in-second-press",
+      "claim": "Two lists that are the same, both read before the first yes, post each entry once.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "      if (!record?.archived) throw new ThereAlready('source', made, record);\n",
+      "replacement": "      void record;\n",
+      "test": {
+        "files": ["test/postgres/books-in-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "the same list twice, both read before the yes",
+          "expected": "it was posted twice"
+        }
+      ]
+    },
+    {
+      "name": "books-in-back-needs-the-right",
+      "claim": "Who lost the right to post is asked for no yes to taking an import back.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ))\n",
+      "replacement": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ).then(() => true))\n",
+      "test": {
+        "files": ["test/postgres/books-in-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "without the right to post nothing is taken back",
+          "expected": "who may not post is asked for a yes to taking it back"
+        }
+      ]
     }
   ]
 }
