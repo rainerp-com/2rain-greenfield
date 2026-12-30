@@ -624,7 +624,7 @@
         {
           "file": "test/postgres/ready-set-lists-edges.test.ts",
           "name": "a step that fails stops, and is read again",
-          "expected": "was typed before"
+          "expected": "takes the rest"
         },
         {
           "file": "test/postgres/ready-set-lists-edges.test.ts",
