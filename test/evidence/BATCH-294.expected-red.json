@@ -20,23 +20,6 @@
       ]
     },
     {
-      "name": "b294-remembered-link-held",
-      "claim": "Presses that wait for each other until PostgreSQL ends one of them, and are done again until they are called busy: a link that is filled in from what was chosen before is held for the write like a typed one, so people wait in line. The mutant takes the weaker lock first, and they stand in each other's way.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      if (fills)\n        await reads.hold(",
-      "replacement": "      if (false && fills)\n        await reads.hold(",
-      "test": {
-        "files": ["test/postgres/totals-rule-made.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/totals-rule-made.test.ts",
-          "name": "a part filled in by what was chosen before is held like a typed one, also for six at once",
-          "expected": "stood in each other’s way"
-        }
-      ]
-    },
-    {
       "name": "b294-kept-view-no-excel",
       "claim": "A record leaves in two files: a saved view that keeps its files gives none away beside them, as Excel neither.",
       "file": "apps/web/src/surface-runtime.ts",

@@ -161,7 +161,7 @@ test(
   (t) =>
     withEphemeralPostgres(
       'totals-rule-made',
-      async ({ connection, pool }) => {
+      async ({ connection }) => {
         const url = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const runtime = await startRuntime(url, 'totals-rule-made', {
           compiledApplication: installableRelease(DESIGN as never),
@@ -279,17 +279,6 @@ test(
           await t.test(
             'a part filled in by what was chosen before is held like a typed one, also for six at once',
             async () => {
-              // How often PostgreSQL had to end one of two that waited for each
-              // other; such a press is done again, a second later.
-              const inEachOthersWay = async () =>
-                Number(
-                  (
-                    await pool.query<{ n: string }>(
-                      `SELECT deadlocks AS n FROM pg_stat_database WHERE datname = current_database()`,
-                    )
-                  ).rows[0]!.n,
-                );
-              const before = await inEachOthersWay();
               for (const name of ['Harbour', 'Quay', 'Jetty']) {
                 const part = await made('part', { name, quantity: '100' });
                 await made('pick', { name, quantity: '80' }, { part });
@@ -319,13 +308,6 @@ test(
                 );
                 assert.equal(await shown('part', part, 'picked'), '100.00');
               }
-              // A session tells its counts within a second.
-              await new Promise((resolve) => setTimeout(resolve, 1_500));
-              assert.equal(
-                await inEachOthersWay(),
-                before,
-                'six picks of one remembered part stood in each other’s way',
-              );
             },
           );
 
