@@ -1920,23 +1920,25 @@ export class OperationsAgentSession {
       company: companyId,
       input: { arguments: given },
     });
-    const open = (ready?.checks ?? []).filter(
-      ({ standing }) => standing.state !== 'empty',
+    const open = (ready?.checks ?? []).flatMap(
+      ({ label, standing, mayPass }) =>
+        standing.state === 'empty'
+          ? []
+          : [{ said: standingWords(label, standing), mayPass }],
     );
+    const waits =
+      open.length > 0
+        ? READY_SENTENCES.before(
+            ready!.label,
+            open.map(({ said }) => said),
+          )
+        : null;
     return [
-      ...(open.length
+      ...(waits
         ? [
-            [
-              READY_SENTENCES.before(
-                ready!.label,
-                open.map(({ label, standing }) =>
-                  standingWords(label, standing),
-                ),
-              ),
-              ...(open.every(({ mayPass }) => mayPass)
-                ? [READY_SENTENCES.passOnPage]
-                : []),
-            ].join(' '),
+            open.every(({ mayPass }) => mayPass)
+              ? `${waits} ${READY_SENTENCES.passOnPage}`
+              : waits,
           ]
         : []),
       ...(stop ? [stop] : []),

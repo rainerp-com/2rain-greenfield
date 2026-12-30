@@ -7,11 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import pg from 'pg';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { duringPress } from '../../packages/runtime/src/ready-before-press.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -27,6 +29,7 @@ import {
 } from '../helpers/booking-rule-fixture.js';
 import { fabricationAuthored, STEP, WORK } from '../helpers/clocks-fixture.js';
 import { clocksWorld } from '../helpers/clocks-world.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
 import {
   ISSUE,
@@ -43,7 +46,7 @@ import {
   readyBefore,
   tabOf,
 } from '../helpers/ready-before-world.js';
-import { readApp } from '../helpers/time-totals-fixture.js';
+import { GET_SCOPE, readApp } from '../helpers/time-totals-fixture.js';
 
 const chores = [...kilnTypes(), notDoneYet];
 /** This design with the chores, and one press that waits for them. */
@@ -282,6 +285,30 @@ test('a clock does not start while the list is open, and always stops', async ()
   const one = await chore(w.world);
   assert.match(await refusal(press('in')), HELD);
   assert.deepEqual(await w.heads(), []);
+  // The button on the page says the same; there is no yes, so no reason either.
+  const { runtime } = w.world;
+  const server = createSurfaceRuntimeServer(runtime.entry, runtime as never);
+  await new Promise<void>((ready) =>
+    server.listen(0, '127.0.0.1', () => ready()),
+  );
+  const baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const { o, page, close } = await clicksOn(baseUrl);
+  try {
+    const at = new URL('/', baseUrl);
+    at.searchParams.set('surface', `${NS}:surface.${STEP}_detail`);
+    at.searchParams.set('record', step.recordId);
+    at.searchParams.set(GET_SCOPE(STEP), COMPANY);
+    await page.goto(at.href);
+    await o.press('Clock in as Ana Ruiz');
+    await o.press('Review Clock in as Ana Ruiz');
+    const text = await o.text();
+    assert.match(text, HELD);
+    assert.doesNotMatch(text, /Go past it, because/u);
+    assert.deepEqual(await w.heads(), []);
+  } finally {
+    await close();
+    await new Promise((ended) => server.close(ended));
+  }
   await done(w.world, one);
   assert.equal((await press('in')).outcome, 'succeeded');
   assert.equal((await w.heads()).length > 0, true);
