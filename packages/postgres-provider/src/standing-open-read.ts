@@ -15,6 +15,8 @@ import {
   BANK_LEFT_SOURCE,
   BANK_LINES,
   BANK_LINES_SOURCE,
+  BANK_PAPERS,
+  BANK_PAPERS_SOURCE,
   BANK_PROVIDER,
   BANK_MATCHES,
   BANK_MATCHES_SOURCE,
@@ -37,6 +39,7 @@ import {
 } from './engine-source-reads.js';
 import { fieldOf } from './line-stock-position-read.js';
 import { dueStorage } from './meter-readings.js';
+import { quotedIdentifier as quoted } from './record-table.js';
 
 const NOTHING: EngineRelation = { kind: 'rows', rows: [] };
 /** The company as the column `company` names it. */
@@ -208,6 +211,7 @@ const BANK_READS: Readonly<
       lines: BANK_STATEMENTS.lines,
       opening: BANK_STATEMENTS.opening,
       closing: BANK_STATEMENTS.closing,
+      checked: BANK_STATEMENTS.checked,
       books: BANK_STATEMENTS.books,
       difference: BANK_STATEMENTS.difference,
       currency: BANK_STATEMENTS.currency,
@@ -216,9 +220,59 @@ const BANK_READS: Readonly<
     },
   ],
 };
+/** CARD-1: the ledger says which lines this person may see. Whoever is not told
+ * the bank as a whole (they may not read every journal) gets their own alone,
+ * whatever else their roles allow. */
+async function papersRead(
+  at: EngineReadAt,
+  partIds: readonly string[],
+): Promise<EngineRelation> {
+  const asked = gate(at).slice(0, 3);
+  const { rows } = await at.client.query(
+    'SELECT FROM north_star_internal.bank_source_papers($1, $2, $3, true)',
+    asked,
+  );
+  if (!rows.length) return { kind: 'refused' };
+  const values: unknown[] = [
+    ...asked,
+    `${companyOf(at)} ${at.companies[0]!.company}`,
+    at.person.recordId,
+  ];
+  const people = at.storage.entities.find(
+    ({ entityId }) => entityId === at.storage.accountLinkTarget?.entityId,
+  );
+  const [name] =
+    at.view.engines?.sources
+      .find((one) => one.sourceId === BANK_PAPERS_SOURCE)
+      ?.columns.find(({ columnId }) => columnId === BANK_PAPERS.holder)
+      ?.rests?.names?.flatMap(({ fieldIds }) => fieldIds) ?? [];
+  const called = people?.columns.find((one) => one.canonicalFieldId === name);
+  return {
+    kind: 'statement',
+    text: `SELECT b.row_id, b.account, b.day, b.words, b.amount, b.currency, b.paper, b.record, $4::text AS company,
+        coalesce(b.person = $5::uuid, false) AS mine, CASE WHEN b.named_other THEN 'The record names somebody else now. Say again who holds it.' ELSE ${called ? `p.${quoted(called.physicalName)}::text` : 'NULL::text'} END AS holder
+      FROM north_star_internal.bank_source_papers($1, $2, $3, false) b
+      ${called ? `LEFT JOIN north_star_module.${quoted(people!.physicalTableName)} p ON (p.tenant_id, p.environment_id, p.${quoted(people!.recordIdentity.column)}) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), b.person)` : ''}
+      ${partIds.includes(`${BANK_PROVIDER}:part.bank`) ? '' : 'WHERE b.person = $5::uuid'}`,
+    values,
+    columns: {
+      account: BANK_PAPERS.account,
+      day: BANK_PAPERS.day,
+      words: BANK_PAPERS.words,
+      amount: BANK_PAPERS.amount,
+      currency: BANK_PAPERS.currency,
+      holder: BANK_PAPERS.holder,
+      mine: BANK_PAPERS.mine,
+      paper: BANK_PAPERS.paper,
+      record: BANK_PAPERS.record,
+      company: BANK_PAPERS.company,
+    },
+  };
+}
 registerEngineSourceReader({
   provider: BANK_PROVIDER,
-  source: async (at, sourceId): Promise<EngineRelation> => {
+  source: async (at, sourceId, partIds): Promise<EngineRelation> => {
+    if (sourceId === BANK_PAPERS_SOURCE) return papersRead(at, partIds);
     const [from, columns] = BANK_READS[sourceId]!;
     // The bank's own right, or the tick of who prepares the month, is said to be
     // missing in words, and is no error.
@@ -229,7 +283,7 @@ registerEngineSourceReader({
     if (!rows.length) return { kind: 'refused' };
     return {
       kind: 'statement',
-      text: `SELECT b.*, $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b`,
+      text: `SELECT b.*, ${sourceId === BANK_STATEMENTS_SOURCE ? "CASE WHEN b.opening IS NULL OR b.closing IS NULL THEN 'no' ELSE 'yes' END AS checked, " : ''}$4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b`,
       values: [
         ...gate(at).slice(0, 3),
         `${companyOf(at)} ${at.companies[0]!.company}`,

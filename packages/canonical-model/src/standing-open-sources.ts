@@ -17,7 +17,10 @@ import {
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { listedTypes, typeParts } from './engine-listed-types.js';
 import { active, rows, type Json } from './record-fact.js';
+import { titlesOf } from './step-deadline.js';
+import { personLinks, personTypes } from './role-reads.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
 export const UNPOSTED_SOURCE = `${UNPOSTED_PROVIDER}:source.papers`;
@@ -76,6 +79,26 @@ export const BANK_MATCH_STANDS = {
   stands: 'Stands',
   undone: 'Undone',
 } as const;
+/** CARD-1: each line, whose it is, and whether its paper is there. */
+export const BANK_PAPERS_SOURCE = `${BANK_PROVIDER}:source.papers`;
+export const BANK_PAPERS = {
+  account: `${BANK_PROVIDER}:column.paper_account`,
+  day: `${BANK_PROVIDER}:column.paper_day`,
+  words: `${BANK_PROVIDER}:column.paper_words`,
+  amount: `${BANK_PROVIDER}:column.paper_amount`,
+  currency: `${BANK_PROVIDER}:column.paper_currency`,
+  holder: `${BANK_PROVIDER}:column.paper_holder`,
+  mine: `${BANK_PROVIDER}:column.paper_mine`,
+  paper: `${BANK_PROVIDER}:column.paper_stands`,
+  record: `${BANK_PROVIDER}:column.paper_record`,
+  company: `${BANK_PROVIDER}:column.paper_company`,
+} as const;
+export const BANK_PAPER_STANDS = {
+  missing: 'Missing',
+  asked: 'Asked for, no file yet',
+  there: 'There',
+  none: 'Needs none',
+} as const;
 export const BANK_STATEMENTS_SOURCE = `${BANK_PROVIDER}:source.statements`;
 export const BANK_STATEMENTS = {
   account: `${BANK_PROVIDER}:column.statement_account`,
@@ -85,6 +108,8 @@ export const BANK_STATEMENTS = {
   lines: `${BANK_PROVIDER}:column.statement_lines`,
   opening: `${BANK_PROVIDER}:column.statement_opening`,
   closing: `${BANK_PROVIDER}:column.statement_closing`,
+  /** Whether its lines were held against both its balances. */
+  checked: `${BANK_PROVIDER}:column.statement_checked`,
   books: `${BANK_PROVIDER}:column.statement_in_the_books`,
   difference: `${BANK_PROVIDER}:column.statement_difference`,
   currency: `${BANK_PROVIDER}:column.statement_currency`,
@@ -151,6 +176,19 @@ const companyColumn = (
   label: 'Company',
   value: { kind: 'record', typeIds },
 });
+
+/** The list of the people who can sign in, and what names them; null without one. */
+function namedPeople(
+  definition: unknown,
+): { queryId: string; fieldIds: readonly string[] } | null {
+  const [entityId] = personTypes(definition);
+  const [queryId] = entityId ? listsOf(definition, [entityId]) : [];
+  const titles =
+    entityId && queryId ? titlesOf(definition, entityId, queryId) : [];
+  return queryId && titles.length
+    ? { queryId, fieldIds: titles.slice(0, 1) }
+    : null;
+}
 
 /** The types whose papers a person posts, by the actions that post them. */
 export const unpostedPartId = (entityId: string) =>
@@ -353,6 +391,18 @@ registerEngineSourceProvider({
     } as const;
     const L = BANK_LINES;
     const S = BANK_STATEMENTS;
+    const P = BANK_PAPERS;
+    const types = listedTypes(
+      definition,
+      rows(definition, 'entities').flatMap((one) =>
+        active(one) ? [String(one.entityId)] : [],
+      ),
+    );
+    /** The types of a company whose records name somebody who can sign in. */
+    const holding = types.filter(
+      ({ entityId }) => personLinks(definition, entityId).length > 0,
+    );
+    const people = namedPeople(definition);
     const M = BANK_MATCHES;
     const day = (columnId: string, label: string) => ({
       columnId,
@@ -470,6 +520,90 @@ registerEngineSourceProvider({
         ],
       },
       {
+        sourceId: BANK_PAPERS_SOURCE,
+        label: 'Lines and their papers',
+        row: 'One line of a statement, whose account it is on, and whether its paper is there.',
+        explains:
+          'Whoever may match lines sees all of them. Whoever holds an account sees the lines of their own days, and no balance. Money that came in, a fee and money between your own accounts need no paper.',
+        columns: [
+          day(P.day, 'Day'),
+          { ...text(P.words, 'Words'), empty: true },
+          money(P.amount, 'Amount', P.currency),
+          text(P.currency, 'Currency'),
+          text(P.account, 'Account'),
+          {
+            ...text(P.holder, 'Held by'),
+            empty: true,
+            ...(people && {
+              rests: { queryIds: [], fieldIds: [], names: [people] },
+            }),
+          },
+          { columnId: P.mine, label: 'My own', value: { kind: 'yesNo' } },
+          {
+            columnId: P.paper,
+            label: 'Paper',
+            value: choice(BANK_PAPER_STANDS),
+          },
+          {
+            columnId: P.record,
+            label: 'Its record',
+            value: {
+              kind: 'record',
+              typeIds: types.map(({ entityId }) => entityId),
+            },
+            empty: true,
+          },
+          companyColumn(P.company, own),
+        ],
+        standsFor: { columnId: P.record },
+        ...common,
+        parts: [...common.parts, ...typeParts(BANK_PROVIDER, holding)],
+        narrowedBy: [P.company],
+        order: [
+          { columnId: P.day, direction: 'descending' },
+          { columnId: P.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Lines and their papers',
+            views: [
+              {
+                label: 'Missing',
+                columns: [P.day, P.words, P.amount, P.account, P.holder],
+                conditions: {
+                  kind: 'comparison',
+                  schemaVersion: 'v6',
+                  operator: 'equal',
+                  left: {
+                    kind: 'engine',
+                    schemaVersion: 'v6',
+                    valueId: P.paper,
+                  },
+                  right: {
+                    kind: 'literal',
+                    schemaVersion: 'v6',
+                    scalar: { kind: 'text', value: 'missing' },
+                  },
+                },
+                totals: [P.amount],
+              },
+              {
+                label: 'All',
+                columns: [
+                  P.day,
+                  P.words,
+                  P.amount,
+                  P.account,
+                  P.holder,
+                  P.paper,
+                  P.record,
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
         sourceId: BANK_STATEMENTS_SOURCE,
         label: 'Statements that came in, and their balances',
         row: 'One statement: what brought it, its days, and what the account held at its end by the bank and by the books.',
@@ -487,6 +621,11 @@ registerEngineSourceProvider({
           },
           held(S.opening, 'At the start'),
           held(S.closing, 'At the end'),
+          {
+            columnId: S.checked,
+            label: 'Checked against its balances',
+            value: choice({ yes: 'Yes', no: 'Not checked' }),
+          },
           held(S.books, 'In the books that day'),
           held(S.difference, 'Difference'),
           text(S.currency, 'Currency'),

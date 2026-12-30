@@ -601,6 +601,11 @@ const peopleTypes = (definition: unknown): ReadonlySet<string> =>
       .map((entity) => String(entity.entityId)),
   );
 
+/** The types whose records stand for somebody who can sign in. */
+export const personTypes = (definition: unknown): readonly string[] => [
+  ...peopleTypes(definition),
+];
+
 /** The links of a type that can name the signed-in person. */
 export function personLinks(
   definition: unknown,

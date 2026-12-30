@@ -30,6 +30,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { recordReadState } from '../../runtime/src/record-read-state.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -42,7 +43,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { booksRefused } from './books-refused.js';
+import { personLinksOf } from './paper-steps.js';
 import { recordChoices } from './record-choices.js';
+import { readRecordLabels } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   heldFileOf,
@@ -182,6 +185,23 @@ function sentenceOf(
       return refused(
         'refused',
         'Somebody else brought this statement in. Your role takes back only its own.',
+      );
+    case 'bank.balancesRequired':
+      return refused(
+        'refused',
+        'This account owes, so its statement needs both balances. Nothing was kept.',
+      );
+    case 'bank.holderNamesNobody':
+      return refused(
+        'refused',
+        'This record names nobody. Fill in the person first.',
+      );
+    case 'bank.holderUnavailable':
+      return refused('changed');
+    case 'bank.accountHeld':
+      return refused(
+        'refused',
+        'Another record holds this account from that very day. Take that back first, or name another day.',
       );
     case 'bank.accountTakesNoLines':
     case 'bank.accountNotBank':
@@ -623,6 +643,7 @@ export function statementEngines(options: {
       ...COLUMNS,
       'opening',
       'closing',
+      'none',
       ...UNSURE.flatMap(({ ask: one }) => [one, `${one}But`]),
     ];
     const first: StepAsking = {
@@ -706,7 +727,13 @@ export function statementEngines(options: {
       asking = {
         ...withFile,
         later: withFile.later!.filter(
-          (one) => !['sign', 'opening', 'closing'].includes(one),
+          (one) =>
+            ![
+              'sign',
+              'opening',
+              'closing',
+              ...(account.owes && !seen ? ['none'] : []),
+            ].includes(one),
         ),
         choices: { ...withFile.choices, ...signs },
         fills: {},
@@ -803,8 +830,12 @@ export function statementEngines(options: {
         ...withFile,
         later: withFile.later!.filter(
           (one) =>
-            !['columns', 'opening', 'closing'].includes(one) &&
-            !(read.asked && COLUMNS.includes(one)),
+            ![
+              'columns',
+              'opening',
+              'closing',
+              ...(account.owes ? ['none'] : []),
+            ].includes(one) && !(read.asked && COLUMNS.includes(one)),
         ),
         choices: {
           ...withFile.choices,
@@ -832,6 +863,19 @@ export function statementEngines(options: {
     }
     if (!statement.lines.length)
       return { ...asking, problem: 'This file has no lines of a statement.' };
+    const none = answers.none === 'yes';
+    if (none && (answers.opening || answers.closing))
+      return {
+        ...asking,
+        problem:
+          'You say that the file prints no balance, and a balance is filled in. Take one of the two away.',
+      };
+    if (account.owes && !none && !(answers.opening && answers.closing))
+      return {
+        ...asking,
+        problem:
+          'Fill in both balances of the statement: what was owed at its start and at its end. The lines have to add up from the one to the other. If the file prints none, as a list from the middle of a month, say so below.',
+      };
     const balances: Record<string, string> = {};
     for (const [id, name] of [
       ['opening', 'openingBalance'],
@@ -860,6 +904,7 @@ export function statementEngines(options: {
         description: words,
         ...(number && { number }),
       })),
+      ...(account.owes && none && { noBalances: true }),
       ...Object.fromEntries(
         Object.entries(balances).map(([name, units]) => [name, Number(units)]),
       ),
@@ -1035,6 +1080,11 @@ export function statementEngines(options: {
                 ]
               : []),
             ...before,
+            ...(account.owes && none
+              ? [
+                  'The file prints no balance, so nobody can tell whether a line is missing. The statement stands as not checked until a reconciliation covers its days.',
+                ]
+              : []),
           ],
         },
       ],
@@ -1062,6 +1112,17 @@ export function statementEngines(options: {
     );
     if (!filled || !account) return ask;
     const takes = answers.takes!;
+    const kinds =
+      takes === 'yes' &&
+      (await holding(view, company, {
+        account: account.accountId,
+        from: '0001-01-02',
+      }));
+    const waits =
+      kinds &&
+      kinds.accounts.some(
+        (one) => one.accountId === account.accountId && one.waits,
+      );
     if ((takes === 'yes') === account.takes)
       return {
         kind: 'nothing',
@@ -1093,6 +1154,11 @@ export function statementEngines(options: {
               ? [
                   'Its statements can come in, it can be compared with them, and money can be moved between it and your other accounts that have statements.',
                   'What the books hold on it shows as not matched until its lines are here.',
+                  ...(waits
+                    ? [
+                        'It is an account for costs still owed. Counted by when paid, what is bought on it counts on the day it is paid, not on its own day. Either way it counts once.',
+                      ]
+                    : []),
                 ]
               : ['Lines that came stay, and nothing new comes in.'],
         },
@@ -1138,6 +1204,12 @@ export function statementEngines(options: {
     if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
     if (seen.cameAgain)
       return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
+    const papers =
+      (
+        await lookup<{ readonly papers: number }>(view, thing.company, {
+          importId: thing.rowId,
+        })
+      )?.papers ?? 0;
     return reviewed(
       view,
       operation,
@@ -1174,11 +1246,16 @@ export function statementEngines(options: {
                   `These came later and showed the same days, and brought none of these lines, because they were here: ${seen.again.join(', ')}. Bring them in again afterwards.`,
                 ]
               : []),
+            ...(papers
+              ? [
+                  `${String(papers)} papers are on these lines. When the right file comes in, each goes to the one line of the same number, or of the same day, amount and words. Where several fit, it has to be put on its line again.`,
+                ]
+              : []),
             'The same file may come in again.',
           ],
         },
       ],
-      { importId: thing.rowId, seen },
+      { importId: thing.rowId, seen, papers },
       [`${String(seen.lines)} lines were taken back.`],
     );
   };
@@ -1329,6 +1406,238 @@ export function statementEngines(options: {
     );
   };
 
+  /** CARD-1: whose accounts are, and what a new word on it would show. Null for
+   * who may not say it. */
+  const lookup = async <T>(
+    view: RequestRuntimeView,
+    company: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<T | null> =>
+    (
+      await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{ told: T | null }>(
+            'SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told',
+            [
+              company,
+              view.release.releaseId,
+              view.pointer.fence,
+              JSON.stringify(args),
+            ],
+          ),
+        'read committed',
+      )
+    ).rows[0]!.told;
+  const holding = (
+    view: RequestRuntimeView,
+    company: string,
+    about: Readonly<Record<string, string>> = {},
+  ) =>
+    lookup<{
+      /** The lines from the day on, until another holds it. */
+      readonly lines: number;
+      /** Whom the link names now. */
+      readonly names: string | null;
+      readonly accounts: readonly {
+        readonly accountId: string;
+        readonly code: string;
+        readonly label: string;
+        readonly waits: boolean;
+        readonly held: readonly {
+          readonly holderId: string;
+          readonly recordId: string;
+          readonly from: string;
+        }[];
+      }[];
+    }>(view, company, { holder: true, ...about });
+  const holderRead =
+    (act: 'sayHolder' | 'unsayHolder'): StepEngine['read'] =>
+    async (view, thing, answers, { filled }) => {
+      const operation = operationOf(view);
+      const { company, entityId, recordId } = thing;
+      if (!operation || !company || !entityId || !recordId)
+        return refused('unavailable');
+      const told = await holding(view, company);
+      if (!told) return refused('notAllowed');
+      if (
+        (await recordReadState(queryGateway, view, {
+          recordType: entityId,
+          recordId,
+          companyId: company,
+        })) !== 'read'
+      )
+        return refused('notFound');
+      const called = (
+        await readRecordLabels(
+          queryGateway,
+          view,
+          entityId,
+          [recordId],
+          company,
+        )
+      ).get(recordId)!;
+      const own: StepPart = {
+        kind: 'facts',
+        rows: [
+          { label: 'Record', value: { entityId, recordId, label: called } },
+        ],
+      };
+      const name = ({ code, label }: { code: string; label: string }) =>
+        `${code} ${label}`;
+      if (act === 'unsayHolder') {
+        const mine = told.accounts.flatMap((account) =>
+          account.held
+            .filter((one) => one.recordId === recordId)
+            .map((one) => ({
+              id: one.holderId,
+              label: `${name(account)}, from ${one.from}`,
+            })),
+        );
+        if (!mine.length)
+          return { kind: 'nothing', says: 'This record holds no account.' };
+        const chosen = mine.find(({ id }) => id === answers.held);
+        if (!filled || !chosen)
+          return {
+            kind: 'ask',
+            parts: [own],
+            starts: { ...(mine.length === 1 && { held: mine[0]!.id }) },
+            choices: { held: mine },
+            problem: null,
+          };
+        return reviewed(
+          view,
+          operation,
+          company,
+          2,
+          { act, holderId: chosen.id },
+          [
+            {
+              kind: 'changes',
+              rows: [{ label: chosen.label, now: called, becomes: '' }],
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                'Its lines go back to who held the account before that day, if anybody did.',
+                'The lines and their papers stay.',
+              ],
+            },
+          ],
+          { held: chosen.id },
+          ['It is taken back.'],
+        );
+      }
+      const { people, links } = await personLinksOf(pool, view, entityId);
+      const ask: StepAsking = {
+        kind: 'ask',
+        parts: [own],
+        starts: {
+          ...(told.accounts.length === 1 && {
+            account: told.accounts[0]!.accountId,
+          }),
+          ...(links.length === 1 && { link: links[0]!.id }),
+        },
+        choices: {
+          account: told.accounts.map((one) => ({
+            id: one.accountId,
+            label: name(one),
+            ...(one.held.length && {
+              detail: `held by a record from ${one.held.at(-1)!.from}`,
+            }),
+          })),
+          link: links,
+        },
+        hints: told.accounts.length
+          ? []
+          : [
+              'No account of this company takes statement lines. Say first which one does.',
+            ],
+        problem: null,
+      };
+      const account = told.accounts.find(
+        ({ accountId }) => accountId === answers.account,
+      );
+      const link = links.find(({ id }) => id === answers.link);
+      if (!filled || !account || !link) return ask;
+      if (account.held.some(({ from }) => from === answers.from))
+        return sentenceOf('bank.accountHeld', undefined, 0);
+      const seen = await holding(view, company, {
+        account: account.accountId,
+        from: answers.from!,
+        entityId,
+        recordId,
+        relationId: link.id,
+      });
+      if (!seen) return refused('notAllowed');
+      if (!seen.names || !people)
+        return sentenceOf('bank.holderNamesNobody', undefined, 0);
+      const names = await readRecordLabels(
+        queryGateway,
+        view,
+        people,
+        [seen.names],
+        company,
+      );
+      const who = {
+        entityId: people,
+        recordId: seen.names,
+        label: names.get(seen.names)!,
+      };
+      const next = account.held.find(({ from }) => from > answers.from!);
+      return reviewed(
+        view,
+        operation,
+        company,
+        2,
+        {
+          act,
+          bankAccountId: account.accountId,
+          entityId,
+          recordId,
+          relationId: link.id,
+          personId: seen.names,
+          fromDay: answers.from,
+        },
+        [
+          own,
+          {
+            kind: 'facts',
+            rows: [
+              { label: 'Account', value: name(account) },
+              { label: link.label, value: who },
+              {
+                label: 'Lines of those days so far',
+                value: String(seen.lines),
+              },
+              {
+                label: 'Days',
+                value: next
+                  ? `From ${answers.from!} until the day before ${next.from}`
+                  : `From ${answers.from!}`,
+              },
+            ],
+          },
+          {
+            kind: 'follows',
+            sentences: [
+              'The person sees day, words and amount of the lines of those days, and no balance.',
+              'If this record names somebody else later, nobody sees them until you say it again.',
+            ],
+          },
+        ],
+        {
+          account: account.accountId,
+          link: link.id,
+          from: answers.from,
+          held: account.held,
+          names: seen.names,
+        },
+        ['It is said.'],
+      );
+    };
+
   const engineOf = (
     kind: string,
     read: StepEngine['read'],
@@ -1362,5 +1671,8 @@ export function statementEngines(options: {
     },
     engineOf('takeStatementBack', takeBack),
     engineOf('startFromLines', start),
+    // Who may see lines is a setting of the books: not by a tick.
+    engineOf('sayHolder', holderRead('sayHolder'), true),
+    engineOf('unsayHolder', holderRead('unsayHolder'), true),
   ];
 }
