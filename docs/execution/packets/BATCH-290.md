@@ -1,6 +1,6 @@
 # BATCH-290 — lines, totals, copies, papers and lists
 
-Status: BUILDING (joined and green in the lane; the join is read and the owner has said yes to FIRST-STOCK-1; the full run is owed)
+Status: BUILT (green in the lane; the join is read and its points are done; the owner has said yes to FIRST-STOCK-1; the full run is GitHub's)
 CI tier: pull request
 Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward, and batch 289 at its last head `de8ad33ed92a10d19d04e2ab05ca4fccb40d2d6b` (joined at `5345c15e1d`, then its three commits of tests and record), which lands first. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
 
@@ -68,13 +68,13 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 
 ## Checked in the lane (no GitHub run was started)
 - Both type projects by their exit code, eslint and prettier on every changed file, boundaries, shipped and demo release, lineage, `new-document-names`, regen and shards, controls, both schema pictures (415 migrations), `git diff --check`.
-- All 87 PostgreSQL files that the pieces add or change, and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again.
-- Left to GitHub: `repository-hygiene` and `dependency-boundaries` (three cases) want a real Docker, `test-lock-observability` a user who is not root. Not run here: the PostgreSQL files that share only a helper with the pieces. Eleven controls run red and restored: four of the join (`b290-…`), the three older ones of TOTALS-RULE-1, two that follow the joined text, two of FIRST-STOCK-1.
+- All 87 PostgreSQL files that the pieces add or change, and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again. After batch 289: 43 database files (its outside pages, the places both batches share, the two of this batch) and 85 architecture and unit files, types, lint and controls again.
+- Left to GitHub: `repository-hygiene` and `dependency-boundaries` (three cases) want a real Docker, `test-lock-observability` a user who is not root, `inventory-backup-restore` a `pg_restore` in a container. Not run here: the PostgreSQL files that share only a helper with the pieces. Eleven controls run red and restored: four of the join (`b290-…`), the three older ones of TOTALS-RULE-1, two that follow the joined text, two of FIRST-STOCK-1.
 - Found by a run and not by a type: an import lost in the join kept every list that offers a file import from opening. The lane's type check had counted lines and not the exit code; it goes by that now.
 
 ## Limits
+- Found, on main too: a field that is to be compared byte by byte (`collation: binary`) follows the sort order of the database. Where that is a language's, "Alpha" comes after "a" (`query-filter-lowering`, red here and green with byte order). Not changed here.
 - COPY-RECORD-1, LINES-AT-ONCE-1: while 500 lines are reviewed or saved (up to about 9 s), new records of the same number series and changes of roles wait. A row of a file that meets such a lock is tried again before it counts as wrong.
 - SETS-1: who may not read the parts sees the stock of those lines as withheld, also without a set. The first cost plan (0315) still counts a priced line by its own item, not by its parts; it is a comparison, nothing is posted from it. A copied record does not take along links between lines of the same record.
 - Not measured: a count of 2,000 lines in a company with its stock in the books. A copy reads each line of a set before it asks the limit of 500.
-- FORMULAS-1's change for many records at once waits for BULK-1, which is not in this batch.
-- The platform's own list of currencies has CAD and USD. The assistant refuses EUR, though a contact can have it as its currency.
+- FORMULAS-1's change for many records at once waits for BULK-1, which is not in this batch. The platform's own list of currencies has CAD and USD. The assistant refuses EUR, though a contact can have it as its currency.
