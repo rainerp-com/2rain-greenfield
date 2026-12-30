@@ -204,6 +204,8 @@ export interface FileOfJob {
     readonly kind?: string;
     /** It makes no record. */
     readonly act?: true;
+    /** One stands on the other (`RowStep.inOrder`). */
+    readonly inOrder?: true;
   };
   /** Its pieces come in one after another: the records are numbered, as the file
    * has them, or are one company's, whose row every create holds until its end.
@@ -1070,6 +1072,7 @@ export function fileImportJobs(parts: FileJobParts): {
                 undo: t.part.step.undo,
                 ...(t.part.step.byKind && { kind: t.part.step.kind }),
                 ...(t.part.step.act && { act: true as const }),
+                ...(t.part.step.inOrder && { inOrder: true as const }),
               },
             }),
             ...(file.told?.length && { told: file.told }),
@@ -1079,8 +1082,7 @@ export function fileImportJobs(parts: FileJobParts): {
             ...(agreed.length && { typed: agreed }),
           }),
           mark,
-          // A record with lines has a transaction of its own, and so has an act.
-          !t.lines && !t.part.step,
+          goTogether(t),
         );
       };
       const keep = async (records: readonly PlannedRecord[]) => {
@@ -1090,8 +1092,8 @@ export function fileImportJobs(parts: FileJobParts): {
           company,
           jobId,
           next,
-          records.map((one, at) =>
-            gathered(
+          records.map((one, at) => ({
+            ...gathered(
               one,
               t.lines || keyed
                 ? numbered(jobId, next + at)
@@ -1099,7 +1101,8 @@ export function fileImportJobs(parts: FileJobParts): {
               Boolean(t.lines),
               Boolean(t.part.step),
             ),
-          ),
+            ...(t.part.step?.inOrder && { wave: next + at }),
+          })),
         );
         next += records.length;
       };
@@ -1294,7 +1297,10 @@ export function fileImportJobs(parts: FileJobParts): {
         sorted[at]!.ordinal,
         sorted
           .slice(at, to)
-          .map(({ ordinal: _ordinal, ...one }) => (void _ordinal, one)),
+          .map(({ ordinal, ...one }) => ({
+            ...one,
+            ...(fileOf(job).step?.inOrder && { wave: ordinal }),
+          })),
       );
       at = to;
     }
@@ -2889,6 +2895,7 @@ export function fileImportJobs(parts: FileJobParts): {
     view: RequestRuntimeView,
     job: BulkJob,
     records: readonly RecordOfJob[],
+    own?: ReadonlySet<string>,
   ): Promise<string | null> => {
     const { step, entityId } = fileOf(job);
     const kind =
@@ -2904,7 +2911,7 @@ export function fileImportJobs(parts: FileJobParts): {
     const moved = new Set(records.map(({ a }) => a?.[1] ?? null));
     const said = new Set<string>();
     for (const currency of moved) {
-      const word = await holds(view, thing, currency);
+      const word = await holds(view, thing, currency, own);
       if (word) said.add(word);
     }
     return said.size ? [...said].join(' ') : null;
@@ -3762,16 +3769,18 @@ export function fileImportJobs(parts: FileJobParts): {
     const records = job.total - job.skipped;
     let late = 0;
     const first = new Map<string | null, RecordOfJob>();
+    const own = new Set<string>();
     const books = movesTogether();
     if (step)
       for await (const some of allOf(view, job, ['open', 'alone']))
-        for (const { before } of some) {
+        for (const { before, recordId } of some) {
           const record = before as unknown as RecordOfJob;
+          own.add(recordId);
           if (record.late) late++;
           first.set(record.a?.[1] ?? null, record);
           books.add(record);
         }
-    const held = await heldBy(view, job, [...first.values()]);
+    const held = await heldBy(view, job, [...first.values()], own);
     return {
       records,
       ...(step && books.said()),
@@ -3885,6 +3894,8 @@ export function fileImportJobs(parts: FileJobParts): {
     return look(view, input, jobId, milliseconds);
   }
 
+  /** A record with lines has a transaction of its own, and so has a step. */
+  const goTogether = (t: Target) => !t.lines && !t.part.step;
   /** Exactly the rows that a stopped job did not do, checked anew. */
   async function rest(
     view: RequestRuntimeView,
@@ -3907,7 +3918,7 @@ export function fileImportJobs(parts: FileJobParts): {
         },
       },
       mark,
-      !t.lines,
+      goTogether(t),
       job.jobId,
     );
     let next = 1;
@@ -3918,7 +3929,7 @@ export function fileImportJobs(parts: FileJobParts): {
         jobId,
         next,
         some.map((one, at) => {
-          const { n, h, w, c, rows: own, key, o } = recordOf(one);
+          const { n, h, w, c, rows: own, key, o, whole } = recordOf(one);
           return {
             id:
               t.lines || t.part.same
@@ -3936,10 +3947,13 @@ export function fileImportJobs(parts: FileJobParts): {
               ...(own && { rows: own }),
               ...(key !== undefined && { key }),
               ...(o !== undefined && { o }),
+              // What the step said of it when it read the whole list.
+              ...(whole && { whole }),
             }),
             seen: null,
             state: 'alone' as const,
             why: null,
+            ...(t.part.step?.inOrder && { wave: next + at }),
           };
         }),
       );

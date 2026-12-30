@@ -16,6 +16,8 @@ import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-r
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import { said } from './journal-post-step.js';
 import {
+  laterRest,
+  laterStand,
   type MovingIn,
   noBalances,
   NOT_STARTED,
@@ -171,6 +173,11 @@ export function turnedMonths(
   }
   // The first month has what stood before it as well.
   let opened = new Map<string, bigint>();
+  const here = new Map(
+    now.stood.map(({ code, amount }) => [code, units(amount)]),
+  );
+  /** The balances this list is held against, once more at the yes. */
+  const held = markOf(here);
   const records: StepTurned['records'][number][] = [];
   const quiet: string[] = [];
   for (const one of rest as readonly Listed[]) {
@@ -203,14 +210,11 @@ export function turnedMonths(
         day: lastDay(one.month),
         lines,
         memo: `Old books, ${monthWords(one.month)}`,
-        told: { stood: markOf(end) },
+        told: { stood: markOf(end), held },
       });
     else quiet.push(monthWords(one.month));
   }
   // The month in which the books start is held against the balances, not booked.
-  const here = new Map(
-    now.stood.map(({ code, amount }) => [code, units(amount)]),
-  );
   const differs = [...new Set([...stood.keys(), ...here.keys()])]
     .sort()
     .filter((code) => (stood.get(code) ?? 0n) !== (here.get(code) ?? 0n));
@@ -240,11 +244,27 @@ export function turnedMonths(
     return stop(
       `The list has ${monthWords(last)} alone, the month in which the books start. What stood then is in already.`,
     );
+  // One that is new under months that stand would be in each of them twice, and
+  // the ledger refuses it: so nothing of the list is offered.
+  const standing = now.months
+    .filter((one) => one.currency === currency)
+    .map(({ month }) => month)
+    .sort();
+  const fresh = records
+    .map(({ at }) => monthOf(list.records[at]!.day))
+    .find((month) => !standing.includes(month));
+  const later = standing.filter((month) => fresh !== undefined && month > fresh);
+  if (later.length) return stop(laterStand(later));
   return {
     says: [
       moved
         ? `${currency}: the rows of ${monthWords(before!.month)} are where each account stood before, and go into the first month. The later ones are what moved.`
         : `${currency}: each month is where all accounts stood at its end. What moved in it is worked out from the month before.`,
+      ...(!moved && first.month > year
+        ? [
+            `The list begins with ${monthWords(first.month)}: all that stood at its end goes into that month, also what moved since ${repeatDayWords(now.yearFrom)}. The months before it stay empty.`,
+          ]
+        : []),
       `${monthWords(last)} is not booked. On ${repeatDayWords(now.day)} it says the same of all ${String([...here.values()].filter((value) => value !== 0n).length)} accounts as the balances that are in.`,
       ...(quiet.length
         ? [`Nothing moved in ${quiet.join(', ')}: no journal is made of it.`]
@@ -321,9 +341,9 @@ export function oldBooksEngine(
       if (!insidePress(pool, trustedContextForRequestRuntimeView(view)))
         return { kind: 'refused', reason: 'unavailable' };
       const { recordId } = thing;
-      const { stood } = answers;
+      const { stood, held } = answers;
       // It comes of a list alone, which was read as a whole.
-      if (!stood) return { kind: 'refused', reason: 'unavailable' };
+      if (!stood || !held) return { kind: 'refused', reason: 'unavailable' };
       try {
         const ready = await invoke(
           view,
@@ -349,7 +369,7 @@ export function oldBooksEngine(
             openingDigest: found.digest!,
             // While the list is tried each month stands alone; at the yes all
             // before it are in, and the ledger holds it against the list.
-            ...(answers.mode === 'yes' && { stood }),
+            ...(answers.mode === 'yes' && { stood, held }),
           },
         };
         return {
@@ -382,6 +402,7 @@ export function oldBooksEngine(
             credit: found.credit,
             count: found.count,
             stood,
+            held,
           },
           locks: null,
           run: ({ requestKey }) =>
@@ -390,6 +411,22 @@ export function oldBooksEngine(
       } catch (error) {
         return said(error);
       }
+    },
+    // What is of the same list goes back with it, last month first; asked of one
+    // month alone, the ledger answers at its press.
+    async holds(view, thing, currency, own) {
+      const acts = actsOf(view, thing);
+      const now = own && acts && (await movingIn(view, thing, acts.post));
+      const months = (now?.months ?? []).filter(
+        (one) => currency === null || one.currency === currency,
+      );
+      const first = months.find(({ recordId }) => own!.has(recordId));
+      const later = first
+        ? months.filter(
+            ({ month, recordId }) => month > first.month && !own!.has(recordId),
+          )
+        : [];
+      return later.length ? laterRest(later.map(({ month }) => month)) : null;
     },
     async words(view, thing, all) {
       const acts = actsOf(view, thing);

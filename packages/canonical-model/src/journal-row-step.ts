@@ -139,6 +139,7 @@ function historyFrom(operationId: string, posting: Posting): RowStep {
       ],
     },
     turned: true,
+    inOrder: true,
     ...(roles.memo && { memo: roles.memo }),
     asks: [],
     needs: own.needs,
@@ -146,7 +147,7 @@ function historyFrom(operationId: string, posting: Posting): RowStep {
     key: [roles.date, roles.currency].filter((id) => id !== undefined),
     undoneBy: { kind: 'oldBooks', answers: { way: 'back' } },
     undoes:
-      'For each month two entries are posted that are the exact opposite of its two. All of them stay in the books, and a corrected list can come in. No day since the books start changes.',
+      'For each month two entries are posted that are the exact opposite of its two. All of them stay in the books, and a corrected list can come in. No day since the books start changes. The last month goes first, and where one stays, all before it stay too.',
     says: 'Each month of the old books becomes one journal: what moved in it, on its last day, and the exact opposite on the day before the books start. So the reports of those months are as they were, and no day since the books start changes. It comes in only where the balances are in, and where the last month says the same as they do.',
   };
 }

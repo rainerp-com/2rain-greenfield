@@ -47,6 +47,7 @@ export interface MovingIn {
     readonly currency: string;
     readonly month: string;
     readonly entryNumber: number;
+    readonly recordId: string;
   }[];
   /** Where every account stood that day, in the currency that was asked for. */
   readonly stood: readonly { readonly code: string; readonly amount: string }[];
@@ -91,6 +92,8 @@ export interface Opening {
   readonly closedThrough: string | null;
   readonly refusal: string | null;
   readonly standing?: number | null;
+  /** Months of old books that stand and are later than this one. */
+  readonly later?: readonly string[];
   readonly count?: number;
   readonly debit?: string;
   readonly credit?: string;
@@ -113,7 +116,7 @@ interface Back {
   readonly backEntryNumber: number | null;
   /** A month of old books: its way back is two entries as well. */
   readonly old: boolean;
-  /** Months of old books that stand on these balances. */
+  /** Months of old books that stand on these balances, or on this month. */
   readonly months: readonly string[];
   readonly matched: readonly {
     readonly account: string;
@@ -218,6 +221,8 @@ export function problemOf(found: Opening): StepRefused | null {
         'refused',
         `This month is in already in ${currency}. Take it back first.`,
       );
+    case 'laterStands':
+      return refusedAs('refused', laterStand(found.later ?? []));
     case 'unbalanced':
       return refusedAs(
         'refused',
@@ -259,6 +264,19 @@ export function problemOf(found: Opening): StepRefused | null {
 }
 export const noBalances = (currency: string, day: string) =>
   `The balances of ${repeatDayWords(day)} in ${currency} are not in yet. Bring them in first: old books are held against them.`;
+const monthList = (months: readonly string[]) => months.map(monthWords);
+const inWords = (months: readonly string[]) => {
+  const said = monthList(months);
+  return said.length > 1
+    ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)!}`
+    : (said[0] ?? '');
+};
+/** A month cannot come in under later ones that stand. */
+export const laterStand = (months: readonly string[]) =>
+  `${inWords(months)} ${months.length === 1 ? 'is in already and was' : 'are in already and were'} read without the months before. Take ${months.length === 1 ? 'it' : 'them'} back first, then bring the whole list.`;
+/** Nor go back from under them. */
+export const laterRest = (months: readonly string[]) =>
+  `${inWords(months)} ${months.length === 1 ? 'stands' : 'stand'} on the months before. Take ${months.length === 1 ? 'it' : 'them'} back first: old books go back last month first.`;
 export const NOT_STARTED =
   'The books of this company have not started yet. Set the day they start on the company page first.';
 const notOver = (day: string) =>
@@ -343,6 +361,11 @@ export function openingPresses(options: Acting) {
           'changed',
           'With this month the books would not say what the list says of its last day: a month before it did not come in, or is another here. It stays out. See to the months before it and bring the list again.',
         );
+      if (message === 'ledger.openingRefused: held')
+        return refusedAs(
+          'changed',
+          'The balances of the day before the books start changed since this list was held against them. It stays out. Bring the list again, so that it is held against those that are in now.',
+        );
       if (
         message === 'ledger.previewChanged' ||
         message.startsWith('ledger.openingRefused')
@@ -383,7 +406,9 @@ export function openingPresses(options: Acting) {
     if (refusal === 'months')
       return refusedAs(
         'refused',
-        `Old books stand on these balances: ${found.months.map((one) => monthWords(one)).join(', ')}. Take the old books by month back first.`,
+        found.old
+          ? laterRest(found.months)
+          : `Old books stand on these balances: ${monthList(found.months).join(', ')}. Take the old books by month back first.`,
       );
     if (refusal === 'matched')
       return refusedAs(

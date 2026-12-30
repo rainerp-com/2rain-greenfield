@@ -48,7 +48,10 @@ import type {
   FileRowsApart,
   FileWordsMean,
 } from '../../runtime/src/record-file-import.js';
-import { parseStoredNumber } from '../../runtime/src/import-profile/exact-decimal.js';
+import {
+  negated,
+  parseStoredNumber,
+} from '../../runtime/src/import-profile/exact-decimal.js';
 import { readSpreadsheet } from './file-intake.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
@@ -905,6 +908,18 @@ function onceEach(
   const column = chosen.findIndex((one) => one?.fieldId === request.once);
   if (column < 0) return;
   const amount = chosen.findIndex((one) => one?.currency !== undefined);
+  const side = chosen.findIndex(
+    (one) => one && one.fieldId === request.sides?.side,
+  );
+  const options = chosen[side]?.options ?? [];
+  const sideOf = (row: number) => {
+    const cell = side < 0 ? '' : of.cellOf(row, side).trim().toLowerCase();
+    const second = options[1];
+    return second &&
+      [second.label, second.optionId].some((one) => one.toLowerCase() === cell)
+      ? 1
+      : 0;
+  };
   for (const group of of.groups) {
     const by = new Map<string, number[]>();
     for (const row of group.rows) {
@@ -931,13 +946,15 @@ function onceEach(
       const label = chosen[column]!.label;
       const stands = `${label} ${name} stands on rows ${rowsInWords(places)}`;
       if (answer === 'one') {
-        const sum = rows.reduce<ExactDecimal>((all, row) => {
+        // What stands on the two sides is no sum of both: one takes from the other.
+        const net = rows.reduce<ExactDecimal>((all, row) => {
           const cell =
             amount < 0 ? null : parseStoredNumber(of.cellOf(row, amount));
-          return cell ? add(all, cell) : all;
+          return cell ? add(all, sideOf(row) ? negated(cell) : cell) : all;
         }, ZERO);
+        const on = options[net.units < 0n ? 1 : 0];
         into.joined.push(
-          `${stands}: each is a line of its own${amount < 0 ? '' : `, together ${toDecimalString(sum)}`}.`,
+          `${stands}: each is a line of its own${amount < 0 ? '' : `, together ${toDecimalString(net).replace('-', '')}${on && net.units !== 0n ? ` ${on.label.toLowerCase()}` : ''}`}.`,
         );
       } else if (answer === 'twice' && same) {
         for (const row of rows)

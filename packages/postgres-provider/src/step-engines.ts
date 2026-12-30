@@ -398,11 +398,14 @@ export interface StepEngine {
   ): Promise<StepTurned>;
   /** BOOKS-IN-1: what in this company rests on what it did to such records, so
    * that a list of them is not taken back from under it; in words, with what to
-   * do first. Asked with the currency it moved, where it moved an amount. */
+   * do first. Asked with the currency it moved, where it moved an amount. `own`:
+   * the records of the whole list, before the yes; without it one is asked of
+   * alone, at its turn. */
   holds?(
     view: RequestRuntimeView,
     thing: StepThing,
     currency: string | null,
+    own?: ReadonlySet<string>,
   ): Promise<string | null>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(

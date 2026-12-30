@@ -202,6 +202,9 @@ interface Found {
 /** A record as it is put into a job; `alone`: it waits for its check. */
 export interface BulkGathered {
   readonly id: string;
+  /** Its place among records that go one after another; taken back, the other
+   * way round. Without one it goes beside others. */
+  readonly wave?: number;
   readonly revision: number;
   readonly label: string | null;
   readonly before: Readonly<Record<string, ImmutableJsonValue>>;

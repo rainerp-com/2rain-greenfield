@@ -140,7 +140,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'day', to_char(books.books_start - 1, 'YYYY-MM-DD'),
     'yearFrom', to_char(north_star_internal.ledger_year_of(company, books.books_start - 1), 'YYYY-MM-DD'),
     'months', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', x.currency_code, 'month', to_char(x.accounting_date, 'YYYY-MM'),
-        'entryNumber', x.entry_number) ORDER BY x.currency_code, x.accounting_date), '[]') FROM platform.ledger_currencies y
+        'entryNumber', x.entry_number, 'recordId', x.record_id) ORDER BY x.currency_code, x.accounting_date), '[]') FROM platform.ledger_currencies y
       CROSS JOIN LATERAL north_star_internal.ledger_history_stands(company, y.currency_code) x),
     'stood', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', h.code, 'amount', h.amount) ORDER BY h.code), '[]')
       FROM north_star_internal.ledger_stood(company, held_in, books.books_start - 1) h),
@@ -163,7 +163,7 @@ CREATE FUNCTION north_star_internal.ledger_opening_plan(released uuid, operation
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); b record; doc record;
   books platform.ledger_companies; day date; dated date; old boolean; minor smallint; told jsonb; given jsonb; equity uuid; missing text; net bigint; legs jsonb; compared jsonb;
-  doubts jsonb; stands platform.ledger_entries; sums record; refusal text; BEGIN
+  doubts jsonb; stands platform.ledger_entries; sums record; refusal text; later jsonb := '[]'; BEGIN
   SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
   SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
   EXECUTE format('SELECT h.%1$I AS revision, h.%2$I AS state, h.%3$I AS kind, h.%4$I AS currency, to_char(h.%5$I, ''YYYY-MM-DD'') AS civil'
@@ -201,16 +201,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         LEFT JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)) d
     WHERE d.doubt IS NOT NULL;
   stands := north_star_internal.ledger_opening_stands(company, doc.currency);
+  -- A month stands on those before it: one that came in under a later one would be in that later month's end a second time.
+  IF old THEN SELECT coalesce(jsonb_agg(to_char(h.accounting_date, 'YYYY-MM') ORDER BY h.accounting_date), '[]') INTO later
+    FROM north_star_internal.ledger_history_stands(company, doc.currency) h WHERE h.accounting_date > dated; END IF;
   refusal := CASE WHEN books.cutover_sealed_at IS NOT NULL OR books.closed_through >= CASE WHEN old THEN dated ELSE day END THEN 'closed'
     WHEN day > north_star_internal.ledger_business_day(company, statement_timestamp()) THEN 'notOver'
     WHEN old THEN CASE WHEN stands.entry_id IS NULL THEN 'noBalances' WHEN dated < north_star_internal.ledger_year_of(company, day) THEN 'otherYear'
       WHEN dated <> (date_trunc('month', dated) + interval '1 month - 1 day')::date THEN 'date'
       WHEN EXISTS (SELECT FROM north_star_internal.ledger_history_stands(company, doc.currency) h WHERE h.accounting_date = dated) THEN 'monthStands'
+      WHEN later <> '[]' THEN 'laterStands'
       WHEN sums.lines > 1500 THEN 'lineCount' WHEN doubts <> '[]' THEN 'lines' WHEN sums.debit <> sums.credit THEN 'unbalanced' END
     WHEN stands.entry_id IS NOT NULL THEN 'stands' WHEN doc.civil IS DISTINCT FROM to_char(day, 'YYYY-MM-DD') THEN 'date'
     WHEN sums.lines > 1500 THEN 'lineCount' WHEN doubts <> '[]' THEN 'lines' WHEN sums.debit <> sums.credit THEN 'unbalanced' END;
   told := told || jsonb_build_object('count', sums.lines, 'debit', sums.debit::text, 'credit', sums.credit::text, 'lines', doubts,
-    'standing', stands.entry_number, 'refusal', refusal);
+    'standing', stands.entry_number, 'later', later, 'refusal', refusal);
   IF refusal IN ('lineCount', 'lines') THEN RETURN told; END IF;
   IF old THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', a.account_id, 'side', g.side, 'amount', north_star_internal.ledger_minor_units(g.amount, minor),
@@ -268,9 +272,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id)
     WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company) AND m.live AND m.entry_id IN (SELECT o.entry_id FROM platform.ledger_entries o
       WHERE (o.tenant_id, o.environment_id, o.company_id, o.entry_kind, o.source_type_id, o.record_id) = (t, e, company, 'opening', entity, draft_id));
-  -- Balances stay under the months that were held against them.
-  SELECT coalesce(jsonb_agg(to_char(h.accounting_date, 'YYYY-MM')), '[]') INTO months FROM north_star_internal.ledger_history_stands(company, x.currency_code) h
-    WHERE x.reason_code = 'opening.balances';
+  -- Balances stay under the months that were held against them, and a month under the later ones: without it they would no
+  -- longer end where their list says.
+  SELECT coalesce(jsonb_agg(to_char(h.accounting_date, 'YYYY-MM') ORDER BY h.accounting_date), '[]') INTO months
+    FROM north_star_internal.ledger_history_stands(company, x.currency_code) h
+    WHERE x.reason_code = 'opening.balances' OR h.accounting_date > x.accounting_date;
   RETURN jsonb_build_object('entryId', x.entry_id, 'old', x.reason_code = 'opening.history', 'months', months, 'entryNumber', x.entry_number, 'currency', x.currency_code, 'day', to_char(x.accounting_date, 'YYYY-MM-DD'),
       'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD'), 'backEntryNumber', back, 'matched', matched,
       'refusal', CASE WHEN back IS NOT NULL THEN 'already' WHEN books.cutover_sealed_at IS NOT NULL OR books.closed_through >= x.accounting_date THEN 'closed'
@@ -307,8 +313,9 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
      OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
      OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number' OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
-     OR jsonb_typeof(args) IS DISTINCT FROM 'object' OR args - (CASE WHEN back THEN ARRAY['openingBackDigest'] ELSE ARRAY['openingDigest', 'stood'] END) <> '{}'
-     OR (args ? 'stood' AND coalesce(args->>'stood', '') !~ '^[0-9a-f]{64}$')
+     OR jsonb_typeof(args) IS DISTINCT FROM 'object' OR args - (CASE WHEN back THEN ARRAY['openingBackDigest'] ELSE ARRAY['openingDigest', 'stood', 'held'] END) <> '{}'
+     OR (args ? 'stood') <> (args ? 'held') OR (args ? 'stood' AND coalesce(args->>'stood', '') !~ '^[0-9a-f]{64}$')
+     OR (args ? 'held' AND coalesce(args->>'held', '') !~ '^[0-9a-f]{64}$')
      OR coalesce(args->>(CASE WHEN back THEN 'openingBackDigest' ELSE 'openingDigest' END), '') !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   draft_id := (input->>'recordId')::uuid;
@@ -336,6 +343,10 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   -- For a month of old books the press may say where each account stood at its end, by the list; that is held against the
   -- books below, once the month is in them. While a list is only tried, the months before are not there and nothing is said.
   IF args ? 'stood' AND plan->'old' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  -- With it go the balances its list was held against: of the day before the books start, which no month changes.
+  IF args ? 'held' AND north_star_internal.ledger_stood_mark(company, plan->>'currency', (SELECT c.books_start - 1 FROM platform.ledger_companies c
+      WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company))) <> args->>'held' THEN
+    RAISE EXCEPTION 'ledger.openingRefused: held'; END IF;
   reason := CASE WHEN plan->'old' = 'true' THEN 'opening.history' ELSE 'opening.balances' END || CASE WHEN back THEN 'Back' ELSE '' END;
   wrote := jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', CASE WHEN NOT back THEN 1 WHEN plan->'old' = 'true' THEN 3 ELSE 2 END,
     'sourceTypeId', b.header->>'entityId', 'recordId', draft_id, 'sourceHeaderRevision', stored, 'reasonCode', reason);
@@ -468,6 +479,10 @@ DO $$ DECLARE one record; said text; BEGIN
       -- A bank statement of these books has nothing of old books: neither a month nor its opposite waits to be matched.
       ('north_star_internal', 'bank_open_lines', 'AND x.accounting_date <= r.period_end
 ', 'AND x.accounting_date <= r.period_end AND coalesce(x.reason_code, '''') NOT LIKE ''opening.history%''
+'),
+      -- And the list of bank lines that wait before a month is closed does not name them: no statement could ever match one.
+      ('north_star_internal', 'bank_source_not_matched', 'AND x.accounting_date <= today
+', 'AND x.accounting_date <= today AND coalesce(x.reason_code, '''') NOT LIKE ''opening.history%''
 '),
       -- What customers owed in those months is there as a sum, without papers, so no papers are held against it.
       ('north_star_internal', 'ledger_cash_steps', 'd(at, day) ON x.accounting_date <= d.day', 'd(at, day) ON x.accounting_date <= d.day
