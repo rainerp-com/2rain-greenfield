@@ -134,7 +134,16 @@ const helpers = (at: ConfigWorld, driver: ConfigDriver, say: (what: string, said
         ),
       ).then(String, (error: Error) => error.message),
     );
-  return { role, make, press, edit, relink, ask, yes };
+  /** The yes that waits now: each step of an approval has one of its own. */
+  const waiting = async (recordId: string) =>
+    (
+      await at.pool.query<{ id: string }>(
+        `SELECT approval_id::text AS id FROM platform.record_move_approvals
+          WHERE record_id = $1 AND status = 'PENDING' AND withdrawn_at IS NULL`,
+        [recordId],
+      )
+    ).rows[0]?.id;
+  return { role, make, press, edit, relink, ask, yes, waiting };
 };
 type Tools = ReturnType<typeof helpers>;
 
@@ -149,21 +158,25 @@ const RUNS: Readonly<
     if (which === 'right') await yes(asked, 'the keeper', role('Keeper'));
     await press('order', 'order_action_send', one);
   },
-  '02': async ({ role, make, press, ask, yes }) => {
+  '02': async ({ role, make, press, ask, yes, waiting }) => {
     const one = await make('order', { panes: '3' });
     const asked = await ask('order', 'order_action_send', one);
     await yes(asked, 'the keeper', role('Keeper'));
-    await yes(asked, 'the same keeper again', role('Keeper'));
+    await yes(
+      await waiting(one),
+      'the same keeper again',
+      role('Keeper'),
+    );
     await press('order', 'order_action_send', one);
   },
-  '03': async ({ role, make, press, ask, yes }, at, which) => {
+  '03': async ({ role, make, press, ask, yes, waiting }, at, which) => {
     if (which === 'wrong') await at.take('somebody with the role “Master”');
     for (const panes of ['3', '500']) {
       const one = await make('order', { panes });
       const asked = await ask('order', 'order_action_send', one);
       await yes(asked, 'the keeper', role('Keeper'));
       if (which === 'right' && panes === '500')
-        await yes(asked, 'the master', role('Master'));
+        await yes(await waiting(one), 'the master', role('Master'));
       await press('order', 'order_action_send', one);
     }
   },
@@ -193,7 +206,7 @@ const RUNS: Readonly<
     await relink('dig', 'permit', dig, good);
     await press('dig', 'dig_action_begin', dig);
   },
-  '09': async ({ make, press, edit }) => {
+  '09': async ({ make, press, edit }, _at, which) => {
     const one = await make('trial', { score: '3' });
     await press('trial', 'trial_action_finish', one);
     await press('trial', 'trial_action_file', one);
@@ -202,6 +215,7 @@ const RUNS: Readonly<
     await edit('trial', one, 'score', '12');
     await press('trial', 'trial_action_take_up', one);
     await edit('trial', one, 'score', '12');
+    if (which === 'right') await press('trial', 'trial_action_finish', one);
     await press('trial', 'trial_action_file', one);
   },
   '10': async ({ make, press }) => {
@@ -272,6 +286,32 @@ const RUNS: Readonly<
     if (which === 'right')
       await press('dig', 'dig_action_begin', dig, { who: role('Clerk') });
   },
+  '34': async ({ make, press }) => {
+    const sizes = Object.fromEntries(
+      [...'abcdefghijkl'].map((one) => [`size_${one}`, '3']),
+    );
+    await make('barrel', { litres: '4', ...sizes });
+    const one = await make('barrel', { litres: '10', ...sizes });
+    await press('barrel', 'barrel_action_send', one);
+  },
+  '35': async ({ make, edit }) => {
+    const one = await make('label', { width: '3' });
+    await edit('label', one, 'name', 'Another');
+  },
+  '33': async ({ make, press }) => {
+    const job = await make('job');
+    const part = await make('part', {}, { job });
+    await press('part', 'part_action_fix', part);
+    await press('job', 'job_action_agree', job);
+    await press('job', 'job_action_finish', job);
+    await press('part', 'part_action_take_off', part);
+    await press('job', 'job_action_finish', job);
+  },
+  '32': async ({ make, press }) => {
+    const oven = await make('oven');
+    const one = await make('batch', { panes: '500' }, { oven });
+    await press('batch', 'batch_action_begin', one, { reviewed: true });
+  },
   '30': async ({ make, press, relink }) => {
     const [season, other] = [await make('season'), await make('season')];
     const shift = await make('shift', {}, { season });
@@ -304,7 +344,13 @@ for (const wanted of process.argv.slice(2)) {
           const driver = new ConfigDriver(at, design, report);
           await RUNS[key!]!(
             helpers(at, driver, (what, said) =>
-              lines.push(`    ${what}: ${said.slice(0, 260)}`),
+              lines.push(
+                `    ${what}: ${
+                  /"(?:refusal|refused|message|sentence|stopped|code)":.*/u
+                    .exec(said)?.[0]
+                    .slice(0, 260) ?? (said.length > 400 ? `${said.slice(0, 60)} … ${said.slice(-300)}` : said)
+                }`,
+              ),
             ),
             at,
             which,

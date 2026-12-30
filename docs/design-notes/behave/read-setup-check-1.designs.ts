@@ -59,7 +59,6 @@ const saved = (rule: ReturnType<typeof check>, anchor?: string) => ({
   whenThen: true,
   rule: { ...rule.rule, ...(anchor ? { fieldAnchors: [field(anchor)] } : {}) },
 });
-const yesNo = (label: string) => ({ label, type: 'yesNo' });
 const number = (label: string, required = false) => ({
   label,
   type: 'number',
@@ -172,7 +171,12 @@ const answerOr = (choiceField: string, answer: string, reason: string) => ({
 });
 
 /** A rule of the company that asks for a step on the linked oven. */
-const oven = (more: readonly unknown[], required: boolean, rule: Row = {}) => {
+const oven = (
+  more: readonly unknown[],
+  required: boolean,
+  rule: Row = {},
+  body = 'return { heat: input.panes > 0 };',
+) => {
   const design = [
     type('Oven', [words('Mark')]),
     stages('oven', ['Cold', 'Hot', 'Heat'], ['Hot', 'Cold', 'Cool']),
@@ -186,7 +190,7 @@ const oven = (more: readonly unknown[], required: boolean, rule: Row = {}) => {
       description: 'The oven is heated.',
       inputs: [{ key: 'panes', label: 'Panes', type: 'integer' }],
       outputs: [{ key: 'heat', label: 'Heat', type: 'boolean' }],
-      body: 'return { heat: input.panes > 0 };',
+      body,
       examples: [
         { label: 'three', input: { panes: 3 }, output: { heat: true } },
         { label: 'none', input: { panes: 0 }, output: { heat: false } },
@@ -740,6 +744,77 @@ const waitsBlind = (states: string[]): readonly [Row, CheckInput] => [
   { people: [lou, kim] },
 ];
 
+const kept = (stay: boolean) =>
+  designOf([
+    type('Job'),
+    stages('job', ['Open', 'Agreed', 'Agree'], ['Agreed', 'Done', 'Finish']),
+    type('Part'),
+    link('part', 'Job', 'job'),
+    stages('part', ['Loose', 'Fixed', 'Fix'], ['Fixed', 'Loose', 'Take off']),
+    waits('job', 'Finish', {
+      kind: 'linkedHereIn',
+      link: relation('part_job'),
+      states: ['Loose'],
+      whenNone: 'allow',
+    }),
+    ...(stay
+      ? [
+          {
+            kind: 'declareKeptWhile',
+            entity: entity('part'),
+            link: relation('part_job'),
+            linkedStates: [id('state.custom_job_agreed')],
+            states: [id('state.custom_part_fixed')],
+            actions: [],
+          },
+        ]
+      : []),
+  ]);
+const manyChecks = (under: number, sizes = 12) => {
+  const names = [...'abcdefghijkl'].slice(0, sizes);
+  return designOf([
+    type('Barrel', [
+      number('Litres', true),
+      ...names.map((one) => number(`Size ${one}`, true)),
+    ]),
+    stages('barrel', ['Here', 'Sent', 'Send']),
+    check(
+      'barrel',
+      'over',
+      compare(own('barrel_litres'), 'greaterThan', whole(9)),
+    ),
+    ...names.map((one) =>
+      check(
+        'barrel',
+        `size_${one}`,
+        compare(own(`barrel_size_${one}`), 'greaterThan', whole(0)),
+      ),
+    ),
+    check(
+      'barrel',
+      'under',
+      compare(own('barrel_litres'), 'lessThan', whole(under)),
+      ['action_send'],
+    ),
+  ]);
+};
+/** Both wrong: Edit wants the tint, whose box may stay empty. */
+const sameWords = (second: string) => {
+  const says = (rule: ReturnType<typeof check>, message: string) => ({
+    ...rule,
+    rule: { ...rule.rule, message },
+  });
+  const above = (f: string) => compare(own(f), 'greaterThan', whole(0));
+  return designOf([
+    type('Label', [number('Width', true), number('Tint')]),
+    says(check('label', 'first', above('label_width'), ['create']), 'Look again.'),
+    says(check('label', 'second', {
+        ...V,
+        kind: 'required',
+        operand: own('label_tint'),
+      }, ['update']), second),
+  ]);
+};
 export const PAIRS: readonly Pair[] = [
   { key: '01 yes in steps, the approver left', meets: 'approval in steps + role', types: ['order'],
     person: 'Send waits for the yes of the keeper; the keeper left',
@@ -849,5 +924,49 @@ export const PAIRS: readonly Pair[] = [
     person: 'Finish wants a score under 5, File wants 9; the score is locked between',
     wrong: () => [firstLowThenHigh('lessThan')],
     right: () => [firstLowThenHigh('greaterThan')],
+  },
+  // Written after the first run, for what 19 showed.
+  {
+    key: '32 a rule that breaks',
+    meets: 'own code that proposes + a program that fails',
+    types: ['batch', 'oven'],
+    person: 'above 100 panes the program breaks: is Begin refused, or gone on?',
+    wrong: () => [
+      oven(
+        [],
+        true,
+        {},
+        'if (input.panes > 100) { throw new Error("no"); } return { heat: input.panes > 0 };',
+      ),
+    ],
+    right: () => [oven([], true)],
+  },
+  // Written after a reading of `operations.effect.whileLinked`.
+  {
+    key: '33 what was agreed stays, and the end wants it gone',
+    meets: 'kept while + linkedHereIn',
+    types: ['job', 'part'],
+    person:
+      'Finish wants every part Loose; a part that is Fixed cannot be taken off while the job is Agreed',
+    wrong: () => [kept(true)],
+    right: () => [kept(false)],
+  },
+  // Written after a reading of `#conditions`: more cases together than walked.
+  {
+    key: '34 two checks that never agree, among twelve others',
+    meets: 'many plain checks at a save + one on an action',
+    types: ['barrel'],
+    person:
+      'a barrel is saved only above 9 litres and sent only under 5: Send is always refused',
+    wrong: () => [manyChecks(5)],
+    right: () => [manyChecks(12)],
+  },
+  {
+    key: '35 the same words on two checks',
+    meets: 'a check at making + a check at editing with the same message',
+    types: ['label'],
+    person: 'is the second check told when its message is that of the first?',
+    wrong: () => [sameWords('Look again.')],
+    right: () => [sameWords('Look once more.')],
   },
 ];
