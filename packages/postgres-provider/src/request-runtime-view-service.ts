@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { formerValuesOf, readDesigns } from './former-starting-values.js';
@@ -259,6 +258,7 @@ import {
 
 import {
   withTrustedRequestRead,
+  outsideAnyRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
@@ -812,7 +812,6 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
 }
 
 const READ_ASIDE_AT_ONCE = 5;
-const outsideAnyRequest = AsyncLocalStorage.snapshot();
 
 async function loadAuthoritativeSnapshot(
   client: PoolClient,

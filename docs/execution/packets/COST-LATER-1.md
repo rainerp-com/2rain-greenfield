@@ -1,41 +1,51 @@
 # COST-LATER-1 — a hidden cost stays hidden after its button is gone, and on a kept paper
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
-Branch `packet/COST-LATER-1` from main `b4d5630f7b`. Critical, small: who sees a cost. **Grants: none.** No migration, SQL function, right, role, reader number or kind of change is new.
+Branch `packet/COST-LATER-1` from main `b4d5630f7b`. Critical, small: who sees a cost. **Grants: none.** No migration, SQL function, right, role, reader number or kind of change is new. Design read: ACCEPT at `d49911aac9` (`claude/review-COST-LATER-1-design`), both questions yes; its two points are built in.
 
-**RULE ZERO. Which blocks make this, and can a company build the same without us?** Nothing is built that a company sees as a part: one memory of old designs, which reads the one list `design-writes.ts`, and one question before a paper opens. Neither names a type, page or paper. The proof is on kilns and firings, made up in the test.
+**RULE ZERO. Which blocks make this, and can a company build the same without us?** Nothing is built that a company sees as a part: one memory of old designs, which reads the one list `design-writes.ts`, and one question before a paper opens. Neither names a type, page or paper. The proof is on kilns, slips and tickets, made up in the test.
 
 ## The count for point 2
-- **Papers shipped: 0.** `apps/web/release/app.authored.json` has no paper (no `documentTemplateRevisions`), and the starters file has none. Every paper is one a company makes in Customize.
-- **Roles shipped: 2, touched: 0.** `Admin` holds all rights, costs and price lists included, and notices nothing. `Mechanic/Driver` has one right and neither the files nor the tick, so it opens no paper today.
-- Touched are only roles a company makes itself: with "Opens and downloads files and photos" and the read of the company's own record, without the reads behind costs or without the price lists, on a paper that prints such an amount.
+- **Papers shipped: 0.** The shipped design has no paper and the starters file has none; a company makes each in Customize.
+- **Roles shipped: 2, touched: 0.** `Admin` holds all rights and notices nothing. `Mechanic/Driver` has one right, neither the files nor the tick.
+- Touched are only roles a company makes itself that open files and read the company's own record, but not what is behind costs, or not the price lists, on a paper that prints such an amount.
 
 ## 1. What a step, button or fill copied before it was taken off
-- Beside `formerStarts` a loaded design gets `formerCopies`: each copy (`to`, `from`) that a release that was really live had and today's does not. They are read by `copiesFromFields` from the old release itself, never from the saved change, once per process, as old starting values are.
-- The exceptions of COST-FOLLOW-1 are applied by the design that made the copy: nothing charged, nothing on an invoice but the amounts of a fill, only fields a company added. So nothing is hidden that was not hidden while the button stood there.
-- A copy of a copy or of a formula is followed by the old design too: a formula of the old release counts where today's design does not work out that field at all.
-- `agreed-prices.ts` follows them with today's own. All that asks it (record, list, search, sort, total, download, report, paper) has it at once. A role from which a field is hidden (READ-SCOPE-1) is asked the same way, as for old starting values.
-- **Which releases are read:** the first one live with a change that may write (the kinds `design-writes.test.ts` already names; the same test holds the two together), and each that no change made. Pages and lists alone read nothing.
-- **Cost:** about 15 ms and 1 MB for each such release, ten at a time, once after a start; then nothing. It does not grow with records.
-- **What a person sees:** the amount is named as withheld, in today's words. An amount typed by hand into that field is withheld too, as it was while the button was there. Who may read costs sees no change.
-- A second company has its own releases, and is never asked about another's.
+- A loaded design has `formerCopies` beside `formerStarts`: each copy a release that was really live made and today's does not, read by `design-writes.ts` from the old release itself (`former-starting-values.ts`). `agreed-prices.ts` follows them with today's own, so a record, list, search, sort, total, report, download and paper have it at once; so has a role a field is hidden from.
+- The exceptions of COST-FOLLOW-1 are applied by the design that made the copy: nothing charged, nothing on an invoice but the amounts of a fill, only fields a company added. A copy today's design still makes is today's to judge.
+- A calculation of an old release counts where today's design does not work out that field at all.
+- **Read are** releases made by a kind of change that may write (`WRITING_KINDS`; `design-writes.test.ts` holds it to the list), and each that no change made.
+- **Many designs.** Only the copies found are kept, never a release, and what two of them say once. Up to 20 unread releases are read at once. More are read aside, five in a transaction, and until then every number the company added is withheld from who may not read costs or price lists, never shown. **Measured with 500 such releases: the first load waited 0.33 s; all were read after 11.5 s, once after a start.** If reading fails it is logged, stays withheld, and is tried again at the next request.
+- **Why, said in the open.** Under "Add fields" in Customize: `“Cost” of Slips: the step “Fire” copied an amount into it until <day and time>. What stands in it, and what is typed into it by hand, is still shown only to people who may see that amount. For an amount that others may see too, add a new field.` Customize has no form of one existing field, so it stands where the new field is made.
 
 ## 2. A kept paper that prints an amount withheld from this person
-- Asked of everybody who opens by the right to files: every field and figure the paper prints, of the record, its lines, linked records and names, by `fieldsWithheldFrom`, the one question behind every page. Today only what a ROLE hides is asked there (`paperAsked` reads the whole list only then).
-- **It opens** if they may read all of it, or if their role has the tick for that paper ("May make and open papers of records it reads whole", one right for each record type). Else it is refused.
-- **The sentence:** `“<file name>” prints an amount you may not see, so it does not open for you. The owner of your company can let your role open it: in Customize, “Staff role”, tick “May make and open papers of records it reads whole”.`
-- **The record still shows that it exists:** the list of files, the signature section and who signed stay as they are; preview, download and the signed bundle ask. An email of the paper is made and read as the sender, so it is refused with them.
-- The file name comes from the function that would have given the bytes, so nobody is told a name they could not open or list before.
-- An uploaded file prints nothing we know, and opens as today. So does a paper with nothing withheld.
-- A field that a ROLE hides stays refused, with or without the tick, as ROLE-PDF-1 decided.
+- Whoever opens it by the right to files is asked for every field and figure on it, linked names included, by `fieldsWithheldFrom`, the one question behind every page. It opens if they may read all of it, or if their role also has the tick "May make and open papers of records it reads whole" for that type. The tick alone stays as its form says; that form now says what both together do.
+- The sentence: `“<file>” prints an amount you may not see, so it does not open for you. The owner of your company can let your role open it: in Customize, “Staff role”, tick “May make and open papers of records it reads whole”.` For a record all companies share, which has no such tick: `Ask somebody who may see it, or the owner of your company to let your role see such amounts.`
+- The list of files, the signature section and who signed stay as they are. Preview, download, the signed bundle, and an email that reads the paper as its sender, ask.
+- What a ROLE hides stays refused, tick or not, as ROLE-PDF-1 decided. An added file opens as before.
 
-## Asked of the reader
-1. **The tick with the right to files opens the paper; the tick alone stays as its form says** ("only a paper on which this person may read everything"). Whoever holds only the tick is refused such a paper today, and letting them in would give more than the owner ticked. So nobody gains, and who has both loses nothing. The form gets one sentence that says so. Is that the ruling as meant?
-2. A link that sends a paper to a customer, made by somebody with the right to issue links (the owner alone has it) but not to costs, stays as it is: the customer opens it, not they. Filed, not built.
+## Decisions, one line each
+- The file name in the sentence comes from the function that would have given the bytes, so nobody is told a name they could not open.
+- The signed bundle is refused before its seal is looked at.
 
-## Refusals, once-only, two at once, undo
-Nothing is written, so there is nothing to repeat or undo. The right is asked at each opening: a tick or a right taken off counts at the next press.
+## Filed
+- **For the orchestrator: a paper of linked records** (tables or figures through a link, linked names) is asked by the older rule of PAPERS-LINKED-1 first. It refused a withheld amount before this packet, with the tick too, in its own sentence, which names no file: "This paper shows something you may not see, so it does not open for you." That stays: opening it by the tick would give more than anybody has today.
+- While old releases are still read aside, a TEXT a button once copied from the words "where a price came from" is shown for those seconds; only numbers are withheld meanwhile. Withholding every text would empty the names of all records.
+- A link that sends a paper to a customer, made by somebody with the right to issue links but not to costs, stays as it is (design read, question 2).
+- Releases with a change of a starting value, or made by no change, are read at once and never aside, as before this packet.
 
-## Tests owed
-Made-up types on PostgreSQL: a button, a step and a fill taken off, an older release live again; ana (all) and ben (without costs, without price lists); the paper by files, by files and tick, by the tick alone, the signed bundle, the sentence, the list; a second company. Controls: `former-copy-stays-hidden`, `kept-paper-asks-what-it-prints`, `kept-paper-tick-opens`.
+## Controls (`test/evidence/COST-LATER-1.expected-red.json`)
+- New: `former-copy-stays-hidden`, `unread-releases-withhold`, `kept-paper-asks-what-it-prints`.
+- Older, repaired because their line moved: `filled-cost-stays-withheld-on-an-invoice`, `read-scope-former-rule`.
+
+## What ran (sandbox, Node 22.22.2, PostgreSQL 16)
+RUNS
+
+## Not verified
+- The rest of the PostgreSQL set, integration, the browser and the pairs of blocks: GitHub's. The new shard is `postgres-859`, to be numbered again at the join.
+
+## Test it yourself
+1. Customize: let a step of a record open another one and copy an amount that starts from an item's standard cost. Press it once, and make a PDF that prints the amount.
+2. Take the step off. Sign in as somebody who opens files but may not read supplier bills or arrivals: the amount is still named as not shown to you, and the PDF is listed but says why it does not open.
+3. Under "Add fields" the owner reads why. Tick "May make and open papers…" on that role as well: the PDF opens.

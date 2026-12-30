@@ -43,6 +43,11 @@ export class ReadSnapshotScopeError extends Error {
   override readonly name = 'ReadSnapshotScopeError';
 }
 
+/** Runs work that outlives the request that began it: it holds none of that
+ * request's snapshot, lent connection or open transaction. */
+export const outsideAnyRequest: <T>(work: () => T) => T =
+  AsyncLocalStorage.snapshot();
+
 export async function withTrustedRequestTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
