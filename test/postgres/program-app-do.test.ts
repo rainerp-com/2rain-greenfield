@@ -519,26 +519,28 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
     await t.test('a key that ends in the middle leaves nothing', async () => {
       const before = await count();
       let ended: Promise<unknown> = Promise.resolve();
-      await assert.rejects(
-        past(async (client) => {
-          await openAct(client, 'create');
-          await write(client, randomUUID(), null, {
-            [field('name')]: 'Late',
-          });
-          // Ending the keys waits two seconds for the act, and then goes on.
-          ended = app.byOwner('SELECT platform.connection_key_end_all($1,$2)', [
-            app.company,
-            app.connection,
-          ]);
-          await ended;
-          await client.query('SET CONSTRAINTS ALL IMMEDIATE');
-        }),
-        /program\.actNotWhole/u,
-      );
-      assert.equal(await count(), before);
-      const { key } = await app.newKey(app);
-      assert.equal((await change(made, 2, 'Old key')).status, 401);
-      again.key = key;
+      try {
+        await assert.rejects(
+          past(async (client) => {
+            await openAct(client, 'create');
+            await write(client, randomUUID(), null, {
+              [field('name')]: 'Late',
+            });
+            // Ending the keys waits two seconds for the act, and then goes on.
+            ended = app.byOwner(
+              'SELECT platform.connection_key_end_all($1,$2)',
+              [app.company, app.connection],
+            );
+            await ended;
+            await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+          }),
+          /program\.actNotWhole/u,
+        );
+        assert.equal(await count(), before);
+        assert.equal((await change(made, 2, 'Old key')).status, 401);
+      } finally {
+        again.key = (await app.newKey(app)).key;
+      }
     });
 
     await t.test('taken further by a person, it is theirs', async () => {

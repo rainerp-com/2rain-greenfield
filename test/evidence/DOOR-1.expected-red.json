@@ -1305,7 +1305,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "two at once make one",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "+   422"
         },
         {
           "file": "test/postgres/program-app-do.test.ts",
