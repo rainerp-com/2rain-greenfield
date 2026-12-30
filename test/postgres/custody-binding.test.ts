@@ -176,7 +176,7 @@ test(
                 assert.equal(data.fieldsFailed, false);
                 assert.match(
                   renderCompositionFields(surface, data),
-                  /<dt>Outstanding<\/dt><dd>1<\/dd>/u,
+                  /<dt>Outstanding<\/dt><dd><a data-total-opens href="[^"]*custom_holding_balance">1<\/a><\/dd>/u,
                 );
                 assert.deepEqual(
                   data.children[0]?.rows.map(
