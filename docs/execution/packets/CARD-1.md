@@ -1,6 +1,6 @@
 # CARD-1: an account with lines that owes
 
-Status: DESIGN
+Status: PAUSED (slices 1 and 2 are written and not tested)
 CI tier: pull request
 Branch `packet/CARD-1` from packet/BANK-LINES-1 7319b5eefe; BANK-MATCH-1 slice 1 is merged when it says AGAIN. Critical: money, who sees what. Migration 0440 (provisional; in the lane the next free number, the stream refuses a gap).
 
@@ -72,3 +72,13 @@ Paying is `moveMoney`: debit what is owed, credit the bank. By when paid (0404) 
 1. Both balances for every file of an account that owes: also for a download in the middle of a month, which prints none? I hold to the brief: yes.
 2. The supplier's bill paid by such an account: leave it out, as above? I propose yes.
 3. The photo waits in the browser until the save: is that right, or shall the stages of 0136 be finished first (their hard gate is still open)?
+
+## PAUSED, for whoever takes over (30 December 2026)
+- **Base:** BANK-MATCH-1 is merged at 1f70cd21c3. The design was read (claude/review-CARD-1-design); its four musts win over the text above, which is not rewritten yet.
+- **Done and checked:** types of `tsconfig.json`, and lint of the changed files. **No test of CARD-1 exists, and the migration was never run on a database.** Only `bank-lines-reconciled` was run (green), before any change.
+- **Written, not tested:** `db/migrations/0414_account_holders.sql` (0440 at the join; BANK-RULES-1 goes before it): both balances or "prints none"; holders with the person kept (must 1); papers of lines, which follow a line that changed or came in again; `bank_paper_booked` and `bank_counts_twice`, and a trigger on the matches (must 2); the list function, lookup and apply. `paper-steps.ts` (`tieToLine`, `takeOffLine`); `sayHolder`, `unsayHolder`, balances and the words for costs still owed in `statement-steps.ts`; the list "Lines and their papers" and "Not checked" on statements.
+- **Known to go red:** the cases of an account that owes in `bank-lines`, `-reconciled` and `-pages` that give no balances; the controls that name `bank_came`, `bank_bring_in` or `bank_apply_statement` in 0412 (their text is live in 0414 now); the lists of kinds, tables and functions (tenant manifest, CLASSIFIED, `staff-kind-fields`, step buttons, snapshot).
+- **Not written:** the new text of ADR-0093 (must 3, as the review has it); the photo that stays with the record, with "Add the photo"; "Take photo" on the fill button; the test of a supplier's bill through a passing cash account; the hostile receipt; all tests and controls of section 9.
+- **Slice 3** (ask for a paper) waits for slice 1 of BANK-RULES-1 and uses its `make` (must 4). The word `asked` in `bank_paper_apply` is there for it.
+- **Next step:** run the migration through `bank-lines-reconciled`, cure what is red, then write `card-pages.test.ts` with `withMonthlyBooks`: a type with a link to a person and a type "Slip"; `own-result-world.ts` shows how a sign-in is linked to a person.
+- **Limit to say in the record:** an account has one holder a day. "This line is of ..." for one line is not built.
