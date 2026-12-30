@@ -9,9 +9,7 @@
       "original": "return { ids, kept, partly: ids.length < companies.length };",
       "replacement": "return { ids, kept, partly: false };",
       "test": {
-        "files": [
-          "test/postgres/together-reports.test.ts"
-        ]
+        "files": ["test/postgres/together-reports.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "    ...differenceWords(answer, members),\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/together-reports.test.ts"
-        ]
+        "files": ["test/postgres/together-reports.test.ts"]
       },
       "kills": [
         {
@@ -52,9 +48,7 @@
       "original": "(code ? `No shared line: ${account}` : account);",
       "replacement": "(code ? 'Other' : account);",
       "test": {
-        "files": [
-          "test/postgres/together-reports.test.ts"
-        ]
+        "files": ["test/postgres/together-reports.test.ts"]
       },
       "kills": [
         {
@@ -71,9 +65,7 @@
       "original": "          same.has(line.cells.party ?? null),\n",
       "replacement": "          line.cells.party !== null,\n",
       "test": {
-        "files": [
-          "test/postgres/together-split.test.ts"
-        ]
+        "files": ["test/postgres/together-split.test.ts"]
       },
       "kills": [
         {
@@ -120,9 +112,7 @@
       "original": "    if (moved.length)\n",
       "replacement": "    if (moved.length > lines.length)\n",
       "test": {
-        "files": [
-          "test/postgres/together-split.test.ts"
-        ]
+        "files": ["test/postgres/together-split.test.ts"]
       },
       "kills": [
         {
@@ -144,9 +134,7 @@
       "original": "if (stop) refused(`${stop} Nothing was billed.`);",
       "replacement": "if (stop === '') refused(`${stop} Nothing was billed.`);",
       "test": {
-        "files": [
-          "test/postgres/together-split.test.ts"
-        ]
+        "files": ["test/postgres/together-split.test.ts"]
       },
       "kills": [
         {
@@ -163,9 +151,7 @@
       "original": "into !== null || sales.has(`${company} ${line}`);",
       "replacement": "into !== null;",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -192,9 +178,7 @@
       "original": "if (gain === 0n || !within(day)) return;",
       "replacement": "if (gain === 0n) return;",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -216,9 +200,7 @@
       "original": "if (!days.every(within)) {",
       "replacement": "if (!days.some(within)) {",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -235,9 +217,7 @@
       "original": "      if (home === away) {\n",
       "replacement": "      if (home) {\n",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -259,9 +239,7 @@
       "original": "platform.ledger_together_companies(companies, released, pinned_fence, epoch) IS DISTINCT FROM companies",
       "replacement": "companies IS NULL",
       "test": {
-        "files": [
-          "test/postgres/together-goods.test.ts"
-        ]
+        "files": ["test/postgres/together-goods.test.ts"]
       },
       "kills": [
         {
@@ -278,9 +256,7 @@
       "original": "WHERE x = ANY(costed) AND north_star_internal.stock_cost_right(x, released);",
       "replacement": "WHERE x = ANY(costed);",
       "test": {
-        "files": [
-          "test/postgres/together-goods.test.ts"
-        ]
+        "files": ["test/postgres/together-goods.test.ts"]
       },
       "kills": [
         {
@@ -297,9 +273,7 @@
       "original": "WHERE north_star_internal.intercompany_pair_may(released, a.seller, a.invoice, a.buyer, a.bill)\n",
       "replacement": "WHERE true\n",
       "test": {
-        "files": [
-          "test/postgres/together-goods.test.ts"
-        ]
+        "files": ["test/postgres/together-goods.test.ts"]
       },
       "kills": [
         {
@@ -316,9 +290,7 @@
       "original": "const may = await seen({ ask: askIn(company) }, source);",
       "replacement": "const may = await seen({ ask: askIn(companies[0]!) }, source);",
       "test": {
-        "files": [
-          "test/postgres/together-reports.test.ts"
-        ]
+        "files": ["test/postgres/together-reports.test.ts"]
       },
       "kills": [
         {
@@ -335,9 +307,7 @@
       "original": "  if (fieldIds.some((fieldId) => kept.has(fieldId))) return null;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/together-reports.test.ts"
-        ]
+        "files": ["test/postgres/together-reports.test.ts"]
       },
       "kills": [
         {
@@ -354,9 +324,7 @@
       "original": "links.find((l) => payable.openPapers?.has(l.bill))",
       "replacement": "links.find((l) => !payable.openPapers?.has(l.bill))",
       "test": {
-        "files": [
-          "test/postgres/together-papers.test.ts"
-        ]
+        "files": ["test/postgres/together-papers.test.ts"]
       },
       "kills": [
         {
@@ -373,9 +341,7 @@
       "original": "          only === undefined &&\n          !taken &&",
       "replacement": "          !taken &&",
       "test": {
-        "files": [
-          "test/postgres/together-split.test.ts"
-        ]
+        "files": ["test/postgres/together-split.test.ts"]
       },
       "kills": [
         {
@@ -392,9 +358,7 @@
       "original": "const now = homes.filter(({ day }) => within(day));",
       "replacement": "const now = homes;",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -411,9 +375,7 @@
       "original": "else if (shape && sells.has(seller) && buys.has(buyer))",
       "replacement": "else if (shape)",
       "test": {
-        "files": [
-          "test/postgres/together-credits.test.ts"
-        ]
+        "files": ["test/postgres/together-credits.test.ts"]
       },
       "kills": [
         {
@@ -435,9 +397,7 @@
       "original": "WHERE NOT coalesce(north_star_internal.ledger_may(x.company,",
       "replacement": "WHERE NOT coalesce(true OR north_star_internal.ledger_may(x.company,",
       "test": {
-        "files": [
-          "test/postgres/together-goods.test.ts"
-        ]
+        "files": ["test/postgres/together-goods.test.ts"]
       },
       "kills": [
         {
@@ -454,9 +414,7 @@
       "original": "take(one.company, line!, -BigInt(line!.amount));",
       "replacement": "take(one.company, line!, 0n);",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -493,9 +451,7 @@
       "original": "} else if (gave !== 0n || took !== 0n)",
       "replacement": "} else if (gave < 0n)",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -527,9 +483,7 @@
       "original": "pool.gain += share(cost, after, away) - share(cost, before, away);",
       "replacement": "pool.gain += 0n * cost;",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -586,9 +540,7 @@
       "original": "if (why !== null && amount !== 0n && inStock(paper))",
       "replacement": "if (why !== null && income !== 0n && amount !== 0n && inStock(paper))",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
@@ -610,9 +562,7 @@
       "original": "lost: all.lostIn, stocked",
       "replacement": "lost: answer.lostIn, stocked",
       "test": {
-        "files": [
-          "test/unit/goods-between.test.ts"
-        ]
+        "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
