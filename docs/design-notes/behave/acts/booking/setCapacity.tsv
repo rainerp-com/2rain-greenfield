@@ -1,0 +1,128 @@
+kind	value	under	why	at	in	code
+guard			the store proves itself, one transaction, one lock order	db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope
+moment			the record, its parent or the thing is archived or gone	db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable
+must	which one (resourceId)	always	left out it is looked for as nothing	db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable
+guard			companies apart	db/migrations/0050_booking_commitments.sql:230	booking_endpoint	booking.endpointUnavailable
+guard			the design and the stored rows agree	db/migrations/0050_booking_commitments.sql:233	booking_endpoint	booking.endpointUnavailable
+guard			rights	db/migrations/0050_booking_commitments.sql:245	booking_require_permission	booking.endpointUnavailable
+guard			the store proves itself, one transaction, one lock order	db/migrations/0056_booking_lock_order.sql:11	booking_entity_height	booking.ownershipCycle
+guard			the store proves itself, one transaction, one lock order	db/migrations/0059_booking_fulfilment.sql:90	booking_evidence	booking.evidenceMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0059_booking_fulfilment.sql:191	booking_write_evidence	booking.evidenceMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0059_booking_fulfilment.sql:303	booking_lock_diaries	booking.lockSetLimit
+moment			somebody else changes the same now, or it is gone	db/migrations/0059_booking_fulfilment.sql:305	booking_lock_diaries	booking.endpointChanged
+moment			not enough left in those hours	db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noLongerAvailable
+moment			not enough left in those hours	db/migrations/0059_booking_fulfilment.sql:627	booking_check_remaining	booking.capacityTaken
+guard			the store proves itself, one transaction, one lock order	db/migrations/0062_booking_recovery.sql:253	booking_expire_kit	booking.evidenceMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0077_engine_fact_occurrences.sql:59	engine_facts	engine fact names a non-canonical ID
+guard			the store proves itself, one transaction, one lock order	db/migrations/0077_engine_fact_occurrences.sql:62	engine_facts	engine fact names no scope, record, subject or change
+guard			the store proves itself, one transaction, one lock order	db/migrations/0077_engine_fact_occurrences.sql:78	engine_facts	a claimed engine fact owner is not stored in this company
+guard			the store proves itself, one transaction, one lock order	db/migrations/0078_booking_engine_facts.sql:68	booking_record_change	booking.evidenceMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0088_booking_class_reservation.sql:172	booking_check_places	booking.classPlaceInvalid
+guard			the store proves itself, one transaction, one lock order	db/migrations/0088_booking_class_reservation.sql:182	booking_check_places	booking.classPlaceInvalid
+not this act			the older four-argument function; nothing calls it any more	db/migrations/0088_booking_class_reservation.sql:373	booking_class_check	booking.classSearchLimit
+not this act			the older four-argument function; nothing calls it any more	db/migrations/0088_booking_class_reservation.sql:374	booking_class_check	booking.classCapacityTaken
+not this act			the older five-argument function; nothing calls it any more	db/migrations/0090_booking_resource_blocks.sql:41	booking_require_unblocked	booking.invalidResourceBlock
+not this act			the older five-argument function; nothing calls it any more	db/migrations/0090_booking_resource_blocks.sql:42	booking_require_unblocked	booking.resourceBlocked
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0091_booking_resource_eligibility.sql:144	booking_check_eligibility	booking.resourceIneligible
+guard			the store proves itself, one transaction, one lock order	db/migrations/0105_record_writer_attempts.sql:45	require_grant_attempt	import.grantAttemptMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0121_legacy_approval_upgrade_freeze.sql:45	freeze_legacy_approval_switch	The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.
+guard			the store proves itself, one transaction, one lock order	db/migrations/0126_booking_exact_sets.sql:452	booking_record_kit	booking.evidenceMismatch
+guard			the store proves itself, one transaction, one lock order	db/migrations/0126_booking_exact_sets.sql:459	booking_record_kit	booking.evidenceMismatch
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0131_booking_member_blocks.sql:68	booking_require_unblocked	booking.invalidResourceBlock
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0131_booking_member_blocks.sql:69	booking_require_unblocked	booking.resourceBlocked
+guard			release, rights and company of a question asked before	db/migrations/0135_booking_possession_state.sql:32	booking_possession_state	booking.endpointUnavailable
+guard			release, rights and company of a question asked before	db/migrations/0135_booking_possession_state.sql:37	booking_possession_state	booking.endpointUnavailable
+guard			release, rights and company of a question asked before	db/migrations/0135_booking_possession_state.sql:47	booking_possession_state	booking.endpointUnavailable
+guard			release, rights and company of a question asked before	db/migrations/0135_booking_possession_state.sql:58	booking_possession_state	booking.endpointUnavailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0137_booking_start_guard.sql:25	booking_guard_handed_over_start	booking.startHandedOver
+guard			the limit to stages is of the one shape, on a stored field	db/migrations/0141_booking_state_limit.sql:33	booking_owner_state_allowed	booking.unsupportedBinding
+guard			the limit to stages is of the one shape, on a stored field	db/migrations/0141_booking_state_limit.sql:40	booking_owner_state_allowed	booking.unsupportedBinding
+guard			the limit to stages is of the one shape, on a stored field	db/migrations/0141_booking_state_limit.sql:44	booking_owner_state_allowed	booking.endpointUnavailable
+guard			the store proves itself, one transaction, one lock order	db/migrations/0156_ai_employee_accounts.sql:487	ai_change_attribution_guard	ai_employee.attribution
+guard			the store proves itself, one transaction, one lock order	db/migrations/0158_line_fill_append_source.sql:26	seal_line_fill	lineFill.claimMismatch
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:44	booking_within_calendar	booking.invalidResourcePlan
+guard			the plan is an object	db/migrations/0197_booking_resource_plan.sql:89	booking_plan_refusal	booking.invalidResourcePlan
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:93	booking_plan_refusal	booking.outsideWorkingCalendar
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:101	booking_plan_refusal	booking.invalidResourcePlan
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:111	booking_plan_refusal	booking.invalidResourceTimeOff
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:112	booking_plan_refusal	booking.resourceTimeOff
+not this act			only the search for a free one asks this (mode search)	db/migrations/0197_booking_resource_plan.sql:115	booking_plan_refusal	booking.noLongerAvailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:121	booking_plan_refusal	booking.noLongerAvailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:125	booking_plan_refusal	booking.invalidResourcePlan
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:137	booking_plan_refusal	booking.noLongerAvailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:160	booking_guard_plan	booking.noLongerAvailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0197_booking_resource_plan.sql:161	booking_guard_plan	%
+moment			somebody else changes the same now, or it is gone	db/migrations/0221_unit_stock_custody.sql:150	booking_lock_endpoint_plans	booking.endpointUnavailable
+moment			somebody else changes the same now, or it is gone	db/migrations/0221_unit_stock_custody.sql:151	booking_lock_endpoint_plans	booking.endpointChanged
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:425	standing_attribution_guard	standing.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:434	standing_attribution_guard	standing.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:435	standing_attribution_guard	standing.needsAPerson
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:439	standing_attribution_guard	standing.otherCompany
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:441	standing_attribution_guard	standing.notListed
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:445	standing_attribution_guard	standing.notOpen
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:458	standing_change_attribution_guard	standing.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:488	ai_attribution_guard	ai_employee.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:491	ai_attribution_guard	ai_employee.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:518	ai_attribution_guard	ai_employee.attribution
+guard			who did it: a program or an assistant never as a person	db/migrations/0245_standing_authority.sql:520	ai_attribution_guard	ai_employee.stopped
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0259_booked_unit_number.sql:110	booking_number_keep	stock.numberHeldByBooking
+guard			the store proves itself, one transaction, one lock order	db/migrations/0268_reviewed_booking_steps.sql:31	booking_apply	booking.unexpectedModuleWrite
+moment			somebody else changes the same now, or it is gone	db/migrations/0268_reviewed_booking_steps.sql:34	booking_apply	booking.tryAgain
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0293_booking_corrections.sql:1034	booking_guard_fixed_unit	booking.unitOutage
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0293_booking_corrections.sql:1038	booking_guard_fixed_unit	booking.classUnitTaken
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:109	booking_unit_occupancy	booking.invalidResourceTimeOff
+guard			the day from which it counts is a stored field	db/migrations/0352_kind_count.sql:123	booking_member_arrivals	booking.unsupportedBinding
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:551	booking_class_check	booking.classCapacityTaken
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:555	booking_class_check	booking.classSearchLimit
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:556	booking_class_check	booking.classCapacityTaken
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:1309	booking_kind_stock_keep	stock.askedByKind
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:1349	booking_stock_left	stock.bookingChanging
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0352_kind_count.sql:1358	booking_stock_left	stock.bookingChanging
+not this act			only told afterwards; a failed read is passed over (executor:1192)	db/migrations/0352_kind_count.sql:1561	booking_kind_short	booking.staleRelease
+guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists
+guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep
+guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest
+guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:49	booking_apply	booking.requiresReadCommitted
+guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:52	booking_apply	booking.endpointUnavailable
+guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease
+guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:71	booking_apply	booking.unsupportedBinding
+guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:126	booking_apply	booking.endpointUnavailable
+guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:128	booking_apply	booking.stalePolicy
+guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:138	booking_apply	booking.endpointUnavailable
+must	which one: the record itself	always	a capacity is said on the pool itself	db/migrations/0397_going_out.sql:140	booking_apply	booking.invalidCapacity
+guard			a yes, once, for exactly this	db/migrations/0397_going_out.sql:146	booking_apply	booking.approvalRequired
+guard			a yes, once, for exactly this	db/migrations/0397_going_out.sql:151	booking_apply	booking.requestKeyConflict
+guard			a yes, once, for exactly this	db/migrations/0397_going_out.sql:153	booking_apply	booking.approvalSpent
+moment			the record changed since the page was read	db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision
+must	the state of the record that was read (expectedRevision)	always	filled by the page; the gateway refuses it first	db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:162	booking_apply	booking.ownerStateNotAllowed
+must	how many (quantity) and why (reason)	always; 0 or more, in the steps of the unit	one code for two boxes	db/migrations/0397_going_out.sql:213	booking_apply	booking.invalidCapacity
+moment			the capacity was changed since	db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision
+must	the capacity that was read (capacityRevision)	one was said before	left out it counts as 0; nothing on a page gives it	db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision
+moment			more are out than would be left	db/migrations/0397_going_out.sql:224	booking_apply	booking.capacityTaken
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:250	booking_apply	booking.groupOperationRequired
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:252	booking_apply	booking.classPlaceOperationRequired
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:269	booking_apply	booking.closed
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:276	booking_apply	booking.staleRevision
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:345	booking_apply	booking.noLongerAvailable
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:346	booking_apply	booking.capacityTaken
+not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:346	booking_apply	booking.slotOccupied
+guard			the design and the stored rows agree	db/migrations/0397_going_out.sql:348	booking_apply	booking.endpointUnavailable
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1745	booking_stock_paired	booking.lossStockRequired
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1760	booking_stock_paired	booking.stockLinkRemoved
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1761	booking_stock_paired	booking.stockTransferRequired
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1769	booking_stock_paired	booking.stockLinkRemoved
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1773	booking_stock_paired	booking.stockTransferRequired
+not this act			a branch of another command, or this act takes no such value and moves nothing	db/migrations/0406_made_cost.sql:1780	booking_stock_paired	booking.stockTransferRequired
+must	the record and its state as read (recordId, expectedRevision); and no value this act does not know	always	filled by the page; for a set also company, group and members in their one shape	packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:817	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+moment			the record is archived or gone	packages/postgres-provider/src/booking-capability-executor.ts:832	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:844	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:880	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:949	execute	booking.approvalRequired
+guard			hands on what was refused inside; no reason of its own	packages/postgres-provider/src/booking-capability-executor.ts:1012	press	error instanceof ExchangeMoveRefused ? error.cause : error
+guard			hands on what was refused inside; no reason of its own	packages/postgres-provider/src/booking-capability-executor.ts:1018	execute	error
+guard			hands on what was refused inside; no reason of its own	packages/postgres-provider/src/booking-capability-executor.ts:1022	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:1035	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard			a fault of a program, not of a person	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request
+guard			a fault of a program, not of a person	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order
