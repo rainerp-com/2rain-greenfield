@@ -50,7 +50,6 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f0
 - The balance sheet is read for the currency only by who may not post journals; above 500 lines it says nothing.
 - The operations of the company's own page (bank, close, assets, accounts) are not in the walk: they stand on no paper that posts. `ai-coverage-reachability` holds them.
 - `session.ts` is also changed by BOOKS-ASK-1. Here `#query` has one line more (`archived`).
-- The test takes the currency choices off the order forms of this base; on main those forms are gone.
 
 ## Controls (`test/evidence/BOOKS-HANDS-1.expected-red.json`)
 `bh1-account-picked`, `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reasons and green again, on 278284d90d.

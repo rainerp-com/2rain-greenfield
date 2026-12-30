@@ -82,26 +82,6 @@ export const invoiceChange = (): Json =>
     ),
   }) as unknown as Json;
 
-/** No screen of the company offers a currency to choose. */
-export function offersNoCurrency(authored: Json): Json {
-  const walk = (value: unknown): void => {
-    if (typeof value !== 'object' || value === null) return;
-    if (!Array.isArray(value)) {
-      const row = value as { fieldId?: unknown; presentation?: unknown };
-      const { kind } = (row.presentation ?? {}) as { kind?: string };
-      if (
-        typeof row.fieldId === 'string' &&
-        row.fieldId.endsWith('_currency') &&
-        kind === 'choice'
-      )
-        delete row.presentation;
-    }
-    Object.values(value).forEach(walk);
-  };
-  walk(authored);
-  return authored;
-}
-
 /** The assistant's own session, as the panel opens it, and its three moves. */
 export function assistantOf(
   w: Pick<MonthlyBooksWorld, 'app'>,

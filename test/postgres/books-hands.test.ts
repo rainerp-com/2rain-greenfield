@@ -15,7 +15,6 @@ import {
   DOCKET,
   handsChanges,
   legs,
-  offersNoCurrency,
   PAID,
   priceChanges,
   PUT,
@@ -331,6 +330,5 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       assert.equal((await stand(PAID)).get(paid!)![1], '300');
       assert.match(await b.refused(off(lineOf)), /taken back before/u);
     },
-    { design: offersNoCurrency },
   );
 });

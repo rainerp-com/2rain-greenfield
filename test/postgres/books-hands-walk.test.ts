@@ -29,7 +29,6 @@ import {
   handsChanges,
   INVOICE,
   invoiceChange,
-  offersNoCurrency,
   PAID,
   PUT,
 } from '../helpers/books-hands-world.js';
@@ -367,7 +366,6 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
         );
       });
     },
-    { design: offersNoCurrency },
   );
 });
 
