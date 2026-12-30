@@ -18,6 +18,7 @@ import {
 import {
   CCA_CATALOG_VERSION,
   CCA_CLASS_ROWS_OF,
+  CCA_LAW,
   CCA_PROPOSAL,
   CCA_PROPOSED_VERSION,
 } from '../../domain/src/bookkeeping/cca-catalog.js';
@@ -59,6 +60,7 @@ const wearRows = (): EngineRelation => ({
         row.firstYearFactors.map((one, at) => ({
           rowId: `${String(version)}/${row.classId}/${String(at)}`,
           values: {
+            [C.law]: CCA_LAW,
             [C.wearClass]: row.classId,
             [C.words]: row.description,
             [C.rate]: percent(row.rate),

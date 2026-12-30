@@ -55,6 +55,7 @@ export const TAX_COLUMNS = {
   place: `${NS}place_on_form`,
   box: `${NS}box`,
   // The wear table.
+  law: `${NS}whose_law`,
   wearClass: `${NS}class`,
   words: `${NS}words`,
   acquiredFrom: `${NS}acquired_from`,
@@ -180,6 +181,7 @@ export const taxSources = (
       'Every row waits for your accountant. A proposal is what published guidance says, with its address; nothing is claimed or booked by it. A year already worked out keeps the version it was worked out by.',
     speaksOf: 'now',
     columns: [
+      col(C.law, 'Whose tax law'),
       col(C.wearClass, 'Class'),
       col(C.words, 'What is in it'),
       percent(C.rate, 'Rate a year'),
@@ -206,6 +208,7 @@ export const taxSources = (
           {
             label: 'All classes',
             columns: [
+              C.law,
               C.wearClass,
               C.words,
               C.rate,

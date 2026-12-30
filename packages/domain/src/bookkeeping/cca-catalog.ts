@@ -13,6 +13,8 @@
  */
 
 export const CCA_CATALOG_VERSION = 1;
+/** Whose law the classes are of, for a company anywhere that opens the list. */
+export const CCA_LAW = 'Canada, income tax';
 /** TAX-BOXES-1: what published guidance says since, as a PROPOSAL. Nothing uses
  * it unless whoever works a class-year out names this version. */
 export const CCA_PROPOSED_VERSION = 2;

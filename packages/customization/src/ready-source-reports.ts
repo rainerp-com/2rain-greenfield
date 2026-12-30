@@ -250,7 +250,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
     id: 'tax_form',
     label: 'Tax form',
     words:
-      'The tax of the books for a period, box by box, with what is owed. Give each box the name and the number of your own form, take boxes off or add some. With more than one tax office, say first which one counts. Whether a form is right is for your accountant to say.',
+      'The tax of the books for a period, box by box, with what is owed. Give each box the name and the number of your own form, take boxes off or add some. Where a sale bears two taxes it stands in “with this tax” once for each: take a box of sales for one tax. With more than one tax office, say first which one counts. Whether a form is right is for your accountant to say.',
     choices: {
       sourceId: TAX_ROWS_SOURCE,
       rows: {
@@ -281,7 +281,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
           box('bought_without', 'boughtWithout'),
           box('not_claimed', 'notClaimed'),
         ],
-        rest: 'Paid by hand or brought over: in no box',
+        rest: 'Paid by hand, or brought over: in no box',
         onlyFilled: false,
       },
       figures: [{ columnId: T.amount, label: 'Amount', show: 'net' }],

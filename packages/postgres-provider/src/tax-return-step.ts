@@ -10,7 +10,11 @@ import type { Pool } from 'pg';
 
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
-import { TAX_ROWS_SOURCE } from '../../canonical-model/src/tax-sources.js';
+import { isOneOf } from '../../canonical-model/src/source-condition.js';
+import {
+  TAX_COLUMNS,
+  TAX_ROWS_SOURCE,
+} from '../../canonical-model/src/tax-sources.js';
 import {
   REPORT_READER_POLICY,
   sourceChoicesOf,
@@ -67,6 +71,8 @@ interface Offered {
 }
 interface Plan {
   readonly digest: string;
+  /** The tax office as its rows name it. */
+  readonly officeLabel: string;
   /** The fingerprint of every row it holds, taxed or not. */
   readonly rows: string;
   readonly currency: string;
@@ -80,8 +86,10 @@ interface Plan {
   readonly names: Readonly<Record<string, string>>;
   /** The revision of the company's own record. */
   readonly revision: number;
-  /** Money of these days that is no tax of a paper, by its kind. */
-  readonly beside: Readonly<Partial<Record<Beside, string>>>;
+  /** Money of these days that was paid by hand on the tax accounts. */
+  readonly handMinor: string;
+  /** Whether the books hold anything of this office in these days. */
+  readonly holds: boolean;
   readonly stands: readonly {
     readonly account: string;
     readonly tax: string;
@@ -92,9 +100,6 @@ interface Plan {
   readonly byHand: Named;
   readonly before: Named;
 }
-/** What a form may count in what is owed, or leave where it is. */
-const BESIDE = ['byHand', 'broughtOver'] as const;
-type Beside = (typeof BESIDE)[number];
 /** Entries by name: at most fifty of them, and how many there are. */
 interface Named {
   readonly count: number;
@@ -300,12 +305,12 @@ export function taxReturnEngines({
     view: RequestRuntimeView,
     company: string,
     days: readonly (string | null)[] = [null, null, null, null, null],
-    also: readonly Beside[] = [],
+    hand = false,
   ) =>
     ask<T>(
       view,
-      'SELECT platform.tax_return_review($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::date,$10::text[]) AS told',
-      [company, ...gate(view), ...days, also],
+      'SELECT platform.tax_return_review($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::date,$10) AS told',
+      [company, ...gate(view), ...days, hand],
     );
   const companies = async (view: RequestRuntimeView) =>
     withTrustedRequestRead(
@@ -399,6 +404,7 @@ export function taxReturnEngines({
     company: string,
     from: string,
     through: string,
+    { officeLabel, holds }: Plan,
   ): Promise<
     | { readonly boxes: readonly Box[]; readonly currency: string | null }
     | StepRefused
@@ -408,6 +414,8 @@ export function taxReturnEngines({
       company,
       parameters: { from, through },
       pageSize: REPORT_READER_POLICY.page,
+      // A return is of one tax office: a form over several brings no other's rows.
+      within: isOneOf(TAX_COLUMNS.office, [officeLabel]),
     });
     if (answer.kind !== 'source')
       return refused(
@@ -419,6 +427,12 @@ export function taxReturnEngines({
     const [time] = answer.times;
     if (time?.from !== from || time.through !== through) return refused('form');
     if (answer.parts.length > 1) return refused('currencies');
+    // No row at all: the page still shows its boxes, at nothing.
+    if (holds && !answer.parts[0]?.per)
+      return refused(
+        'form',
+        `This form shows nothing of “${officeLabel}”, and the books hold something for it in these days. Choose the form of this tax office. Nothing was filed.`,
+      );
     const { rows } = sourceChoicesOf(form)!;
     if (rows.kind !== 'lines') return refused('form');
     const [part] = answer.parts;
@@ -561,12 +575,10 @@ export function taxReturnEngines({
       if (!form) return refused('form');
       if (!allowed.includes(company)) return refused('notAllowed');
       const days = [office, from, through, account, day];
-      const planned = async (
-        also: readonly Beside[] = [],
-      ): Promise<Plan | StepRefused> => {
+      const planned = async (hand = false): Promise<Plan | StepRefused> => {
         try {
           return (
-            (await review<Plan>(view, company, days, also)) ??
+            (await review<Plan>(view, company, days, hand)) ??
             refused('notAllowed')
           );
         } catch (error) {
@@ -577,7 +589,7 @@ export function taxReturnEngines({
       // speak of the same entries.
       const bare = await planned();
       if ('kind' in bare) return bare;
-      const read = await boxesOf(view, form, company, from, through);
+      const read = await boxesOf(view, form, company, from, through, bare);
       if ('kind' in read) return read;
       const { boxes } = read;
       const { currency, minorUnit } = bare;
@@ -585,39 +597,19 @@ export function taxReturnEngines({
       if (!owedBox) return refused('box', 'Choose a box of this form.');
       if (read.currency !== null && read.currency !== currency)
         return refused('currencies');
-      const amount = (minor: string | number) =>
+      const amount = (minor: string | number | bigint) =>
         formatMinor(String(minor), minorUnit);
-      // Money paid by hand, or brought over, belongs to it only where the box
-      // counts it. The box says so by its amount: one way fits, or none.
-      const kinds = BESIDE.filter(
-        (one) => BigInt(bare.beside[one] ?? '0') !== 0n,
-      );
-      const ways = [
-        [],
-        ...kinds.map((one) => [one]),
-        ...(kinds.length > 1 ? [kinds] : []),
-      ].filter((also) =>
-        sameAmount(
-          owedBox.amount,
-          amount(
-            String(
-              also.reduce(
-                (sum, one) => sum + BigInt(bare.beside[one]!),
-                BigInt(bare.owedMinor),
-              ),
-            ),
-          ),
-        ),
-      );
-      if (ways.length !== 1)
+      // Money paid by hand belongs to it only where the box counts it. The box
+      // says so by its amount: with it or without it, or it is not what is owed.
+      const both = BigInt(bare.owedMinor) + BigInt(bare.handMinor);
+      const hand =
+        bare.handMinor !== '0' && sameAmount(owedBox.amount, amount(both));
+      if (!hand && !sameAmount(owedBox.amount, amount(bare.owedMinor)))
         return refused(
           'box',
-          ways.length
-            ? `“${owedBox.label}” can be read in two ways here: money paid by hand and money brought over come to the same amount. File shorter days, or ask your accountant. Nothing was filed.`
-            : `“${owedBox.label}” says ${owedBox.amount} ${currency}, and the tax accounts of this office say ${amount(bare.owedMinor)} for these days: tax to pay less what is claimed back. A box is missing something, or holds something of another office. Nothing was filed.`,
+          `“${owedBox.label}” says ${owedBox.amount} ${currency}, and the tax accounts of this office say ${amount(bare.owedMinor)} for these days: tax to pay less what is claimed back. A box is missing something, or counts something twice. Nothing was filed.`,
         );
-      const also = ways[0]!;
-      const plan = await planned(also);
+      const plan = await planned(hand);
       if ('kind' in plan) return plan;
       if (plan.rows !== bare.rows) return refused('changed');
       const { legs, late, byHand, before } = plan;
@@ -625,7 +617,7 @@ export function taxReturnEngines({
       const said = {
         act: 'file',
         office,
-        also,
+        hand,
         since: from,
         through,
         account,
@@ -662,13 +654,11 @@ export function taxReturnEngines({
         },
         ...named('Late, of days that were filed', late, true),
         ...named(
-          also.length
-            ? 'Paid by hand or brought over'
-            : 'Paid by hand or brought over: it stays on the tax account',
+          hand ? 'Paid by hand' : 'Paid by hand: it stays on the tax account',
           byHand,
         ),
         ...named(
-          'Older than the first return kept here, and in none: was this reported before? Ask your accountant',
+          'Older than the first return kept here, or brought over, and in none: was this reported before? Ask your accountant',
           before,
         ),
         ...(legs.length

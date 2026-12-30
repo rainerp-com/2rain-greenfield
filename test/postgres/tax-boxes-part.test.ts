@@ -11,6 +11,7 @@ import test from 'node:test';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { TAX_COLUMNS } from '../../packages/canonical-model/src/tax-sources.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -120,7 +121,7 @@ test('TAX-BOXES-1: the part', { timeout: 900_000 }, async (t) => {
               parts.id,
             );
             const review = await file(parts.id, Q2, w.forms['With payments']);
-            assert.match(review.text, /Paid by hand or brought over: 1/u);
+            assert.match(review.text, /Paid by hand: 1/u);
             const books = await w.books(parts.id);
             assert.equal(books['2300'], '-900');
             assert.equal(books['2100'], undefined);
@@ -173,6 +174,53 @@ test('TAX-BOXES-1: the part', { timeout: 900_000 }, async (t) => {
               paid.id,
             );
             assert.equal(await read(), before);
+          },
+        );
+        await t.test(
+          'a closed month takes no entry: the return is booked on a later day, and taken back on one',
+          async () => {
+            const shut = await w.company('Closed');
+            await w.owedAccount(shut.id);
+            // Two codes with one tax: 0.033 and 0.037 of it, one cent each or none.
+            await w.issue(
+              'fee_note',
+              '2026-04-10',
+              [
+                { amount: '0.33' },
+                { amount: '0.37', code: 'ONLY-A' },
+                { amount: '0.35', code: 'ONLY-A' },
+              ],
+              { company: shut.id },
+            );
+            const tax = Object.entries(await w.books(shut.id))
+              .filter(([code]) => code === '2100' || code === '2110')
+              .reduce((sum, [, net]) => sum - Number(net), 0);
+            const live = await w.boxes(shut.id, ...Q2);
+            assert.equal(live['Tax on sales'], (tax / 100).toFixed(2));
+            await setClosedThroughAsOwner(
+              pool,
+              'UPDATE platform.ledger_companies SET closed_through = $2 WHERE company_id = $1',
+              [shut.id, '2026-06-30'],
+            );
+            const at = asked(shut.id, Q2);
+            const no = await w.filing().review(at);
+            assert.match(no.text, /closed through 2026-06-30/u);
+            const review = await w
+              .filing()
+              .review({ ...at, day: '2026-07-01' });
+            const done = await w.filing().yes(review);
+            assert.match(done.text, /is filed and kept/u, done.text);
+            const back = w.undoing(shut.id, await w.lastReturn(shut.id));
+            await setClosedThroughAsOwner(
+              pool,
+              'UPDATE platform.ledger_companies SET closed_through = $2 WHERE company_id = $1',
+              [shut.id, '2026-07-31'],
+            );
+            const early = await back.review('2026-07-15');
+            assert.match(early.text, /closed through 2026-07-31/u);
+            const taken = await back.yes(await back.review('2026-08-01'));
+            assert.match(taken.text, /is taken back/u, taken.text);
+            assert.equal((await w.books(shut.id))['2300'], undefined);
           },
         );
         await t.test(

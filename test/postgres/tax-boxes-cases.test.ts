@@ -84,7 +84,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             // The next return neither meets it again nor calls it late.
             await w.issue('fee_note', '2026-07-10', [{ amount: '50' }], at);
             const next = await file(shop.id, ['2026-07-01', '2026-09-30']);
-            assert.doesNotMatch(next.text, /by hand or brought over/u);
+            assert.doesNotMatch(next.text, /Paid by hand/u);
             assert.doesNotMatch(next.text, /Late, of days/u);
             assert.equal((await w.books(shop.id))['2300'], '-2100');
           },
@@ -100,14 +100,17 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             const review = await file(shop.id, Q2);
             assert.match(
               review.text,
-              /Older than the first return kept here, and in none.*: 1/u,
+              /Older than the first return kept here.*: 1/u,
             );
             assert.match(review.text, /2026-03-28/u);
             assert.equal((await w.books(shop.id))['2300'], '-140');
             // One that comes later is said at the next return as well.
             await w.issue('fee_note', '2026-03-29', [{ amount: '20' }], at);
             const next = await file(shop.id, ['2026-07-01', '2026-09-30']);
-            assert.match(next.text, /and in none.*: 2/u);
+            assert.match(
+              next.text,
+              /Older than the first return kept here.*: 2/u,
+            );
           },
         );
         await t.test(
@@ -127,9 +130,29 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               [{ amount: '100', code: 'TWO' }],
               at,
             );
-            // The ready form counts every office at once: that is refused.
-            const all = await w.filing().review(asked(shop.id, Q2));
-            assert.match(all.text, /holds something of another office/u);
+            // Tax C of the second office is not on this one: 100.00 without it.
+            await w.issue(
+              'fee_note',
+              '2026-04-11',
+              [{ amount: '100', code: 'ONLY-A' }],
+              at,
+            );
+            // The ready form shows every office; what is filed is of the one.
+            const live = await w.boxes(shop.id, ...Q2);
+            assert.equal(live['Sales with this tax'], '300.00');
+            assert.equal(live['Sales without this tax'], '300.00');
+            const one = await w.filing().review(asked(shop.id, Q2));
+            const kept = Object.fromEntries(
+              w.cellsOf(one.html).map(([name, amount]) => [name!, amount!]),
+            );
+            assert.equal(kept['Sales with this tax'], '200.00');
+            assert.equal(kept['Sales without this tax'], '200.00', 'tax B');
+            assert.equal(kept['Tax on sales'], '20.00');
+            // A form of the other office shows nothing of this one: refused.
+            const none = await w
+              .filing()
+              .review(asked(shop.id, Q2, { form: w.forms['Office two'] }));
+            assert.match(none.text, /shows nothing of “Place 1”/u);
             const rows = async (office: string) =>
               (
                 await pool.query<{ entry: string }>(
@@ -144,9 +167,9 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             ] as const) {
               const form = w.forms[label]!;
               await file(shop.id, Q2, { office, form });
-              assert.equal(await rows(office), 1);
+              assert.equal(await rows(office), 2);
             }
-            assert.equal((await w.books(shop.id))['2300'], '-1300');
+            assert.equal((await w.books(shop.id))['2300'], '-2300');
           },
         );
         await t.test(

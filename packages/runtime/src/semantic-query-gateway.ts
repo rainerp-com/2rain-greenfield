@@ -1,3 +1,4 @@
+import type { Condition } from '../../canonical-model/src/condition.js';
 import { ownListOrder } from '../../canonical-model/src/resource-timeline.js';
 import type {
   EngineSourceIndex,
@@ -1239,11 +1240,12 @@ export class SemanticQueryGateway {
     report: RegisteredReport,
     /** TAX-BOXES-1: the rows behind this line of it, in its place. */
     lineId?: string,
+    within?: Condition,
   ): Promise<SourceReport | null> {
     const choices = sourceChoicesOf(report);
     const sources = choices && this.reportSources();
     return Promise.resolve(
-      sources ? openedSourceReport(sources, choices, lineId) : null,
+      sources ? openedSourceReport(sources, choices, lineId, within) : null,
     );
   }
 
@@ -1887,7 +1889,12 @@ export class SemanticQueryGateway {
       remaining,
       queries: this,
       ...(sourceChoicesOf(report) && {
-        reads: await this.sourceReport(view, report, askedLine(req.parameters)),
+        reads: await this.sourceReport(
+          view,
+          report,
+          askedLine(req.parameters),
+          req.within,
+        ),
       }),
     };
   }

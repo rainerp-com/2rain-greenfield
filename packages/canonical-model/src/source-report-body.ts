@@ -133,18 +133,35 @@ const only = (
   };
 };
 
+const schemaVersion = 'v6' as const;
+const everyOf = (terms: readonly Condition[]): Condition =>
+  terms.length === 1
+    ? terms[0]!
+    : { kind: 'all', schemaVersion, terms: [...terms] };
+
 /** The report with its source as it is today, no more of it than the report
  * uses; null: what it reads is not there any more. The release itself holds
  * nothing of a source, so that a name of ours can change without it. */
 export function openedSourceReport(
   sources: EngineSourceIndex,
-  choices: SourceReportChoices,
+  said: SourceReportChoices,
   /** The rows behind one named line, in place of the report. */
   lineId?: string,
+  /** Of the rows it keeps, only these: asked by an engine of ours. */
+  within?: Condition,
 ): SourceReport | null {
-  const source = sources.of(choices.sourceId);
-  if (!source || sourceReportMisfit(choices, (id) => sources.of(id)) !== null)
-    return null;
+  const source = sources.of(said.sourceId);
+  if (!source) return null;
+  const choices: SourceReportChoices = within
+    ? {
+        ...said,
+        keep: bindCondition(
+          everyOf([...(said.keep ? [said.keep.where] : []), within]),
+          sourceValues(source),
+        ),
+      }
+    : said;
+  if (sourceReportMisfit(choices, (id) => sources.of(id)) !== null) return null;
   const behind =
     lineId === undefined ? null : behindLine(source, choices, lineId);
   if (behind) return behind;
@@ -180,11 +197,6 @@ function behindLine(
   if (rows.kind !== 'lines' || rows.against) return null;
   const line = rows.lines.find((one) => one.lineId === lineId);
   if (!line && lineId !== REST_LINE) return null;
-  const schemaVersion = 'v6' as const;
-  const all = (terms: readonly Condition[]): Condition =>
-    terms.length === 1
-      ? terms[0]!
-      : { kind: 'all', schemaVersion, terms: [...terms] };
   const not = (term: Condition): Condition => ({
     kind: 'not',
     schemaVersion,
@@ -195,11 +207,12 @@ function behindLine(
   const wanted = new Set(line?.kind === 'sum' ? line.of : [lineId]);
   for (const one of rows.lines) {
     if (one.kind !== 'sorted') continue;
-    if (wanted.has(one.lineId)) takes.push(all([...before, one.when.where]));
+    if (wanted.has(one.lineId))
+      takes.push(everyOf([...before, one.when.where]));
     before.push(not(one.when.where));
   }
   const mine: Condition = !line
-    ? all(before)
+    ? everyOf(before)
     : takes.length === 1
       ? takes[0]!
       : { kind: 'any', schemaVersion, terms: takes };
@@ -222,7 +235,7 @@ function behindLine(
     compare: undefined,
     balance: undefined,
     keep: bindCondition(
-      all([...(keep ? [keep.where] : []), mine]),
+      everyOf([...(keep ? [keep.where] : []), mine]),
       sourceValues(source),
     ),
     rows: {
