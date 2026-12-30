@@ -305,7 +305,7 @@ const YARD_SET = {
     setId: id('ready_set.custom_open_the_berth_yard'),
     label: 'Open the berth yard',
     about: 'The first day of a new yard.',
-    lifecycle: 'active',
+    status: 'active',
     questions: [
       {
         questionId: 'day',

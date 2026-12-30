@@ -68,7 +68,7 @@ export const readySetSchema = (id: z.ZodType<string>) =>
     setId: id,
     label: words(80),
     about: words(400),
-    lifecycle: z.enum(['active', 'retired']),
+    status: z.enum(['active', 'retired']),
     /** Offered on Today while this record type or this list of an engine has
      * nothing in the company. Without it, it only stands where it is looked for. */
     offered: z.strictObject({ noneIn: id, says: words(200) }).optional(),

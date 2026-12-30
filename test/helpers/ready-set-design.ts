@@ -17,7 +17,7 @@ export const YARD = {
   setId: YARD_ID,
   label: 'Open the berth yard',
   about: 'The first day of a new yard and the accounts of its money.',
-  lifecycle: 'active',
+  status: 'active',
   offered: { noneIn: BERTH, says: 'This yard has no berths yet. Open it?' },
   questions: [
     { questionId: 'day', label: 'First day', type: 'day', required: true },

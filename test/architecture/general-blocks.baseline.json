@@ -122,7 +122,9 @@
     "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
-    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "READY_SET": "the ready-made set block: which set the address opens; test/postgres/ready-set-clicks.test.ts",
+    "SET_COMPANY": "the ready-made set block: the company a set is filled in for"
   },
   "handMadePages": {
     "BOOKS": {
@@ -399,7 +401,12 @@
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026",
-    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)",
+    "declareReadySet": "the ready-made set: questions, kept half filled in, and acts of the step catalogue done under one yes and taken back"
   },
-  "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
+  "monthlyBookParts": [
+    "repeatingJournal",
+    "paymentRun",
+    "cashFlow"
+  ]
 }

@@ -21,6 +21,7 @@ import {
 } from '@north-star/canonical-model';
 import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
 import {
+  againOf,
   answersKept,
   askedOf,
   backOf,
@@ -234,6 +235,9 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'Only a person can say yes to this. An assistant can fill it in.',
   'readySet.tooLong': 'These answers are too long to be kept.',
 };
+const saysChanged = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.message.trim() === 'readySet.changed' || saysChanged(error.cause));
 const refused = (sentence: string) => ({ kind: 'refused' as const, sentence });
 /** What the database refused, in words; anything else is thrown on. */
 const saidBy = (error: unknown) => {
@@ -242,6 +246,14 @@ const saidBy = (error: unknown) => {
     if (sentence) return refused(sentence);
   }
   throw error;
+};
+/** Before the yes nothing is ever written, so a wait that ran out or a lost
+ * connection is only "not now". */
+const notNow = (error: unknown) => {
+  if (!uncertainFailure(error)) throw error;
+  return refused(
+    'Somebody else is working on the same records just now. Look again in a moment; nothing was done.',
+  );
 };
 const hash = (value: unknown) =>
   createHash('sha256')
@@ -408,7 +420,7 @@ export function createReadySetGateway(options: {
     );
     // Nothing of it is this person's; and a set that is off is open only
     // where something of it can still be taken back.
-    if (!stored || (set.lifecycle === 'retired' && !stored.begun)) return null;
+    if (!stored || (set.status === 'retired' && !stored.begun)) return null;
     const lacking = [...kinds].filter((kind) => {
       const at = found.get(kind);
       return at && stored.missing.includes(at.p);
@@ -435,7 +447,7 @@ export function createReadySetGateway(options: {
         `“${set.label}” needs ${gone.map((one) => `“${nameOf(one)}”`).join(' and ')}, and no page of this app has it. Whoever may customize adds it first.`,
       );
     const problem = readySetProblem(set, design);
-    if (problem && set.lifecycle === 'active')
+    if (problem && set.status === 'active')
       return refused(`“${set.label}” cannot be used now. ${problem}`);
     return { set, stored, needs, operations: found };
   };
@@ -616,6 +628,36 @@ export function createReadySetGateway(options: {
     return { said, stopped };
   };
 
+  /** The same, where a step whose work is there from before, taken back, is put
+   * back instead. Which of them those are nobody asks beforehand: the act says no
+   * to the one and yes to the other. */
+  const rehearsedAgain = async (
+    view: RequestRuntimeView,
+    company: string,
+    wanted: readonly Wanted[],
+  ) => {
+    let steps = wanted;
+    /** What the plain act said of each step that was tried the other way. */
+    const first = new Map<string, string>();
+    for (;;) {
+      const { said, stopped } = await rehearsed(view, company, steps);
+      const plain = wanted.find(({ key }) => key === stopped?.key);
+      const other = plain && againOf(plain);
+      if (!stopped || !plain || !other || first.has(stopped.key))
+        return {
+          said,
+          steps,
+          // Told as the plain act tells it, whichever was tried last.
+          stopped:
+            stopped && plain && other && first.has(stopped.key)
+              ? new Stopped(stopped.key, first.get(stopped.key)!)
+              : stopped,
+        };
+      first.set(stopped.key, stopped.sentence);
+      steps = steps.map((one) => (one.key === stopped.key ? other : one));
+    }
+  };
+
   const missingAnswers = (set: ReadySet, answers: SetAnswers) =>
     askedOf(set, answers).flatMap(({ key, question, label }) => {
       const { options, type, required } = question;
@@ -762,9 +804,13 @@ export function createReadySetGateway(options: {
           ? []
           : ['Nothing is to be done yet.']),
     ];
-    const { said, stopped } = problems.length
-      ? { said: new Map<string, never>(), stopped: null }
-      : await rehearsed(view, at.company, wanted);
+    const {
+      said,
+      stopped,
+      steps: taken,
+    } = problems.length
+      ? { said: new Map<string, never>(), stopped: null, steps: wanted }
+      : await rehearsedAgain(view, at.company, wanted);
     if (stopped) {
       const step = wanted.find(({ key }) => key === stopped.key);
       problems.push(`“${step?.label ?? ''}”: ${stopped.sentence}`);
@@ -779,7 +825,12 @@ export function createReadySetGateway(options: {
           ? [done]
           : left.has(step.key) || !told
             ? []
-            : [kept(step, told)];
+            : [
+                kept(
+                  taken.find(({ key }) => key === step.key)!,
+                  told,
+                ),
+              ];
       }),
     ];
     return {
@@ -833,8 +884,8 @@ export function createReadySetGateway(options: {
     async offered(view, company) {
       const { sets } = await setsIn(view);
       const offered: ReadySetOffered[] = [];
-      for (const { setId, label, lifecycle, offered: when } of sets) {
-        if (!when || lifecycle !== 'active') continue;
+      for (const { setId, label, status, offered: when } of sets) {
+        if (!when || status !== 'active') continue;
         const found = await find(view, company, setId);
         if (!found || ('kind' in found && found.kind === 'refused')) continue;
         const begun = opened(found) ? found.stored.begun : found.begun;
@@ -898,7 +949,11 @@ export function createReadySetGateway(options: {
       if (!opened(found)) return found;
       if ((found.stored.run?.revision ?? 0) !== at.revision)
         return refused(SENTENCES['readySet.changed']!);
-      return (await proposal(view, found, at, way, answers)).review;
+      try {
+        return (await proposal(view, found, at, way, answers)).review;
+      } catch (error) {
+        return notNow(error);
+      }
     },
     async yes(view, at, way, digest, answers) {
       if (!personHere(view)) return refused(SENTENCES['readySet.onlyAPerson']!);
@@ -906,7 +961,9 @@ export function createReadySetGateway(options: {
       if (!opened(found)) return found;
       if ((found.stored.run?.revision ?? 0) !== at.revision)
         return refused(SENTENCES['readySet.changed']!);
-      const { review, plan } = await proposal(view, found, at, way, answers);
+      const now = await proposal(view, found, at, way, answers).catch(notNow);
+      if ('kind' in now) return now;
+      const { review, plan } = now;
       if (review.problems.length || review.digest !== digest)
         return refused(
           'Something changed since you read it. Read it again; nothing was done.',
@@ -961,6 +1018,19 @@ export function createReadySetGateway(options: {
           );
         } catch (error) {
           if (!(error instanceof Stopped)) {
+            // The same yes was pressed twice at once and the other press was
+            // here first: what it did stands, and this one goes on behind it.
+            if (saysChanged(error)) {
+              const after = await find(view, at.company, at.setId);
+              const run = opened(after) ? after.stored.run : undefined;
+              if (
+                run?.revision === at.revision &&
+                run.plan.some(
+                  (one) => one.key === step.key && 'done' in one && one.done,
+                )
+              )
+                continue;
+            }
             // Nobody knows: the same key does it once at most when it goes on.
             if (uncertainFailure(error))
               return refused(

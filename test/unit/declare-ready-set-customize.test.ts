@@ -77,7 +77,7 @@ test('a set is saved, changed and taken off, and nothing else of the design move
     setId: YARD_ID,
   });
   // It is kept: what it did can still be taken back.
-  assert.equal(readySetsOf(off)[0]?.lifecycle, 'retired');
+  assert.equal(readySetsOf(off)[0]?.status, 'retired');
   assert.equal(
     customization
       .changeKindOffers(readySetKind, targetsOf(off))

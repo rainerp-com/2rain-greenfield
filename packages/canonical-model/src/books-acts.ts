@@ -147,6 +147,11 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     inSet: {
       // A new account: one that is there is refused, never overwritten.
       says: { active: 'yes', expectedLabel: '', expectedActive: '' },
+      // One of this very name that was switched off is switched on.
+      again: {
+        expectedLabel: { same: 'label' },
+        expectedActive: { says: 'no' },
+      },
       takenBack: {
         act: 'putAccount',
         // Renamed or switched off by somebody since: refused, so it stays.

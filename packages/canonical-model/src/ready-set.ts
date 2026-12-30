@@ -241,6 +241,32 @@ export function plannedSteps(
   });
 }
 
+const filledFrom = (
+  wanted: Readonly<
+    Record<string, { readonly same: string } | { readonly says: string }>
+  >,
+  answers: SetAnswers,
+): SetAnswers =>
+  Object.fromEntries(
+    Object.entries(wanted).map(([ask, from]) => [
+      ask,
+      'same' in from ? (answers[from.same] ?? '') : from.says,
+    ]),
+  );
+/** The same step where what it makes was there and was taken back; null where
+ * its act has no such way. */
+export function againOf<Step extends Pick<SetStepPlan, 'act' | 'answers'>>(
+  step: Step,
+): Step | null {
+  const again = inSetOf(step.act)?.again;
+  return again
+    ? {
+        ...step,
+        answers: { ...step.answers, ...filledFrom(again, step.answers) },
+      }
+    : null;
+}
+
 /** How one done step is taken back: by which act, or why it stays. */
 export type SetStepBack =
   | { readonly act: StepEngineKind; readonly answers: SetAnswers }
@@ -272,12 +298,7 @@ export function backOf(
       key,
       back: {
         act: back.act,
-        answers: Object.fromEntries(
-          Object.entries(back.answers).map(([ask, from]) => [
-            ask,
-            'same' in from ? (answers[from.same] ?? '') : from.says,
-          ]),
-        ),
+        answers: filledFrom(back.answers, answers),
       },
     };
   });
@@ -319,7 +340,7 @@ export function setOfActs(of: {
   });
   return {
     ...named,
-    lifecycle: 'active',
+    status: 'active',
     ...(offered && { offered }),
     questions: steps.flatMap(({ questions }) => questions),
     steps: steps.map(({ step }) => step),

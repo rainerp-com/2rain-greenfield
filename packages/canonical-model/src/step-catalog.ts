@@ -261,6 +261,12 @@ export interface StepCatalogEntry {
 /** What an act says itself in every set, and how a set takes it back. */
 export interface StepInSet {
   readonly says?: Readonly<Record<string, string>>;
+  /** What it says instead where the plain act is refused, because what it makes
+   * is there from before and was taken back: then it is put back. The act itself
+   * holds this to what is there, and the person reads it before the yes. */
+  readonly again?: Readonly<
+    Record<string, { readonly same: string } | { readonly says: string }>
+  >;
   readonly takenBack:
     | {
         readonly act: StepEngineKind;

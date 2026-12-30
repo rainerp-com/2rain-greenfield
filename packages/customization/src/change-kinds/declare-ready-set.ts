@@ -75,7 +75,7 @@ export function readySetOffers(
     .map((one) => ({ id: String(one.entityId), label: String(one.label) }))
     .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
   const own = readySetsOf(definition).filter(
-    ({ setId, lifecycle }) => lifecycle === 'active' && isTenantId(setId),
+    ({ setId, status }) => status === 'active' && isTenantId(setId),
   );
   return [
     { namespace, show: true, acts, types },
@@ -107,14 +107,14 @@ export function readySetSentences(from: unknown, to: unknown): string[] {
   return readySetsOf(to).flatMap((set) => {
     const was = before.get(set.setId);
     if (was && JSON.stringify(was) === JSON.stringify(set)) return [];
-    if (set.lifecycle === 'retired')
-      return was?.lifecycle === 'active'
+    if (set.status === 'retired')
+      return was?.status === 'active'
         ? [
             `The ready-made set “${set.label}” is taken off. What it did stays, and can still be taken back by whoever may.`,
           ]
         : [];
     return [
-      `The ready-made set “${set.label}” ${was?.lifecycle === 'active' ? 'is changed' : 'is new'}. ${set.about}`,
+      `The ready-made set “${set.label}” ${was?.status === 'active' ? 'is changed' : 'is new'}. ${set.about}`,
       ...set.steps.map(
         ({ label, act, each, when }) =>
           `“${set.label}” does “${label}”${each ? ', once for each row' : ''}${when ? ', only after a yes to that' : ''}: ${buttonEntry(act)?.button.does ?? act}`,
@@ -181,7 +181,7 @@ export const readySetKind = defineChangeKind({
         said.steps || kept
           ? {
               ...named,
-              lifecycle: 'active',
+              status: 'active',
               ...offered,
               questions: said.questions ?? kept?.questions ?? [],
               steps: said.steps ?? kept!.steps,

@@ -31,17 +31,17 @@ export function applyReadySet(authored: Json, patch: Patch): Outcome | null {
     return null;
   };
   if (!show || !set) {
-    if (there?.lifecycle !== 'active')
+    if (there?.status !== 'active')
       return refusal(CODE, 'There is no such ready-made set to take off.');
-    return write({ ...there, lifecycle: 'retired' });
+    return write({ ...there, status: 'retired' });
   }
   const next: ReadySet = set;
-  if (next.lifecycle !== 'active')
+  if (next.status !== 'active')
     return refusal(CODE, 'A set is taken off by its own change.');
   const same = sets.find(
     (one) =>
       one.setId !== setId &&
-      one.lifecycle === 'active' &&
+      one.status === 'active' &&
       one.label.trim().toLowerCase() === next.label.trim().toLowerCase(),
   );
   if (same)
