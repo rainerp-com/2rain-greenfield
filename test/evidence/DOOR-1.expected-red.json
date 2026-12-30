@@ -1622,6 +1622,11 @@
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "what it is linked to stands above its words, or there is no yes",
           "expected": "The input did not match"
+        },
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an order and its line: the number anew, the price as it is at the yes",
+          "expected": "It makes: Sales order line"
         }
       ]
     },
