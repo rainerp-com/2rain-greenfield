@@ -1,6 +1,6 @@
 # BILL-IN-1: a paper that arrives becomes a draft with all its lines
 
-Status: CODE FINAL (slices A, B and C; gates in section 6; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
+Status: CODE FINAL (slice A accepted at 4896004d78; B and C read REVISE at 755f350224, the five musts and the owner's list are cured, section 8; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
 CI tier: pull request
 Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b and `packet/LINES-AT-ONCE-1` 50067b7a0 (accepted, joined in BATCH-290) merged. Critical: outside content, money, rights, once only, one migration (0413). Invented names only.
 
@@ -15,10 +15,14 @@ Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b 
 |---|---|---|---|---|---|
 | A | nothing new | - | - | - | A form with lines can be filled from a file, in the local demo only |
 | B | table `platform.file_readings` | none directly | - | - | Which file was read, as what, what the AI answered, what came of it and why |
-| B | `platform.file_reading_begin`, `_answered`, `_settle` | `north_star_runtime` | write | the run is under way, this is its own call, in its company, by its robot or whose start it is | May the reader be asked now; what it answered, once; what became of it, once |
+| B | `platform.file_reading_begin`, `_answered`, `_settle` | `north_star_runtime` | write | `_begin`, `_settle`: the run is under way, this is its own call, in its company, by its robot or whose start it is. **`_answered`: whoever holds the number of the call; it is not asked who it is, nor whether the run still goes on** | May the reader be asked now; what it answered, once; what became of it, once |
 | B | the purpose `paper` of the monthly limit for the assistant (0279), with a share and a number a day | `north_star_runtime` | writes | what was approved with the workflow; the limit of the company | Papers that come by themselves cost money. They cannot use up what people have for their own questions |
-| B | the look at a bank field and at the address of a sender | `north_star_runtime` | reads | the run, its company, the field that was approved | The run learns "the same", "another" or "none" of an account number, never the number |
-| B | the question "is it here already?" | `north_star_runtime` | reads | as `noOther` today | It sees papers the run may not read, and then says only that there is one |
+| B | the look at a bank field and at the address of a sender: no function of its own, the program reads those tables | `north_star_module_runtime` | reads | customer, company and the field that was approved; **not whether this person may read the field** | The run learns "the same", "another" or "none" of an account number, never the number |
+| B | the look for the one line of an order or arrival that fits, the same way | `north_star_module_runtime` | reads | the customer, and that record; not whether this person may read its lines. The writer asks whether the run may link to it | The draft's line finds its order line |
+| B | the names of all companies of this customer, the same way | `north_star_module_runtime` | reads | the customer | A paper for a sister company makes no draft here; her name is told to nobody |
+| B | one step of a workflow makes a record WITH up to 500 lines | `north_star_runtime` | writes | the right to add that type and its lines; each create proven at the approval | New in kind: until now one step made one record |
+| B | the file check, for the program that runs workflows | `north_star_document_scanner` | writes | the bytes that were staged | **A second login for that program** |
+| B | the question "is it here already?": no function of its own either | `north_star_module_runtime` | reads | as `noOther` today | It sees papers the run may not read, and then says only that there is one |
 | B | a robot puts a file on a record (0136's functions, unchanged) | `north_star_runtime`, `north_star_document_scanner` | writes | the right to add a record of that type, and to add files to it; without it the draft is made and says so | New in kind: until now only a person did |
 | B | `platform.mail_in_file` (exists, unchanged) | `north_star_runtime` | reads | `mail_may_read` for whose start it is; the step itself: only the email that began this run | A run opens the files of its one email |
 | C | `north_star_internal.file_readings_read` | `north_star_module_runtime` | reads | section 5 | The list of what was read |
@@ -39,7 +43,7 @@ Migrations of START-1, MAIL-1, MAIL-2 stand at 0408 to 0412, their readers at 29
 - **The writer changed** by one line: a total over the lines is compared like every other worked-out figure (until now "no such column").
 
 ## 2. Slice B, BUILT: the step of a workflow, always a draft for a person
-`sdk.readPaper({ file, as })`: `file` is the number of a file of the email that began this run; `as` a type of the new grant `papers`. It gives `{ outcome: 'made' | 'there' | 'refused', recordId, reason }` and no word of the paper; what is over a limit waits inside the call.
+`sdk.readPaper({ file, as })`: `file` is the number of a file of the email that began this run; `as` a type of the new grant `papers`. It gives `{ outcome: 'made' | 'there' | 'refused', recordId, reason, doubts }`: of a draft how many places there are to look at, a number and a fixed sentence, so that a workflow can tell a person. What is over a limit waits inside the call. A refusal does repeat the addressee and names that were not found.
 `papers` says for each type, and whoever approves reads it in words: the fields and links a paper may fill, the file field, the field of the linked record with the sender's address and with the account number, more names of this company, papers a day, share of the limit. **A bank field is filled only if it was named there**; the guess by its words stays as a second wall.
 The part that reads (`workflow-papers.ts`) is handed to the worker by whoever composes it. **No deployment does: without a reader a run ends with "Papers are not read here yet".** The assistant knows the step (one line in its text).
 
@@ -50,15 +54,15 @@ The part that reads (`workflow-papers.ts`) is handed to the worker by whoever co
 | 3 | one question is reserved against the monthly limit, the share for papers and the number a day. Over it the run waits and says so |
 | 4 | the reader is asked, **beside the pass** (must 7): a few at once, one for each customer, no transaction open; other workflows go on. Its answer is kept under the run and the place of the call |
 | 5 | fixed code checks (section 3) |
-| 6 | the writer makes record and lines and the file is put on the record, in one transaction. A file that is refused (no right, no room, Excel) does not stop the draft: it says why, and the file stands with its email |
-It dies after 4: the kept answer is used. After 6: the writer's key finds the record. The reader is away: tried as any step, then told.
+| 6 | the writer makes record and lines, the file is put on the record, and the marks and "it was made" are written, **in one transaction: all of it, or nothing**. A file that is refused (no right, no room, Excel) does not stop the draft: it says why, and the file stands with its email |
+It dies after 4: the kept answer is used. After 6: what became of it is there already, with every mark. **The reader is away:** ten tries, with pauses of 10 seconds, 30, 90 and so on up to six hours, some fifteen hours in all; the row says that it waits; then it is refused, to be entered by hand. A failed call gives its reservation back. One that WE cut off after two minutes may have been charged, so it counts, unless the reader says what it cost.
 
 ## 3. Fixed code after the reader
 | Check | Outcome |
 |---|---|
 | **Sums**: line amounts, total, tax against what the design works out | a difference is a doubt with both figures; so is a total that was not found |
-| **To whom it is addressed** (must 5), against this company's names | another name: no draft, "This paper is addressed to …, not to this company". Not named: a doubt |
-| **From whom it came** (must 2): the sender's address against the field of the linked record | another or none: "This came from an address we do not have for them". A checked sender proves the domain, not the supplier. |
+| **To whom it is addressed** (must 5), against the names of this company and of every other one of the customer | another name, or a longer one of a sister company ("Mill Rentals Ltd" is not "Mill"): no draft, "This paper is addressed to …, not to this company". Both fit alike, or more words of the sister's name than ours stand there: "It may be made out to another company". Not named: a doubt |
+| **From whom it came** (must 2): the sender's address against the field of the linked record | another or none: "This came from an address we do not have for them". **The check of the mail service is not "passed": always a mark, whatever address stands there** ("Nobody checked that this really came from that address", or that the check failed). A checked sender proves the domain, not the supplier |
 | **Account number** (must 3) | another than ours, or one where we have none: a doubt that no setting lifts, value not repeated. None on the paper: no doubt. Words with an account number in a text field: the same doubt. "Changed in the last … days": PAY-FILE-1 |
 | **The same paper twice** (must 4): the parts of the type's `noOther`, asked with the values read, in the writer's transaction and under the same key, of every record not archived, drafts too | refused. An empty part: a doubt. Same supplier, day and total under another number: a doubt, no refusal. A type without that rule gets no such check, and the approver reads so |
 | **Its order line** (must 9): the ONE line of the named order or arrival with that item | linked; two or none: a doubt |
@@ -79,7 +83,8 @@ It dies after 4: the kept answer is used. After 6: the writer's key finds the re
 
 ## 5. Slice C, BUILT: the list of what was read (must 8)
 One more source, "Papers that were read", offered in Customize like "Mail received": when, file, workflow, what became of it, why, how many places to look at and which, and the record. It can stand on the page of the record it made.
-**Who sees what:** all of a row whoever reads the mailbox its email came to. Everybody else only rows whose record they may open, with the sentences that are the same for every paper (another account, a strange address); what repeats a figure or a line is counted: "And 2 more. Compare the record with its file." The record is named only to who may open it. The words go with those of the email, and after a year; that it was read stays.
+**Who sees what:** all of a row whoever reads the mailbox its email came to. Everybody else only rows whose record they may open, with the sentences that are the same for every paper (another account, a strange address); what repeats a figure or a line is counted: "And 2 more. Compare the record with its file." The record is named only to who may open it. The words go with those of the email, and after a year; that it was read stays, and so do the number of doubts and our own fixed sentences (another account, a strange address). What repeats the paper goes and is counted.
+**Where the draft says it:** in this list on its own page, where the company put it. Whoever approves the workflow reads which it is: "stands on the page", or "its page does NOT show them", with what to do. The list is offered for a page once a workflow that reads papers into that type is live, so the first approval always says the second.
 
 ## 6. Tests
 - **A, green:** `test/unit/paper-lines.test.ts` 10; `test/postgres/paper-record.test.ts` 6; `test/postgres/paper-form-clicks.test.ts` 8, in a browser: thirty lines, each linked or marked; what was typed stays; undo; both figures; one correction and Save; too many lines; another person's form; the reader is told no ID. On a kite festival no code names. Controls: `test/evidence/BILL-IN-1.expected-red.json`, six.
@@ -91,7 +96,24 @@ One more source, "Papers that were read", offered in Customize like "Mail receiv
 - **B, run beside:** on PostgreSQL `workflow-mail` 11, `mail-received-lists` 7, `paper-record` 6, `record-with-lines` 8, `paper-form-clicks` 8, `bill-first-same-paper` 7, and `workflow-flow` 13; the unit files that name a changed part, all green; the architecture files but `test-lock-observability`; both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red`. The seven controls ran red and restored, and so did one of slice A and two of older packets (WORKFLOW-1, X42-S2) that follow their moved lines. Four architecture findings of ours are cured (undo tables, names of records, words of refusals, pairs of blocks); of the merges two lists were behind and are brought up.
 - **Red here, not ours:** six database shards stand over their time budget since the merges of START-1 and LINES-AT-ONCE-1 (850 to 855; the join deals them out); six tests need a real Docker, one the whole git history.
 - **Found and cured in MAIL-2:** a company that sends no email could not add the ready-made list "Mail received".
-- **B, not checked:** a second customer whose workflow finishes meanwhile (only that a pass does not wait); two companies of one customer; 500 emails with one file (six); a full file store.
+- **B, not checked:** a second customer whose workflow finishes meanwhile (only that a pass does not wait); 500 emails with one file (six); a full file store.
 
 ## 7. Left out
 "Exact" and booking by itself (with AI-JOIN-1); the text of an email as a paper; one PDF with several papers, several files as one paper; reading into a record that is there; confirming value by value; a file of a record (not of an email) as the start; opening the form from what was already read; what is left on an order's line.
+
+## 8. After the code read of 755f350224
+**The five musts:** 1 the sender, 2 one transaction, 3 the sister company, 4 the doubts told, 5 the pauses (sections 2, 3 and 5). Where the words of the read left room: a check that FAILED has a sentence of its own, since somebody did check; a call that we cut off ourselves may have cost money and goes on counting; the draft says its doubts through the list on its page, not by a field of its own. One thing went with must 4: a notice that names a sheet of the file counts as words of the paper, or it would have stayed when they go. Not taken, as they hold up nothing: the other shoulds of the read; an account number that is no IBAN is still not known in a text field.
+
+**A photo from a phone** (owner, Part 2 of the plan)
+| | Works | Missing |
+|---|---|---|
+| Fill from file, on any form, also with lines | yes: JPEG or PNG, made smaller on the phone (2,000 points), checked and read as a PDF is. **New: "Take photo" beside it on a touch screen opens the camera at once.** Several pages of one paper: take them first, then choose up to five pictures together | the camera gives one photo at a time; where filling is closed (the real sign-in) this is too |
+| A field for files | "Take photo" was there; the photo stands on the record | it is kept and not read |
+| Sent by email from the phone | as any email: each photo becomes a draft by the workflow | several photos are several papers; HEIC, the iPhone's own kind, is left out and named; a picture set between the words may be taken for a logo |
+| **The same way as an email, without one** | no | something that starts the workflow from a photo a person hands in. One more way to begin (a file handed in to a list, by whoever may), with the same step, checks, limits and list after it. That is a slice of its own: a start, its right and its place in the list of clocks |
+
+Not tried: a real phone, and whether a real model reads a real photo.
+
+**Run for this:** `workflow-papers` (database) 17, four of them new; `paper-form-clicks` 9, one new, in a browser with a phone's screen and touch; `paper-record` 6; `test/unit/workflow-papers.test.ts` 9; `mail-received-lists` 7; `workflow-mail` 11; `workflow-flow` and `workflow-host`, `paper-lines`; the six architecture files that name a changed part; both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red`; the snapshot of the schema taken anew. Three new controls (the sender, the one transaction, the sister company) and the one of the addressee, whose line changed, ran red and were restored; the other twelve were not run again.
+**Red here before this work too:** `company-rule` (two pinned words of customer B) and `engine-one-list-away` (the engines of clocks and of mail have no such test yet): the same at 09808329f6. Left for the join.
+**Not checked:** the whole suites; a phone in a hand; a real AI service that is away.
