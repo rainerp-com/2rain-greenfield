@@ -83,7 +83,7 @@ interface Shape {
 }
 
 /** The cash accounts of a company a person may pick for the new document. */
-const cashChoices = async (
+export const cashChoices = async (
   client: PoolClient,
   view: RequestRuntimeView,
   { issue }: Pick<Shape, 'issue'>,

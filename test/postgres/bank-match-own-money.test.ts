@@ -159,7 +159,7 @@ test(
           );
           const boxes = [
             ...html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
+              /<label><input type="checkbox" name="(ask:entries@[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
             ),
           ].map(([label, name, more]) => ({
             name: name!,

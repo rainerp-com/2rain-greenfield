@@ -5,9 +5,10 @@
  * open, adds up what was ticked, says what becomes of the rest, and gives the ledger the
  * person's yes. It knows no bank, no card and no page.
  */
-import { worthWords } from '../../canonical-model/src/currency-words.js';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
+import { worthWords } from '../../canonical-model/src/currency-words.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { BANK_FITS } from '../../canonical-model/src/standing-open-sources.js';
@@ -62,6 +63,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
   commitConfirmedSteps,
+  rehearseConfirmedSteps,
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -69,7 +71,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
-import { holdOpenRows } from './settle-rows.js';
+import { cashChoices, holdOpenRows } from './settle-rows.js';
 import { lockStepRecords } from './step-locks.js';
 import type {
   FormReceipts,
@@ -87,6 +89,7 @@ type Gateway = Pick<
   | 'previewTaskEligibility'
   | 'previewTickEligibility'
   | 'prepareIssueConfirmation'
+  | 'reviewUse'
 >;
 type Held = Parameters<Gateway['invoke']>[0];
 type Channel = 'UI' | 'AGENT';
@@ -742,11 +745,15 @@ export function bankMatching(options: {
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
     again?: (client: PoolClient) => Promise<void>,
+    /** CURRENCY-1: done and undone, for what it says: the payments in another currency at home,
+     * and what each use gains or loses. */
+    looks?: string[],
   ): Promise<void> => {
     // What the AI does in a run is told apart from a person's press, in every entry of it.
     const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
-    return commitConfirmedSteps(pool, context, requestKey, async () => {
+    const press = looks ? rehearseConfirmedSteps : commitConfirmedSteps;
+    return press(pool, context, requestKey, async () => {
       const target = await storageOf(pool, view);
       const revision = await revisionOf(view, operation, company);
       if (revision === undefined) throw new TickFiguresChanged();
@@ -838,6 +845,7 @@ export function bankMatching(options: {
             // The one yes of this press covers it: no token of its own leaves.
             false,
           );
+          if (review.worth) looks?.push(review.worth);
           await invoke(
             child,
             company,
@@ -858,29 +866,39 @@ export function bankMatching(options: {
           if (!used.length) continue;
           const expectedRevision = revisionNow;
           revisionNow += 1;
-          await step(`${part} use ${item.entityId}`, (child) =>
-            invoke(
+          await step(`${part} use ${item.entityId}`, async (child) => {
+            const input = {
+              recordId: recordOf(part),
+              expectedRevision,
+              arguments: {
+                lines: used.map(({ paper, amount }) => ({
+                  applicationId: openedRecordKey(
+                    requestKey,
+                    `used ${paper.recordId}`,
+                  ),
+                  target: paper.recordId,
+                  amount: plain(amount, line.minorUnit),
+                })),
+              },
+            };
+            const words =
+              looks &&
+              (await operationGateway.reviewUse(
+                child as Held,
+                apply,
+                input,
+                company,
+              ));
+            if (words) looks.push(words);
+            await invoke(
               child,
               company,
               apply,
-              {
-                recordId: recordOf(part),
-                expectedRevision,
-                arguments: {
-                  lines: used.map(({ paper, amount }) => ({
-                    applicationId: openedRecordKey(
-                      requestKey,
-                      `used ${paper.recordId}`,
-                    ),
-                    target: paper.recordId,
-                    amount: plain(amount, line.minorUnit),
-                  })),
-                },
-              },
+              input,
               openedRecordKey(requestKey, `${part} use ${item.entityId}`),
               { channel },
-            ),
-          );
+            );
+          });
         }
       }
       const sign = line.left.startsWith('-') ? -1n : 1n;
@@ -1187,6 +1205,35 @@ export function bankMatching(options: {
       amount: Number(one.amount),
     }));
     const proof = proofOf(line, read, view.release.releaseId);
+    // CURRENCY-1: only where the company has other currencies, whose accounts say theirs.
+    const abroad: string[] = [];
+    if (payments.length) {
+      const accounts = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => cashChoices(client, view, payments[0]!.shape, company),
+      );
+      if (accounts.some((one) => one.currency))
+        try {
+          await book(
+            view,
+            operation,
+            company,
+            line,
+            rowId,
+            chosen,
+            shapes,
+            proof,
+            randomUUID(),
+            undefined,
+            abroad,
+          );
+        } catch (error) {
+          const why = paymentRefused(error);
+          if (why) return why;
+          throw error;
+        }
+    }
     return {
       kind: 'review',
       parts: [
@@ -1222,6 +1269,7 @@ export function bankMatching(options: {
               ({ party, amount, own }) =>
                 `A payment of ${money(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
             ),
+            ...abroad,
             ...(payments.length
               ? ['No bank is told: the money moved already.']
               : []),
@@ -1255,6 +1303,7 @@ export function bankMatching(options: {
           revision: paper.revision,
           amount: amount.toString(),
         })),
+        ...(abroad.length && { abroad }),
       },
       // The ledger locks the company and then the account, itself.
       locks: null,

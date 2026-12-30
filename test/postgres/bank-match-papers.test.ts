@@ -39,6 +39,7 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { typeRate, useOtherCurrencies } from '../helpers/other-currency.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import {
   MOORING,
@@ -135,15 +136,21 @@ test(
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
         const bank = w.accounts.get(`${COMPANY} 1010`)!;
-        const line = async (amount: number, words: string, day = DAY) => {
+        const line = async (
+          amount: number,
+          words: string,
+          day = DAY,
+          account = bank,
+          currency = 'CAD',
+        ) => {
           const [made] = await w.asOwner<{ id: string }>(
             `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
                  first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-               SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
+               SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$7,'file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
                  1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
              INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-               SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
-            [COMPANY, bank, DAY, w.releaseId, amount, words],
+               SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,$7,i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
+            [COMPANY, account, DAY, w.releaseId, amount, words, currency],
           );
           if (day !== DAY) assert.fail('one day in this test');
           return made!.id;
@@ -155,6 +162,7 @@ test(
           amount: string,
           day = before(50),
           type = MOORING,
+          currency = 'CAD',
         ) => {
           const recordId = randomUUID();
           const own = (local: string) => `${NS}:field.${type}_${local}`;
@@ -163,7 +171,7 @@ test(
             legalEntityId: COMPANY,
             values: {
               [own('name')]: 'Berth',
-              [own('currency')]: 'CAD',
+              [own('currency')]: currency,
               [own('document_date')]: day,
             },
             relations: { [`${NS}:relation.${type}_customer`]: customer },
@@ -222,7 +230,7 @@ test(
           const { html } = await http(actor).open(linesAt, tie.actionId, id);
           const boxes = [
             ...html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
+              /<label><input type="checkbox" name="(ask:entries@[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
             ),
           ].map(([label, name, more]) => ({
             name: name!,
@@ -910,6 +918,77 @@ test(
               form.slice(-1500),
             );
             assert.match(form, /may not read or pay are not among these/u);
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told',
+          async () => {
+            const dollars = randomUUID();
+            await useOtherCurrencies(
+              w.pool,
+              COMPANY,
+              {
+                USD: [
+                  [before(50), '1.35'],
+                  [DAY, '1.3'],
+                ],
+              },
+              { accounts: { '1020': [dollars, 'USD'] } },
+            );
+            const own = await party('Harbour of Dollars');
+            const paper = await invoice(
+              own,
+              '1000',
+              before(50),
+              MOORING,
+              'USD',
+            );
+            const id = await line(100000, 'IN DOLLARS', DAY, dollars, 'USD');
+            const ticked = async () =>
+              (await open(id)).boxes
+                .filter((one) => one.ticked)
+                .map(({ name }) => name);
+            const at = await w.entries();
+            const first = await review(id, await ticked());
+            // 1,000.00 came in at 1.35 and is paid at 1.30.
+            assert.match(
+              first.text,
+              /USD 1000\.00 at 1\.3 of [\d-]+: CAD 1300\.00\. Loss CAD 50\.00, on 7200/u,
+            );
+            assert.equal(await w.entries(), at, 'the look left something');
+            assert.equal(await mooring(paper), 'open 1000');
+            const owner = await w.pool.connect();
+            try {
+              await owner.query('BEGIN');
+              await owner.query(
+                `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true)
+                   FROM platform.ledger_companies WHERE company_id=$1`,
+                [COMPANY],
+              );
+              await typeRate(owner, COMPANY, 'USD', DAY, '1.29');
+              await owner.query('COMMIT');
+            } finally {
+              owner.release();
+            }
+            const late = await yes(linesAt, first.html);
+            assert.doesNotMatch(late, /The line is matched/u, late);
+            assert.equal(await w.entries(), at, 'booked at a rate nobody read');
+            const again = await review(id, await ticked());
+            assert.match(
+              again.text,
+              /at 1\.29 of [\d-]+: CAD 1290\.00\. Loss CAD 60\.00, on 7200/u,
+            );
+            const done = await yes(linesAt, again.html);
+            assert.match(done, /The line is matched/u, done);
+            assert.equal(await mooring(paper), 'settled 0');
+            const [net] = await w.asOwner<{ net: string }>(
+              `SELECT sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS net
+                 FROM platform.ledger_lines l JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
+                WHERE l.company_id=$1 AND a.account_code='7200'`,
+              [COMPANY],
+            );
+            assert.equal(net!.net, '6000');
           },
         );
       },

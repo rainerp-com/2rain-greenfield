@@ -3621,6 +3621,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ? due.words
               : 'Its due date is not shown to you.',
           }),
+          ...(homeRate && {
+            worth: homeWords(currency, total, homeRate).trim(),
+          }),
           ...(homeRate?.farFrom && {
             lookAgain: homeWords(currency, total, homeRate).trim(),
           }),

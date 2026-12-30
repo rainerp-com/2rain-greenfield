@@ -556,9 +556,16 @@ test(
             [COMPANY],
           )) as unknown as readonly [{ readonly loss: string }];
           await losses(other);
-          await w.visit(page, { ...read.fields, tickStep: 'press' });
-          assert.equal(await count(), before, 'a loss nobody read was booked');
-          await losses(loss);
+          try {
+            await w.visit(page, { ...read.fields, tickStep: 'press' });
+            assert.equal(
+              await count(),
+              before,
+              'a loss nobody read was booked',
+            );
+          } finally {
+            await losses(loss);
+          }
           const done = await w.visit(page, {
             ...read.fields,
             tickStep: 'press',

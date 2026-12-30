@@ -1287,6 +1287,9 @@ export interface OperationReview {
   /** CURRENCY-1: a figure that is most likely a slip of the pen: a page asks
    * whether it is right before it offers the yes. */
   readonly lookAgain?: string;
+  /** CURRENCY-1: what the paper is worth in the currency of the books, in a
+   * sentence, for a press that shows no summary of its papers. */
+  readonly worth?: string;
   /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
