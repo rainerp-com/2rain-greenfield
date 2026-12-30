@@ -118,7 +118,7 @@ export type ChangeKindTargets = {
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
       /** What Customize asked the engines already: asked once for a design. */
-      catalogue: EngineCatalogue,
+      catalogue?: EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -343,7 +343,7 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
-  catalogue: EngineCatalogue,
+  catalogue?: EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>

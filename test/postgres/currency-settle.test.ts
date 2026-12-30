@@ -20,7 +20,6 @@ import {
   currencyFigureId,
   OPEN_ABROAD,
   OPEN_ABROAD_SOURCE,
-  OPEN_ABROAD_SOURCE,
 } from '../../packages/canonical-model/src/currency-sources.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
