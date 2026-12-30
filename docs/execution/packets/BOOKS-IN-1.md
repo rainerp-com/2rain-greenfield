@@ -1,6 +1,6 @@
 # BOOKS-IN-1: entries with lines from a file, and moving over from other books
 
-Status: BUILDING (PAUSED 30 December 2026: slice 1 is written, not yet CODE FINAL; part 2 is not begun)
+Status: BUILDING (part 1 is CODE FINAL and waits for its read; part 2 is not begun)
 CI tier: pull request
 Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d5630f7b merged. Critical: money. Provisional migration 0433.
 
@@ -8,13 +8,14 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 
 **RULE ZERO: which blocks make this, and can a company build it without us?** The one block "Records from a file" (`declareFileImport`), the step catalogue, the job engine and the writer of records with lines, all widened. Every page of moving over is a saved design of that block. No page, reader, job engine or second import is made. The proof is a type the test makes up.
 
-## PAUSED: for whoever takes over
-- **Done and tested** at a3cfabdbf or just before it, each file green when it last ran: `books-in-entries` 8, `books-in-papers` 4, `books-in-many` (1,000 entries), `books-in-clicks` 1, unit `books-in-design` 3; beside them `file-jobs`, `-design`, `-again`, `-names`, `-people`, `import-rows`, `opening-bills`, `books-gaps-journals`, all green on the code before the currency was asked once.
-- **Written and not tested:** 4f49acdad (`surface-runtime.ts`: a currency nobody said yet is asked, not refused). Its type check was stopped before it ended. Before it `books-in-papers` was red in its last case, because the page answered 422 where the test wants 200; run it, `books-in-clicks`, `import-rows-clicks` and `opening-bills` first.
-- **Not run to an end:** the whole unit run (stopped at 1,016 green; one red only for an old commit missing in a shallow clone), architecture, lint, `file-import*`, `bulk-*`, `file-jobs-many`, `-clicks`, `-assistant`, the size of the assistant's first call (every company has one offer more now).
-- **Controls:** the 2 of `BOOKS-IN-1.expected-red.json` were never shown red. `books-in-undone-is-gone` guesses its kill set: three more cases of that file may fall with it. Seven older ones point at `0412_books_in.sql` now, because it holds the live text of two functions; they were not run again.
-- **To look at:** the merge of main moved EXCEL-IN-1's migrations to 0408 to 0411. Both database pictures were made anew after 0412; only `db/schema.snapshot.json` changed.
-- **Next:** those runs, then `CODE FINAL BOOKS-IN-1 PART 1`. Then part 2 in the order of the review (`claude/review-BOOKS-IN-1-design`): steps 1 to 3 with musts 3, 4 and 6, history last with musts 2, 5 and 7. The note of 23ec4ffbd (a balance typed AND in the file counts once, the file wins) is not in the design below yet.
+## Where this stands (30 December 2026)
+**Part 1 is finished and tested; the lane stopped for its read.** Taken over at faabefa48 with PostgreSQL 16 and Node 22.22.2 in the cloud machine.
+- **Green:** types, lint, shared lists, boundaries, the database picture (412 migrations), the shipped release; the whole unit run (three parts and 481 files by themselves); architecture but for the six below; 34 PostgreSQL files: `books-in-*` (4; `books-in-many` took 868 s beside three others), `file-jobs*` (8), `file-import*` (4), `bulk-*` (5), `record-with-lines*` (5), `import-rows*` (3), `opening-bills`, `books-gaps-journals`, `-money`, `staff-file-import`, `document-stock-valued`. The assistant's first call keeps its size (`customization-two-stage-draft`). Four unit files ran out of time or memory beside others and are green alone.
+- **Controls, red and restored:** both of this packet, and the seven older ones that point at `0412_books_in.sql` (`bulk-undo-beside-a-piece`, `file-jobs-keep-the-order-of-posting`, the four `file-origin-*`, `import-door-without-press`). `books-in-undone-is-gone` names five cases now: the later ones start from the list it breaks.
+- **Red, by this machine only:** six cases of architecture. Four ask `docker ps`, which the stand-in for Docker does not have (`dependency-boundaries` 3, `repository-hygiene` 1); two need a file that cannot be written, and this machine works as root (`test-lock-observability`). None reads a file of this packet.
+- **Cured in the takeover:** the type of the asked currency; two lint reds; four steps ruled on in `design-writes`; the two new choices of the language decided on (`decisions/BOOKS-IN-1.json`); `bulk_job_records` on the list of `role-shared-tables` (the press itself is asked there already); the journal's Post on the list of doors that give a yes (`link-set-later`), and the new fields of a list answered in `staff-kind-fields` (they post nothing; `step` stays closed and the three kinds wait for a review of their own: **for the reader to confirm**); four pins of words of `company-rule` (only additions: compared as text with main b4d5630f7b); the unit test needs no database; test shards packed again.
+- **For whoever joins this:** main has no built-in orders any more, and three tests of BULK-1 and LINES-AT-ONCE-1 stood on them. They have the cures of AI-JOIN-1 (`bulk-agent`, `bulk-stock-days`, `barrel-orders`, `bulk-fixture`) and BATCH-290 (`record-with-lines-people`). Two cases there test cures that this branch does not have, and are left out here: two counts in two jobs, and rights that stand still during a press. **Take those branches' whole files at the join.**
+- **Next:** the read of part 1. Then part 2 in the order of the review (`claude/review-BOOKS-IN-1-design`): steps 1 to 3 with musts 3, 4 and 6, history last with musts 2, 5 and 7. The note of 23ec4ffbd (a balance typed AND in the file counts once, the file wins) is not in the design below yet.
 - **Ideas for part 2, not checked:** open papers as a job through the writer of records with lines, with no lines (`checkWhole`); credits are kept out in `open-item-row-step.ts`, `apply/opening-bills.ts` and `open-item.ts`, not in the kernel (0155); the opposite of an Opening needs the link `reverses_entry_id`, whose check in 0154 allows only `reversal`.
 
 ## For the owner: new functions and rights (none is taken as given; everything stays closed in the real sign-in)
@@ -84,6 +85,4 @@ From EXCEL-IN-1: a record of ten lines takes 0.29 s to check and 0.27 s to write
 - **History before the financial year of day C.** The result of an earlier year would have to go to retained earnings inside that year, and its last month could then never equal the old list. Those years come in as the one balance.
 - Several currencies in one journal; marks (jobs, shops) on history; the lines of old papers; payments not yet used, as anything but an open paper of their own type.
 
-## Questions for the reader (I go on with part 1 meanwhile; none of them touches it)
-1. Is history as a pair that is gone on day C right, or should it stand outside the ledger? Pair: every report has it at once, and four lists must leave it out. Outside: no kernel change, and every report must learn a second source.
-2. Is turning back on the journal's own day right (then each month is as it was before the file), or should the person name one day for all?
+**Ruled by the review of the design:** history stays in the ledger as a pair that is gone on day C, with a reason of its own; each journal is turned back on its own day, and those of a closed month on one later day the person names.
