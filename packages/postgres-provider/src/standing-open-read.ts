@@ -11,6 +11,8 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import {
+  BANK_FITS,
+  BANK_FITS_SOURCE,
   BANK_LEFT,
   BANK_LEFT_SOURCE,
   BANK_LINES,
@@ -183,6 +185,18 @@ const BANK_READS: Readonly<
       bank_number: BANK_LINES.number,
     },
   ],
+  [BANK_FITS_SOURCE]: [
+    'bank_source_lines',
+    {
+      account: BANK_FITS.account,
+      day: BANK_FITS.day,
+      words: BANK_FITS.words,
+      amount: BANK_FITS.amount,
+      currency: BANK_FITS.currency,
+      stands: BANK_FITS.stands,
+      company: BANK_FITS.company,
+    },
+  ],
   [BANK_MATCHES_SOURCE]: [
     'bank_source_matches',
     {
@@ -229,7 +243,7 @@ registerEngineSourceReader({
     if (!rows.length) return { kind: 'refused' };
     return {
       kind: 'statement',
-      text: `SELECT b.*, $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b`,
+      text: `SELECT b.*, $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b${sourceId === BANK_FITS_SOURCE ? " WHERE b.matched = 'no'" : ''}`,
       values: [
         ...gate(at).slice(0, 3),
         `${companyOf(at)} ${at.companies[0]!.company}`,
@@ -237,6 +251,15 @@ registerEngineSourceReader({
       columns,
     };
   },
+  // What the act of matching would find on each line of the page.
+  shown: async ({ view, company, acts }, sourceId, rows) =>
+    (sourceId === BANK_FITS_SOURCE &&
+      (await acts?.('matchLine')?.tells?.(
+        view,
+        company,
+        rows.map(({ rowId }) => rowId),
+      ))) ||
+    new Map(),
 });
 
 const CURE = {

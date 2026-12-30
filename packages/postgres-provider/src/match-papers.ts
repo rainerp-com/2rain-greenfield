@@ -487,6 +487,22 @@ export const paperKey = ({ recordId }: { readonly recordId: string }) =>
 export const mirrorKey = ({ lineId }: Pick<OwnSide, 'lineId'>) =>
   `line_${lineId}`;
 
+/**
+ * What is the same for every line of one page and one person, asked once: the rights, the names,
+ * and the open papers where all of them were read, since then their order says nothing.
+ */
+export type AskedOnce = Map<string, Promise<unknown>>;
+const once = <T>(
+  asked: AskedOnce | undefined,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> => {
+  if (!asked) return work();
+  const known = asked.get(key) ?? work();
+  asked.set(key, known);
+  return known as Promise<T>;
+};
+
 export interface Answered {
   /** Lines that could be the other side, where this person may book such a move. */
   readonly mirrors: readonly OwnSide[];
@@ -529,6 +545,7 @@ export async function answersFor(
   company: string,
   line: AskedLine,
   client?: PoolClient,
+  asked?: AskedOnce,
 ): Promise<Answered> {
   const target = await storageOf(pool, view);
   const amount = BigInt(line.left);
@@ -542,29 +559,37 @@ export async function answersFor(
     [];
   for (const shape of both.flatMap((one) => one.shapes)) {
     const items = [shape.pays, ...shape.opens.map(({ item }) => item)];
-    const reads = await readsPapers(
-      policy,
-      queryGateway,
-      view,
-      company,
-      items,
-      shape.partyEntityId,
+    const reads = await once(asked, `reads ${shape.pays.entityId}`, () =>
+      readsPapers(
+        policy,
+        queryGateway,
+        view,
+        company,
+        items,
+        shape.partyEntityId,
+      ),
     );
     if (reads) known.push({ shape, items });
     if (!shapes.includes(shape)) continue;
-    if (reads && (await mayPay(shape))) may.push(shape);
+    if (
+      reads &&
+      (await once(asked, `pays ${shape.pays.entityId}`, () => mayPay(shape)))
+    )
+      may.push(shape);
     else kept = true;
   }
   const others: NotOffered[] = [];
   for (const one of own?.notOffered ?? [])
     if (
-      await readsPapers(
-        policy,
-        queryGateway,
-        view,
-        company,
-        [one.item],
-        one.partyEntityId,
+      await once(asked, `reads ${one.item.entityId}`, () =>
+        readsPapers(
+          policy,
+          queryGateway,
+          view,
+          company,
+          [one.item],
+          one.partyEntityId,
+        ),
       )
     )
       others.push(one);
@@ -595,45 +620,58 @@ export async function answersFor(
       known.map(({ shape }) => shape.partyEntityId),
     ))
       knownNames.push(
-        ...(await namesOf(
-          at,
-          target,
-          partyEntityId,
-          recordLabelFields(view, partyEntityId).title!,
-          company,
+        ...(await once(asked, `names ${partyEntityId}`, () =>
+          namesOf(
+            at,
+            target,
+            partyEntityId,
+            recordLabelFields(view, partyEntityId).title!,
+            company,
+          ),
         )),
       );
     for (const { item, partyEntityId } of others)
-      notOffered ||=
-        (
-          await readPapers(
-            at,
-            target,
-            {
-              items: [item],
-              partyEntityId,
-              nameFieldId: recordLabelFields(view, partyEntityId).title!,
-            },
-            company,
-            near,
-          )
-        ).length > 0;
+      notOffered ||= await once(
+        asked,
+        `open ${item.entityId} ${line.currency}`,
+        async () =>
+          (
+            await readPapers(
+              at,
+              target,
+              {
+                items: [item],
+                partyEntityId,
+                nameFieldId: recordLabelFields(view, partyEntityId).title!,
+              },
+              company,
+              near,
+            )
+          ).length > 0,
+      );
     for (const { shape, items } of known) {
       const how = {
         items,
         partyEntityId: shape.partyEntityId,
         nameFieldId: recordLabelFields(view, shape.partyEntityId).title!,
       };
-      if (may.includes(shape))
-        papers.push(
-          ...(await readPapers(
+      if (may.includes(shape)) {
+        const nearest = () =>
+          readPapers(
             at,
             target,
             { ...how, items: shape.opens.map(({ item }) => item) },
             company,
             near,
-          )),
+          );
+        const all = await once(
+          asked,
+          `papers ${shape.pays.entityId} ${line.currency}`,
+          nearest,
         );
+        // Of more than are read at once, those nearest to this very line.
+        papers.push(...(all.length > PAPERS_READ ? await nearest() : all));
+      }
       if (named.length)
         for (const one of await readPapers(at, target, how, company, {
           only: named,
@@ -646,7 +684,8 @@ export async function answersFor(
   const moves = new Map<string, boolean>();
   for (const side of line.mirrors) {
     const of = side.company?.company ?? '';
-    if (!moves.has(of)) moves.set(of, await mayMove(side));
+    if (!moves.has(of))
+      moves.set(of, await once(asked, `moves ${of}`, () => mayMove(side)));
     if (moves.get(of)) mirrors.push(side);
   }
   const mirrorsKept = mirrors.length < line.mirrors.length;

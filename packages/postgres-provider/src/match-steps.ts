@@ -9,6 +9,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { BANK_FITS } from '../../canonical-model/src/standing-open-sources.js';
 import { waitsFor, waitsWords } from '../../canonical-model/src/match-rule.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
@@ -40,6 +41,7 @@ import { counterpartyLockText } from './issue-locks.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import {
   answersFor,
+  type AskedOnce,
   entryKey,
   nameFieldOf,
   paperKey,
@@ -75,6 +77,7 @@ import type {
   StepEngine,
   StepPart,
   StepRefused,
+  StepThing,
 } from './step-engines.js';
 
 type Gateway = Pick<
@@ -168,6 +171,9 @@ const columnOf = (
       ?.physicalName ??
     entity.columns.find((one) => one.canonicalFieldId === fieldId)!.physicalName
   }"`;
+/** A stored amount as an exact decimal with its sign, as a list takes it. */
+const decimalOf = (minor: string, places: number): string =>
+  shown(minor, places).replaceAll(',', '');
 const size = (units: bigint) => (units < 0n ? -units : units);
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
@@ -578,6 +584,7 @@ export function bankMatching(options: {
     company: string,
     line: Line,
     client?: PoolClient,
+    asked?: AskedOnce,
   ) =>
     answersFor(
       {
@@ -596,6 +603,7 @@ export function bankMatching(options: {
       company,
       { ...line, most: mostOf(line) },
       client,
+      asked,
     );
   /** The line an answer names as its other side. */
   const sideOf = (
@@ -614,8 +622,9 @@ export function bankMatching(options: {
     lineId: string,
     line: Line,
     client?: PoolClient,
+    asked?: AskedOnce,
   ): Promise<Answered & { readonly other?: Line }> => {
-    const read = await answeredAlone(view, company, line, client);
+    const read = await answeredAlone(view, company, line, client, asked);
     const [best] = read.found.answers;
     const side = best && sideOf(read, best);
     if (!side || read.found.sure === 'ask') return read;
@@ -625,7 +634,7 @@ export function bankMatching(options: {
       : await told<Line>(view, company, args);
     const seen =
       other && !other.refused && !other.finished
-        ? await answeredAlone(view, company, other, client)
+        ? await answeredAlone(view, company, other, client, asked)
         : null;
     return other &&
       seen?.found.sure === 'exact' &&
@@ -906,11 +915,97 @@ export function bankMatching(options: {
     says: ['The line is matched.'],
   } as const satisfies StepDone;
 
+  /** What an answer stands for, in the words of the form and of the list. */
+  const wordsOf = (line: Line, whose: Answered['whose']) => {
+    const paperWords = ({ party, number }: OpenPaper) =>
+      `${[party, number].filter(Boolean).join(', ')}, not paid yet`;
+    return {
+      entryWords: (one: Line['entries'][number]) => {
+        const paper = whose.get(entryKey(one));
+        return `Entry ${String(one.number)}, ${paper ? [paper.party, paper.number].filter(Boolean).join(', ') : one.of.replaceAll('_', ' ')}`;
+      },
+      sideWords: ({ code, label, company: other }: OwnSide) =>
+        `${line.left.startsWith('-') ? 'To' : 'From'} your account ${code} ${label}${other ? ` in ${other.name}` : ''}`,
+      paperWords,
+    };
+  };
+  /** So many of an answer are named in a cell; the others are counted. */
+  const NAMED = 3;
+  /** How long one page of the list may be worked out; what is left says so. */
+  const PAGE_MS = 3_000;
+  /** What fits each line of a page, as the form would say it. */
+  const tells: NonNullable<StepEngine['tells']> = async (
+    view,
+    company,
+    rowIds,
+  ) => {
+    const found = new Map<string, Record<string, string | null>>();
+    const asked: AskedOnce = new Map();
+    const began = performance.now();
+    for (const lineId of rowIds) {
+      if (performance.now() - began > PAGE_MS) {
+        found.set(lineId, {
+          [BANK_FITS.why]:
+            'There was no time for every line of this page. Open this one to see what fits.',
+        });
+        continue;
+      }
+      const line = await told<Line>(view, company, { lineId });
+      if (!line || line.refused || line.finished || line.left === '0') continue;
+      const { found: said, ...read } = await answered(
+        view,
+        company,
+        lineId,
+        line,
+        undefined,
+        asked,
+      );
+      const words = wordsOf(line, read.whose);
+      const [best] = said.answers;
+      const names = (best?.parts ?? []).map(({ id }) => {
+        const entry = line.entries.find((one) => entryKey(one) === id);
+        const paper = read.papers.find((one) => paperKey(one) === id);
+        const side = read.mirrors.find((one) => mirrorKey(one) === id);
+        return entry
+          ? words.entryWords(entry)
+          : paper
+            ? words.paperWords(paper)
+            : side
+              ? words.sideWords(side)
+              : '';
+      });
+      const waits = waitsFor(
+        said,
+        Number(line.left),
+        ruleOf(line.rule, line.minorUnit),
+      );
+      found.set(lineId, {
+        [BANK_FITS.left]: decimalOf(line.left, line.minorUnit),
+        [BANK_FITS.guess]: names.length
+          ? `${names.slice(0, NAMED).join('; ')}${names.length > NAMED ? `; and ${String(names.length - NAMED)} more` : ''}`
+          : null,
+        [BANK_FITS.sure]:
+          said.sure === 'exact'
+            ? 'exact'
+            : said.sure === 'exactWithDifference'
+              ? 'difference'
+              : best
+                ? 'ask'
+                : 'none',
+        [BANK_FITS.why]: waits
+          ? waitsWords(waits, (cents) => shown(BigInt(cents), line.minorUnit))
+          : 'It fits exactly.',
+        [BANK_FITS.others]: String(Math.max(0, said.answers.length - 1)),
+      });
+    }
+    return found;
+  };
+
   const match: StepEngine['read'] = async (
     view,
     thing,
     answers,
-    { filled },
+    { filled, ticked: together },
   ) => {
     const operation = operationOf(view);
     const { company, rowId } = thing;
@@ -951,15 +1046,16 @@ export function bankMatching(options: {
       Number(line.left),
       ruleOf(line.rule, line.minorUnit),
     );
+    // Of several ticked lines nobody looks at each: only what is sure.
+    if (together && found.sure !== 'exact')
+      return refused(
+        'refused',
+        found.sure === 'ask'
+          ? `${waitsWords(found.unsure ?? { why: 'nothing' }, (cents) => money(BigInt(cents)))} Match it by itself.`
+          : 'It fits but for a small difference. Match it by itself.',
+      );
     const isOut = line.left.startsWith('-');
-    const entryWords = (one: Line['entries'][number]) => {
-      const paper = whose.get(entryKey(one));
-      return `Entry ${String(one.number)}, ${paper ? [paper.party, paper.number].filter(Boolean).join(', ') : one.of.replaceAll('_', ' ')}`;
-    };
-    const sideWords = ({ code, label, company: other }: OwnSide) =>
-      `${isOut ? 'To' : 'From'} your account ${code} ${label}${other ? ` in ${other.name}` : ''}`;
-    const paperWords = ({ party, number }: OpenPaper) =>
-      `${[party, number].filter(Boolean).join(', ')}, not paid yet`;
+    const { entryWords, sideWords, paperWords } = wordsOf(line, whose);
     const asking: StepAsking = {
       kind: 'ask',
       parts: [facts],
@@ -1735,6 +1831,22 @@ export function bankMatching(options: {
   ).map(([kind, read, done]) =>
     Object.freeze({
       kind,
+      ...(kind === 'matchLine' && {
+        tells,
+        // Of several ticked lines each says itself which one it is.
+        called: async (
+          view: RequestRuntimeView,
+          { company, rowId }: StepThing,
+        ) => {
+          const line =
+            company && rowId
+              ? await told<Line>(view, company, { lineId: rowId })
+              : null;
+          return line && !line.refused
+            ? `${line.day} ${line.words}, ${shown(line.amount, line.minorUnit)}`
+            : null;
+        },
+      }),
       may: async (view, thing, { company }) => {
         const operation = operationOf(view);
         const one = company || thing.company;

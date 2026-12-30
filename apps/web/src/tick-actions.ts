@@ -148,6 +148,7 @@ interface ShownRow {
   readonly title: string;
   readonly record: SemanticRecordDto;
   readonly rowId?: string;
+  readonly stands?: string;
   readonly turn?: { readonly of: string; readonly at: number };
 }
 
@@ -377,11 +378,14 @@ export const tickBox = (one: {
   readonly turn?: { readonly of: string; readonly at: number } | undefined;
   /** The row of an engine's source, where that is not the record itself. */
   readonly rowId?: string | undefined;
+  /** The record a row stands for that is ticked by itself. */
+  readonly stands?: string | undefined;
 }) => ({
   name: `${TICK_ROW}${one.recordId}`,
-  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}${one.rowId && one.rowId !== one.recordId ? ` ${ROW}${one.rowId}` : ''}`,
+  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}${one.rowId && one.rowId !== one.recordId ? ` ${ROW}${one.rowId}` : ''}${one.stands ? ` ${STANDS}${one.stands}` : ''}`,
 });
 const ROW = 'row:';
+const STANDS = 'of:';
 const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
   Object.entries(submission)
     .flatMap(([name, value]) => {
@@ -391,14 +395,21 @@ const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
       const rowId = words
         .find((word) => word.startsWith(ROW))
         ?.slice(ROW.length);
+      const stands = words
+        .find((word) => word.startsWith(STANDS))
+        ?.slice(STANDS.length);
       const [revision, entityId = action?.on[0]!.entityId ?? '', of, at] =
-        words.filter((word) => !word.startsWith(ROW));
+        words.filter(
+          (word) => !word.startsWith(ROW) && !word.startsWith(STANDS),
+        );
       return [
         {
           recordId: match[1]!,
           entityId,
           revision: Number(revision),
           ...(rowId && /^[\x21-\x7e]{1,200}$/u.test(rowId) && { rowId }),
+          ...(stands &&
+            new RegExp(`^${UUID}$`, 'u').test(stands) && { stands }),
           ...(of !== undefined && { turn: { of, at: Number(at) } }),
         },
       ];
@@ -435,6 +446,7 @@ export async function tickPages(
         entityId: row.entityId,
         recordId: row.recordId,
         ...(row.rowId && { rowId: row.rowId }),
+        ...(row.stands && { stands: row.stands }),
         revision: row.revision,
         answers: {},
       }));
@@ -475,9 +487,9 @@ export async function tickPages(
   const own = await gateway.own({ view, company, action }, ids);
   const ticked: ShownRow[] = [];
   let unread = 0;
-  for (const { entityId, recordId, turn, rowId } of ids) {
+  for (const { entityId, recordId, turn, rowId, stands } of ids) {
     const record = own.has(recordId)
-      ? await host.read(entityId, recordId)
+      ? await host.read(entityId, stands ?? recordId)
       : null;
     if (record && !record.archived)
       ticked.push({
@@ -487,11 +499,12 @@ export async function tickPages(
         title:
           (await gateway.called(
             { view, company, action },
-            { entityId, recordId },
+            { entityId, recordId, ...(stands && { stands }) },
           )) ?? (await host.titleOf(record)),
         record,
         ...(turn && { turn }),
         ...(rowId && { rowId }),
+        ...(stands && { stands }),
       });
     else unread += 1;
   }
@@ -555,7 +568,7 @@ export async function tickPages(
   const rowLink = (recordId: string) => {
     const row = rowOf(recordId);
     return row
-      ? linked(row.entityId, recordId, row.title)
+      ? linked(row.entityId, row.stands ?? recordId, row.title)
       : h('A row you ticked');
   };
   const box = ({
@@ -563,6 +576,7 @@ export async function tickPages(
     recordId,
     revision,
     rowId,
+    stands,
   }: ShownRow | TickPressed) => {
     const turn = rowOf(recordId)?.turn;
     const { name, value } = tickBox({
@@ -571,6 +585,7 @@ export async function tickPages(
       revision,
       turn,
       rowId,
+      stands,
     });
     return hidden(name, value);
   };
@@ -741,6 +756,7 @@ export async function tickPages(
           : revision,
       ...(row.turn && { turn: row.turn.of }),
       ...(row.rowId && { rowId: row.rowId }),
+      ...(row.stands && { stands: row.stands }),
       answers,
       ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
     });
