@@ -44,10 +44,15 @@ import {
   type FiguresOfRecord,
   type SourceRowsOfRecord,
 } from './engine-answers/index.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
+  proposedOf,
   SUGGESTED_FIRST,
+  proposalNote,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import {
@@ -182,7 +187,7 @@ import {
   ReviewedLinkedSteps,
 } from '../../../packages/canonical-model/src/linked-step.js';
 import type {
-  SuggestedLink,
+  SuggestedStart,
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -14741,9 +14746,11 @@ function operationInput(
     const systemInput = createSystemInput(operation, legalEntitySelection);
     // LINK-START-1: blank is filled in; ticked "leave empty" is not.
     const leftEmpty = leftEmptyOf(submission);
+    const proposed = proposedOf(submission);
     return {
       recordId: submission.recordId ?? '',
       ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),
+      ...(Object.keys(proposed).length ? { [PROPOSED_INPUT]: proposed } : {}),
       relations: relationInput(submission),
       ...systemInput,
       values,
@@ -15135,6 +15142,7 @@ type FormFieldRefusal = {
   proposedRelations?: Readonly<Record<string, unknown>>;
   leftEmpty?: readonly string[];
   suggested?: Readonly<Record<string, string>>;
+  remembered?: Readonly<Record<string, unknown>>;
   suggestedOptions?: Readonly<Record<string, SurfaceRelationPickerOption>>;
   /** ROLE-SHARED-2: records of that name, and the company a tick was for. */
   sameName?: SameNameAsked;
@@ -15219,57 +15227,98 @@ async function suggestionsFor(
     : null;
   const left = leftEmptyShown(input).leftEmpty ?? [];
   const asked = (
-    await gateways.operationGateway.suggestLinks(
+    await gateways.operationGateway.suggestStarts(
       view,
       operation.operationId,
-      relations,
+      {
+        relations,
+        values: (input.values ?? {}) as Readonly<Record<string, unknown>>,
+      },
       typeof company === 'string' ? company : null,
     )
   ).filter(
-    ({ relationId }) =>
-      submission[`${SUGGESTION_SEEN}${relationId}`] !== 'yes' &&
-      !left.includes(relationId),
+    ({ fieldId, link }) =>
+      submission[`${SUGGESTION_SEEN}${fieldId}`] !== 'yes' &&
+      !left.includes(fieldId) &&
+      // CHOICE-MEMORY-1: only what this form asks can be shown on it.
+      (link || submission[`value:${fieldId}`] !== undefined),
   );
   // Only somebody the form can show already chosen is suggested.
-  const found: (SuggestedLink & { option: SurfaceRelationPickerOption })[] = [];
+  const found: (SuggestedStart & { option?: SurfaceRelationPickerOption })[] =
+    [];
   for (const one of asked) {
+    if (!one.link) {
+      found.push(one);
+      continue;
+    }
     const option = await linkedOption(
       view,
       gateways,
       selection.surfaces,
       binding,
       typeof company === 'string' ? company : null,
-      one.relationId,
-      one.recordId,
+      one.fieldId,
+      String(one.value),
     );
     if (option) found.push({ ...one, option });
   }
   if (!found.length) return null;
+  const refusal = formFieldRefusal([], input);
   return {
-    ...formFieldRefusal([], input),
+    ...refusal,
     suggestedOptions: Object.fromEntries(
-      found.map(({ relationId, option }) => [relationId, option]),
+      found.flatMap(({ fieldId, option }) =>
+        option ? [[fieldId, option]] : [],
+      ),
     ),
     message: SUGGESTED_FIRST,
+    proposedValues: {
+      ...refusal.proposedValues,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [] : [[fieldId, value]],
+        ),
+      ),
+    },
     proposedRelations: {
       ...relations,
       ...Object.fromEntries(
-        found.map(({ relationId, recordId }) => [relationId, recordId]),
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [[fieldId, value]] : [],
+        ),
       ),
     },
     suggested: Object.fromEntries(
-      found.map(({ relationId, from }) => [relationId, from]),
+      found.map((one) => [one.fieldId, proposalNote(one)]),
     ),
+    remembered: {
+      ...refusal.remembered,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, told, value }) =>
+          told ? [[fieldId, value]] : [],
+        ),
+      ),
+    },
   };
 }
 
-/** LINK-START-1: a refused form comes back with its boxes as they were. */
+/** LINK-START-1: a refused form comes back with its boxes as they were, and with
+ * what it had proposed. */
 const leftEmptyShown = (
   input: SurfaceOperationInput,
-): { readonly leftEmpty?: readonly string[] } =>
-  Array.isArray(input[LEFT_EMPTY_INPUT])
+): {
+  readonly leftEmpty?: readonly string[];
+  readonly remembered?: Readonly<Record<string, unknown>>;
+} => ({
+  ...(Array.isArray(input[LEFT_EMPTY_INPUT])
     ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
-    : {};
+    : {}),
+  ...(input[PROPOSED_INPUT]
+    ? {
+        remembered: input[PROPOSED_INPUT] as Readonly<Record<string, unknown>>,
+      }
+    : {}),
+});
 
 /** The address an edit was sent from, with its record: the form's own address
  * names none, and leads to an empty form for a new one. */

@@ -2,8 +2,11 @@ import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
-  suggestedStarts,
+  mayBeProposed,
+  PROPOSED_INPUT,
+  proposedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
+import type { ChosenTold } from '../../canonical-model/src/starting-value.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import {
   creditsMonths,
@@ -888,6 +891,28 @@ export interface SuggestedLink {
   readonly recordId: string;
   readonly from: string;
 }
+/** CHOICE-MEMORY-1: the same of any field, a link among them. Either `from`, the
+ * place it came from, or `told`, what this person may know of the choices. */
+export interface SuggestedStart {
+  readonly fieldId: string;
+  readonly value: ImmutableJsonValue;
+  readonly link: boolean;
+  readonly from?: string;
+  readonly told?: ChosenTold;
+}
+/** CHOICE-MEMORY-1: what was chosen before for the same values. */
+export interface ProposedChoice extends ChosenTold {
+  readonly value: ImmutableJsonValue;
+  /** The company lets it only be suggested: a person decides. */
+  readonly onlySuggested: boolean;
+}
+export interface ChoiceQuestion {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly company: string | null;
+  /** One question each: by the ID of every field it goes by, its value. */
+  readonly same: readonly Readonly<Record<string, ImmutableJsonValue>>[];
+}
 /** GOING-OUT-1: a bill that stands between a record and its going out. */
 export interface UnpaidBill {
   readonly entityId: string;
@@ -925,13 +950,31 @@ export interface SemanticOperationExecutor {
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINK-START-1: what the form of a new record suggests for the links a
    * person chooses, read by this person's own right. Writes nothing. */
-  suggestLinks?(
+  suggestStarts?(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
       readonly definition: RegisteredRecordOperationDefinition;
       readonly relations: Readonly<Record<string, string>>;
+      readonly values?: Readonly<Record<string, unknown>>;
+      /** Of a line: the fields and links of its record, as they are typed. */
+      readonly above?: Readonly<Record<string, unknown>>;
       readonly company: string | null;
     },
-  ): Promise<readonly SuggestedLink[]>;
+  ): Promise<readonly SuggestedStart[]>;
+  /** CHOICE-MEMORY-1: by the rights of the request; writes nothing. */
+  proposeChoices?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> &
+      ChoiceQuestion,
+  ): Promise<readonly (ProposedChoice | null)[]>;
+  askChoicesTogether?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly definition: RegisteredRecordOperationDefinition;
+      readonly records: readonly {
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly links: Readonly<Record<string, string | null>>;
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<void>;
   /**
    * COMPANY-RULES-1: reads what the rules of this action read, in one short
    * read that is over before a rule runs, and asks them. Null where nothing is
@@ -4036,25 +4079,89 @@ export class SemanticOperationGateway {
     relations: Readonly<Record<string, string>>,
     company: string | null,
   ): Promise<readonly SuggestedLink[]> {
+    return (
+      await this.suggestStarts(view, operationId, { relations }, company)
+    ).flatMap(({ fieldId, value, link, from }) =>
+      link && typeof value === 'string' && from !== undefined
+        ? [{ relationId: fieldId, recordId: value, from }]
+        : [],
+    );
+  }
+
+  /** CHOICE-MEMORY-1: the same of every field, with what the person has typed
+   * so far. */
+  async suggestStarts(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    typed: {
+      readonly relations: Readonly<Record<string, string>>;
+      readonly values?: Readonly<Record<string, unknown>>;
+      readonly above?: Readonly<Record<string, unknown>>;
+    },
+    company: string | null,
+  ): Promise<readonly SuggestedStart[]> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
     ) as RegisteredRecordOperationDefinition | undefined;
     if (
       definition?.effect.kind !== 'createRecordEffect' ||
-      !suggestedStarts(definition.inputContract).length ||
-      !this.executor?.suggestLinks ||
+      !proposedStarts(definition.inputContract).length ||
+      !this.executor?.suggestStarts ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible'
     )
       return [];
-    return this.executor.suggestLinks({
+    return this.executor.suggestStarts({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
-      relations,
+      ...typed,
       company,
     });
+  }
+
+  /**
+   * CHOICE-MEMORY-1: what was chosen before in a field when these others were
+   * the same: value, how often, when last and by whom, or null. For every
+   * engine that has values and no record yet. It answers by the rights of
+   * `view`, whoever that is, writes nothing and confers nothing.
+   */
+  async proposeChoices(
+    view: IssuedRequestRuntimeView,
+    question: ChoiceQuestion,
+  ): Promise<readonly (ProposedChoice | null)[]> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.executor?.proposeChoices?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        ...question,
+      })) ?? question.same.map(() => null)
+    );
+  }
+
+  /** CHOICE-MEMORY-1: before a press that makes many records by this action. */
+  async askChoicesTogether(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    records: Parameters<
+      NonNullable<SemanticOperationExecutor['askChoicesTogether']>
+    >[0]['records'],
+    company: string | null,
+  ): Promise<void> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    ) as RegisteredRecordOperationDefinition | undefined;
+    if (definition?.effect.kind === 'createRecordEffect')
+      await this.executor?.askChoicesTogether?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        records,
+        company,
+      });
   }
 
   /**
@@ -9402,6 +9509,12 @@ function assertClosedOperationArguments(
     mayBeLeftEmpty(contract).length
   )
     admitted.add(LEFT_EMPTY_INPUT);
+  // CHOICE-MEMORY-1: and what its form had proposed.
+  if (
+    definition.effect.kind === 'createRecordEffect' &&
+    mayBeProposed(contract).length
+  )
+    admitted.add(PROPOSED_INPUT);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)

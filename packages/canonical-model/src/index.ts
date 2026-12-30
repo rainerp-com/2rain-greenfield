@@ -233,6 +233,7 @@ export * from './ai-limits-source.js';
 export * from './bulk-jobs-source.js';
 export * from './change-history-source.js';
 export * from './record-code-source.js';
+export * from './choice-source.js';
 export * from './has-now-source.js';
 export * from './ordered-for-source.js';
 export * from './cost-object-source.js';

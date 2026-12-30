@@ -1,3 +1,4 @@
+import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
@@ -37,7 +38,7 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
-  suggestedFrom,
+  PROPOSAL_SEEN,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
@@ -1032,8 +1033,10 @@ interface SurfaceValidationRefusal {
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
     /** LINK-START-1: what was ticked "leave empty". */
     readonly leftEmpty?: readonly string[];
-    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    /** LINK-START-1: what was chosen for the person, each with its sentence. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+    readonly remembered?: Readonly<Record<string, unknown>>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -7902,6 +7905,23 @@ const takesMark = (takes: string | undefined, label: string) =>
     ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
     : '';
 
+/** The person has seen what is suggested, so that it is not asked again; and
+ * what was proposed, also when the form comes back for another reason. */
+const seenMarks = (context: SurfaceComponentContext, id: string): string => {
+  const shown =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation
+      : undefined;
+  const mark = (name: string, value: string) =>
+    `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
+  const proposed = shown?.remembered?.[id];
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+    proposed === undefined || proposed === null
+      ? ''
+      : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
+  }`;
+};
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -7942,11 +7962,8 @@ function renderRelationPicker(
   const startNote =
     suggested === undefined
       ? startsAsNote(context.view, picker.relationId)
-      : suggestedFrom(suggested);
-  const seen =
-    suggested === undefined
-      ? ''
-      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
+      : suggested;
+  const seen = seenMarks(context, picker.relationId);
   const starts = startNote
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
@@ -8902,10 +8919,16 @@ function renderFormFields(
       : [],
   );
   const look = formLook(context, record);
+  // What only the server writes is asked on no form, also once the rule that
+  // wrote it was taken off.
+  const written = new Set(
+    (context.view.formerStarts ?? []).flatMap(startingEvidence),
+  );
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
-        operation.inputFields === null || inputFieldsById.has(fieldId),
+        !written.has(fieldId) &&
+        (operation.inputFields === null || inputFieldsById.has(fieldId)),
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
@@ -8932,9 +8955,11 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
+      const proposed = record ? undefined : validation?.suggested?.[fieldId];
       const hint =
         [
-          fieldHint(declared) ??
+          proposed ??
+            fieldHint(declared) ??
             (fieldId === numberField ? unitNumberNote(label) : undefined) ??
             startsAsNote(context.view, fieldId),
           ruleNote(context.view, fieldId),
@@ -9044,7 +9069,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';

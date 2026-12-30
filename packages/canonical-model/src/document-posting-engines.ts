@@ -33,6 +33,8 @@ import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
+  CHOICE_MEMORY_OPERATION_READER,
+  declaresChoiceMemory,
   declaresStartPlaces,
   START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
@@ -577,6 +579,9 @@ export function postingOperationReaderFloors(
   // not ask whether the writer may read it.
   if (declaresStartPlaces(revision))
     declared.push(START_PLACES_OPERATION_READER);
+  // CHOICE-MEMORY-1: a lower runtime would take the field for its own source.
+  if (declaresChoiceMemory(revision))
+    declared.push(CHOICE_MEMORY_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))

@@ -354,6 +354,7 @@ export const reachabilityProducers = [
     'test/unit/rate-asks.test.ts',
     'test/unit/one-at-a-time.test.ts',
     'test/unit/bulk-change.test.ts',
+    'test/unit/choice-memory.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

@@ -143,6 +143,7 @@ import {
 } from './step-engines.js';
 import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
+import { forgetChoiceEngine } from './choice-forget.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
@@ -1270,6 +1271,21 @@ export function composeServingGateways(
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...codeEngines,
+    forgetChoiceEngine({
+      pool: runtimePool,
+      queryGateway,
+      operationGateway,
+      ask: async (view, company) =>
+        restsAsker(
+          {
+            gateway: queryGateway,
+            policy: (await servingFor(view.release.releaseId)).policy,
+          },
+          view,
+          company,
+        ),
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     goToEngine(runtimePool, queryGateway),
     countLineEngine(queryGateway, recordCodes),
     openCameraEngine,
@@ -1918,6 +1934,27 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.suggestLinks(...args));
+  }
+
+  override async suggestStarts(
+    ...args: Parameters<SemanticOperationGateway['suggestStarts']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.suggestStarts(...args));
+  }
+
+  override async proposeChoices(
+    ...args: Parameters<SemanticOperationGateway['proposeChoices']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  override async askChoicesTogether(
+    ...args: Parameters<SemanticOperationGateway['askChoicesTogether']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askChoicesTogether(...args));
   }
 
   override async previewLineFill(

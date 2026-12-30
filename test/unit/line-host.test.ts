@@ -177,6 +177,7 @@ import {
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
+  CHOICE_MEMORY_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
   PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
@@ -559,6 +560,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // BANK-RULES-1, both in the family of operations.
     CONDITION_WORDS_OPERATION_READER,
     ROW_RULE_OPERATION_READER,
+    // CHOICE-MEMORY-1, in the family of operations.
+    CHOICE_MEMORY_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
