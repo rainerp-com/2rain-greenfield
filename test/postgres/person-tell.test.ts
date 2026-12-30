@@ -355,8 +355,7 @@ test(
                 // Its proof is the receipt that every act of the AI leaves: by
                 // whom, about which record, and to one person. It says neither
                 // the words nor to whom.
-                const [message] = await told('The pump');
-                const [proof, ...others] = await receipts(message!.id);
+                const [proof, ...others] = await receipts();
                 assert.ok(proof && others.length === 0);
                 assert.deepEqual(
                   [proof.by, proof.channel, proof.about],
@@ -406,6 +405,7 @@ test(
             for (let moment = 0; ; moment += 1) {
               assert.ok(moment < 60, 'it never got through');
               const text = `Moment ${String(moment)} came.`;
+              const proofs = (await receipts()).length;
               const life = new Life(moment);
               const runId = await begin(plan(tell(BEN, text)), LONG_AGO);
               const first = process({
@@ -437,8 +437,11 @@ test(
                 1,
                 `killed at moment ${String(moment)}: ${(await answersOf(runId)).join(' / ')}`,
               );
-              const [{ id }] = (await told(text)) as [{ id: string }];
-              assert.equal((await receipts(id)).length, 1, 'and one proof');
+              assert.equal(
+                (await receipts()).length,
+                proofs + 1,
+                'one proof for one message',
+              );
               const [card, ...more] = (await cards(runId)).filter(
                 ({ type }) => type === 'asked',
               );

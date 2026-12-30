@@ -21,6 +21,16 @@
           "file": "test/postgres/person-tell.test.ts",
           "name": "read, once, by whom it was sent to alone",
           "expected": "earlier"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "stopped between the message and its proof: neither is there",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "her last role goes after the message was written: its step still ends",
+          "expected": "notDone"
         }
       ]
     },
