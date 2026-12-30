@@ -1,0 +1,959 @@
+{
+ "lane": "COST",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "cost.core",
+   "name": "What a movement cost is kept with the movement",
+   "core": true,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [],
+   "A": "never",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Nothing to add. Where a cost is typed it is kept, where none is typed the pieces are kept as \"cost not known\", never as 0.",
+   "takeOff": "Never comes off; it shows nothing by itself.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.goods",
+   "name": "What goods cost when they come in",
+   "core": false,
+   "needs": [
+    "cost.core",
+    "an arrival"
+   ],
+   "notBeside": [
+    "the same button taking pieces without a cost"
+   ],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Goods receipts, New",
+     "words": "Unit cost *",
+     "at": "packages/domain/src/starters/distribution.ts:43",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Bill first: arrivals",
+     "words": "Unit cost",
+     "at": "packages/domain/src/starters/bill-first-steps.ts:355",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, new record with lines",
+     "words": "Take stock · Moving average cost",
+     "at": "apps/web/src/component-registry.ts:5605",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Customize, new record with lines",
+     "words": "First add a record that brings goods in at a cost, such as an arrival with a unit cost.",
+     "at": "packages/customization/src/apply/line-stock.ts:110",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "Customize, new record with lines",
+     "words": "Review moving average cost and any uncovered quantity before confirming.",
+     "at": "apps/web/src/component-registry.ts:4967",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "confirm step",
+     "page": "Take from stock",
+     "words": "sales orders take goods at average cost",
+     "at": "packages/domain/src/starters/distribution.ts:82",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Any stock press, person without the right",
+     "words": "Goods that move are also booked at what they cost, and you may not see costs, so you cannot confirm this.",
+     "at": "apps/web/src/plain-refusals.ts:114",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Approval of a new arrival type",
+     "words": "Access change: ... will also bring goods in at a cost.",
+     "at": "packages/customization/src/cost-source-words.ts:152",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Refused today on an action that takes or receives pieces without a cost (RAN): its record type has to be made again. Wanted: the action is widened in place from a day on; pieces from before stay \"cost not known\" until somebody types one.",
+   "takeOff": "Refused today in the other direction too (RAN). Wanted: the action goes on by quantity; stored costs stay readable.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.value",
+   "name": "What stock is worth: the page and the average",
+   "core": false,
+   "needs": [
+    "cost.goods"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "every page",
+     "words": "Inventory value",
+     "at": "packages/domain/src/app/builder.ts:189",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "page",
+     "page": "Inventory value",
+     "words": "Inventory value",
+     "at": "packages/domain/src/app/builder.ts:611",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Inventory value",
+     "words": "Average cost",
+     "at": "packages/domain/src/app/list-declarations.ts:1036",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Inventory value",
+     "words": "Known value",
+     "at": "packages/domain/src/app/list-declarations.ts:1037",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Inventory value",
+     "words": "Unvalued quantity",
+     "at": "packages/domain/src/app/list-declarations.ts:1038",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Inventory value",
+     "words": "Landed cost coverage",
+     "at": "packages/domain/src/app/list-declarations.ts:1039",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "Inventory value",
+     "words": "Unstated: no record brings goods in at a cost yet",
+     "at": "packages/postgres-provider/src/inventory-valuation-read-model.ts:76",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "export",
+     "page": "Inventory value",
+     "words": "Export CSV, up to 5000 rows",
+     "at": "packages/domain/src/inventory/valuation.ts:52",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, New list",
+     "words": "What stock is worth, beside the books",
+     "at": "packages/canonical-model/src/standing-open-sources.ts:451",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "column",
+     "page": "Company lists over stock",
+     "words": "value columns of lots and stock",
+     "at": "packages/canonical-model/src/stock-sources.ts:449",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "The figures are worked out from the stored costs, so a list added late is right at once for pieces that came in at a cost.",
+   "takeOff": "The list goes; the stored costs and the question \"who may see a cost\" stay.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.standard",
+   "name": "A usual buying price on an item",
+   "core": false,
+   "needs": [
+    "stock.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New Item",
+     "words": "Standard cost (CAD)",
+     "at": "packages/domain/src/catalog/definition.ts:172",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "New Item",
+     "words": "Standard cost (USD)",
+     "at": "packages/domain/src/catalog/definition.ts:173",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "New Item",
+     "words": "Standard cost (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:174",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "fact",
+     "page": "Item record",
+     "words": "Standard cost (CAD), (USD), (EUR)",
+     "at": "packages/domain/src/inventory/item-stock-workspace.ts:117",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Item, everybody without the right to costs",
+     "words": "left out",
+     "at": "packages/canonical-model/src/item-costs.ts:38",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "A new empty field on old items; nothing to fill in.",
+   "takeOff": "The field goes from the form; amounts typed before stay with the items and come back when it is added again.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.books",
+   "name": "Stock stands in the books",
+   "core": false,
+   "needs": [
+    "cost.goods",
+    "books",
+    "chart of accounts"
+   ],
+   "notBeside": [
+    "stock actions without a cost",
+    "stock that has moved before"
+   ],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "question",
+     "page": "First stock count, before Post",
+     "words": "Do you want this company's stock in the books? Choose the two accounts first; after the first count it is no longer possible.",
+     "at": "packages/postgres-provider/src/stock-difference.ts:166",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Company page",
+     "words": "Set up stock accounting",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:295",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, buttons that can be placed",
+     "words": "Set up stock accounting",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:295",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "refusal",
+     "page": "Set up stock accounting",
+     "words": "Stock has moved in this company already, so it can no longer be kept in the books.",
+     "at": "packages/postgres-provider/src/stock-setup-review.ts:216",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "confirm step",
+     "page": "Set up stock accounting",
+     "words": "This cannot be undone. ... keeping stock in the books cannot be switched off.",
+     "at": "packages/postgres-provider/src/stock-setup-review.ts:247",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "question",
+     "page": "Stock count, Post",
+     "words": "what one costs in CAD",
+     "at": "apps/web/src/refusal-words.ts:941",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Impossible once anything has moved (RAN: first-stock-moved.test.ts, 5 pass). Wanted: a start day; every item, place, lot and number as it lies that day, with one cost each, under one yes; before it quantities only, after it both.",
+   "takeOff": "Impossible today: \"cannot be switched off\". Wanted: an end day on which the value leaves to an account the bookkeeper names; the entries stay.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.freight",
+   "name": "Freight and duty go into what goods cost",
+   "core": false,
+   "needs": [
+    "cost.books",
+    "a supplier bill that posts to an expense account"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareStockCosts"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Supplier bill",
+     "words": "Add cost to stock",
+     "at": "packages/customization/src/apply/declare-stock-costs.ts:57",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Supplier bill",
+     "words": "Undo cost added to stock",
+     "at": "packages/customization/src/apply/declare-stock-costs.ts:74",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role",
+     "words": "Add ... costs to stock",
+     "at": "packages/customization/src/apply/declare-stock-costs.ts:221",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, new supplier bill",
+     "words": "Costs on these bills, such as freight",
+     "at": "apps/web/src/component-registry.ts:5466",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Add cost to stock",
+     "words": "This company does not keep its stock in the books, so a cost cannot be added to stock here.",
+     "at": "packages/canonical-model/src/stock-cost.ts:182",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Works on arrivals of before that are in the books; at most 200 received lines for one cost.",
+   "takeOff": "No change takes it off today. Wanted: buttons and rights go; costs added stay in the goods.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.billprice",
+   "name": "A bill at another price changes what the goods cost",
+   "core": false,
+   "needs": [
+    "cost.freight",
+    "bills compared with arrivals"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareStockCosts"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Customize",
+     "words": "also at another price than the goods came in at: the difference follows the goods",
+     "at": "packages/customization/src/change-kinds/declare-stock-costs.ts:91",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "One more choice on the same bill, from the next bill on.",
+   "takeOff": "No change takes it off today.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.job",
+   "name": "What a record cost and earned",
+   "core": false,
+   "needs": [
+    "a record type of one company"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareJournalCostObject"
+   ],
+   "shows": [
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Margin: Billed, Posted cost, Parts of its lines, Labour (not posted), All cost, Margin",
+     "at": "packages/canonical-model/src/cost-object-source.ts:149",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Postings",
+     "at": "packages/canonical-model/src/cost-object-source.ts:64",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Record page",
+     "words": "no cost here: stock accounting is off",
+     "at": "apps/web/src/engine-answers/costing.ts:159",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "Costs on a record type ... This change alone cannot be sent for review today",
+     "at": "apps/web/src/customize-screen.ts:4196",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "missing",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "The mark can be added any day; parts taken before without a cost on the record stay out and are counted in words. Without own books the parts never count.",
+   "takeOff": "No change takes it off today.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.journal",
+   "name": "A line of a manual journal names a record",
+   "core": false,
+   "needs": [
+    "cost.job",
+    "books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareJournalCostObject"
+   ],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "Cost object for Journal draft",
+     "at": "apps/web/src/customize-screen.ts:4182",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "From the next journal on. One record type for one manual journal.",
+   "takeOff": "No change takes it off today.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.labour",
+   "name": "What clocked hours cost",
+   "core": false,
+   "needs": [
+    "cost.job",
+    "clocked time"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareLabourCost"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Add a pay rate",
+     "at": "packages/customization/src/apply/declare-labour-cost.ts:366",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Labour (not posted)",
+     "at": "packages/canonical-model/src/cost-object-source.ts:147",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role",
+     "words": "See ... pay rates; Add ... pay rates",
+     "at": "packages/customization/src/apply/declare-labour-cost.ts:31",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Rates carry a day, also a past one, so hours clocked before are valued.",
+   "takeOff": "No change takes it off today; rates and hours name the people. Wanted: button and panel go, rates stay.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.plan",
+   "name": "Planned beside actual cost",
+   "core": false,
+   "needs": [
+    "cost.job",
+    "cost.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareCostPlan"
+   ],
+   "shows": [
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Planned and actual cost",
+     "at": "packages/canonical-model/src/cost-object-source.ts:81",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Record page",
+     "words": "This company does not keep its stock in the books, so no plan of the cost is kept.",
+     "at": "packages/canonical-model/src/cost-plan.ts:194",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "missing",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Only records opened from then on have a plan; the others say they have none.",
+   "takeOff": "Can be taken off; plans that were kept stand again when it is added again.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.byline",
+   "name": "The cost of a part goes to what its line names",
+   "core": false,
+   "needs": [
+    "cost.job"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareCostPlan"
+   ],
+   "shows": [
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Parts by what their lines name",
+     "at": "packages/canonical-model/src/cost-object-source.ts:100",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Counts for parts taken before too where the line names something.",
+   "takeOff": "No: which link counts is chosen once.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.ordered",
+   "name": "Ordered and not billed yet counts beside the cost",
+   "core": false,
+   "needs": [
+    "cost.job",
+    "orders to suppliers"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOrderedCost"
+   ],
+   "shows": [
+    {
+     "kind": "panel",
+     "page": "Record page",
+     "words": "Ordered and not billed yet",
+     "at": "packages/canonical-model/src/cost-object-source.ts:106",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Reads what is ordered, so orders of before count at once.",
+   "takeOff": "Can be taken off; no posted cost changes.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.making",
+   "name": "Made goods go into stock at what they cost",
+   "core": false,
+   "needs": [
+    "cost.job",
+    "cost.books"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record that makes",
+     "words": "Finish",
+     "at": "apps/web/src/component-registry.ts:3788",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "panel",
+     "page": "Record that makes",
+     "words": "Finished goods",
+     "at": "packages/canonical-model/src/cost-object-source.ts:75",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Finish",
+     "words": "This company does not keep its stock in the books, so what these goods cost cannot be stated.",
+     "at": "packages/canonical-model/src/stock-finish.ts:343",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Finish",
+     "words": "Parts were taken for this record without recording their cost on it",
+     "at": "packages/canonical-model/src/stock-finish.ts:358",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "missing",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Parts taken before without their cost must be put back and taken again before a finish.",
+   "takeOff": "Each finish can be undone until the goods leave; no change takes the part off.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.gathered",
+   "name": "Hours and overhead go into made goods",
+   "core": false,
+   "needs": [
+    "cost.making",
+    "cost.labour for hours"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareCostLines"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record that makes",
+     "words": "How cost is gathered",
+     "at": "packages/canonical-model/src/step-catalog.ts:3377",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Record that makes",
+     "words": "Put the cost so far on its account",
+     "at": "packages/canonical-model/src/step-catalog.ts:3462",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Record that makes",
+     "words": "Take waiting cost back",
+     "at": "packages/canonical-model/src/step-catalog.ts:3491",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "From a day on, chosen by each company; entries of before are not touched.",
+   "takeOff": "No: at least one line must stay. A company can stop using a line from a day on.",
+   "oneWay": true
+  },
+  {
+   "id": "cost.madeplan",
+   "name": "What open orders still need made and bought",
+   "core": false,
+   "needs": [
+    "parts lists",
+    "buying worklist",
+    "lines that promise goods"
+   ],
+   "notBeside": [
+    "a second record type that makes"
+   ],
+   "kinds": [
+    "declareMadePlan"
+   ],
+   "shows": [
+    {
+     "kind": "panel",
+     "page": "Buying worklist",
+     "words": "plan for made parts",
+     "at": "packages/customization/src/change-kinds/declare-made-plan.ts:75",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "Customize",
+     "words": "The plan makes ... already. Take that off first: with two kinds one item could be made twice.",
+     "at": "packages/customization/src/apply/declare-made-plan.ts:167",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Reads open orders of today; nothing old to fill in.",
+   "takeOff": "Can be taken off; drafts it made stay.",
+   "oneWay": false
+  },
+  {
+   "id": "cost.equipment",
+   "name": "A piece of stock becomes own equipment, and back",
+   "core": false,
+   "needs": [
+    "cost.books",
+    "fixed assets",
+    "a type that moves units"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Unit record",
+     "words": "Becomes own equipment",
+     "at": "packages/canonical-model/src/step-catalog.ts:3522",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Unit record",
+     "words": "Back into stock",
+     "at": "packages/canonical-model/src/step-catalog.ts:3573",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "One piece at a time, at the average of its item.",
+   "takeOff": "Each piece can go back; the button comes off its page.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 17,
+ "handedOver": [
+  {
+   "lane": "SCREENS",
+   "what": "the menu entry and the page Inventory value stand in the shipped menu; the choices of New list name every source"
+  },
+  {
+   "lane": "BOOKS",
+   "what": "the accounts for stock in the starter chart, the acts of the company page, whether the owner opens closed parts himself"
+  },
+  {
+   "lane": "TRADE",
+   "what": "the ready-made set takes and receives at a cost from the first day"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "the first drafting step always lists every kind, seven of them of this lane"
+  },
+  {
+   "lane": "STOCK",
+   "what": "the opening count, which is where the start day would be entered"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "goods between own companies at cost; the three fixed currencies"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "a role needs the read of every arrival type to see one cost"
+  }
+ ],
+ "notChecked": [
+  "the menu, item form and count in the real sign-in; only the local server was run",
+  "a printed paper with a cost",
+  "Finish, freight, own equipment and gathered cost pressed by hand on a page (read in the code and its tests only)",
+  "speed of the value page with many movements",
+  "what a person outside sees",
+  "a job page of a company without own books, looked at in a browser",
+  "search and scanning for words about cost beyond the pages opened"
+ ]
+}
