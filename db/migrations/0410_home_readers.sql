@@ -844,7 +844,7 @@ DROP FUNCTION north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, 
 DROP FUNCTION north_star_internal.ledger_source_balances(uuid, uuid, bigint, text, date);
 
 CREATE FUNCTION north_star_internal.ledger_source_lines(company uuid, released uuid, pinned_fence bigint, epoch text, since_day date, through_day date)
- RETURNS TABLE(row_id text, entry text, day date, code text, account text, kind text, class text, currency text, debit numeric, credit numeric, net numeric, how text, takes_back text, from_type text, from_record uuid, job_type text, job_record uuid, home_debit numeric, home_credit numeric, home_net numeric, home_currency text)
+ RETURNS TABLE(row_id text, entry text, day date, code text, account text, kind text, class text, currency text, debit numeric, credit numeric, net numeric, how text, takes_back text, from_type text, from_record uuid, job_type text, job_record uuid, home_debit numeric, home_credit numeric, home_net numeric, home_currency text, booked_with text)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
@@ -874,7 +874,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         CASE WHEN x.source_type_id = ANY (seen) THEN x.source_type_id WHEN x.source_type_id IS NOT NULL THEN 'hidden' END,
         CASE WHEN x.source_type_id = ANY (seen) THEN x.record_id END,
         CASE WHEN j.type_id = ANY (seen) THEN j.type_id WHEN j.type_id IS NOT NULL THEN 'hidden' END,
-        CASE WHEN j.type_id = ANY (seen) THEN j.record_id END, h.debit, h.credit, h.debit - h.credit, coalesce(c.home_currency, l.currency_code)
+        CASE WHEN j.type_id = ANY (seen) THEN j.record_id END, h.debit, h.credit, h.debit - h.credit, coalesce(c.home_currency, l.currency_code),
+        -- Money that changed its currency is two entries of one act; so is what took it back.
+        coalesce((SELECT f.entry_number::text FROM platform.currency_exchanges r JOIN platform.ledger_entries f
+            ON (f.tenant_id, f.environment_id, f.entry_id) = (r.tenant_id, r.environment_id, CASE WHEN x.entry_id IN (r.from_entry, r.to_entry) THEN r.from_entry ELSE r.undo_from_entry END)
+          WHERE x.reason_code IN ('currency.exchange', 'currency.exchangeVoid') AND (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)
+            AND x.entry_id IN (r.from_entry, r.to_entry, r.undo_from_entry, r.undo_to_entry)), x.entry_number::text)
       FROM platform.ledger_entries x
       JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
       JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)

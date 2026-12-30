@@ -222,7 +222,7 @@ export function sourceReportCsv(
             company,
             one.day ?? '',
             one.day ?? '',
-            `${source.together ? label(source.together.columnId) : ''} ${one.number}`,
+            `${source.together ? (source.together.named ?? label(source.together.columnId)) : ''} ${one.number}`,
             ...blanks(names.length - 1),
             numeric(one.value),
             part.per ?? '',

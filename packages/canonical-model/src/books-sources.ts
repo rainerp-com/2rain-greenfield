@@ -53,6 +53,8 @@ export const ACCOUNT_KINDS = {
   other_expense: 'Other costs',
   bank_fees: 'Bank fees',
   rounding_difference: 'Rounding',
+  exchange_gain: 'Exchange gains',
+  exchange_loss: 'Exchange losses',
 } as const;
 export const ACCOUNT_GROUPS = {
   income: 'Income',
@@ -89,6 +91,13 @@ export const BOOKS_COLUMNS = {
   debit: `${NS}debit`,
   credit: `${NS}credit`,
   net: `${NS}net`,
+  /** CURRENCY-1: the same in the currency of the books. */
+  homeDebit: `${NS}home_debit`,
+  homeCredit: `${NS}home_credit`,
+  homeNet: `${NS}home_net`,
+  homeCurrency: `${NS}home_currency`,
+  /** What one act booked: the entry, or both of money that changed its currency. */
+  bookedWith: `${NS}booked_with`,
   how: `${NS}how_posted`,
   from: `${NS}came_from`,
   party: `${NS}party`,
@@ -199,6 +208,29 @@ const ACCOUNT: readonly EngineColumnDeclaration[] = [
   money(BOOKS_COLUMNS.debit, 'Debit'),
   money(BOOKS_COLUMNS.credit, 'Credit'),
   money(BOOKS_COLUMNS.net, 'Debit less credit'),
+];
+const atHome = (columnId: string, label: string): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: {
+    kind: 'money',
+    currency: { columnId: BOOKS_COLUMNS.homeCurrency },
+  },
+  adds: true,
+});
+/** What it is worth in the one currency a company keeps its books in. */
+const AT_HOME: readonly EngineColumnDeclaration[] = [
+  atHome(BOOKS_COLUMNS.homeDebit, 'Debit, in the currency of the books'),
+  atHome(BOOKS_COLUMNS.homeCredit, 'Credit, in the currency of the books'),
+  atHome(
+    BOOKS_COLUMNS.homeNet,
+    'Debit less credit, in the currency of the books',
+  ),
+  {
+    columnId: BOOKS_COLUMNS.homeCurrency,
+    label: 'Currency of the books',
+    value: { kind: 'text' },
+  },
 ];
 
 /** The record types whose papers post to the books, with their customer or
@@ -367,6 +399,12 @@ export const booksSources = (
           value: { kind: 'text' },
         },
         ...ACCOUNT,
+        ...AT_HOME,
+        {
+          columnId: BOOKS_COLUMNS.bookedWith,
+          label: 'Booked together with',
+          value: { kind: 'text' },
+        },
         {
           columnId: BOOKS_COLUMNS.how,
           label: 'How it was posted',
@@ -390,7 +428,7 @@ export const booksSources = (
       companies: 'one',
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
-      together: { columnId: BOOKS_COLUMNS.entry },
+      together: { columnId: BOOKS_COLUMNS.bookedWith, named: 'Journal entry' },
       takesBack: { columnId: BOOKS_COLUMNS.takesBack },
       order: [
         { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },
@@ -405,6 +443,7 @@ export const booksSources = (
       row: 'what one account holds in one currency at the end of a day',
       columns: [
         ...ACCOUNT,
+        ...AT_HOME,
         {
           columnId: BOOKS_COLUMNS.thisYear,
           label: 'Of the fiscal year of that day',

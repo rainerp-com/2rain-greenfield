@@ -24,7 +24,7 @@ import {
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
-import { useOtherCurrencies } from '../helpers/other-currency.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 
@@ -237,18 +237,12 @@ test(
         await t.test(
           'another currency stands apart; another company is not here',
           async () => {
-            const dollars = randomUUID();
-            await useOtherCurrencies(
-              w.pool,
-              COMPANY,
-              { USD: [[inside, '1.35']] },
-              { accounts: { '1020': [dollars, 'USD'] } },
-            );
-            w.accounts.set(`${COMPANY} 1020`, dollars);
+            // Books that held several currencies before there was a home currency stay apart.
+            await withoutHomeCurrency(w.pool, COMPANY);
             await write(
               inside,
               [
-                ['1020', 'D', 5000],
+                ['1010', 'D', 5000],
                 ['4000', 'C', 5000],
               ],
               'USD',

@@ -248,9 +248,21 @@ export async function sortSourceStatement(
           ${into.against ? p.text(source.together!.columnId) : 'NULL::text'} AS bundle,
           ${day === undefined ? 'NULL::text' : p.text(day)} AS day
         FROM (${p.from}) r) s)`;
+    const apart = new Set(
+      into.lines.flatMap((one) =>
+        one.kind === 'sorted' && one.apart ? [one.lineId] : [],
+      ),
+    );
     const add = (found: readonly z.infer<typeof lineRows>[number][]) => {
-      for (const { came, went, ...one } of found)
-        lines.push({ figureId, ...one, in: came, out: went });
+      for (const { came, went, ...one } of found) {
+        const both = one.line !== null && apart.has(one.line);
+        lines.push({
+          figureId,
+          ...one,
+          in: both ? '0' : came,
+          out: both ? '0' : went,
+        });
+      }
     };
     const answer = `per,line,own,${SUMS},coalesce(bool_or(value<>0),false) AS filled`;
     if (!into.against) {

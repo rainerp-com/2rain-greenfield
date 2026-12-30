@@ -398,7 +398,10 @@ export interface EngineSourceDeclaration {
    * the design that chose the source. No block looks into it. */
   readonly detail?: Readonly<Record<string, unknown>>;
   /** Rows with the same value here belong together (one entry of the books). */
-  readonly together?: EngineColumnRef;
+  readonly together?: EngineColumnRef & {
+    /** What a reader calls such a bundle, where the column's own name does not say it. */
+    readonly named?: string;
+  };
   /** The column that names, by its `together`, what a row takes back. */
   readonly takesBack?: EngineColumnRef;
   /** The columns the rows stand in order by; the row's own ID ends every

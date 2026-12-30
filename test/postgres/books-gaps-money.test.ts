@@ -28,10 +28,7 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
-import {
-  sayAccountCurrency,
-  useOtherCurrencies,
-} from '../helpers/other-currency.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 const dayBefore = (day: string) =>
@@ -113,8 +110,8 @@ test(
             [COMPANY, usd, '1020', 'northstar.ledger:role.cash', 'Dollar bank'],
           );
           w.accounts.set(`${COMPANY} 1020`, usd);
-          await useOtherCurrencies(w.pool, COMPANY, { USD: [[day, '1.35']] });
-          await sayAccountCurrency(w.pool, usd, 'USD');
+          // Books that held several currencies before there was a home currency stay apart.
+          await withoutHomeCurrency(w.pool, COMPANY);
           await f.write(
             COMPANY,
             day,

@@ -187,7 +187,9 @@ function partHtml(
     .find((row) => row.bundles)
     ?.bundles?.map((one, at) => {
       if (!one.all) return '';
-      const label = sourceColumnLabel(source, source.together?.columnId ?? '');
+      const label =
+        source.together?.named ??
+        sourceColumnLabel(source, source.together?.columnId ?? '');
       const more = one.all - one.listed.length;
       return `<h3>${h(`${rows.kind === 'lines' ? rows.rest : ''}${several ? `, ${periodWords(page, at)}` : ''}`)}</h3><p>What stands against these is more than one line of this report, so nobody can say which part was for what. They are counted under their own name.</p><ul>${one.listed
         .map(

@@ -42,6 +42,8 @@ export const SourceLineSchema = z.discriminatedUnion('kind', [
     label,
     when: condition,
     turned,
+    /** It counts in the sum, and neither came in nor went out. */
+    apart: z.literal(true).optional(),
   }),
   z.strictObject({
     kind: z.literal('sum'),

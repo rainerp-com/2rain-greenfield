@@ -22,9 +22,9 @@
     {
       "name": "report-company-facts",
       "claim": "Same account IDs in two companies do not mix their posted figures.",
-      "file": "db/migrations/0106_ledger_report_reads.sql",
-      "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date",
-      "replacement": "(x.tenant_id,x.environment_id)=(t,e) AND company IS NOT NULL AND x.accounting_date",
+      "file": "db/migrations/0410_home_readers.sql",
+      "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN whole_until AND edge_end",
+      "replacement": "(x.tenant_id,x.environment_id)=(t,e) AND company IS NOT NULL AND x.accounting_date BETWEEN whole_until AND edge_end",
       "test": {
         "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
@@ -127,9 +127,9 @@
     {
       "name": "report-gl-opening-calendar",
       "claim": "The GL opening uses the fiscal calendar version effective on From.",
-      "file": "db/migrations/0106_ledger_report_reads.sql",
-      "original": "calendar_for_civil_day(t,e,company,since_day) c",
-      "replacement": "calendar_for_civil_day(t,e,company,as_of) c",
+      "file": "db/migrations/0410_home_readers.sql",
+      "original": "c.fiscal_month)\n    FROM north_star_internal.calendar_for_civil_day(t,e,company,since_day) c) END;",
+      "replacement": "c.fiscal_month)\n    FROM north_star_internal.calendar_for_civil_day(t,e,company,as_of) c) END;",
       "test": {
         "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
@@ -144,9 +144,9 @@
     {
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
-      "file": "db/migrations/0106_ledger_report_reads.sql",
-      "original": "RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER",
-      "replacement": "RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER",
+      "file": "db/migrations/0410_home_readers.sql",
+      "original": " RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $$\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n  cal record; fiscal date; opening_fiscal date;",
+      "replacement": " RETURNS jsonb\n LANGUAGE plpgsql\n VOLATILE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $$\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n  cal record; fiscal date; opening_fiscal date;",
       "test": {
         "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
