@@ -57,8 +57,8 @@
       "name": "ac1-carried",
       "claim": "What is still not here is owed at every later month-end too. Without it the cost falls out of the books after one month.",
       "file": "packages/canonical-model/src/expected-work.ts",
-      "original": "own.add(monthsOn(end, -back));",
-      "replacement": "own.add(end);",
+      "original": "if (month > end) continue;",
+      "replacement": "if (month !== end) continue;",
       "test": {
         "files": ["test/unit/expected-work.test.ts"]
       },
