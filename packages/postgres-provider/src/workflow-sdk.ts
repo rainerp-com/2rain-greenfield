@@ -448,7 +448,7 @@ export function generateWorkflowSdk(
 /** As many as MAIL-2 keeps of one email. */
 const MOST_FILES_OF_AN_EMAIL = 10;
 const readPaperDeclaration = (types: readonly string[], handedIn: boolean) =>
-  `/** Reads ${handedIn ? 'the file that was handed in (file: 1)' : 'file number \`file\` of the email (1 is the first line of event.files)'} into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. doubts: how many places of the draft that person has to look at. */
+  `/** Reads ${handedIn ? 'the file that was handed in (file: 1)' : 'file number `file` of the email (1 is the first line of event.files)'} into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. doubts: how many places of the draft that person has to look at. */
       readPaper(input: { file: number; as: ${types.map((one) => JSON.stringify(one)).join(' | ')} }): Readonly<{ outcome: "made" | "there" | "refused"; recordId: string | null; reason: string; doubts: number }>;
     `;
 
