@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0414_bank_match_papers.sql",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {

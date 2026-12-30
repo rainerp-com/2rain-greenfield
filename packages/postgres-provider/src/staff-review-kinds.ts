@@ -347,6 +347,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // BANK-MATCH-1: what waits until the bank showed its money.
+      'kind=bankMatched',
       // BILL-FIRST-1: the same one is never dealt with twice.
       'kind=noOther',
       'kind=numberGiven',

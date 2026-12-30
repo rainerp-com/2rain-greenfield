@@ -456,6 +456,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     pool,
     owner,
     flow,
+    pointer,
     company,
     entry,
     writeEntry,

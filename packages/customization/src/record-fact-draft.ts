@@ -4,6 +4,10 @@
  * `record-fact.ts`: the records that link here, and a count of the lines.
  * FORM-GAPS-1: and a text one action asks for, such as a reason.
  */
+import {
+  bankedLinksOf,
+  type BankedLink,
+} from '../../canonical-model/src/bank-matched.js';
 import { z } from 'zod';
 
 import {
@@ -98,6 +102,12 @@ export const HasLineRequirement = z.strictObject({
   /** A line table of the type (the line's link to the record). */
   lines: id,
 });
+/** BANK-MATCH-1: the bank showed what linked records booked. */
+export const BankMatchedRequirement = z.strictObject({
+  kind: z.literal('bankMatched'),
+  /** The link (relation ID) with the record type that books. */
+  link: id,
+});
 /** BILL-FIRST-1: no other record of the type says the same. */
 export const NoOtherRequirement = z.strictObject({
   kind: z.literal('noOther'),
@@ -112,6 +122,7 @@ export type RecordFactRequirement =
   | z.infer<typeof LinksAgreeRequirement>
   | z.infer<typeof NumberGivenRequirement>
   | z.infer<typeof HasLineRequirement>
+  | z.infer<typeof BankMatchedRequirement>
   | z.infer<typeof LinkedHereRequirement>
   | z.infer<typeof CountedRequirement>
   | z.infer<typeof TextGivenRequirement>;
@@ -125,6 +136,7 @@ type RecordFactDefinition = Extract<
       | 'linkedActive'
       | 'linksAgree'
       | 'hasLine'
+      | 'bankMatched'
       | 'noOther';
   }
 >;
@@ -151,6 +163,8 @@ export interface RecordFactOffers {
   }[];
   /** Its lists, one of which an action can need a line in. */
   readonly lists?: readonly LineList[];
+  /** BANK-MATCH-1: its links with what books on accounts with statements. */
+  readonly banked?: readonly BankedLink[];
   /** BILL-FIRST-1: by what another record can be told to say the same. */
   readonly sameable?: SameableParts;
 }
@@ -171,6 +185,7 @@ export function recordFactOffers(
   const numbers = givenNumbersOf(source, entityId);
   const lists = lineListsOf(source, entityId);
   const sameable = sameableOf(source, entityId);
+  const banked = bankedLinksOf(source, entityId);
   return {
     ...(sameable?.parts.length ? { sameable } : {}),
     ...(activeLinks.length ? { activeLinks } : {}),
@@ -180,6 +195,7 @@ export function recordFactOffers(
     ...(texts.length ? { texts } : {}),
     ...(numbers.length ? { numbers } : {}),
     ...(lists.length ? { lists } : {}),
+    ...(banked.length ? { banked } : {}),
   };
 }
 
@@ -230,6 +246,12 @@ export function recordFactCondition(
       otherwise,
     };
   }
+  if (requires.kind === 'bankMatched')
+    return bankedLinksOf(source, entityId).some(
+      (one) => one.relationId === requires.link,
+    )
+      ? { kind: 'bankMatched', relationId: requires.link, otherwise }
+      : `${type} has no such link with a record type that books on an account with statements.`;
   if (requires.kind === 'hasLine')
     return lineListsOf(source, entityId).some(
       (one) => one.relationId === requires.lines,
@@ -370,6 +392,13 @@ export function recordFactSentence(
     );
     return `${moves} on ${type} is refused while another ${type} of the same company says the same in ${said.length <= 1 ? said[0]! : `${said.slice(0, -1).join(', ')} and ${said.at(-1)!}`} and is ${either(condition.stateIds.map((state) => known?.states.find((one) => one.id === state)?.label ?? state))}. An archived one counts too. Capitals and spaces make no difference. While one of these is empty it is refused as well, because nobody can tell then. Which other one it is, is told only to a person who may read it. It is asked wherever the action is made, also when two people do it at the same moment.`;
   }
+  if (condition.kind === 'bankMatched') {
+    const link = bankedLinksOf(source, entityId).find(
+      (one) => one.relationId === condition.relationId,
+    );
+    const label = link?.label ?? 'record';
+    return `${moves} on ${type} ${ends} until the bank has shown ${link?.here ? `the money of every ${label} that links to it` : `the money of its ${label}`}: what it booked on accounts with statements is matched with lines of the bank, or the deposit that took it there is. Without any ${label} it ${condition.otherwise === 'warn' ? 'warns' : 'is refused'} too. It is looked at when the action is made: a match can still be undone afterwards.`;
+  }
   if (condition.kind === 'hasLine')
     return `${moves} on ${type} ${ends} while it has no line under “${lineListsOf(source, entityId).find((one) => one.relationId === condition.relationId)?.label ?? 'its lines'}”. An archived line does not count. This is looked at when the action is made: the last line can still be archived afterwards where the ${type} can be edited.`;
   if (condition.kind === 'textGiven') {
@@ -451,6 +480,8 @@ export const DRAFTER_RECORD_FACTS = {
   numberGiven: id.optional(),
   /** Or: a listed list of the record has at least one line. */
   hasLine: id.optional(),
+  /** Or: the bank showed what records behind a listed link booked. */
+  bankMatched: id.optional(),
   /** Or: no other record of the type says the same in these listed parts. */
   noOther: z
     .strictObject({
@@ -464,11 +495,11 @@ export const RECORD_FACT_GUIDANCE =
   'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
   TEXT_GIVEN_WORDS +
   ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.' +
-  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.';
+  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). bankMatched with a listed link waits until the bank showed the money of what is linked. noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.';
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.sameable ? `. Another one that says the same (noOther is possible) by ${target.sameable.parts.map((one) => `${one.id} "${one.label}"`).join(', ')}, in stages ${target.sameable.states.map((one) => `${one.id} "${one.label}"`).join(', ')}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
+  `${target.banked ? `. bankMatched ${target.banked.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.sameable ? `. Another one that says the same (noOther is possible) by ${target.sameable.parts.map((one) => `${one.id} "${one.label}"`).join(', ')}, in stages ${target.sameable.states.map((one) => `${one.id} "${one.label}"`).join(', ')}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
 
 const OTHER_CHOICES = [
   'link',
@@ -498,6 +529,7 @@ export function draftedRecordFact(
     textGiven,
     numberGiven,
     hasLine,
+    bankMatched,
     linkedActive,
     linksAgree,
     noOther,
@@ -510,6 +542,7 @@ export function draftedRecordFact(
       'textGiven',
       'numberGiven',
       'hasLine',
+      'bankMatched',
       'linkedActive',
       'linksAgree',
       'noOther',
@@ -578,6 +611,16 @@ export function draftedRecordFact(
       );
     return { kind: 'numberGiven', field: String(numberGiven) };
   }
+  if (bankMatched !== undefined) {
+    if (
+      !target?.banked?.some((one) => one.relationId === bankMatched) ||
+      !alone('bankMatched')
+    )
+      throw new Error(
+        'Choose one link that is listed for bankMatched, and nothing else to wait for.',
+      );
+    return { kind: 'bankMatched', link: String(bankMatched) };
+  }
   if (hasLine !== undefined) {
     if (
       !target?.lists?.some((one) => one.relationId === hasLine) ||
@@ -636,6 +679,7 @@ const FACT_KINDS = new Set([
   'textGiven',
   'numberGiven',
   'hasLine',
+  'bankMatched',
   'filesGiven',
   'creditLimit',
   'billsPaid',

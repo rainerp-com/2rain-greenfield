@@ -963,6 +963,49 @@ test(
       );
 
       await t.test(
+        'a journal is taken as made with the match only under a yes that this very transaction used up',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 2200]]);
+          await w.flow(async (client) => {
+            // The shape of a journal of a person: its own record, and the yes it was posted under.
+            const recordId = randomUUID();
+            const receipt = randomUUID();
+            await client.query(
+              "SELECT set_config('north_star.ledger_entry_written','',true)",
+            );
+            const { release } = await w.pointer();
+            await client.query(
+              `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)`,
+              [
+                release,
+                a.id,
+                JSON.stringify({ civil: DAY }),
+                JSON.stringify([
+                  { accountId: a.bank, side: 'D', amount: 2200 },
+                  { accountId: a.bank2, side: 'C', amount: 2200 },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: receipt,
+                  entryOrdinal: 1,
+                  sourceTypeId: 'northstar.app:entity.test_journal',
+                  recordId,
+                  sourceHeaderRevision: 1,
+                }),
+              ],
+            );
+            const made = await w.match(client, a, [
+              { lineId: line!, made: recordId, amount: 2200 },
+            ] as never);
+            assert.match(
+              made.outcome,
+              /bank\.entryUnavailable/u,
+              'the undo of this match would turn back somebody else’s journal',
+            );
+          });
+        },
+      );
+
+      await t.test(
         'by itself it books only in an open run of this person, only what the company said, up to its amount',
         async () => {
           const [line] = await w.lines(a, [[DAY, 49750]]);

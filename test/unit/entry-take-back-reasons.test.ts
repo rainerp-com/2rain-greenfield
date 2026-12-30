@@ -7,19 +7,44 @@ import test from 'node:test';
 // another one back. One that does nets with its first entry on an account that is matched
 // with the bank (`bank_undone_pairs`), and is held back while that one is matched (the
 // guard, or the act itself). A reason nobody answered here is red: answer it, and where it
-// takes an entry back, write it into both functions of the last migration that has them.
+// takes an entry back, write it into both functions of the last migration that has them, and
+// where a record books it, into `bank_record_matched` too, which asks for one record alone.
 
 /** How the pair is known, and what holds the undo back while the first is matched. */
 const TAKES_BACK: Readonly<
-  Record<string, { pair: string; held: 'guard' | 'its own act' }>
+  Record<
+    string,
+    {
+      pair: string;
+      held: 'guard' | 'its own act';
+      /** Its two entries stand for no record: a deposit, a line, a step between companies. */
+      noRecord?: true;
+    }
+  >
 > = {
   'openItem.void': { pair: "'openItem.void'", held: 'guard' },
   'openItem.carryInVoid': { pair: "'openItem.carryInVoid'", held: 'guard' },
   'postingRule.reverse': { pair: "'postingRule.reverse'", held: 'guard' },
-  'intercompany.reversal': { pair: "'intercompany.reversal'", held: 'guard' },
-  'bank.depositVoid': { pair: 'd.void_entry_id', held: 'its own act' },
-  'bank.postReversal': { pair: 'p.reversal_entry_id', held: 'its own act' },
-  'bank.differenceUndo': { pair: 's.undo_entry', held: 'its own act' },
+  'intercompany.reversal': {
+    pair: "'intercompany.reversal'",
+    held: 'guard',
+    noRecord: true,
+  },
+  'bank.depositVoid': {
+    pair: 'd.void_entry_id',
+    held: 'its own act',
+    noRecord: true,
+  },
+  'bank.postReversal': {
+    pair: 'p.reversal_entry_id',
+    held: 'its own act',
+    noRecord: true,
+  },
+  'bank.differenceUndo': {
+    pair: 's.undo_entry',
+    held: 'its own act',
+    noRecord: true,
+  },
 };
 /** They take something back, and on accounts no bank sends a statement of: goods, months
  * of income or cost, and wear. Their two entries stay two open amounts if ever listed. */
@@ -107,12 +132,22 @@ test('each one that takes an entry back nets with it, and is held back while it 
     '$$;',
   );
   const trigger = last(/CREATE TRIGGER bank_receipt_void_guard /u, ';');
-  for (const [reason, { pair, held }] of Object.entries(TAKES_BACK)) {
+  const ofRecord = last(
+    /CREATE (?:OR REPLACE )?FUNCTION north_star_internal\.bank_record_matched\(/u,
+    '$$;',
+  );
+  for (const [reason, { pair, held, noRecord }] of Object.entries(TAKES_BACK)) {
     assert.ok(pairs.includes(pair), `${reason} is no undone pair`);
+    assert.equal(
+      ofRecord.includes(pair),
+      !noRecord,
+      `${reason} is not answered for a record`,
+    );
     if (held === 'guard')
       assert.ok(trigger.includes(`'${reason}'`), `${reason} is not held back`);
   }
   // A journal turned back has no reason of its own.
   assert.ok(pairs.includes('v.reverses_entry_id IS NOT NULL'));
+  assert.ok(ofRecord.includes('v.reverses_entry_id IS NOT NULL'));
   assert.ok(trigger.includes('NEW.reverses_entry_id IS NOT NULL'));
 });

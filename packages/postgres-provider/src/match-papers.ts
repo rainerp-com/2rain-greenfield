@@ -4,6 +4,8 @@
  * of any type, owed to the company where money came in and by it where money went out, that
  * a released payment of the same company can be used on. It knows such a type by what it is
  * made of, never by its name, and reads only what this person may read whole.
+ * Slice 3: and the same money the other way round, on another own account of the company or
+ * of another own company, as the ledger tells it.
  */
 import type { Pool, PoolClient } from 'pg';
 
@@ -423,6 +425,23 @@ export const ruleOf = (
   };
 };
 
+/** The same money the other way round: an open line of another own account. */
+export interface OwnSide {
+  readonly lineId: string;
+  readonly day: string;
+  readonly words: string;
+  readonly accountId: string;
+  readonly code: string;
+  readonly label: string;
+  /** Of another own company; else of the same one. */
+  readonly company?: OwnCompany;
+}
+export interface OwnCompany {
+  readonly company: string;
+  readonly code: string;
+  readonly name: string;
+}
+
 export interface AskedLine {
   readonly day: string;
   readonly words: string;
@@ -439,6 +458,15 @@ export interface AskedLine {
     readonly entityId: string;
     readonly recordId: string;
   }[];
+  /** What its account is called, and its company. */
+  readonly code?: string;
+  readonly label?: string;
+  readonly own?: OwnCompany;
+  /** What all accounts of the company with statements are called. */
+  readonly accounts?: readonly string[];
+  /** The nearest of the lines that could be its other side, and how many there are. */
+  readonly mirrors: readonly OwnSide[];
+  readonly mirrorsOpen: number;
   readonly open: number;
   readonly entries: readonly {
     readonly entryId: string;
@@ -456,7 +484,30 @@ export const entryKey = (one: {
 export const paperKey = ({ recordId }: { readonly recordId: string }) =>
   `paper_${recordId}`;
 
+export const mirrorKey = ({ lineId }: Pick<OwnSide, 'lineId'>) =>
+  `line_${lineId}`;
+
+/**
+ * What is the same for every line of one page and one person, asked once: the rights, the names,
+ * and the open papers where all of them were read, since then their order says nothing.
+ */
+export type AskedOnce = Map<string, Promise<unknown>>;
+const once = <T>(
+  asked: AskedOnce | undefined,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> => {
+  if (!asked) return work();
+  const known = asked.get(key) ?? work();
+  asked.set(key, known);
+  return known as Promise<T>;
+};
+
 export interface Answered {
+  /** Lines that could be the other side, where this person may book such a move. */
+  readonly mirrors: readonly OwnSide[];
+  /** There are some that this person may not book. */
+  readonly mirrorsKept: boolean;
   readonly shapes: readonly PayingShape[];
   readonly papers: readonly OpenPaper[];
   /** Something that is open was not asked about. */
@@ -480,17 +531,21 @@ export async function answersFor(
     policy,
     queryGateway,
     mayPay,
+    mayMove,
   }: {
     readonly pool: Pool;
     readonly policy: CurrentPolicyGateway;
     readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
     /** Whether this person makes, issues and uses such a payment there. */
     readonly mayPay: (shape: PayingShape) => Promise<boolean>;
+    /** Whether this person books money between two own accounts, or two own companies. */
+    readonly mayMove: (side: OwnSide) => Promise<boolean>;
   },
   view: RequestRuntimeView,
   company: string,
   line: AskedLine,
   client?: PoolClient,
+  asked?: AskedOnce,
 ): Promise<Answered> {
   const target = await storageOf(pool, view);
   const amount = BigInt(line.left);
@@ -504,29 +559,37 @@ export async function answersFor(
     [];
   for (const shape of both.flatMap((one) => one.shapes)) {
     const items = [shape.pays, ...shape.opens.map(({ item }) => item)];
-    const reads = await readsPapers(
-      policy,
-      queryGateway,
-      view,
-      company,
-      items,
-      shape.partyEntityId,
+    const reads = await once(asked, `reads ${shape.pays.entityId}`, () =>
+      readsPapers(
+        policy,
+        queryGateway,
+        view,
+        company,
+        items,
+        shape.partyEntityId,
+      ),
     );
     if (reads) known.push({ shape, items });
     if (!shapes.includes(shape)) continue;
-    if (reads && (await mayPay(shape))) may.push(shape);
+    if (
+      reads &&
+      (await once(asked, `pays ${shape.pays.entityId}`, () => mayPay(shape)))
+    )
+      may.push(shape);
     else kept = true;
   }
   const others: NotOffered[] = [];
   for (const one of own?.notOffered ?? [])
     if (
-      await readsPapers(
-        policy,
-        queryGateway,
-        view,
-        company,
-        [one.item],
-        one.partyEntityId,
+      await once(asked, `reads ${one.item.entityId}`, () =>
+        readsPapers(
+          policy,
+          queryGateway,
+          view,
+          company,
+          [one.item],
+          one.partyEntityId,
+        ),
       )
     )
       others.push(one);
@@ -557,45 +620,58 @@ export async function answersFor(
       known.map(({ shape }) => shape.partyEntityId),
     ))
       knownNames.push(
-        ...(await namesOf(
-          at,
-          target,
-          partyEntityId,
-          recordLabelFields(view, partyEntityId).title!,
-          company,
+        ...(await once(asked, `names ${partyEntityId}`, () =>
+          namesOf(
+            at,
+            target,
+            partyEntityId,
+            recordLabelFields(view, partyEntityId).title!,
+            company,
+          ),
         )),
       );
     for (const { item, partyEntityId } of others)
-      notOffered ||=
-        (
-          await readPapers(
-            at,
-            target,
-            {
-              items: [item],
-              partyEntityId,
-              nameFieldId: recordLabelFields(view, partyEntityId).title!,
-            },
-            company,
-            near,
-          )
-        ).length > 0;
+      notOffered ||= await once(
+        asked,
+        `open ${item.entityId} ${line.currency}`,
+        async () =>
+          (
+            await readPapers(
+              at,
+              target,
+              {
+                items: [item],
+                partyEntityId,
+                nameFieldId: recordLabelFields(view, partyEntityId).title!,
+              },
+              company,
+              near,
+            )
+          ).length > 0,
+      );
     for (const { shape, items } of known) {
       const how = {
         items,
         partyEntityId: shape.partyEntityId,
         nameFieldId: recordLabelFields(view, shape.partyEntityId).title!,
       };
-      if (may.includes(shape))
-        papers.push(
-          ...(await readPapers(
+      if (may.includes(shape)) {
+        const nearest = () =>
+          readPapers(
             at,
             target,
             { ...how, items: shape.opens.map(({ item }) => item) },
             company,
             near,
-          )),
+          );
+        const all = await once(
+          asked,
+          `papers ${shape.pays.entityId} ${line.currency}`,
+          nearest,
         );
+        // Of more than are read at once, those nearest to this very line.
+        papers.push(...(all.length > PAPERS_READ ? await nearest() : all));
+      }
       if (named.length)
         for (const one of await readPapers(at, target, how, company, {
           only: named,
@@ -603,6 +679,16 @@ export async function answersFor(
           records.set(one.recordId, one);
     }
   });
+  const mirrors: OwnSide[] = [];
+  // One answer for the own accounts, and one for each company.
+  const moves = new Map<string, boolean>();
+  for (const side of line.mirrors) {
+    const of = side.company?.company ?? '';
+    if (!moves.has(of))
+      moves.set(of, await once(asked, `moves ${of}`, () => mayMove(side)));
+    if (moves.get(of)) mirrors.push(side);
+  }
+  const mirrorsKept = mirrors.length < line.mirrors.length;
   const many = papers.length > PAPERS_READ;
   const sign = amount > 0n ? 1 : -1;
   const chosen = new Map<string, number>();
@@ -645,9 +731,33 @@ export async function answersFor(
       days: unpaid,
       ...of(paper),
     })),
+    ...mirrors.map((side): OpenAmount => {
+      const { company: other } = side;
+      return {
+        id: mirrorKey(side),
+        amount: Number(amount),
+        day: side.day,
+        days: booked,
+        // Of another company its name says whose it is; what it calls its account says nothing here.
+        names: [other ? other.name : side.label],
+        mirror: {
+          text: side.words,
+          names: [(other ? line.own?.name : line.label) ?? ''],
+          ...(other && { asks: true as const }),
+        },
+      };
+    }),
   ];
-  const notAll = kept || notOffered || many || line.open > line.entries.length;
+  const notAll =
+    kept ||
+    notOffered ||
+    many ||
+    line.open > line.entries.length ||
+    mirrorsKept ||
+    line.mirrorsOpen > line.mirrors.length;
   return {
+    mirrors,
+    mirrorsKept,
     shapes: may,
     papers,
     notAll,
@@ -664,6 +774,7 @@ export async function answersFor(
           day: one.day,
         })),
         knownNames,
+        ownNames: line.accounts ?? [],
         notAllGiven: notAll,
       },
     ),

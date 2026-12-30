@@ -106,6 +106,8 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+  declaresBankMatched,
   declaresHasLine,
   declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
@@ -866,6 +868,8 @@ export function postingOperationReaderFloors(
   // A list would open empty, or not at all, on a runtime without the two leaves.
   if (declaresConditionWords(revision))
     declared.push(CONDITION_WORDS_OPERATION_READER);
+  if (declaresBankMatched(revision))
+    declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);

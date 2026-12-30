@@ -23,8 +23,8 @@
       "name": "bg1-money-booked-twice",
       "claim": "One form books the money between two accounts once, however often its yes is sent (money; silent harm: the transfer is in the books twice).",
       "file": "packages/postgres-provider/src/money-move-step.ts",
-      "original": "await book(view, journal, requestKey, {",
-      "replacement": "await book(view, journal, crypto.randomUUID(), {",
+      "original": "write(view, journal, requestKey, {",
+      "replacement": "write(view, journal, crypto.randomUUID(), {",
       "test": {
         "files": ["test/postgres/books-gaps-money.test.ts"]
       },
@@ -46,8 +46,8 @@
         },
         {
           "file": "test/postgres/books-gaps-money.test.ts",
-          "name": "its journal is turned back like any other",
-          "expected": "deep-equal"
+          "name": "its journal is turned back like any other, once no bank is matched with it",
+          "expected": "!== '60000'"
         }
       ]
     },
