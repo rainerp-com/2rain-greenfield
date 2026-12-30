@@ -12,6 +12,7 @@ import { chromium, expect } from '@playwright/test';
 
 import { historyRelease, NS } from '../helpers/change-history-fixture.js';
 import { withHistoryWorld } from '../helpers/change-history-world.js';
+import { pdfWords } from '../helpers/row-papers-world.js';
 import { COMPILE_WAIT } from '../helpers/owner-clicks.js';
 
 const WARDEN = `${NS}:entity.custom_warden`;
@@ -50,6 +51,12 @@ test(
   async () => {
     await withHistoryWorld(async (w) => {
       const { recordId } = await w.add('custom_warden', { name: 'Ansel' });
+      for (const [name, hours, of] of [
+        ['R-1', '3.5', recordId],
+        ['R-2', '4', recordId],
+        ['R-3', '1', undefined],
+      ] as const)
+        await w.add('custom_round', { name, hours }, of ? { warden: of } : {});
       const browser = await chromium.launch(
         existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' },
       );
@@ -140,6 +147,36 @@ test(
         );
         assert.doesNotMatch(await record.text(), /Hours of a warden/u);
 
+        // ---- the papers themselves: one press, a look, one yes
+        const reportPage = `${baseUrl}/?${new URLSearchParams({
+          surface: (await reportSurface(w.f.pool))!,
+          [`${NS}:parameter.custom_round_list_legal_entity_scope`]: w.f.scope,
+        }).toString()}`;
+        await page.goto(reportPage);
+        await page.getByRole('link', { name: 'Make papers' }).click();
+        const looked = await said();
+        assert.match(looked, /1 paper: 1 is new/u);
+        assert.match(looked, /No paper for 1 row that names no record/u);
+        await page.getByRole('button', { name: 'Make these papers' }).click();
+        await expect(page.locator('main')).toContainText(
+          'The papers are made and kept',
+        );
+        const paper = page.getByRole('link', { name: 'Paper 1', exact: true });
+        const file = await context.request.get(
+          baseUrl + (await paper.getAttribute('href'))!,
+        );
+        assert.equal(file.headers()['content-type'], 'application/pdf');
+        assert.match(pdfWords(await file.body()), /Hours: 7\.5 h/u);
+        // Again: everything is as it was, and there is no yes to press.
+        await page.goto(reportPage);
+        await page.getByRole('link', { name: 'Make papers' }).click();
+        await expect(page.locator('main')).toContainText(
+          'there is nothing to make',
+        );
+        await expect(
+          page.getByRole('button', { name: 'Make these papers' }),
+        ).toHaveCount(0);
+
         // It opens in its own form again, as it was, and is changed there.
         await layouts();
         await page.getByRole('link', { name: 'Revise' }).click();
@@ -169,6 +206,16 @@ test(
         await layouts();
         await page.getByRole('button', { name: 'Draft retirement' }).click();
         await goLive();
+        // The button went with the choice; what was made stays kept.
+        await page.goto(reportPage);
+        await expect(page.locator('main')).toContainText('Hours by warden');
+        await expect(
+          page.getByRole('link', { name: 'Make papers' }),
+        ).toHaveCount(0);
+        assert.equal(
+          (await w.f.pool.query('SELECT FROM platform.report_papers')).rowCount,
+          1,
+        );
         await editReport();
         await expect(page.locator('[data-row-papers]')).toContainText(
           'There is no layout yet',
@@ -179,3 +226,15 @@ test(
     }, historyRelease(DESIGN));
   },
 );
+
+/** Where the one report of this company has its page. */
+async function reportSurface(pool: import('pg').Pool) {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT s->>'surfaceId' AS id FROM platform.active_release_pointers p
+       JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+       JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id),
+       jsonb_array_elements(convert_from(v.desired_state,'UTF8')::jsonb->'surfaces') s
+      WHERE s #>> '{report,body,engine,papers,layout}' IS NOT NULL`,
+  );
+  return rows[0]?.id;
+}

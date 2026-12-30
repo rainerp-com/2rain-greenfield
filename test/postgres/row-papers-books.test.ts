@@ -112,13 +112,18 @@ test(
         }
 
         const papers = w.app.runtime.documents!.rowPapers!;
+        const as = <T>(run: Parameters<typeof w.app.runtime.entry.run<T>>[1]) =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            run,
+          );
         for (const [at, { from, through }] of years.entries()) {
           const ask = {
             queryId: reportQueryId(String(REPORT.reportId)),
             company: COMPANY,
             parameters: { from, through },
           };
-          const look = await w.world.as((view) => papers.look(view, ask));
+          const look = await as((view) => papers.look(view, ask));
           const small = at === 0 ? 5 : 0;
           assert.deepEqual(
             [look.papers, look.apart.map(({ kind, count }) => [kind, count])],
@@ -126,9 +131,7 @@ test(
           );
           const { digest, last } = look;
           assert.deepEqual(
-            await w.world.as((view) =>
-              papers.make(view, ask, { digest, last }),
-            ),
+            await as((view) => papers.make(view, ask, { digest, last })),
             { kind: 'made' },
           );
           // The bank's own lines, not a second run of the report.

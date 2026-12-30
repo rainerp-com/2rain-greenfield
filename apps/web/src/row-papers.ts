@@ -143,7 +143,16 @@ export function papersLookHtml(
           '<strong>What this report counts is another thing than when papers were last made.</strong>',
         ]
       : []),
-    `${count(look.papers, 'paper', 'papers')}: ${h(count(look.fresh, 'is new', 'are new'))}, ${h(count(look.figures, 'has other figures', 'have other figures'))}, ${h(count(look.words, 'has only other words', 'have only other words'))}, ${h(count(look.same, 'is as it was', 'are as they were'))}.`,
+    `${count(look.papers, 'paper', 'papers')}: ${
+      [
+        [look.fresh, 'is new', 'are new'] as const,
+        [look.figures, 'has other figures', 'have other figures'] as const,
+        [look.words, 'has only other words', 'have only other words'] as const,
+        [look.same, 'is as it was', 'are as they were'] as const,
+      ]
+        .flatMap(([n, one, many]) => (n ? [count(n, one, many)] : []))
+        .join(', ') || 'no row gets one'
+    }.`,
     ...(look.gone.length
       ? [
           `${h(count(look.gone.length, 'paper would now say that nothing is reported any more', 'papers would now say that nothing is reported any more'))}.${look.below.length ? ` ${h(`${String(look.below.length)} of them now below the smallest amount.`)}` : ''}${fold('Who', look.gone)}`,
