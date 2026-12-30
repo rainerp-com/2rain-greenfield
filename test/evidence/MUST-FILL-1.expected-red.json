@@ -8,7 +8,9 @@
       "claim": "Whatever fills a field by itself, no write leaves a text empty that must be filled.",
       "original": "    if (!required?.has(fieldId) || !nothing(value)) continue;\n",
       "replacement": "    if (required !== undefined || !nothing(value)) continue;\n",
-      "test": { "files": ["test/postgres/must-fill.test.ts"] },
+      "test": {
+        "files": ["test/postgres/must-fill.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/must-fill.test.ts",
@@ -23,6 +25,21 @@
         {
           "file": "test/postgres/must-fill.test.ts",
           "name": "a line",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "one bad row of a file names itself",
+          "expected": "1 of 2 rows are good"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "the form says it to the person who saves",
+          "expected": "!== 422"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "what may stay empty, and an old record",
           "expected": "Missing expected rejection"
         }
       ]

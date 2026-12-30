@@ -189,7 +189,7 @@ test(
       await t.test(
         'a start from a linked record that holds blanks',
         async () => {
-          const { colour: _, ...rest } = good;
+          const rest = { name: 'one', hint: 'dark' };
           await assert.rejects(tag(rest, { paint: blank }), refused(STARTS()));
           const made = await tag(rest, { paint: red });
           assert.equal((await row('tag', made.recordId))('colour'), 'red');
