@@ -112,6 +112,16 @@
           "file": "test/postgres/books-in-twice.test.ts",
           "name": "the same file again brings nothing, whatever is said",
           "expected": "4 of 4 can be saved"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "rows that count as one record are said",
+          "expected": "4 of 4 can be saved"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "an answer is for the records that were asked about",
+          "expected": "4 of 4 can be saved"
         }
       ]
     },
@@ -198,7 +208,7 @@
     },
     {
       "name": "moving-over-papers-agree",
-      "claim": "Balances come in only where open papers hold what the list says of them; else what is missing would vanish into opening balances.",
+      "claim": "Balances come in only where open papers hold what the list says of them; else what is missing would vanish into opening balances. The later cases of the file start from other books then and fall with it.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": "WHEN jsonb_path_exists(compared, '$[*] ? (@.listed != @.here)') THEN 'differs'\n    ",
       "replacement": "",
@@ -210,12 +220,37 @@
           "file": "test/postgres/moving-over.test.ts",
           "name": "without the open bills nothing is booked",
           "expected": "1 of 1 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the open bills",
+          "expected": "1 of 1 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "what a customer paid too much, from a workbook",
+          "expected": "120000 !== 170000"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the balances, held against the bills",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "ROUTE_NOT_FOUND"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "strictly deep-equal"
         }
       ]
     },
     {
       "name": "moving-over-papers-once",
-      "claim": "What customers owe is in the books by its open papers and is not posted a second time.",
+      "claim": "What customers owe is in the books by its open papers and is not posted a second time. The later cases of the file start from other books then and fall with it.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": "    WHERE north_star_internal.ledger_opening_holder(company, a.account_id) IS NULL;\n  -- What papers",
       "replacement": "    WHERE true;\n  -- What papers",
@@ -227,6 +262,26 @@
           "file": "test/postgres/moving-over.test.ts",
           "name": "the balances, held against the bills",
           "expected": "control role refused"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "a second list is refused, the same one is known",
+          "expected": "Wrong, not saved 1 record"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "Take back 1 record"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "accounts that were used stay, the others go",
+          "expected": "Taken back: 8"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "ROUTE_NOT_FOUND"
         }
       ]
     },
@@ -300,7 +355,7 @@
     },
     {
       "name": "moving-over-papers-stay-under",
-      "claim": "Open papers are not taken back from under the balances that were held against them.",
+      "claim": "Open papers are not taken back from under the balances that were held against them. The later cases of the file start from other books then and fall with it.",
       "file": "packages/postgres-provider/src/file-import-jobs.ts",
       "original": "    if (held) return stays(held);\n",
       "replacement": "",
@@ -312,6 +367,11 @@
           "file": "test/postgres/moving-over.test.ts",
           "name": "papers under the balances do not go back",
           "expected": "Taken back: 1. Stay: 0."
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "strictly deep-equal"
         }
       ]
     },
