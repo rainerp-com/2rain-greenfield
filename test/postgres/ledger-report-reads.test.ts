@@ -12,7 +12,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
-import { setUpOtherCurrencies } from '../helpers/other-currency.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 test('posted company books', { timeout: 1_200_000 }, async (t) => {
   await withEphemeralPostgres(
@@ -109,7 +109,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             [company],
           );
           for (const [id, code, kind, label, active] of [
-            [cash, '1000', 'undeposited_funds', 'Cash', true],
+            [cash, '1000', 'cash', 'Cash', true],
             [revenue, '4000', 'revenue', 'Revenue', true],
             [unused, '1009', 'cash', 'Dormant', false],
           ])
@@ -125,16 +125,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               ],
             );
         }
-        await setUpOtherCurrencies(admin, COMPANY, {
-          EUR: [
-            ['2026-03-12', '1.5'],
-            ['2026-10-15', '1.5'],
-          ],
-          USD: [
-            ['2026-10-13', '1.35'],
-            ['2026-10-15', '1.35'],
-          ],
-        });
+        // Books that held several currencies before there was a home currency stay apart.
+        await withoutHomeCurrency(pool, COMPANY);
         const postArgs = (
           company: string,
           day: object,
@@ -536,7 +528,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 JSON.stringify([
                   {
                     accountId: cash,
-                    roleId: 'northstar.ledger:role.undeposited_funds',
+                    roleId: 'northstar.ledger:role.cash',
                     side: 'D',
                     amount: 1,
                   },
@@ -554,7 +546,6 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   sourceLineSetVersion: 1,
                   ruleId: 'example.app:rule.issue',
                   ruleVersion: 1,
-                  reasonCode: 'openItem.issue',
                 }),
               ]);
               const result = await report(

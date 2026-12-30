@@ -5,13 +5,12 @@
  * own totals, and nothing where they do not reach them.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { cents, ledgerFileWorld, sum } from '../helpers/ledger-file-world.js';
 import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
-import { useOtherCurrencies } from '../helpers/other-currency.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 const DAYS = { from: '2025-03-01', asOf: '2025-03-31' };
 
@@ -37,19 +36,13 @@ test(
           ['1010', 'D', amount],
           ['4000', 'C', amount],
         ]);
-      const dollars = randomUUID();
-      await useOtherCurrencies(
-        books.pool,
-        shop,
-        { USD: [['2025-03-15', '1.35']] },
-        { accounts: { '1020': [dollars, 'USD'] } },
-      );
-      books.accounts.set(`${shop} 1020`, dollars);
+      // Books that held several currencies before there was a home currency stay apart.
+      await withoutHomeCurrency(books.pool, shop);
       await w.write(
         shop,
         '2025-03-15',
         [
-          ['1020', 'D', 5000],
+          ['1010', 'D', 5000],
           ['4000', 'C', 5000],
         ],
         'USD',

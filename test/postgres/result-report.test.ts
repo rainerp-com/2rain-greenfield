@@ -10,7 +10,7 @@ import {
   withResultMarks,
 } from '../helpers/result-marks-world.js';
 import { cents, PERIOD, reportOf } from '../helpers/result-report-world.js';
-import { useOtherCurrencies } from '../helpers/other-currency.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 // SHOP-RESULT-1B: the income statement with a column for each shop. The
 // amounts are those of the design; every paper is issued as a person does it.
@@ -396,7 +396,7 @@ test(
                 owner,
                 [
                   [
-                    currency === 'CAD' ? '1000' : '1900',
+                    '1000',
                     'debit',
                     String(amounts.reduce((sum, one) => sum + one, 0)),
                   ],
@@ -421,11 +421,8 @@ test(
             'CAD',
             shops.map((_, n) => 1_400 - n * 100),
           );
-          await r.accountOf(owner, '1900', 'other_current_asset');
-          await useOtherCurrencies(w.pool, owner, {
-            EUR: [['2025-03-01', '1.5']],
-            USD: [['2025-03-01', '1.35']],
-          });
+          // Books that held several currencies before there was a home currency stay apart.
+          await withoutHomeCurrency(w.pool, owner);
           await sold(
             'USD',
             shops.map((_, n) => n + 1),
