@@ -57,8 +57,8 @@
       "name": "company-query-robot-answered",
       "claim": "Only a person who asks is answered. The mutant answers AI employees and scheduled work with their own, wider, rights.",
       "file": "packages/postgres-provider/src/company-query-read.ts",
-      "original": "if (agentDelegationOf(context) || standingAuthorityOf(context))",
-      "replacement": "if (agentDelegationOf(context) && standingAuthorityOf(context))",
+      "original": "if (whoActs(context).kind !== 'person') return 'notAPerson';",
+      "replacement": "if (false as boolean) return 'notAPerson';",
       "test": {
         "files": ["test/unit/company-query-who.test.ts"]
       },

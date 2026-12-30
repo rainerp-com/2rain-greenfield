@@ -71,6 +71,8 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { namingPartnerCode } from './partner-code-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { programAppEngines } from './program-app-acts.js';
+import { appUndoEngine } from './program-app-did.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
 import { workflowEngines } from './workflow-acts.js';
@@ -233,11 +235,7 @@ import {
 import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
-import {
-  agentDelegationOf,
-  standingAuthorityOf,
-  type TrustedRequestContext,
-} from '@north-star/runtime';
+import { ruleByActor, type TrustedRequestContext } from '@north-star/runtime';
 import {
   type RequestRuntimeView,
   RequestRuntimeViewRefusalError,
@@ -279,6 +277,7 @@ import {
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import type { ResolvedActorAttribution } from '../../platform-runtime/src/trust/contracts.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
@@ -347,13 +346,19 @@ export function composeServingGateways(
     readonly sharedPressList?: SharedPressList;
     /** BANK-LINES-1: what reads and scans a paper given to a button. */
     readonly paperServices?: PaperServices;
+    /** DOOR-1: a host with no standing identity of its own reads a release as
+     * the request that needs it. Absent: as `runtimeContext`. */
+    readonly loadRelease?: (releaseId: MintedUuid) => Promise<ServingRelease>;
+    /** DOOR-1: a host whose login may run no engine. A list is then its stored
+     * records alone; the host says which columns are not there. */
+    readonly storedValuesOnly?: true;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
     scannerPool?: pg.Pool | undefined;
   },
 ) {
-  const actorIssuer = humanActorIssuer();
+  const actorIssuer = actingIssuer();
   if (options.confirmationGrantRows === 'issue' && !options.approvalPool)
     throw new Error(
       'issuing confirmation grant rows needs the approval issuer login',
@@ -459,7 +464,7 @@ export function composeServingGateways(
           : [],
     ),
   );
-  const readModels = {
+  const engineModels = {
     [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
     [reportReadRegistration.capabilityId]:
       reportReadRegistration.create(runtimePool),
@@ -492,6 +497,15 @@ export function composeServingGateways(
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
   };
+  const readModels: typeof engineModels = options.storedValuesOnly
+    ? (Object.fromEntries(
+        Object.keys(engineModels).map((capability) => [
+          capability,
+          ({ result }: Parameters<SemanticQueryReadModelExecutor>[0]) =>
+            Promise.resolve(result),
+        ]),
+      ) as unknown as typeof engineModels)
+    : engineModels;
   // Release-scoped state -- the policy bindings of a release's permissions
   // and the capability executors pinned to its id, root and projections --
   // is built per release and chosen per request by the release the request's
@@ -667,7 +681,13 @@ export function composeServingGateways(
   };
   const servingFor = releaseServingRoute(
     (releaseId) =>
-      loadServingRelease(runtimePool, runtimeContext, releaseId as MintedUuid),
+      options.loadRelease
+        ? options.loadRelease(releaseId as MintedUuid)
+        : loadServingRelease(
+            runtimePool,
+            runtimeContext,
+            releaseId as MintedUuid,
+          ),
     (release) => buildServing(release),
   );
   const policy = bootPolicy;
@@ -1323,6 +1343,8 @@ export function composeServingGateways(
     ...workflowEngines(workflowAnswers),
     ...workflowClockEngines(workflowClocks),
     answerAskEngine(runtimePool),
+    ...programAppEngines({ pool: runtimePool }),
+    appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
@@ -2266,16 +2288,16 @@ export function requiredProjection(compiled: CompileSuccess, familyId: string) {
   return reference;
 }
 
-function humanActorIssuer(): TrustedActorEnvelopeIssuer {
+/** DOOR-1: who a trail row names, ruled for every kind of actor there is. */
+export function actingIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
-    async resolve(context) {
-      // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
-      // recorded as itself (AGENT), with that person as initiating human and
-      // delegator and the issuance as the delegation; SQL re-checks all of it
-      // and the off switch at the write (0156 ai_attribution_guard).
-      const agent = agentDelegationOf(context);
-      if (agent)
-        return {
+    resolve: async (context) =>
+      ruleByActor<ResolvedActorAttribution>(context, {
+        // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
+        // recorded as itself (AGENT), with that person as initiating human and
+        // delegator and the issuance as the delegation; SQL re-checks all of it
+        // and the off switch at the write (0156 ai_attribution_guard).
+        aiEmployee: (agent) => ({
           approvingHumanId: agent.approvingHumanId,
           delegation: {
             delegationId: agent.issuanceId,
@@ -2288,42 +2310,53 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           },
           initiatingHumanId: agent.humanId,
           subject: null,
-        };
-      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
-      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
-      // approving person. SQL re-checks all of it (0245 standing guard).
-      const standing = standingAuthorityOf(context);
-      if (standing) {
-        const executor = {
-          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
-          principalId: context.principalId,
-        } as const;
-        return {
-          approvingHumanId: null,
-          delegation: {
-            delegationId: standing.authorityId,
-            delegatingPrincipal: {
-              kind: 'HUMAN',
-              principalId: standing.holderId,
+        }),
+        // SCHED-3A: scheduled work is recorded as what carried it out (a robot
+        // is AUTOMATION, never HUMAN), acting for the authority's holder, with
+        // no approving person. SQL re-checks all of it (0245 standing guard).
+        scheduledRun: (standing) => {
+          const executor = {
+            kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+            principalId: context.principalId,
+          } as const;
+          return {
+            approvingHumanId: null,
+            delegation: {
+              delegationId: standing.authorityId,
+              delegatingPrincipal: {
+                kind: 'HUMAN',
+                principalId: standing.holderId,
+              },
+              delegatedTo: executor,
             },
-            delegatedTo: executor,
-          },
-          executionPrincipal: executor,
-          initiatingHumanId: standing.holderId,
-          subject: null,
-        };
-      }
-      return {
-        approvingHumanId: null,
-        delegation: null,
-        executionPrincipal: {
-          kind: 'HUMAN',
-          principalId: context.principalId,
+            executionPrincipal: executor,
+            initiatingHumanId: standing.holderId,
+            subject: null,
+          };
         },
-        initiatingHumanId: context.principalId,
-        subject: null,
-      };
-    },
+        // DOOR-1: a program is recorded as itself, for nobody. SQL holds its
+        // row to that, to its company and to its live call (0450).
+        program: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'SERVICE',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: null,
+          subject: null,
+        }),
+        person: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'HUMAN',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: context.principalId,
+          subject: null,
+        }),
+      }),
   });
 }
 

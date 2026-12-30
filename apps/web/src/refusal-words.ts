@@ -1562,6 +1562,46 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'connection.activationNeedsProof':
     'A connection is switched on by an owner who confirms it with their passkey. Ask an owner.',
   'connection.companyUnknown': 'Choose an active company you may work in.',
+  'connection.ownerOnly':
+    'Only an owner of this company can do this. Ask one of them.',
+  'connection.principalFixed':
+    'The account of a connection never changes. Make a new connection.',
+  'connection.changeOver':
+    'The old key can work beside the new one for at most 7 days. Choose an earlier day.',
+  'connection.nameTaken':
+    'Your company has an app of this name already. Give this one another name.',
+  'connection.roleNotForApps':
+    'This role is no longer there for apps. Choose another one.',
+  'connection.tooManyApps':
+    'Your company has 20 apps. End one that is not used any more first.',
+  'connection.notOpen':
+    'Connecting an app is not open yet. Nothing was changed.',
+  'connection.noProgram':
+    'This connection is not for a program, so it takes no key. Make a new connection for the program.',
+  // DOOR-1: a company's own program. The program reads none of these; whoever
+  // sees one is a person who tried to put a program in a person's place.
+  'program.attribution':
+    'A program acts under its own name only, never in the name of a person.',
+  'program.needsAPerson':
+    'Only a person can confirm this or give a right. Sign in and do it there.',
+  'program.notAPerson': 'A program cannot stand here. Choose a person.',
+  'program.notCalling': 'The call of this program is over. Let it ask again.',
+  'program.asks':
+    'The app cannot do this by itself now. It has to ask a person.',
+  'program.tooManyToday':
+    'The app did as many changes today as you allow it by itself.',
+  'program.beyondTheAct':
+    'The app tried to write more than you signed. Nothing was saved.',
+  'program.namesAJoinedRecord':
+    'This record was joined with another one, so an app cannot name it.',
+  'program.falseHistory':
+    'What the app told of its change is not what it did. Nothing was saved.',
+  'program.actNotWhole':
+    'The app did not finish its change in time. Nothing was saved.',
+  'program.roleForApps':
+    'This role is for an app. Give the person another role.',
+  'program.otherCompany':
+    'A program works for the one company it is connected to. Choose that company.',
   'connection.notActive':
     'This connection is not switched on. Switch it on first.',
   'webhook.subscriptionLimit':

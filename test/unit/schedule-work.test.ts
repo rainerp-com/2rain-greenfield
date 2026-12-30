@@ -9,9 +9,9 @@ import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  agentDelegationOf,
   AuthenticatedRequestEntryAdapter,
-  standingAuthorityOf,
+  whoActs,
+  type ProgramCallClaim,
   type StandingAuthorityClaim,
 } from '../../packages/runtime/src/request-context.js';
 import { workflowSchedulerConfig } from '../../packages/postgres-provider/src/workflow-worker.js';
@@ -529,6 +529,13 @@ test('SCHED-3A: a request names a standing authority whole, for somebody else, a
     leaseToken: id('6'),
     executor: 'robot',
   };
+  // DOOR-1: a call of a program, which stands beside neither of the two.
+  const call: ProgramCallClaim = {
+    connectionId: id('a'),
+    companyId: id('4'),
+    handle: 'b'.repeat(64),
+    requestDigest: 'c'.repeat(64),
+  };
   const enter = (extra: object) =>
     new AuthenticatedRequestEntryAdapter(async () => ({
       tenantId: id('7'),
@@ -537,9 +544,12 @@ test('SCHED-3A: a request names a standing authority whole, for somebody else, a
       ...extra,
     })).enter({});
   const run = await enter({ standing });
-  assert.deepEqual(standingAuthorityOf(run), standing);
-  assert.equal(agentDelegationOf(run), null);
-  assert.equal(standingAuthorityOf(await enter({})), null);
+  assert.deepEqual(whoActs(run), { kind: 'scheduledRun', claim: standing });
+  assert.deepEqual(whoActs(await enter({})), { kind: 'person' });
+  assert.deepEqual(whoActs(await enter({ program: call })), {
+    kind: 'program',
+    claim: call,
+  });
   assert.ok(!('standing' in run), 'the context keeps its four fields');
   for (const wrong of [
     { standing: { ...standing, holderId: robot } },
@@ -547,6 +557,10 @@ test('SCHED-3A: a request names a standing authority whole, for somebody else, a
     { standing: { ...standing, work: 'occurrence' } },
     { standing: { ...standing, executor: 'person' } },
     { standing: { ...standing, companyId: undefined } },
+    { standing: undefined, program: { ...call, handle: 'none' } },
+    { standing: undefined, program: { ...call, requestDigest: 'A' } },
+    { standing: undefined, program: { ...call, companyId: 'A' } },
+    { standing, program: call },
     {
       standing,
       agent: {

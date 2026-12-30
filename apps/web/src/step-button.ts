@@ -304,6 +304,14 @@ function control(
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>
   `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
 
+/** DOOR-1: what is told on this one page and never again. Each value is taken
+ * whole by one press on it. */
+const shownOnce = ({
+  shown,
+  says,
+}: NonNullable<Extract<StepAnswer, { kind: 'done' }>['once']>): string =>
+  `<section data-step-once role="note"><p><strong>${h(says)}</strong></p><dl class="record-fields">${shown.map(({ label, value }) => `<dt>${h(label)}</dt><dd><code>${h(value)}</code></dd>`).join('')}</dl></section>`;
+
 export function stepPage(
   answer: StepAnswer,
   /** What was answered and is not drawn goes along: an ask whose turn is over. */
@@ -560,7 +568,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.once ? shownOnce(answer.once) : ''}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

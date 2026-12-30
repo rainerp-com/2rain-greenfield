@@ -130,6 +130,9 @@ export type EngineRelation =
       /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
        * words; any other gives all there is or `tooMany`. */
       readonly more?: true;
+      /** As many as the source's limit, and there are more: the engine left out the
+       * oldest. The block says it beside the rows, their count and their sums. */
+      readonly onlyNewest?: true;
       /** It could not tell all: a part of it goes by what is not this person's
        * to see. That is said, never what. */
       readonly partly?: true;

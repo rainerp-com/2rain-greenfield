@@ -8,6 +8,7 @@ import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
@@ -458,6 +459,7 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
+  readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -962,6 +964,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       recordOrdered: recordOrderedRead(queryGateway),
+      appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(

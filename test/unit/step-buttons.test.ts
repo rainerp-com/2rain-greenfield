@@ -16,6 +16,7 @@ import {
   OUTSIDE_ROWS_SOURCE,
 } from '../../packages/canonical-model/src/outside-source-ids.js';
 import { readyList } from '../helpers/source-lists.js';
+import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
@@ -321,6 +322,10 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
     ],
     [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
     [kilns, 'northstar.workflow:source.open', ['row']],
+    // One stands above the list, the others beside its rows.
+    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(6).fill('row')]],
+    [kilns, PROGRAM_SOURCES.did, ['row', 'each']],
+    [kilns, PROGRAM_SOURCES.unusual, ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -424,6 +429,22 @@ DESIGNS.push(
     ].map((source) => readyList(source)(kilns as never)),
   ),
 );
+DESIGNS.push(applied(kilns, ...clocked));
+/** DOOR-1: the lists of a company's own apps, as one press each in Customize
+ * makes them. */
+for (const source of [
+  PROGRAM_SOURCES.apps,
+  PROGRAM_SOURCES.did,
+  PROGRAM_SOURCES.unusual,
+])
+  DESIGNS.push(
+    applied(
+      kilns,
+      ...customizationTargets(defOf(kilns) as never).lists.find(
+        ({ surfaceId }) => surfaceId === source,
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',

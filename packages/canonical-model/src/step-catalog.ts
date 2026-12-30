@@ -61,6 +61,7 @@ import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
+import { PROGRAM_SOURCES } from './program-source-ids.js';
 import {
   flowTypes,
   WORKFLOW_FAILED_SOURCE,
@@ -155,6 +156,15 @@ export type StepEngineKind =
   | 'addAiLimit'
   | 'liftAiLimit'
   | 'stopBulkJob'
+  | 'connectApp'
+  | 'chooseAppRole'
+  | 'newAppKey'
+  | 'endAppKeys'
+  | 'turnAppOff'
+  | 'turnAppOn'
+  | 'pauseApp'
+  | 'undoAppAct'
+  | 'endApp'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -1271,15 +1281,74 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
+/** DOOR-1: an act on the apps of a company; its engine says who may, for every
+ * row. The database asks the same again. */
+const OWNER_CONNECTS = 'Only the owner of the company.';
+const appAct = (
+  kind: StepEngineKind,
+  {
+    on,
+    label,
+    does,
+    whoMay = OWNER_CONNECTS,
+    asks = [],
+    reads,
+    again,
+    undo,
+    of = PROGRAM_SOURCES.apps,
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
+    readonly on?: 'list';
+    /** The list whose rows it is on. */
+    readonly of?: string;
+    readonly whoMay?: string;
+    readonly asks?: readonly StepAsk[];
+  },
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'a person says it of one app at a time',
+    button: {
+      version: 1,
+      on: on ?? { row: of },
+      label,
+      does,
+      asks,
+      whoMay,
+      offered: {
+        byDesign: () => [{ sourceId: of, operationIds: [], needs: 'any' }],
+      },
+      keys: 'derived',
+      reads,
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'This is not yours to do here.',
+        input: 'Something filled in cannot be used. Nothing was changed.',
+      },
+      again,
+      undo,
+      compared: 'underLocks',
+    },
+  });
+const appText = (
+  id: string,
+  label: string,
+  maximumLength: number,
+): StepAsk => ({
+  id,
+  label,
+  type: 'text',
+  required: true,
+  starts: 'empty',
+  maximumLength,
+});
+
 /** On the pages of the types a row can stand for, and on a list of the rows
  * themselves; the right is of what each row names. */
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
   ({ part }: DesignIndex): readonly StepOffer[] => {
-    const workflows = part('workflows');
-    if (!workflows.length) return [];
     const types = flowTypes({
-      workflows,
+      workflows: part('workflows'),
+      staffRoles: part('staffRoles'),
       operations: part('operations'),
       queries: part('queries'),
     })[of];
@@ -1302,7 +1371,7 @@ const WORKFLOW_REFUSALS = {
     'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
   gone: 'A record it rests on is archived or gone. Nothing was done.',
   refused: 'The act cannot be done now. Nothing was done.',
-  closed: 'Answering a workflow is not open in this company yet.',
+  closed: 'Answering a workflow or an app is not open in this company yet.',
 } as const;
 /** MADE-COST-1: where a type's cost is gathered, by the operation of its act. */
 const gatheredCost =
@@ -3041,13 +3110,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say yes',
-      does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+      does: 'It does what a workflow of yours has prepared or an app of yours asks for: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
       asks: [],
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: [
-        'which workflow has prepared it, and what it says',
+        'which workflow has prepared it or which app asks, and what it says',
         'what changed since then, where the person may read it',
         'what the act does, worked out now',
       ],
@@ -3065,7 +3134,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say no',
-      does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+      does: 'It says no to the workflow or the app that asks. Nothing is done, and a workflow goes on with that answer.',
       asks: [
         {
           id: 'reason',
@@ -3079,7 +3148,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
-      reads: ['which workflow has prepared it, and what it says'],
+      reads: [
+        'which workflow has prepared it or which app asks, and what it says',
+      ],
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it answered and changes nothing.',
       undo: 'Do the act by hand on its record.',
@@ -3300,6 +3371,121 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
+  }),
+  // DOOR-1: a company's own programs, each an act on the list of its apps.
+  connectApp: appAct('connectApp', {
+    on: 'list',
+    label: 'Connect an app',
+    does: 'It writes down an app that may read lists of your company. The app gets nothing by it: it needs a role of its own, your passkey and a key.',
+    asks: [
+      appText('name', 'Name of the app', 80),
+      appText('madeBy', 'Who made it and looks after it', 120),
+      appText('dataGoes', 'Where what it reads goes', 200),
+    ],
+    reads: ['the name, who made it, where the data goes, and what comes next'],
+    again: 'A second press finds it there and makes no second one.',
+    undo: { entry: 'endApp' },
+  }),
+  chooseAppRole: appAct('chooseAppRole', {
+    label: 'What it may read',
+    does: 'It gives this app a role that you made for apps in Customize. What is more than you signed before counts after your passkey, not sooner.',
+    asks: [
+      {
+        id: 'role',
+        label: 'Role for the app',
+        type: 'choice',
+        required: true,
+        starts: 'empty',
+      },
+      {
+        id: 'aDay',
+        label: 'How many changes a day may it make by itself?',
+        type: 'quantity',
+        required: false,
+        starts: 'now',
+      },
+    ],
+    reads: [
+      'what the app reads now, and what the role lets it read',
+      'how many changes a day it may make by itself: a new app starts with 1,000; left empty: no limit',
+    ],
+    again: 'A second press chooses the same role and gives nothing more.',
+    undo: { entry: 'chooseAppRole' },
+  }),
+  newAppKey: appAct('newAppKey', {
+    label: 'New key',
+    does: 'It makes a key for this app and shows it once. The key before it ends, now or after some days.',
+    asks: [
+      {
+        id: 'oldKey',
+        label: 'How long the old key still works',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which app it is, and until when its old key works'],
+    again: 'A second press makes no second key and shows none.',
+    undo: { entry: 'endAppKeys' },
+  }),
+  endAppKeys: appAct('endAppKeys', {
+    label: 'End its keys',
+    does: 'Every key of this app ends now, also one that was to end later. Its next call is refused.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds no key and changes nothing.',
+    undo: 'An ended key never counts again. Make a new one.',
+  }),
+  turnAppOff: appAct('turnAppOff', {
+    label: 'Turn off',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  turnAppOn: appAct('turnAppOn', {
+    label: 'Turn on again',
+    does: 'The app reads again what you signed for it, with the key it had. What was ticked since then waits for your passkey.',
+    reads: ['which app it is, and since when it is off'],
+    again: 'A second press finds it on and changes nothing.',
+    undo: { entry: 'turnAppOff' },
+  }),
+  pauseApp: appAct('pauseApp', {
+    of: PROGRAM_SOURCES.unusual,
+    label: 'Pause',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  undoAppAct: {
+    ...appAct('undoAppAct', {
+      of: PROGRAM_SOURCES.did,
+      label: 'Undo',
+      does: 'A record that the app made is put away. Of a record that it changed, the fields get the values back that stood there before. It is done by the person, with their own right, and stands in the history as theirs.',
+      whoMay:
+        'The owner of the company, who also has to hold the right to do it by hand.',
+      reads: [
+        'what the app wrote, and what stands there now',
+        'whether somebody changed it since',
+      ],
+      again: 'What is undone already is not undone a second time.',
+      undo: 'A record that was put away can be restored on its own page. A value is typed again.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 50,
+      says: 'Each ticked change is undone by itself. One that somebody worked on since is left as it is, and you are told which.',
+    },
+  },
+  endApp: appAct('endApp', {
+    label: 'End',
+    does: 'The app is ended for good, with all its keys. What was refused of it stays in the list.',
+    reads: ['which app it is, and that it cannot come back'],
+    again: 'A second press finds it ended and changes nothing.',
+    undo: 'An ended app does not come back. Connect it again as a new one.',
   }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',

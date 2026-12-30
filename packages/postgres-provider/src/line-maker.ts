@@ -5,11 +5,7 @@
  * answers yes or no and tells no value, no name and no day.
  */
 import type { PoolClient } from 'pg';
-import {
-  agentDelegationOf,
-  standingAuthorityOf,
-  type TrustedRequestContext,
-} from '@north-star/runtime';
+import { ruleByActor, type TrustedRequestContext } from '@north-star/runtime';
 
 export async function madeByPerson(
   client: PoolClient,
@@ -27,9 +23,13 @@ export async function madeByPerson(
       context.environmentId,
       line.entityId,
       line.recordId.toLowerCase(),
-      agentDelegationOf(context)?.humanId ??
-        standingAuthorityOf(context)?.holderId ??
-        context.principalId,
+      ruleByActor(context, {
+        person: () => context.principalId,
+        aiEmployee: (claim) => claim.humanId,
+        scheduledRun: (claim) => claim.holderId,
+        // Its own lines, and nobody's else: no person stands behind it.
+        program: () => context.principalId,
+      }),
     ],
   );
   return rowCount !== 0;

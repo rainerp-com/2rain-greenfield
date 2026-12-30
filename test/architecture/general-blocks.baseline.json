@@ -136,7 +136,6 @@
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "apps/web/src/surface-composition.ts | ${h(label)}: ${h(title)} | 1": "test/postgres/totals-line.test.ts",
-    "apps/web/src/outside-page.ts | ${text} | 1": "test/unit/outside-page.test.ts",
     "OUTSIDE_PARAMETER": "outside-page.ts, the page made of parts for people outside: which page or view of the design is looked at",
     "'outside'": "document-http.ts, the pictures of the page made of parts for people outside: by which company's pages a small copy is looked at",
     "CUSTOMER_PARAMETER": "outside-page.ts, the page made of parts for people outside: whose page is looked at, a record of any type a view names as its customer",

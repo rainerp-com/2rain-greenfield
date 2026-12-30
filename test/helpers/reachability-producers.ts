@@ -372,6 +372,7 @@ export const reachabilityProducers = [
     'test/unit/agent-task-list.test.ts',
     'test/unit/statement-file.test.ts',
     'test/unit/amount-words.test.ts',
+    'test/unit/program-fields-closed.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -406,6 +407,7 @@ export const reachabilityProducers = [
     'test/unit/price-days.test.ts',
     'test/unit/declare-record-codes-customize.test.ts',
     'test/unit/named-records.test.ts',
+    'test/unit/fields-naming-records.test.ts',
     'test/unit/search-key.test.ts',
     'test/unit/canonical-model/negative-contracts.test.ts',
     'test/unit/plan-dates.test.ts',
@@ -568,6 +570,7 @@ export const reachabilityProducers = [
     'test/unit/starter-bill-first.test.ts',
     'test/unit/report-two.test.ts',
     'test/unit/choice-memory.test.ts',
+    'test/unit/app-alone.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -638,6 +641,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
+    'test/unit/program-door.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

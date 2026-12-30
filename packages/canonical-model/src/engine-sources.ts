@@ -291,6 +291,10 @@ export const untoldWords = (
 ): string | null =>
   count === 0 ? null : `${String(count)} ${count === 1 ? one : many}.`;
 
+/** Said of a list whose engine gives the newest rows of more than it holds. */
+export const onlyNewestWords = (rows: number): string =>
+  `There are more than ${rows.toLocaleString('en-US')} in these days. Only the newest ${rows.toLocaleString('en-US')} are here, and only these are counted and searched; the older ones are not shown.`;
+
 export interface EngineSourceChoice {
   readonly choiceId: string;
   /** What is chosen, as the start of a sentence its answers end: "Goods count". */

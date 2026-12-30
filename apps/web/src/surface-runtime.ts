@@ -1599,6 +1599,12 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** SMALL-GAPS-271: what is ordered for a record and not billed yet. */
   readonly recordOrdered?: RecordOrderedGateway;
+  /** DOOR-2: whether an app made this record or wrote in it last. */
+  readonly appUnchecked?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    entityId: string,
+    recordId: string,
+  ) => Promise<string | null>;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
@@ -5203,6 +5209,18 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
         };
       }
+    }
+    // DOOR-2: read before anybody releases, sends or books it.
+    if (
+      data.status === 'READY' &&
+      gateways.appUnchecked &&
+      selection.selected.surfaceRole === 'record' &&
+      data.records.length === 1 &&
+      !data.records[0]!.archived
+    ) {
+      const [{ entityId, recordId }] = data.records as [SemanticRecordDto];
+      const unchecked = await gateways.appUnchecked(view, entityId, recordId);
+      if (unchecked) data = { ...data, unchecked };
     }
     // BOOKS-MONTH-1: the parts beside a List or a record.
     if (
@@ -15103,7 +15121,7 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
       : '');
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${data.status === 'READY' && data.unchecked ? `<p role="note" data-unchecked>${escapeHtml(data.unchecked)}</p>` : ''}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}"${labelsMark(selected.surfaceRole === 'form' ? findRelatedSurface(view, selected, surfaces, 'record') : selected)}>
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') : '') : '')).join('')}
     </div>`;
@@ -24740,9 +24758,21 @@ function renderShellCalls(
   surfaces: readonly CompiledSurfaceDefinition[],
   workspaceContext: WorkspaceContextBar | null,
 ): string {
-  const surface = callingList(view, surfaces);
-  if (!surface) return '';
-  const counted = loadedShellCalls.get(view);
+  // DOOR-2: a further list says something only while it has a row to say.
+  return callingLists(view, surfaces)
+    .filter(
+      ({ surfaceId }, index) =>
+        index === 0 || loadedShellCalls.get(view)?.get(surfaceId)?.count,
+    )
+    .map((surface) => renderShellCall(view, surface, workspaceContext))
+    .join('');
+}
+function renderShellCall(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  workspaceContext: WorkspaceContextBar | null,
+): string {
+  const counted = loadedShellCalls.get(view)?.get(surface.surfaceId);
   // Never a number that is not whole without saying so.
   const count = counted
     ? `${String(counted.count)}${counted.whole ? '' : '+'}`
@@ -25192,20 +25222,32 @@ async function loadQueueCounts(
   );
 }
 
-/** FIND-AND-NOTICE-1: the first list whose rows call for whoever looks, if it is
- * theirs to open. */
-const callingList = (
+/** FIND-AND-NOTICE-1: the first list of each source whose rows call for whoever
+ * looks, if it is theirs to open. */
+const callingLists = (
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
-): CompiledSurfaceDefinition | undefined =>
-  surfaces.find(
-    (surface) =>
-      surface.lifecycle !== 'retired' &&
-      sourceOfList(view, surface.list)?.calls &&
-      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
-  );
-/** How many of them there are, read once for each request. */
-const loadedShellCalls = new WeakMap<object, SourceCount>();
+): readonly CompiledSurfaceDefinition[] => {
+  const found = new Map<string, CompiledSurfaceDefinition>();
+  for (const surface of surfaces) {
+    const source =
+      surface.lifecycle === 'retired'
+        ? undefined
+        : sourceOfList(view, surface.list);
+    if (
+      source?.calls &&
+      !found.has(source.sourceId) &&
+      !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId)
+    )
+      found.set(source.sourceId, surface);
+  }
+  return [...found.values()];
+};
+/** How many rows each of them has, read once for each request. */
+const loadedShellCalls = new WeakMap<
+  object,
+  ReadonlyMap<string, SourceCount>
+>();
 /** The longest any page waits for that number. Without it the way to the list
  * stands alone. */
 const SHELL_CALLS_MS = 1_000;
@@ -25216,19 +25258,34 @@ async function loadShellCalls(
   company: string | null,
   now: Date,
 ): Promise<void> {
-  const surface = callingList(view, surfaces);
-  const source = sourceOfList(view, surface?.list);
-  if (
-    !surface?.list ||
-    !source ||
-    !company ||
-    loadedShellCalls.has(view) ||
-    drawnAs()
-  )
-    return;
+  if (!company || loadedShellCalls.has(view) || drawnAs()) return;
+  const counts = new Map<string, SourceCount>();
+  await Promise.all(
+    callingLists(view, surfaces).map(async (surface) => {
+      const counted = await countShellCall(
+        view,
+        surface,
+        queryGateway,
+        company,
+        now,
+      );
+      if (counted) counts.set(surface.surfaceId, counted);
+    }),
+  );
+  loadedShellCalls.set(view, counts);
+}
+async function countShellCall(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  queryGateway: SemanticQueryGateway,
+  company: string,
+  now: Date,
+): Promise<SourceCount | null> {
+  const source = sourceOfList(view, surface.list);
+  if (!surface.list || !source) return null;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
   const scope = query.legalEntityScope;
-  if (!scope) return;
+  if (!scope) return null;
   const { list } = surface;
   const state = readDeclaredListState(list, new URL('http://shell.local'));
   const narrowed = list.views.find(
@@ -25263,9 +25320,10 @@ async function loadShellCalls(
           company,
           SHELL_CALLS_MS,
         );
-    if (counted) loadedShellCalls.set(view, counted);
+    return counted ?? null;
   } catch {
     // The way to the list stays, without a number.
+    return null;
   }
 }
 

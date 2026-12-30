@@ -618,6 +618,13 @@ export function restrictableRoles(
     }));
 }
 
+/** DOOR-1: a role for an app of the company, never for a person. */
+export const forApp = (definition: unknown, roleKey: string): boolean =>
+  rowsOf(definition, 'staffRoles').some(
+    ({ roleKey: key, choices }) =>
+      key === roleKey && Array.isArray(choices) && choices.includes('app'),
+  );
+
 /** The person a link names: the type a sign-in can be linked to. */
 const peopleTypes = (definition: unknown): ReadonlySet<string> =>
   new Set(
@@ -756,6 +763,11 @@ export function roleReadsProblem(
       if (problem) return { subject: fieldId, rule: problem };
     }
     if (entry.ownRelationId !== undefined) {
+      if (forApp(definition, entry.roleKey))
+        return {
+          subject,
+          rule: `“${role}” is for an app, and an app has no records of its own. Take a field or a whole list from it instead.`,
+        };
       if (
         !ownerBuilt(entry.entityId) ||
         !personLinks(definition, entry.entityId).includes(entry.ownRelationId)
