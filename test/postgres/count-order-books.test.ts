@@ -216,10 +216,12 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         await o.post(await c.reviewed([second, third]));
         const step = await o.takeOut(monday);
         await o.post(step);
-        // Two of L-7 and S-8 are the other lines' own: 30.00.
-        assert.deepEqual(await c.entry(step.recordId), [
-          'stock.difference D stock_differences 3000',
-          'stock.difference C inventory_asset 3000',
+        // S-8 and two of L-7 are the other lines' own: 10.00 and 20.00.
+        assert.deepEqual((await c.entry(step.recordId)).sort(), [
+          'stock.difference C inventory_asset 1000',
+          'stock.difference C inventory_asset 2000',
+          'stock.difference D stock_differences 1000',
+          'stock.difference D stock_differences 2000',
         ]);
         assert.deepEqual(
           [
