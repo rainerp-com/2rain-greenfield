@@ -100,7 +100,7 @@
         {
           "file": "test/unit/ask-from-list.test.ts",
           "name": "only what is on the list is taken, and it is asked again at the yes",
-          "expected": "strictly equal"
+          "expected": "'review' !== 'ask'"
         }
       ]
     },
