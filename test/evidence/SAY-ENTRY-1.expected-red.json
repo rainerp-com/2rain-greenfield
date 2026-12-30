@@ -72,6 +72,11 @@
           "file": "test/postgres/say-entry.test.ts",
           "name": "words alone are no proof: a chat that goes on by itself waits",
           "expected": "waits"
+        },
+        {
+          "file": "test/postgres/say-entry.test.ts",
+          "name": "nor for an AI employee whose owner lets it do everything",
+          "expected": "a Post by hand went by the setting"
         }
       ]
     },
