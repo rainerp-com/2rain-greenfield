@@ -24,11 +24,17 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 **Not bound:** what a posting rule said, on the page of one record: a rate corrected between that page and the press is taken. With ticked rows it is bound. And of a single use: if somebody pays a part in between, its gain or loss may differ from what was read by the part's share.
 **Next:** the read of this round. Nothing else is open; everything stays closed until then.
 
-**All three slices are built.** Merged: packet/BANK-MATCH-1 at 1f70cd21c3 (with BANK-LINES-1) and packet/BOOKS-PARTS-1 at 6d55fb11a6. The migrations are 0416 to 0420, provisional.
-The notes of 30 December about BANK-MATCH-1's slice 2 are read: see "For the joiner".
+**All three slices are built.** Merged: packet/BANK-MATCH-1 at 56c0e1d31f (whole, as the note of 30 December says) and packet/BOOKS-PARTS-1 at 6d55fb11a6. The migrations are 0416 to 0420, provisional, behind the bank's 0414 and 0415.
+**For the reader: the commit before the merge is e98ce2131b.** Everything in the table above and the shoulds stand there; the merge is 8123c20b64, and what the merge itself asked for comes after it.
+**What the merge asked for:**
+- `ledger_entry_planned` (0417) is stated once, with the lines of both: a match of own money or its planned difference; the bank's line for a customer's payment; the two branches of this part before all others. `bank_match_make` is not written here, so nothing was to be put together; the bank's stands.
+- The two entries of `currency.exchangeVoid` stand for no record (`noRecord`): the pair is a row of `currency_exchanges` and no document, so it is not in `bank_record_matched`.
+- The bank's press said nothing of a rate. Money between two own accounts in USD, booked from a line, says it now; and a line that pays papers in USD says what the payment is worth and what each paper gains or loses ("Loss CAD 50.00, on 7200"). The yes is bound to both. For that, the look does the press and undoes it, only in a company with an account in another currency (`bank-match-papers`, last test; two controls).
+- Several ticks are `ask:<question>@<one>` here; two tests of the bank pressed them by their older name.
+- `.github/workflows/ci.yml` is as it was: the parts of the tests are packed at the join.
 **Written anew over the bank's text (0412, 0413):** `bank_apply_deposit_void` and `bank_match_undo` name what they take back; `bank_source_not_matched` leaves out lines of home money only; `bank_undone_pairs` and `bank_receipt_void_guard` with its trigger know `currency.exchangeVoid`. `bank_open_lines` stays the bank's. `bank.difference` and `bank.differenceUndo` are on the closed list of the writer.
 **Several ticks of one question** were built twice, by BANK-LINES-1 and BOOKS-PARTS-1: one way is left (`ask:<question>@<one>`), and none ticked is an answer.
-**Page readers:** this packet has none of its own. The two numbers 293 in the tree are of BOOKS-PARTS-1 (`FULL_PAGE_SURFACE_READER`) and BANK-MATCH-1 (`AMOUNT_MATCHING_OPERATION_READER`, 304 in its slice 2); whoever joins them numbers them.
+**Page readers:** this packet has none of its own.
 
 ## What stands (the build)
 | Slice | Stands |
@@ -270,16 +276,8 @@ Never a rate without its gain and loss, and never a refusal without the way to s
 **Controls, one red each:** two sums that disagree; a home amount sent by the caller; a missing and an old rate; tax in USD; an entry outside the closed list; a use without its row; a part that leaves a cent; a take-back worked out again; a consequence without its use; one half of a pair; a rate typed without the right; a rate or a use of another company; the month's end twice, and by two at once; a loan turned back; two currencies added for a company without home currency; a rate changed since the review; two payments on one bill at once.
 **Order with others:** the one writer is changed by LOCK-PARTS-1 too, so not side by side. Slice 2 merges packet/BANK-MATCH-1 when its slice 1 is accepted; until then its arithmetic stands with unit tests. BANK-LINES-1 keeps the currency on the account's lines.
 
-## For the joiner: BANK-MATCH-1's slice 2 (3e98d7139e) is not merged here
-The order names its slice 1. Of all functions, triggers and tables of its 0414 and of 0414 to 0418 here only one is written by both, and git reports no conflict: **`ledger_entry_planned`** (there 0414, here 0415). The later number wins without a word, so state it once, behind both, from the text of 0415 with these lines of theirs:
-1. In the branch `cardinality(s.mirrors) > 0`: `ledger_mirror_planned(...)` **or** `bank_difference_planned(s, kind, lines, provenance, original)`, both within the company of the plan.
-2. At the head of the last branch: `(s.company_id = company AND bank_difference_planned(...)) OR coalesce(...)`.
-3. Their line for a customer's payment (money in against what customers owe, two lines) says the same as the first of the two added here: keep one.
-
-The two branches of this packet (`currency.%` and `settlement.%`; `openItem.void` of a paper in `currency_papers`) stay as they are, the first before all others. Then its number moves behind, and `bank-match`, `currency-settle`, `currency-bank` and `ledger-entry-plans` run together.
-**The finder of slice 2 does not see a paper in another currency,** also where the text of the bank names it. Before such papers are offered there, its check of number and name has to see them all.
-
 ## Limits
+- **The finder of the bank offers no paper in another currency than its account,** also where the text of the bank names it. A bill in USD that left the bank in CAD is paid from its own page, which asks what the bank shows; the line is then matched with that entry. The half at the bank names no record, so where a company lets something wait until the bank showed all of a payment (`bank_record_matched`), such a payment goes on waiting. To take its money back while that half is matched is refused, as before.
 - What a paper carries is read from its uses, one index for each side. **Measured** with 10,000 papers in USD beside 10,000 in CAD, 5,000 of them used: the figures of one paper 56 ms before and 5 ms now, a page of fifty 61 and 9, because only the papers asked for are read; the whole list of open amounts, which reads them all, 84.
 - A report of money in and out that a company saved before this part keeps its old columns: it stays apart by currency, and shows a payment through the account in between on that account. The way out: open it in Customize and choose the columns "at home".
 - The figures of a paper are those of now, not of a day in the past.
