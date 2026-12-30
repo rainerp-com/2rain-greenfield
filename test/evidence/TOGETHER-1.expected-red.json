@@ -571,6 +571,101 @@
           "expected": "Expected values to be strictly"
         }
       ]
+    },
+    {
+      "name": "t2-goods-sold-on-still-in-stock",
+      "claim": "Goods billed by hand that went on to an own company are still in stock, and said.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "m.against?.class !== 'expense' || travels(m)),",
+      "replacement": "m.against?.class !== 'expense'),",
+      "test": {
+        "files": ["test/unit/goods-between.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then all of it sold back: said",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, then sold on to West: said",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "t2-stock-of-both-said",
+      "claim": "Goods that came home and have not left the other side are said to stand in the stock of both.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "if (home) twice.push(",
+      "replacement": "if (home && away) twice.push(",
+      "test": {
+        "files": ["test/unit/goods-between.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "home in November, gone in December: said with 240.00",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "t2-credit-used-on-no-bill-said",
+      "claim": "A credit that is used on no bill is said with its amount, by whoever may read both.",
+      "file": "packages/postgres-provider/src/together-source-read.ts",
+      "original": "    ...goods.loose.map(({",
+      "replacement": "    ...goods.loose.slice(goods.loose.length).map(({",
+      "test": {
+        "files": ["test/unit/together-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/together-sources.test.ts",
+          "name": "of a credit only what is known is said, and five pairs by name",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-credit-used-on-no-bill-read",
+      "claim": "The database gives a credit that is used on no paper, for the company it stands for.",
+      "file": "db/migrations/0408_companies_together_goods.sql",
+      "original": "AND coalesce(h.%I > coalesce(u.amount, 0), true)'",
+      "replacement": "AND coalesce(h.%I > coalesce(u.amount, 0), true) AND false'",
+      "test": {
+        "files": ["test/postgres/together-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-credits.test.ts",
+          "name": "booked there, and used on no bill yet: said",
+          "expected": "The input did not match"
+        },
+        {
+          "file": "test/postgres/together-credits.test.ts",
+          "name": "a credit on a bill that is paid: it waits",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-hidden-cost-of-a-piece",
+      "claim": "Who may not see what a piece cost is told no cost of goods.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "          !(await fieldsHiddenFromRoles(policy, view, costs, [company])).length\n",
+      "replacement": "          (await fieldsHiddenFromRoles(policy, view, costs, [company])).length >= 0\n",
+      "test": {
+        "files": ["test/postgres/together-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-credits.test.ts",
+          "name": "what a piece cost is hidden: no cost is told",
+          "expected": "The input did not match"
+        }
+      ]
     }
   ]
 }
