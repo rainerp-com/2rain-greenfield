@@ -26,8 +26,7 @@ import { formOf, sender } from '../helpers/posted-form.js';
 const TAG = `${NS}:entity.custom_tag`;
 const BUNDLE = `${NS}:entity.custom_bundle`;
 const STRING = `${NS}:entity.custom_bundle_lines`;
-const onString = (name: string) =>
-  `${NS}:field.custom_bundle_lines_${name}`;
+const onString = (name: string) => `${NS}:field.custom_bundle_lines_${name}`;
 const f = (name: string) => `${NS}:field.custom_tag_${name}`;
 const must = { type: 'text', required: true } as const;
 const text = (key: string, label: string) => ({ key, label, type: 'text' });
@@ -218,7 +217,7 @@ test(
         const line = (item: string) =>
           w.add(
             'custom_bundle_lines',
-            { item, knot: 'round' },
+            { item, knot: 'round', line_number: '1' },
             { parent: bundle.recordId },
             'manager',
           );
