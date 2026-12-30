@@ -857,10 +857,17 @@ test('how long a page, a record and a picture take, one at a time and six at onc
     const { job } = await filled(w);
     for (let n = 0; n < 30; n += 1)
       await w.machine({ [NAME]: `M ${String(n)}` });
-    const measured = async (what: string, ask: () => Promise<unknown>) => {
+    /** `rush`: so many times six at once, with quiet between them, for without
+     * it the site holds them for a rush that lasts (site-limits.ts). */
+    const measured = async (
+      what: string,
+      ask: () => Promise<unknown>,
+      rush?: number,
+    ) => {
       for (const atOnce of [1, 6]) {
         const times: number[] = [];
-        for (let round = 0; round < Math.ceil(60 / atOnce); round += 1)
+        const rounds = rush ? (atOnce > 1 ? rush : 30) : Math.ceil(60 / atOnce);
+        for (let round = 0; round < rounds; round += 1) {
           await Promise.all(
             Array.from({ length: atOnce }, async () => {
               const from = performance.now();
@@ -868,6 +875,9 @@ test('how long a page, a record and a picture take, one at a time and six at onc
               times.push(performance.now() - from);
             }),
           );
+          if (rush && atOnce > 1)
+            await new Promise((done) => setTimeout(done, 2_000));
+        }
         times.sort((a, b) => a - b);
         const [middle, most] = [0.5, 0.95].map((part) =>
           times[Math.floor(times.length * part)]!.toFixed(1),
@@ -915,9 +925,13 @@ test('how long a page, a record and a picture take, one at a time and six at onc
       record: linksIn(work, 'r')[0]!,
       picture: linksIn(work, 'p')[0]!,
     }))
-      await measured(`${what} from the site`, async () => {
-        assert.equal((await ask(path)).status, 200);
-      });
+      await measured(
+        `${what} from the site`,
+        async () => {
+          assert.equal((await ask(path)).status, 200);
+        },
+        3,
+      );
   } finally {
     await site?.stop();
     await w.close(w.ana);
