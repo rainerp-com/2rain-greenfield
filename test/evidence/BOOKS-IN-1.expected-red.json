@@ -101,17 +101,17 @@
         {
           "file": "test/postgres/books-in-twice.test.ts",
           "name": "without an answer they stay out, and are named",
-          "expected": "New 1 record with 2 lines"
+          "expected": "4 of 4 can be saved"
         },
         {
           "file": "test/postgres/books-in-twice.test.ts",
           "name": "one answer for all, and another for two of them",
-          "expected": "New 4 records with 10 lines"
+          "expected": "New 4 records with 12 lines"
         },
         {
           "file": "test/postgres/books-in-twice.test.ts",
           "name": "the same file again brings nothing, whatever is said",
-          "expected": "In already, not added again 4 records"
+          "expected": "4 of 4 can be saved"
         }
       ]
     },
