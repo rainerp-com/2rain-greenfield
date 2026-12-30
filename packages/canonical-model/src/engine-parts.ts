@@ -47,7 +47,14 @@ export interface EnginePart {
   readonly restsOnIt?: (design: unknown) => readonly string[];
   /** What it does by the clock, and what of that goes on when it is taken off,
    * as a sentence; `none` where nothing of it runs without a person. */
-  readonly clock: 'none' | { readonly takenOff: string };
+  readonly clock:
+    | 'none'
+    | {
+        readonly takenOff: string;
+        /** The source whose rows are what is due by the clock now: how many
+         * there are is said before the yes. */
+        readonly due?: string;
+      };
 }
 
 const parts = new Map<string, EnginePart>();

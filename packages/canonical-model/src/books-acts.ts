@@ -545,6 +545,8 @@ registerEnginePart({
   clock: {
     takenOff:
       'A journal that was agreed to be reversed on a day is still reversed on that day.',
+    // `REVERSALS_SOURCE`, by its ID: its module loads the catalogue of acts.
+    due: 'northstar.journals:source.to_reverse',
   },
 });
 registerEnginePart({

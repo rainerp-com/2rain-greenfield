@@ -44,6 +44,19 @@ export const EnginePartInput = z.strictObject({
   page: draftId.optional(),
   show: z.boolean(),
 });
+/** What the assistant says beside it: what the person named that no part does
+ * yet, in their words. It is told to them and is no part of the change. */
+const EnginePartDraft = EnginePartInput.extend({
+  later: z.array(z.string().trim().min(1).max(80)).min(1).max(5).optional(),
+});
+export const laterWords = (input: unknown): readonly string[] => {
+  const { data } = EnginePartDraft.safeParse(input);
+  return data?.later
+    ? [
+        `There is no ready part for ${quoted(data.later)} yet. It comes later, and this change does not have it.`,
+      ]
+    : [];
+};
 /** The persisted member: `writes` is ours, written when it is drafted. */
 export const EnginePartPatch = EnginePartInput.extend({
   writes: z
@@ -84,6 +97,25 @@ export function enginePartOffers(definition: Row): EnginePartOffer[] {
           ];
     }),
   );
+}
+
+/** What the assistant is told of them: each part once, with the pages it can
+ * be added to and those it can be taken off. */
+export function enginePartLines(offers: readonly EnginePartOffer[]): string[] {
+  const parts = [...new Set(offers.map(({ part }) => part))];
+  return parts.map((part) => {
+    const mine = offers.filter((one) => one.part === part);
+    const pages = (show: boolean) =>
+      mine.flatMap((one) =>
+        one.show === show ? [one.page ?? 'without a page'] : [],
+      );
+    return JSON.stringify({
+      part,
+      about: mine[0]!.about,
+      add: pages(true),
+      takeOff: pages(false),
+    });
+  });
 }
 
 const quoted = (all: readonly string[]) =>
@@ -211,10 +243,11 @@ export const enginePartKind = defineChangeKind({
   targets: { key: 'enginePartOffers', offers: enginePartOffers },
   apply: applyEnginePart,
   drafter: {
-    input: EnginePartInput,
+    input: EnginePartDraft,
     // Its ready lists are ordinary lists of the company, made beside it.
     toMembers: ({ input, local }) => {
-      const asked = EnginePartInput.parse(input);
+      const { later: _later, ...asked } = EnginePartDraft.parse(input);
+      void _later;
       const targets: CustomizationTargets = local();
       const offer = targets.enginePartOffers?.find(
         ({ part, page, show }) =>
@@ -230,7 +263,7 @@ export const enginePartKind = defineChangeKind({
       ];
     },
     guidance:
-      'Use declareEnginePart to put a ready part (books, bank, assets) on a page. Propose the listed parts the request needs, each on one listed page (that of the company, unless they name another), and nothing else. Say in words what they named that no listed part does yet. show false takes a part off a page. For one single button use addPopupActionRevision, for one list saveListView. A part gives nobody a right and posts nothing.',
+      'Use declareEnginePart to put a ready part (books, bank, assets) on a page. Propose the listed parts the request needs, each on one listed page (that of the company, unless they name another), and nothing else. What they named that no listed part does yet goes in later, in their words, and is told to them: it makes the request neither unsupported nor bigger. show false takes a part off a page. For one single button use addPopupActionRevision, for one list saveListView. A part gives nobody a right and posts nothing.',
     examples: [
       {
         kind: 'declareEnginePart',

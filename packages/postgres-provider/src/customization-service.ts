@@ -18,6 +18,7 @@ import {
   emptiedNote,
 } from './credit-limit-zero.js';
 import { issuedBeforeSentence } from './issued-before.js';
+import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -8362,19 +8363,26 @@ export class PostgresCustomizationService {
     active: ActiveState,
     patch: CustomizationPatch,
   ): Promise<string | null> {
-    if (
-      !(patch.kind === 'changeSet' ? patch.patches : [patch]).some(
-        ({ kind }) => kind === 'requireApproval',
-      )
-    )
-      return null;
+    const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+    // BOOKS-PARTS-1: what is due by the clock of a part that is taken off.
+    const clock = members.some(({ kind }) => kind === 'declareEnginePart')
+      ? await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) => partClockSentence(client, patch),
+        )
+      : null;
+    if (!members.some(({ kind }) => kind === 'requireApproval')) return clock;
     const live = parseNormalizedApplicationPackageJson(
       (await this.#live(context, active)).normalizedDefinitionBytes,
     );
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
-      (client) => issuedBeforeSentence(client, context, live, patch),
+      async (client) =>
+        [await issuedBeforeSentence(client, context, live, patch), clock]
+          .filter(Boolean)
+          .join(' ') || null,
     );
   }
 

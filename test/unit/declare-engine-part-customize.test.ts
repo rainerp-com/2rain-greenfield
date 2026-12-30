@@ -253,5 +253,73 @@ test('the assistant proposes what the form does, with the list beside it', async
   assert.deepEqual(result.patch, pressed(base, KITES, true));
   // The parts are named in the second step alone.
   assert.ok(!JSON.stringify(seen[0]).includes(KITES));
-  assert.ok(JSON.stringify(seen[1]).includes(KITES));
+  assert.ok(seen[1]!.system.includes(KITES));
+});
+
+test('one bank account, two credit cards, no foreign money: the bank, and in words that cards come later', async () => {
+  const said =
+    'We have one bank account and two credit cards, no foreign money';
+  const company = 'northstar.app:surface.legal_entity_detail';
+  const seen: Request[] = [];
+  const answers = [
+    {
+      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['declareEnginePart'] },
+    },
+    {
+      name: customization.DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'declareEnginePart',
+        part: BANK,
+        page: company,
+        show: true,
+        later: ['two credit cards'],
+      },
+    },
+  ];
+  const result = await customization.draftPatchFromRequest(
+    {
+      modelId: 'declare-engine-part',
+      next(request) {
+        seen.push(request);
+        return Promise.resolve({
+          text: '',
+          toolCalls: [
+            { id: `c${String(seen.length)}`, ...answers[seen.length - 1]! },
+          ],
+        });
+      },
+    },
+    said,
+    targetsOf({ ...shippedApplication(), placedThings: [] }),
+    { maximumRepairs: 0 },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 600),
+  );
+  assert.deepEqual(result.patch, {
+    kind: 'declareEnginePart',
+    part: BANK,
+    page: company,
+    show: true,
+  });
+  assert.deepEqual(result.assumed, [
+    'There is no ready part for “two credit cards” yet. It comes later, and this change does not have it.',
+  ]);
+  // What the first call costs, for a company that has none of it.
+  const { system, tools } = seen[0]!;
+  const first =
+    Buffer.byteLength(system) + Buffer.byteLength(JSON.stringify(tools));
+  assert.ok(first < 16_384, `the first call is ${String(first)} bytes`);
+  assert.doesNotMatch(JSON.stringify(seen[0]), /northstar\.ledger:part/u);
+  // The second names every part with what it is for, and where it can stand.
+  const second = seen[1]!.system;
+  for (const part of ['books', 'bank', 'fixed_assets', 'over_time'])
+    assert.ok(second.includes(`northstar.ledger:part.${part}`), part);
+  assert.ok(second.includes(company));
+  assert.match(
+    JSON.stringify(seen[1]!.tools),
+    /goes in later, in their words/u,
+  );
 });
