@@ -18,6 +18,23 @@
           "expected": "already billed CAD 210\\.00"
         }
       ]
+    },
+    {
+      "name": "a8-unknown-choice-prints-its-id",
+      "claim": "A choice or a stage that this release does not know never shows its ID on a page for people outside.",
+      "file": "apps/web/src/outside-answers.ts",
+      "original": "optionId === value)?.label,",
+      "replacement": "optionId === value)?.label ?? value,",
+      "test": {
+        "files": ["test/unit/outside-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-page.test.ts",
+          "name": "a choice, a stage and a unit that are not known are left out with their label wherever records stand",
+          "expected": "of_later"
+        }
+      ]
     }
   ]
 }

@@ -36,6 +36,8 @@ import type { OutsidePageOffer } from '../../packages/customization/src/change-k
 import { outsidePageKind } from '../../packages/customization/src/change-kinds/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { outsidePageSentences } from '../../packages/customization/src/outside-page-words.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { overCompiled } from '../helpers/compiled-view.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
 import {
   jobsView,
@@ -43,7 +45,13 @@ import {
   onTheSite,
   viewIdOf,
 } from '../helpers/outside-fixture.js';
-import { entity, JOB, MACHINE, shop } from '../helpers/role-reads-fixture.js';
+import {
+  entity,
+  JOB,
+  MACHINE,
+  roleReadsRelease,
+  shop,
+} from '../helpers/role-reads-fixture.js';
 
 type Json = Record<string, unknown>;
 const made = (...changes: readonly unknown[]) => {
@@ -663,107 +671,112 @@ test('every answer of the readers has its words, and what is not known has none'
   assert.equal(outsideText({ kind: 'enum', value: null }), null);
 });
 
-test('a choice, a stage and a unit that are not known are left out with their label wherever records stand', () => {
-  const { payload } = pageManifest(
-    {
-      kind: 'addField',
-      entity: entity(MACHINE),
-      field: { label: 'Finish', type: 'choice', options: ['Matt', 'Gloss'] },
-    },
-    {
-      kind: 'addField',
-      entity: entity(MACHINE),
-      field: {
-        label: 'Weight',
-        type: 'quantity',
-        unit: 'kg',
-        scale: 1,
+test('a choice, a stage and a unit that are not known are left out with their label wherever records stand', async () => {
+  const { compiled } = parseCompiledApplication(
+    roleReadsRelease(
+      {
+        kind: 'addField',
+        entity: entity(MACHINE),
+        field: { label: 'Finish', type: 'choice', options: ['Matt', 'Gloss'] },
       },
-    },
-    {
-      kind: 'addField',
-      entity: entity(MACHINE),
-      field: { label: 'Currency', type: 'currency', required: false },
-    },
-    {
-      kind: 'addField',
-      entity: entity(MACHINE),
-      field: {
-        label: 'Fee',
-        type: 'money',
-        currency: { kind: 'stored', fieldLabel: 'Currency' },
+      {
+        kind: 'addField',
+        entity: entity(MACHINE),
+        field: {
+          label: 'Weight',
+          type: 'quantity',
+          unit: 'kg',
+          scale: 1,
+        },
       },
-    },
-  );
-  const view = { projections: { surface: { payload } } } as never;
-  const at = (local: string) => `northstar.app:field.${MACHINE}_${local}`;
-  const CURRENCY = at('currency');
-  const STAGE = `northstar.app:derived_state_field.machine.${JOB}`;
-  const fields = (payload.surfaces as Json[]).flatMap(
-    (one) => (one.fields ?? []) as { fieldId: string; options?: Json[] }[],
-  );
-  const known = (fieldId: string) => {
-    const option = fields.find((one) => one.fieldId === fieldId)?.options?.[0];
-    assert.ok(option, fieldId);
-    return option as { optionId: string; label: string };
-  };
-  const [choice, stage] = [known(at('finish')), known(STAGE)];
-  const answers = (values: Record<string, string>): Answer[] =>
-    (
-      [
-        ['Name', at('name')],
-        ['Finish', at('finish')],
-        ['Stage', STAGE],
-        ['Fee', at('fee')],
-        ['Weight', at('weight')],
-      ] as const
-    ).map(([label, fieldId]) => {
-      const answer = outsideAnswerOf(
-        view,
-        { values } as never,
-        fieldId,
-        values[fieldId]!,
-      );
-      assert.notEqual(answer, 'kept');
-      return { label, ...(answer as OutsideAnswer) };
-    });
-  const like = {
-    [at('name')]: 'Mixer',
-    [at('finish')]: choice.optionId,
-    [STAGE]: stage.optionId,
-    [CURRENCY]: 'CAD',
-    [at('fee')]: '7.5',
-    [at('weight')]: '3.0',
-  };
-  const later = {
-    ...like,
-    [at('name')]: 'Lathe',
-    [at('finish')]: `${choice.optionId}_of_later`,
-    [STAGE]: `${stage.optionId}_of_later`,
-    [CURRENCY]: 'q7x',
-  };
-  for (const [place, html] of Object.entries(everywhere([answers(like)])))
-    for (const word of [choice.label, stage.label, '7.50 CAD', '3 kg'])
-      assert.ok(html.includes(word), `${word} is not in ${place}`);
-  for (const [place, html] of Object.entries(everywhere([answers(later)]))) {
-    assert.doesNotMatch(html, /of_later|q7x|northstar|Unknown/u, place);
-    assert.doesNotMatch(html, /Finish|Stage|Fee/u, `a label is in ${place}`);
-    assert.match(html, /3 kg/u, place);
-  }
-  // In a table a value that is left out moves no other under a wrong heading,
-  // whichever row lacks it, and an empty one is told apart from it.
-  const both = everywhere([
-    answers(later),
-    answers(like),
-    [{ label: 'Name', kind: 'text', value: 'Saw' }],
-  ]);
-  for (const html of [both.table, both.lines])
-    assert.ok(
-      html.includes(
-        `<th scope="col">Name</th><th scope="col">Finish</th><th scope="col">Stage</th><th scope="col">Fee</th><th scope="col">Weight</th></tr></thead><tbody><tr><td>Lathe</td><td></td><td></td><td></td><td>3 kg</td></tr><tr><td>Mixer</td><td>${choice.label}</td><td>${stage.label}</td><td>7.50 CAD</td><td>3 kg</td></tr><tr><td>Saw</td><td></td><td></td><td></td><td></td></tr>`,
-      ),
-      html,
+      {
+        kind: 'addField',
+        entity: entity(MACHINE),
+        field: { label: 'Currency', type: 'currency', required: false },
+      },
+      {
+        kind: 'addField',
+        entity: entity(MACHINE),
+        field: {
+          label: 'Fee',
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+        },
+      },
+    ),
+  ).application;
+  await overCompiled(compiled as never, (view) => {
+    const { payload } = view.projections.surface;
+    const at = (local: string) => `northstar.app:field.${MACHINE}_${local}`;
+    const CURRENCY = at('currency');
+    const STAGE = `northstar.app:derived_state_field.machine.${JOB}`;
+    const fields = ((payload as Json).surfaces as Json[]).flatMap(
+      (one) => (one.fields ?? []) as { fieldId: string; options?: Json[] }[],
     );
+    const known = (fieldId: string) => {
+      const option = fields.find((one) => one.fieldId === fieldId)
+        ?.options?.[0];
+      assert.ok(option, fieldId);
+      return option as { optionId: string; label: string };
+    };
+    const [choice, stage] = [known(at('finish')), known(STAGE)];
+    const answers = (values: Record<string, string>): Answer[] =>
+      (
+        [
+          ['Name', at('name')],
+          ['Finish', at('finish')],
+          ['Stage', STAGE],
+          ['Fee', at('fee')],
+          ['Weight', at('weight')],
+        ] as const
+      ).map(([label, fieldId]) => {
+        const answer = outsideAnswerOf(
+          view,
+          { values } as never,
+          fieldId,
+          values[fieldId]!,
+        );
+        assert.notEqual(answer, 'kept');
+        return { label, ...(answer as OutsideAnswer) };
+      });
+    const like = {
+      [at('name')]: 'Mixer',
+      [at('finish')]: choice.optionId,
+      [STAGE]: stage.optionId,
+      [CURRENCY]: 'CAD',
+      [at('fee')]: '7.5',
+      [at('weight')]: '3.0',
+    };
+    const later = {
+      ...like,
+      [at('name')]: 'Lathe',
+      [at('finish')]: `${choice.optionId}_of_later`,
+      [STAGE]: `${stage.optionId}_of_later`,
+      [CURRENCY]: 'q7x',
+    };
+    for (const [place, html] of Object.entries(everywhere([answers(like)])))
+      for (const word of [choice.label, stage.label, '7.50 CAD', '3 kg'])
+        assert.ok(html.includes(word), `${word} is not in ${place}`);
+    for (const [place, html] of Object.entries(everywhere([answers(later)]))) {
+      assert.doesNotMatch(html, /of_later|q7x|northstar|Unknown/u, place);
+      assert.doesNotMatch(html, /Finish|Stage|Fee/u, `a label is in ${place}`);
+      assert.match(html, /3 kg/u, place);
+    }
+    // In a table a value that is left out moves no other under a wrong heading,
+    // whichever row lacks it, and an empty one is told apart from it.
+    const both = everywhere([
+      answers(later),
+      answers(like),
+      [{ label: 'Name', kind: 'text', value: 'Saw' }],
+    ]);
+    for (const html of [both.table, both.lines])
+      assert.ok(
+        html.includes(
+          `<th scope="col">Name</th><th scope="col">Finish</th><th scope="col">Stage</th><th scope="col">Fee</th><th scope="col">Weight</th></tr></thead><tbody><tr><td>Lathe</td><td></td><td></td><td></td><td>3 kg</td></tr><tr><td>Mixer</td><td>${choice.label}</td><td>${stage.label}</td><td>7.50 CAD</td><td>3 kg</td></tr><tr><td>Saw</td><td></td><td></td><td></td><td></td></tr>`,
+        ),
+        html,
+      );
+  });
   // A type whose only field is such a choice still tells that there is one.
   for (const html of Object.values(
     everywhere([[{ label: 'Finish', kind: 'enum' }]]),
