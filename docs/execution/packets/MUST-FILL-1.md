@@ -22,3 +22,7 @@ A formula put on a field that must be filled makes that field one that MAY be em
 
 ## Shipped
 No starting value or formula of the shipped application or its starters fills a text that must be filled.
+
+## Gates
+82 PostgreSQL files green: all `logic-block*`, formulas, starts, copies, files, ticked rows, lines and more; the new file green. Control `must-fill-last-check` run red and restored. Both type checks, eslint, prettier, preflight, `check-expected-red.sh`. `ci.yml` changed by the generator only (one test file more). Not run: the whole suites.
+1,000 new records, each way twice: before 10.0 and 10.7 s, after 9.6 and 9.5 s; no more questions to the database than before.
