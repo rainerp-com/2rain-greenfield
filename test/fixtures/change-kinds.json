@@ -4702,6 +4702,18 @@
       "versions": []
     }
   },
+  "declareMenuCount": {
+    "change": {
+      "kind": "declareMenuCount",
+      "entry": "northstar.app:surface.custom_repair_order_list",
+      "counts": "card northstar.app:surface.custom_repair_order_list"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareStepDeadline": {
     "change": {
       "kind": "declareStepDeadline",

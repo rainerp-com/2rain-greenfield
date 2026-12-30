@@ -671,7 +671,21 @@
     ["booking.tracked","booking.exchange","stage.plain","role.outside","page.outsideJobs"],
     ["stage.lines","approval.lines","stage.plain","role.outside","page.outside","page.outsideJobs"],
     ["booking.tracked","booking.stock","stage.plain","role.outside","page.outsideJobs"],
-    ["stage.plain","role.outside","due.reading","due.use","page.outside","page.outsideJobs"]
+    ["stage.plain","role.outside","due.reading","due.use","page.outside","page.outsideJobs"],
+    ["menu.count","books.bill","price.once","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.copy","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.linkedHere"],
+    ["menu.count","books.bill","raise.bill","stage.locked","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","stock.expected","count.delivered","rule.counted","time.job","rule.clocksStopped"],
+    ["books.lineAccount","menu.count","booking.scheduled","booking.set","stock.lines","time.order","time.task","time.taskNamed","time.log","raise.once","raise.billTaken","raise.collect","price.day","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.ownCompanies","owed.days","owed.payment","owed.credit","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds"],
+    ["calc.amount","menu.count","stock.partBack","raise.lines","books.overTime","auto.created","calc.total","calc.totalPlain","calc.jobCount","calc.totalLinked","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","page.outside","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","rule.taken","form.farDates","view.fileImport"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","menu.count","rule.partsTaken","rule.partsBilled","approval.edits","stock.plannedLeft","raise.perLine","books.order","books.orderEnds","auto.moved","role.outside","page.outsideJobs","stage.late","view.board","record.codes","record.partnerCodes","record.newBeside","view.budget","view.books","view.arrange","step.unit","step.field","step.ownField","step.makes","step.bills","step.takes","record.starts","record.links"],
+    ["books.bill","booking.tracked","price.booked","menu.count","booking.stock","role.own","view.rows","view.charge"],
+    ["menu.count","stage.lines","approval.lines","step.unitIfItCan"],
+    ["menu.count","booking.tracked","booking.hours","view.plan","step.handOver","step.return"],
+    ["stage.plain","approval.values","menu.count","role.new","approval.role","step.order","step.agree"],
+    ["menu.count","books.bill","time.job","raise.billTime","time.jobCorrect","time.day","time.dayStart","time.asks","calc.totalTime","step.clock"],
+    ["menu.count","paper.template","paper.signature","paper.sign","paper.consent","paper.view","paper.readDays"],
+    ["menu.count","stage.plain","paper.template","paper.email","stock.hold","step.opens"],
+    ["stage.plain","paper.template","paper.decide","menu.count","paper.decideDays"],
+    ["time.job","cost.job","cost.labour","menu.count","books.lineJob"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2015,7 +2029,15 @@
     ["booking.late","role.outside"],
     ["rule.notBooked","role.outside"],
     ["time.log","page.outsideJobs"],
-    ["time.log","role.outside"]
+    ["time.log","role.outside"],
+    ["paper.retired","menu.count"],
+    ["due.use","menu.count"],
+    ["menu.count","raise.credit"],
+    ["menu.count","step.follows"],
+    ["rule.signed","menu.count"],
+    ["menu.count","time.jobStages"],
+    ["view.map","menu.count"],
+    ["stock.cost","menu.count"]
   ],
   "differs": [
     ["stage.plain","record.field"],

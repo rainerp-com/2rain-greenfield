@@ -78,8 +78,8 @@
       "name": "held-goods-taken-without-shipment",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "claim": "The posting kernel keeps what is held in a release without shipments: were it to ask for a shipment first, another record would take it.",
-      "original": "      shipment?.binding ?? binding.holds,",
-      "replacement": "      shipment?.binding ?? binding.fulfillment,",
+      "original": "const reservations = shipment?.binding ?? binding.holds;",
+      "replacement": "const reservations = shipment?.binding ?? binding.fulfillment;",
       "test": {
         "files": ["test/postgres/holds-ordered-for-removed.test.ts"],
         "namePattern": "^HOLDS-HOME-1: \"ordered for\" is taken off a design without the order-line link only when nothing is held$"

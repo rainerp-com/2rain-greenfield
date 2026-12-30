@@ -1,4 +1,5 @@
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
+import { asksTogether, pageSetRead } from './charge-page.js';
 import {
   engineFigurePlan,
   engineTotals,
@@ -2662,6 +2663,17 @@ export class PostgresModuleRuntimeInterpreter
       // snapshot holds (verified once per snapshot), and an identical read --
       // the same query, arguments, plans and company scope on the same
       // release -- runs once: the snapshot cannot change between the two.
+      const pageRow = await rowOnPage(request, loaded.storage, (run) =>
+        withRecordRead(
+          this.pool,
+          request.context,
+          (client, snapshot) =>
+            snapshot
+              ? run(client, snapshot)
+              : withModuleRuntimeRole(client, () => run(client, null)),
+          MODULE_RUNTIME_READ_ROLE,
+        ),
+      );
       return await withRecordRead(
         this.pool,
         request.context,
@@ -2674,6 +2686,7 @@ export class PostgresModuleRuntimeInterpreter
               this.observeAggregateCache,
               snapshot,
               this.#recordFactReader,
+              pageRow,
             );
           // The snapshot finished in between: a read of its own, as alone.
           if (!snapshot) {
@@ -21455,6 +21468,8 @@ async function executeQueryOnClient(
     ((observation: AggregateCacheObservation) => void) | undefined,
   snapshot: ReadSnapshotHandle | null = null,
   recordFactReader?: RecordFactReader,
+  /** `rowOnPage`: the row of this get, when a page read it with others. */
+  pageRow?: QueryResultRow | null,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
   // READ-SCOPE-1: an own-records condition is put to this release's columns
   // once, before any statement is made of it.
@@ -21609,6 +21624,7 @@ async function executeQueryOnClient(
         readScope,
         targets,
         rollupPlans,
+        pageRow,
       );
       const own = 'ownRecords' in request ? request.ownRecords : undefined;
       const today = await todayFor(client, request, definition.derivedTotals);
@@ -29164,7 +29180,18 @@ async function loadScopedRawRecords(
   readScope: VerifiedLegalEntityReadScope | null,
   relationTargets: readonly RelationTargetPlan[] = [],
   rollups: readonly RollupReadPlan[] = [],
+  /** Its row, when it was read with the other rows of a page: the one record
+   * that was asked, or none. */
+  read?: QueryResultRow | null,
 ): Promise<readonly RawRecord[]> {
+  if (read !== undefined && (rollups.length || recordIds.length !== 1))
+    throw failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a record with totals, or several at once, is read by itself',
+      entity.entityId,
+    );
+  if (read === null) return [];
+  if (read) return [rawWithTargets(entity, read, relationTargets)];
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   appendLegalEntityReadScopePredicate(entity, readScope, values, predicates);
@@ -29225,14 +29252,25 @@ async function scopedRawRecord(
   const bookedValues = rollups.some((plan) => plan.booked)
     ? await resolveBookedTimes(client, rollups, row)
     : undefined;
-  const record = withRollupValues(
-    rawRecord(entity, row),
-    rollups,
-    row,
-    timeValues,
-    madeValues,
-    bookedValues,
+  return rawWithTargets(entity, row, relationTargets, (record) =>
+    withRollupValues(
+      record,
+      rollups,
+      row,
+      timeValues,
+      madeValues,
+      bookedValues,
+    ),
   );
+}
+
+function rawWithTargets(
+  entity: StorageEntity,
+  row: QueryResultRow,
+  relationTargets: readonly RelationTargetPlan[],
+  withTotals: (record: RawRecord) => RawRecord = (record) => record,
+): RawRecord {
+  const record = withTotals(rawRecord(entity, row));
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
     ? Object.freeze({
@@ -29247,6 +29285,106 @@ async function scopedRawRecord(
         ),
       })
     : record;
+}
+
+/**
+ * CHARGE-SPEED-1: the rows of a page that read one record each by the same get,
+ * under the same rights and in the same company, read them with one statement:
+ * the one each would send, with all their records in it. Undefined where a get
+ * is read by itself: outside a page, with totals, which have reads of their
+ * own, and with further records. What every row may see was decided by the gateway before.
+ */
+async function rowOnPage(
+  request:
+    SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  onClient: <T>(
+    run: (
+      client: PoolClient,
+      snapshot: ReadSnapshotHandle | null,
+    ) => Promise<T>,
+  ) => Promise<T>,
+): Promise<QueryResultRow | null | undefined> {
+  const { definition } = request;
+  if (
+    !asksTogether() ||
+    definition.queryType !== 'get' ||
+    !definition.infrastructure ||
+    !isRecord(request.arguments) ||
+    ('rollups' in request && request.rollups?.authorized.length) ||
+    // One row answers for one record: with others, or with a total that is
+    // opened or this record's own, the read is made as it is asked.
+    ('besides' in request && request.besides?.length) ||
+    ('openTotal' in request && request.openTotal) ||
+    ('ownTotals' in request && request.ownTotals?.size) ||
+    // One ID can stand in two companies.
+    (request.legalEntityReadScope?.legalEntityIds.length ?? 0) > 1
+  )
+    return undefined;
+  // Those of its arguments that shape the statement; a get whose arguments are
+  // not in order is refused by the read of its own.
+  const { recordId, includeArchived, relationTargets } =
+    request.arguments as Readonly<Record<string, ImmutableJsonValue>>;
+  if (
+    typeof recordId !== 'string' ||
+    !UUID_TEXT.test(recordId) ||
+    (includeArchived !== undefined && typeof includeArchived !== 'boolean')
+  )
+    return undefined;
+  const scope = identicalReadKey({
+    ...request,
+    arguments: [includeArchived ?? false, relationTargets ?? null],
+    parameterValues: {},
+  });
+  if (scope === null) return undefined;
+  const entity = requiredEntity(storage, definition.sourceEntityId);
+  const targets = relationTargetPlans(storage, entity, relationTargets);
+  const id = recordId.toLowerCase();
+  const found = await pageSetRead(scope, [id], (records) =>
+    onClient(async (client, snapshot) => {
+      const readScope = await verifyLegalEntityReadScope(
+        client,
+        snapshot,
+        storage,
+        request.legalEntityReadScope,
+        [entity],
+      );
+      const values: unknown[] = [];
+      const predicates = archivePredicate(entity, includeArchived === true);
+      appendLegalEntityReadScopePredicate(
+        entity,
+        readScope,
+        values,
+        predicates,
+      );
+      predicates.push(
+        `${quoted(entity.recordIdentity.column)} = ANY(${parameter(values, [...records])}::uuid[])`,
+      );
+      appendQueryFilterPredicates(
+        entity,
+        request.filterPlans.map((plan) =>
+          plan.kind === 'ownRecordsPlan'
+            ? resolveOwnRecords(storage, plan)
+            : plan,
+        ),
+        values,
+        predicates,
+      );
+      const { rows } = await client.query<QueryResultRow>(
+        selectSql(
+          entity,
+          predicates,
+          '',
+          targets.map((target) => target.column),
+        ),
+        values,
+      );
+      return new Map(
+        rows.map((row) => [String(row[entity.recordIdentity.column]), row]),
+      );
+    }),
+  );
+  return found.get(id) ?? null;
 }
 
 interface RelationTargetPlan {

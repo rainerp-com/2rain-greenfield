@@ -214,7 +214,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "only the installer command writes the list: no migration, starter, release or service does",
-          "expected": "0408_stock_holds"
+          "expected": "\\b\\d{4}_stock_holds\\.sql"
         }
       ]
     },

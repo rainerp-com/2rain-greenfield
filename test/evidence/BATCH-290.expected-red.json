@@ -64,7 +64,7 @@
         {
           "file": "test/postgres/totals-rule-press.test.ts",
           "name": "a busy record is not a refused starting value",
-          "expected": "Somebody else is changing the same record"
+          "expected": "\"kind\":\"changed\""
         }
       ]
     },

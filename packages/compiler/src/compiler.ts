@@ -167,6 +167,7 @@ import { recordFollowerProblem } from '../../canonical-model/src/record-follower
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
+import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -1078,6 +1079,23 @@ function compileApplicationInternal(
             outside.subject,
           ),
           rule: outside.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // MENU-COUNT-1: the same check Customize apply calls.
+  const menuCount = menuCountProblem(packageRevision);
+  if (menuCount)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.menuCounts',
+            menuCount.subject,
+          ),
+          rule: menuCount.rule,
         },
       ],
       maximumDiagnostics,

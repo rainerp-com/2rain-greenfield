@@ -1210,24 +1210,6 @@ export async function reservationRemaining(
 }
 
 /**
- * CUSTOM-RESERVATION-SOURCE-1: what every live reservation at one stock
- * identity still holds (holds of owner-built records included).
- */
-export function reservedAtIdentity(
-  client: PoolClient,
-  binding: StockHoldBinding,
-  scope: ScopedRequest['context'],
-  legalEntityId: string,
-  itemId: string,
-  locationId: string,
-): Promise<bigint> {
-  return reservedQuantity(client, binding, { context: scope }, legalEntityId, {
-    itemId,
-    locationId,
-  });
-}
-
-/**
  * PART-FOR-JOB-1: what stands at each of these items and places and is held by
  * no live reservation, for a page: one read however many there are, without
  * locks. The states and the remaining quantity are the ones `reservedQuantity`
