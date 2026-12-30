@@ -291,7 +291,13 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
       );
       const meant: { row: RowRead; rule: RowRule; misses: unknown }[] = [];
       for (const [key, own] of openRows) {
-        const { all, fit } = judged(rules, ({ sourceId: id }) => own.get(id));
+        const before = made.get(key);
+        // What stands made of it already is done by the rules that make such a one.
+        const still = rules.filter(
+          ({ make }) => !before?.stands.includes(make.entityId),
+        );
+        if (!still.length) continue;
+        const { all, fit } = judged(still, ({ sourceId: id }) => own.get(id));
         const first = own.values().next().value!;
         const nameOf = (id: string) =>
           `“${rules.find(({ ruleId }) => ruleId === id)!.label}”`;
@@ -319,7 +325,6 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
           case 'one': {
             const rule = rules.find(({ ruleId }) => ruleId === fit.ruleId)!;
             const row = own.get(rule.sourceId)!;
-            const before = made.get(key);
             if (before)
               left.push({
                 row,

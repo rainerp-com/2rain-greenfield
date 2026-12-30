@@ -217,6 +217,8 @@ test(
 
             // The month after: the balance is lower now, and only then it is June's turn.
             const again = await look();
+            // The log is done, so nobody is told of it again.
+            assert.doesNotMatch(again.text, /North pier 7/u);
             assert.match(
               again.books,
               /LOAN PAYMENT -1,000\.00 CAD Loan 115\.60 to 6100, 884\.40 to 2500/u,

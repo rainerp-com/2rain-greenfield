@@ -405,7 +405,7 @@
     },
     {
       "name": "row-alone-asks-the-account",
-      "claim": "Nobody asked: a company that said for an account that a person is asked, or up to which amount, is held to it.",
+      "claim": "Nobody asked: a company that said for an account that a person is asked, or up to which amount, is held to it before a deed is written down, and reads why; the match refuses it as well.",
       "file": "packages/postgres-provider/src/row-make-all.ts",
       "original": "        asksAPerson ??\n",
       "replacement": "        (asksAPerson && null) ??\n",
@@ -416,7 +416,7 @@
         {
           "file": "test/postgres/row-make-itself.test.ts",
           "name": "what the company said of the account holds over the rule",
-          "expected": "asks a person above"
+          "expected": "A person is asked for this one here"
         }
       ]
     },
