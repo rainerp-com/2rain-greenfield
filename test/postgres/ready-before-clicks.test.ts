@@ -1,4 +1,4 @@
-// postgres-suite: postgres-803 (estimate 60 s)
+// postgres-suite: postgres-807 (estimate 60 s)
 /**
  * CLOSE-LIST-1, clicked in a browser: what a person reads before a step that
  * waits, on the page of a company and on a record of a type the company made. No

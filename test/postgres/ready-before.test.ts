@@ -1,4 +1,4 @@
-// postgres-suite: postgres-803 (estimate 120 s)
+// postgres-suite: postgres-806 (estimate 90 s)
 /**
  * CLOSE-LIST-1 on PostgreSQL: a step waits until lists are empty. A company put
  * its lists of open papers and bank lines before "Close books through", and a

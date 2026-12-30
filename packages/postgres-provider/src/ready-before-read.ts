@@ -4,6 +4,8 @@
  * company; what a record is called, and whether this person may have it at all,
  * is read from the record itself, as every list over records does.
  */
+import { escapeIdentifier as quoted } from 'pg';
+
 import {
   GONE_PAST,
   GONE_PAST_PROVIDER,
@@ -16,7 +18,6 @@ import {
   type EngineRelation,
 } from './engine-source-reads.js';
 import { typedRecords } from './engine-typed-rows.js';
-import { quoteFulfillmentIdentifier as quoted } from './fulfillment.js';
 import { asRuntime } from './record-holds.js';
 
 interface Went {

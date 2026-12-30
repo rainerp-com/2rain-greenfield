@@ -14,7 +14,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
+import { escapeIdentifier as quoted, type Pool, type PoolClient } from 'pg';
 
 import { engineReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
@@ -65,7 +65,6 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { quoteFulfillmentIdentifier as quoted } from './fulfillment.js';
 import {
   readsOnHeldConnection,
   withoutReadSnapshot,

@@ -8271,8 +8271,7 @@ async function submitTaskStage(
         const given: Record<string, Record<string, unknown>> = {};
         let recordId: unknown;
         for (const { path, value } of bindings) {
-          if (value.source === 'step' || value.source === 'generated')
-            continue;
+          if (value.source === 'step' || value.source === 'generated') continue;
           const bound = resolveValue(value, current.data, inputs, {}, {});
           if (path.length === 1 && path[0] === 'recordId') recordId = bound;
           else if (path.length === 2)

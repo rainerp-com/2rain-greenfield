@@ -714,6 +714,10 @@ function scanForBypass(
     // page of SurfaceRuntime (and its address, by grouped-report.ts); no
     // surface authority of its own.
     'apps/web/src/source-report.ts',
+    // CLOSE-LIST-1: what a press waits for and the reason to go past it, inside
+    // the yes of SurfaceRuntime and of the composition; imported by those two
+    // alone, no form or page of its own.
+    'apps/web/src/ready-before-page.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

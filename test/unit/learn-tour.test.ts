@@ -276,8 +276,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.
     // RENT-STOPS-1 adds one: beside a moment that cannot be put right so.
-    '<button class="secondary-action" name="taskStage" value="edit">': 10,
-    '<button name="taskStage" value="confirm">': 3,
+    // CLOSE-LIST-1 adds one Edit and one Confirm: beside the lists a Task's
+    // press waits for, where a reason may go past them.
+    '<button class="secondary-action" name="taskStage" value="edit">': 11,
+    '<button name="taskStage" value="confirm">': 4,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
@@ -356,7 +358,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 9,
+    // CLOSE-LIST-1 adds one: Continue, past the lists a press waits for.
+    '<button class="primary-action" type="submit">': 10,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,
