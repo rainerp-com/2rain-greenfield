@@ -127,7 +127,7 @@
       "claim": "No journals are written for the months of a bill that books them by itself. The mutant writes them.",
       "file": "packages/operations-agent/src/session.ts",
       "original": "    if (!over.length) return null;",
-      "replacement": "    if (over.length) return null;",
+      "replacement": "    if (over.length >= 0) return null;",
       "test": { "files": ["test/postgres/say-entry-spread.test.ts"] },
       "kills": [
         {
