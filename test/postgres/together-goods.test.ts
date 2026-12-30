@@ -9,7 +9,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
+import {
+  CREDIT,
+  INVOICE,
+  ownBillsDesign,
+} from '../helpers/own-company-bills-design.js';
 import { BILL, withOwnBills } from '../helpers/own-company-bills-world.js';
 import { placesType, togetherReport } from '../helpers/together-designs.js';
 import { goodsBooks, goodsDesign } from '../helpers/together-goods-world.js';
@@ -193,7 +197,23 @@ test('goods between companies as one', { timeout: 900_000 }, async (t) => {
       });
 
       await t.test('the database answers nobody else', async () => {
-        const ask = (companies: readonly string[], tenant?: string) =>
+        const asked = [
+          [w.shop, w.rental],
+          [w.rental, w.shop],
+        ].map(([seller, buyer]) => ({
+          seller,
+          invoice: w.id('entity', INVOICE),
+          buyer,
+          bill: w.id('entity', BILL),
+        }));
+        const ask = (
+          companies: readonly string[],
+          {
+            tenant,
+            pairs = asked,
+            what = "->>'kind'",
+          }: { tenant?: string; pairs?: unknown[]; what?: string } = {},
+        ) =>
           w.as(async (view) => {
             const client = await w.pool.connect();
             try {
@@ -203,12 +223,13 @@ test('goods between companies as one', { timeout: 900_000 }, async (t) => {
                 [tenant ?? view.tenantId, view.environmentId, view.principalId],
               );
               const { rows } = await client.query<{ a: unknown }>(
-                "SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,'2100-01-01')->>'kind' AS a",
+                `SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,'2100-01-01',$5::jsonb,$1::uuid[])${what} AS a`,
                 [
                   companies,
                   view.release.releaseId,
                   view.pointer.fence,
                   view.entryPolicyVersion,
+                  JSON.stringify(pairs),
                 ],
               );
               return rows[0]!.a;
@@ -225,14 +246,27 @@ test('goods between companies as one', { timeout: 900_000 }, async (t) => {
         );
         assert.equal(await ask([w.shop]), null);
         // The same two, asked from another tenant.
-        assert.equal(await ask([w.shop, w.rental], randomUUID()), null);
+        assert.equal(
+          await ask([w.shop, w.rental], { tenant: randomUUID() }),
+          null,
+        );
+        // Nothing of a pair that the program did not name, or whose bills or
+        // credits this person may not read, whoever names it.
+        const numbers = "->'papers' @? '$[*].number'";
+        const both = [w.shop, w.rental];
+        assert.equal(await ask(both, { what: numbers }), true);
+        assert.equal(await ask(both, { what: numbers, pairs: [] }), false);
+        for (const type of [BILL, CREDIT])
+          await w.without(`northstar.app:permission.${type}_read`, async () =>
+            assert.equal(await ask(both, { what: numbers }), false, type),
+          );
       });
 
       await t.test(
         'too much between them: the statement stays, and says so',
         async () => {
           await w.pool.query(
-            `CREATE OR REPLACE FUNCTION platform.ledger_together_goods(companies uuid[], released uuid, pinned_fence bigint, epoch text, through_day date)
+            `CREATE OR REPLACE FUNCTION platform.ledger_together_goods(companies uuid[], released uuid, pinned_fence bigint, epoch text, through_day date, asked jsonb, costed uuid[])
              RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN PERFORM pg_sleep(30); RETURN NULL; END $$`,
           );
           const { text, of } = await amounts(INCOME);

@@ -301,9 +301,6 @@ export interface TogetherGoods {
   /** A gain that could not follow the goods, in the time that was read. */
   readonly lost: string;
   readonly left: readonly TogetherLeft[];
-  /** Two companies between which this person may not read every paper whole:
-   * nothing is out, and nothing more is said of it. */
-  readonly unread: readonly (readonly [seller: string, buyer: string])[];
   /** Of the balance sheet, whenever it came: what makes its stock too high. */
   readonly standing: {
     readonly lost: readonly {
@@ -371,6 +368,9 @@ export interface CompaniesTogether {
   readonly unset: readonly (readonly [string, string])[];
   readonly steps: readonly TogetherStep[];
   readonly linked: readonly TogetherLinked[];
+  /** Two companies between which this person may not read every paper whole:
+   * nothing is out, and nothing more is said of it. */
+  readonly unread: ReadsBetween['unread'];
   /** Null: there is too much of it to be read, and nothing of it is out. */
   readonly goods: TogetherGoods | null;
   /** Every account that holds something or that something is taken out of. */
@@ -759,6 +759,7 @@ export function addTogether(
     unset,
     steps,
     linked,
+    unread,
     goods: between && {
       held: money(inGoods),
       lost: money(between.lost),
@@ -775,7 +776,6 @@ export function addTogether(
           ),
         })),
       ],
-      unread,
       standing: {
         lost: [...between.standing.lost]
           .filter(([, amount]) => amount !== 0n)
@@ -922,6 +922,7 @@ export function createCompaniesTogetherGateway({
     const between = goods?.data.kind === 'goods' ? goods.data : null;
     const linked: LinkedOwed[] = [];
     if (facts) {
+      const hidden = new Set(reads.unread.map((pair) => pair.join(' ')));
       const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
       for (const seller of companies)
         for (const buyer of companies) {
@@ -931,7 +932,9 @@ export function createCompaniesTogetherGateway({
           linked.push({
             seller,
             buyer,
-            rows: await linkedOwed(view, seller, buyer, through),
+            rows: hidden.has(`${seller} ${buyer}`)
+              ? null
+              : await linkedOwed(view, seller, buyer, through),
           });
         }
     }

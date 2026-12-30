@@ -321,7 +321,9 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
                 assert.match(text, /Not everything is shown to you/u);
                 assert.doesNotMatch(text, /Isle|77\.77/u);
                 assert.ok(rows.length, text.slice(0, 600));
-                pages[at] = [...(pages[at] ?? []), { text, rows }];
+                // The minute it was made tells nothing of a company.
+                const page = text.replace(/Made \S+ \S+ \(UTC\)/u, 'Made');
+                pages[at] = [...(pages[at] ?? []), { text: page, rows }];
               }
             });
           const pages: unknown[][] = [];

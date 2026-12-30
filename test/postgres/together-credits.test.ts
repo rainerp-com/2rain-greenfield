@@ -215,7 +215,10 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           const income = await amounts(INCOME);
           const { text, rows } = await h.read(DIFFERS);
           for (const said of [income.text, text, JSON.stringify(rows)])
-            assert.doesNotMatch(said, /INV-|credited \S+ .*\d|240\.00/u);
+            assert.doesNotMatch(
+              said,
+              /INV-|240\.00|credited Quayside|not open for the same/u,
+            );
           assert.match(income.text, /could not be read whole/u);
           assert.equal(income.of('Sales'), sales);
           assert.equal((await amounts(BALANCE)).of('Goods'), 240 + 1000);

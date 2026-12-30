@@ -9,7 +9,9 @@
       "original": "return { ids, kept, partly: ids.length < companies.length };",
       "replacement": "return { ids, kept, partly: false };",
       "test": {
-        "files": ["test/postgres/together-reports.test.ts"]
+        "files": [
+          "test/postgres/together-reports.test.ts"
+        ]
       },
       "kills": [
         {
@@ -26,7 +28,9 @@
       "original": "    ...differenceWords(answer, members),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/together-reports.test.ts"]
+        "files": [
+          "test/postgres/together-reports.test.ts"
+        ]
       },
       "kills": [
         {
@@ -48,7 +52,9 @@
       "original": "(code ? `No shared line: ${account}` : account);",
       "replacement": "(code ? 'Other' : account);",
       "test": {
-        "files": ["test/postgres/together-reports.test.ts"]
+        "files": [
+          "test/postgres/together-reports.test.ts"
+        ]
       },
       "kills": [
         {
@@ -65,7 +71,9 @@
       "original": "          same.has(line.cells.party ?? null),\n",
       "replacement": "          line.cells.party !== null,\n",
       "test": {
-        "files": ["test/postgres/together-split.test.ts"]
+        "files": [
+          "test/postgres/together-split.test.ts"
+        ]
       },
       "kills": [
         {
@@ -112,7 +120,9 @@
       "original": "    if (moved.length)\n",
       "replacement": "    if (moved.length > lines.length)\n",
       "test": {
-        "files": ["test/postgres/together-split.test.ts"]
+        "files": [
+          "test/postgres/together-split.test.ts"
+        ]
       },
       "kills": [
         {
@@ -134,7 +144,9 @@
       "original": "if (stop) refused(`${stop} Nothing was billed.`);",
       "replacement": "if (stop === '') refused(`${stop} Nothing was billed.`);",
       "test": {
-        "files": ["test/postgres/together-split.test.ts"]
+        "files": [
+          "test/postgres/together-split.test.ts"
+        ]
       },
       "kills": [
         {
@@ -151,7 +163,9 @@
       "original": "into !== null || sales.has(`${company} ${line}`);",
       "replacement": "into !== null;",
       "test": {
-        "files": ["test/unit/goods-between.test.ts"]
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
       },
       "kills": [
         {
@@ -173,7 +187,9 @@
       "original": "if (gain === 0n || !within(day)) return;",
       "replacement": "if (gain === 0n) return;",
       "test": {
-        "files": ["test/unit/goods-between.test.ts"]
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
       },
       "kills": [
         {
@@ -190,7 +206,9 @@
       "original": "if (!days.every(within)) {",
       "replacement": "if (!days.some(within)) {",
       "test": {
-        "files": ["test/unit/goods-between.test.ts"]
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
       },
       "kills": [
         {
@@ -202,14 +220,21 @@
     },
     {
       "name": "t2-sent-back-on-one-side",
-      "claim": "Goods that came back on one side only are not taken out, and named.",
+      "claim": "What goods cost that came back on one side only is not taken out, and named.",
       "file": "packages/postgres-provider/src/goods-between.ts",
-      "original": "          home === away &&\n",
-      "replacement": "",
+      "original": "      if (home === away) {\n",
+      "replacement": "      if (home) {\n",
       "test": {
-        "files": ["test/unit/goods-between.test.ts"]
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
       },
       "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "home in November, gone in December: said with 240.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
         {
           "file": "test/unit/goods-between.test.ts",
           "name": "on one side only: the sale is out, the return is named",
@@ -224,7 +249,9 @@
       "original": "platform.ledger_together_companies(companies, released, pinned_fence, epoch) IS DISTINCT FROM companies",
       "replacement": "companies IS NULL",
       "test": {
-        "files": ["test/postgres/together-goods.test.ts"]
+        "files": [
+          "test/postgres/together-goods.test.ts"
+        ]
       },
       "kills": [
         {
@@ -238,10 +265,12 @@
       "name": "t2-cost-right-asked",
       "claim": "What goods cost is read only where the person may read it.",
       "file": "db/migrations/0408_companies_together_goods.sql",
-      "original": "WHERE north_star_internal.stock_cost_right(x, released);",
-      "replacement": "WHERE true;",
+      "original": "WHERE x = ANY(costed) AND north_star_internal.stock_cost_right(x, released);",
+      "replacement": "WHERE x = ANY(costed);",
       "test": {
-        "files": ["test/postgres/together-goods.test.ts"]
+        "files": [
+          "test/postgres/together-goods.test.ts"
+        ]
       },
       "kills": [
         {
@@ -253,17 +282,19 @@
     },
     {
       "name": "t2-both-papers-asked",
-      "claim": "Papers are read only by who may read the invoices of the one and the bills of the other.",
+      "claim": "Papers are read only by who may read the invoices of the one and the bills of the other, whoever names the pair.",
       "file": "db/migrations/0408_companies_together_goods.sql",
-      "original": "may AS MATERIALIZED (SELECT k.* FROM kinds k WHERE north_star_internal.intercompany_pair_may(released, k.selling_company_id,\n      k.invoice_entity_id, k.buying_company_id, k.bill_entity_id)),",
-      "replacement": "may AS MATERIALIZED (SELECT k.* FROM kinds k),",
+      "original": "WHERE north_star_internal.intercompany_pair_may(released, a.seller, a.invoice, a.buyer, a.bill)\n",
+      "replacement": "WHERE true\n",
       "test": {
-        "files": ["test/postgres/together-goods.test.ts"]
+        "files": [
+          "test/postgres/together-goods.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/together-goods.test.ts",
-          "name": "who may not read the bills has nothing taken out",
+          "name": "the database answers nobody else",
           "expected": "Expected values to be strictly equal"
         }
       ]
@@ -275,7 +306,9 @@
       "original": "const may = await seen({ ask: askIn(company) }, source);",
       "replacement": "const may = await seen({ ask: askIn(companies[0]!) }, source);",
       "test": {
-        "files": ["test/postgres/together-reports.test.ts"]
+        "files": [
+          "test/postgres/together-reports.test.ts"
+        ]
       },
       "kills": [
         {
@@ -292,7 +325,9 @@
       "original": "  if (fieldIds.some((fieldId) => kept.has(fieldId))) return null;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/together-reports.test.ts"]
+        "files": [
+          "test/postgres/together-reports.test.ts"
+        ]
       },
       "kills": [
         {
@@ -309,7 +344,9 @@
       "original": "links.find((l) => payable.openPapers?.has(l.bill))",
       "replacement": "links.find((l) => !payable.openPapers?.has(l.bill))",
       "test": {
-        "files": ["test/postgres/together-papers.test.ts"]
+        "files": [
+          "test/postgres/together-papers.test.ts"
+        ]
       },
       "kills": [
         {
@@ -326,7 +363,9 @@
       "original": "          only === undefined &&\n          !taken &&",
       "replacement": "          !taken &&",
       "test": {
-        "files": ["test/postgres/together-split.test.ts"]
+        "files": [
+          "test/postgres/together-split.test.ts"
+        ]
       },
       "kills": [
         {
@@ -338,17 +377,162 @@
     },
     {
       "name": "t2-return-on-its-own-day",
-      "claim": "What was sent back goes out on its own day, not on that of the sale.",
+      "claim": "What was sent back goes out on its own day, not in every time after.",
       "file": "packages/postgres-provider/src/goods-between.ts",
-      "original": "if (home !== false && days.every(within)) {",
-      "replacement": "if (home !== false) {",
+      "original": "const now = homes.filter(({ day }) => within(day));",
+      "replacement": "const now = homes;",
       "test": {
-        "files": ["test/unit/goods-between.test.ts"]
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/goods-between.test.ts",
-          "name": "credited in one month, back in the next: named in both",
+          "name": "home in November, gone in December: said with 240.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-kept-to-a-part-told-nothing",
+      "claim": "Who is kept to a part of the invoices, or from a field of them, is told no number and no amount.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "else if (shape && sells.has(seller) && buys.has(buyer))",
+      "replacement": "else if (shape)",
+      "test": {
+        "files": [
+          "test/postgres/together-credits.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-credits.test.ts",
+          "name": "only their own invoices",
+          "expected": "The input was expected to not match"
+        },
+        {
+          "file": "test/postgres/together-credits.test.ts",
+          "name": "the total of an invoice is hidden",
+          "expected": "The input was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-credits-asked-in-the-database",
+      "claim": "Without the right to credits the database gives no paper of the pair.",
+      "file": "db/migrations/0408_companies_together_goods.sql",
+      "original": "WHERE NOT coalesce(north_star_internal.ledger_may(x.company,",
+      "replacement": "WHERE NOT coalesce(true OR north_star_internal.ledger_may(x.company,",
+      "test": {
+        "files": [
+          "test/postgres/together-goods.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-goods.test.ts",
+          "name": "the database answers nobody else",
+          "expected": "CREDIT"
+        }
+      ]
+    },
+    {
+      "name": "t2-credit-out-on-both-sides",
+      "claim": "A credit that both sides booked alike goes out on both.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "take(one.company, line!, -BigInt(line!.amount));",
+      "replacement": "take(one.company, line!, 0n);",
+      "test": {
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "work, all of it credited on both sides",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-credit-on-one-side-named",
+      "claim": "A credit that is not taken out is named with both amounts.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "} else if (gave !== 0n || took !== 0n)",
+      "replacement": "} else if (gave < 0n)",
+      "test": {
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "booked by one side only, or for less: both amounts",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-cost-of-goods-sent-back",
+      "claim": "What goods sent back had cost the seller is no cost of what is left at the buyer.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "pool.gain += share(cost, after, away) - share(cost, before, away);",
+      "replacement": "pool.gain += 0n * cost;",
+      "test": {
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "on both sides: stock 600.00, and no result",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-stocked-papers-of-any-time",
+      "claim": "A paper of an earlier time whose goods are in stock is said with the balance sheet.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "if (why !== null && amount !== 0n && inStock(paper))",
+      "replacement": "if (why !== null && income !== 0n && amount !== 0n && inStock(paper))",
+      "test": {
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "billed by hand, and the cost added to stock",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "what the goods cost may not be read",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-lost-gain-of-any-time",
+      "claim": "A gain that could not follow the goods is said in every time after.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "lost: all.lostIn, stocked",
+      "replacement": "lost: answer.lostIn, stocked",
+      "test": {
+        "files": [
+          "test/unit/goods-between.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "made into something else: 400.00, in any time after",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]

@@ -368,16 +368,6 @@ export function differenceRows(
           : []),
       ];
     }),
-    ...(answer.goods?.unread ?? []).flatMap(([seller, buyer]) =>
-      answer.linked.some(
-        (one) =>
-          one.seller === seller &&
-          one.buyer === buyer &&
-          !('owedToSeller' in one),
-      )
-        ? []
-        : [row(seller, buyer, 'unread')],
-    ),
     ...(answer.goods?.left ?? []).map((one) => {
       // Only of a sale and of a credit do both sides say something.
       const both = BOTH_SAY.has(one.why);
@@ -422,6 +412,7 @@ function differenceWords(
 ): string[] {
   const unit = answer.currency === null ? '' : ` ${answer.currency}`;
   const day = answer.through;
+  const unread = new Set(answer.unread.map((pair) => pair.join(' ')));
   const all = [
     ...answer.owed.flatMap((one) => {
       if (one.difference === null) return [];
@@ -430,8 +421,14 @@ function differenceWords(
         `${first} says ${second} owes it ${one.saysOwed}${unit}, ${second} says ${one.saysOwing}: ${one.difference} differs on ${day}.`,
       ];
     }),
+    ...(answer.unread.length
+      ? [
+          `What some of these companies billed and credited each other could not be read whole, so nothing of it is taken out: ${joinedWords(answer.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales, as costs and as owed, and so does any gain in the goods.`,
+        ]
+      : []),
     ...answer.linked.flatMap((one) => {
       const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];
+      if (unread.has(`${one.seller} ${one.buyer}`)) return [];
       if (!('owedToSeller' in one))
         return [
           `What ${second} owes ${first} by invoice could not be read whole, so nothing of it is taken out.`,
@@ -501,11 +498,6 @@ function goodsWords(
     ...(lost.length && !isNothing(total(lost))
       ? [
           `Up to ${through}, ${total(lost)}${unit} of gain between own companies could not be taken out: as far as it is still in something made of the goods, or in an account that is neither a cost nor goods in stock, the balance sheet is too high by it.`,
-        ]
-      : []),
-    ...(goods.unread.length
-      ? [
-          `What some of these companies billed each other, and what was credited of it, could not be read whole: ${joinedWords(goods.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales and as costs, and so does any gain in the goods.`,
         ]
       : []),
     ...goods.left.map((one) => {
