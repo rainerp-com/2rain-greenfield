@@ -1,6 +1,6 @@
 # BILL-IN-1: a paper that arrives becomes a draft with all its lines
 
-Status: BUILT, slice D (A, B and C are ACCEPTED at 9b5bcb8122; the design of D read REVISE at 9d266ca7f6, its five musts, rulings and shoulds are in; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
+Status: CODE FINAL, slice D (A, B and C are ACCEPTED at 9b5bcb8122; the design of D read REVISE at 9d266ca7f6, its five musts, rulings and shoulds are in; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
 CI tier: pull request
 Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b and `packet/LINES-AT-ONCE-1` 50067b7a0 (accepted, joined in BATCH-290) merged. Critical: outside content, money, rights, once only, two migrations (0413, 0414). Invented names only.
 
@@ -46,7 +46,13 @@ Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b 
 
 **The three shoulds of the read of 9b5bcb8122:** "Take photo" is off while a file is read; a longer name that does not hold ours (a street in our address) is a doubt; a call that broke off counts, unless the service was never reached or answered with an error.
 
-**Tests of D:** `test/postgres/workflow-file-starts.test.ts` 15 (trays of reeds, which no code names; two companies); in `test/unit/workflow-papers.test.ts` the refusals of the compiler and what is free of charge. Seven controls. The last runs (controls, neighbours, unit files) are under way; this line says so until they are in.
+**Tests of D:** `test/postgres/workflow-file-starts.test.ts` 15 (trays of reeds, which no code names; two companies); in `test/unit/workflow-papers.test.ts` the refusals of the compiler and what is free of charge. Seven controls.
+
+**Run on the tree of D:** on PostgreSQL `workflow-file-starts` 15, `workflow-papers` 18, `paper-form-clicks` 9 (a phone's screen), `workflow-mail` 11, `mail-received-lists` 7, `workflow-clock` 43, `workflow-clock-each` 15, `document-form-staging` 28, `document-attachments` 26, `customer-link-uploads` 1, `file-off` 14; `workflow-flow` and `workflow-host`; the 122 unit, compiler and web files that name a changed part; the architecture files but `test-lock-observability`; both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red`, `check:schema`. The seven new controls ran red and restored, and so did the two older ones whose line moved (the sender, the sister company); the other fourteen were not run again.
+**Red here, not by D:** `company-rule` (the same two pins, `prompt` and `targets`, as at 9b5bcb8122; the two that the new start changes are taken anew); `pack-postgres-shards` and the six database shards over their time (as before D); four tests that need a real Docker; `merge-points-at`: twelve tables of MAIL-1, MAIL-2 and START-1 have no answer yet (ours have theirs). For the join.
+**Decided here:** the start has no eval case (a dated exception, as the clock and mail have); "Choose the mailbox" is called "Let it begin", for it is one button for both.
+**Not checked:** a phone in a hand; a real AI service; the whole suites; five thousand files at once (seventy).
+**Test it yourself (3 minutes):** `test/postgres/workflow-file-starts.test.ts`, with the recipe of BLOCKS-ROUND.
 
 ## For the owner: nothing lands before your yes
 **In plain words: once a company turns this on, papers that strangers send go to the AI service without anybody pressing a button.** Slice A does not do that: there a person chooses the file.
