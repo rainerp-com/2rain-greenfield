@@ -1,0 +1,430 @@
+at	in	code	kind	value	under	why	acts	found by
+db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0050_booking_commitments.sql:130	booking_boundary	booking.invalidCalendar	must	start or end	an end or start left out comes here, not to 0053	NULL passes the pattern test (NULL !~ is not true); told as a fault of the calendar	changeInterval recordExisting recordOutage start	script
+db/migrations/0050_booking_commitments.sql:130	booking_boundary	booking.invalidCalendar	set-up	time zone of the business calendar	always	an unknown zone; set when the company is provisioned, no page	changeInterval recordExisting recordOutage start	second reading
+db/migrations/0050_booking_commitments.sql:141	booking_boundary	booking.unresolvedBoundary	must	which of the two (offset)	the time falls twice, or not at all, on that day	a value given that cannot be used without another	changeInterval recordExisting recordOutage start	script
+db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable	moment			the record, its parent or the thing is archived or gone	all	script
+db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable	must	which one (resourceId)	always	left out it is looked for as nothing	setCapacity recordExisting	second reading
+db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable	must	the other one (replacementResourceId)	always	left out it is looked for as nothing	swap	second reading
+db/migrations/0050_booking_commitments.sql:230	booking_endpoint	booking.endpointUnavailable	guard			companies apart	all	script
+db/migrations/0050_booking_commitments.sql:233	booking_endpoint	booking.endpointUnavailable	guard			the design and the stored rows agree	all	script
+db/migrations/0050_booking_commitments.sql:245	booking_require_permission	booking.endpointUnavailable	guard			rights	all	script
+db/migrations/0053_booking_authority.sql:65	booking_resolve_window	booking.invalidInterval	must	when: start and end	always; for a hand-over only with a new end	missing, or not typed as a date or as date and time	changeInterval recordExisting recordOutage start	script
+db/migrations/0053_booking_authority.sql:68	booking_resolve_window	booking.invalidInterval	must	when: start and end	always; for a hand-over only with a new end	missing, or not typed as a date or as date and time	changeInterval recordExisting recordOutage start	script
+db/migrations/0053_booking_authority.sql:74	booking_resolve_window	booking.invalidInterval	must	when: start and end	always; for a hand-over only with a new end	missing, or not typed as a date or as date and time	changeInterval recordExisting recordOutage start	script
+db/migrations/0053_booking_authority.sql:80	booking_resolve_window	booking.elapsedInterval	must	end	end after start and after now	a limit the form can know before; a booking taken over is not held to now	changeInterval recordExisting recordOutage start	script
+db/migrations/0053_booking_authority.sql:83	booking_resolve_window	booking.startInPast	must	start	not before now, unless it is the start it had	a limit the form can know before (now)	changeInterval recordOutage start	script
+db/migrations/0053_booking_authority.sql:86	booking_resolve_window	booking.startInPast	must	start	not before now, unless it is the start it had	a limit the form can know before (now)	changeInterval recordOutage start	script
+db/migrations/0053_booking_authority.sql:389	booking_require_isolation	booking.requiresReadCommitted	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0056_booking_lock_order.sql:11	booking_entity_height	booking.ownershipCycle	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0059_booking_fulfilment.sql:90	booking_evidence	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0059_booking_fulfilment.sql:191	booking_write_evidence	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0059_booking_fulfilment.sql:208	booking_close_evidence	booking.inconsistentTimeline	moment			before what went out went out	return swap	script
+db/migrations/0059_booking_fulfilment.sql:216	booking_effective_instant	booking.invalidEffectiveTime	must	when it happened (effectiveAt, start, end, until)	a time is stated	not a date and time with its zone	start return swap pause resume correctActuals recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:220	booking_effective_instant	booking.effectiveTimeOutsideBound	must	when it happened	not after now; not more days back than the role allows	a limit the form can know before: maxBackdateDays (hand-over) or maxCorrectionAgeDays (correction, pauses)	start return swap pause resume correctActuals recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:221	booking_effective_instant	booking.backdateReasonRequired	must	reason	the time stated is before now	a must that hangs on another value; for a correction 0356:326 asks first	start return swap pause resume	script
+db/migrations/0059_booking_fulfilment.sql:303	booking_lock_diaries	booking.lockSetLimit	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0059_booking_fulfilment.sql:305	booking_lock_diaries	booking.endpointChanged	moment			somebody else changes the same now, or it is gone	all	script
+db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noLongerAvailable	moment			not enough left in those hours	setCapacity changeInterval changeQuantity start swap recordExisting chooseUnit correctActuals	script
+db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noLongerAvailable	set-up	how many there are (capacity) of the pool	the role books from a pool	none said counts as 0; act setCapacity, no button brings it	changeQuantity start recordExisting	second reading
+db/migrations/0059_booking_fulfilment.sql:627	booking_check_remaining	booking.capacityTaken	moment			not enough left in those hours	setCapacity changeInterval changeQuantity start swap recordExisting chooseUnit correctActuals	script
+db/migrations/0059_booking_fulfilment.sql:644	booking_import	booking.invalidImport	must	source key, evidence, state, earliest day of evidence, when, what happened	always; state confirmed or in use; key at most 240 letters	one code for six values	recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:650	booking_import	booking.invalidImport	must	how many; end; state	above 0, 1 for a single thing; an end to come if it is confirmed; in use only where the role is handed over		recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:660	booking_import	booking.invalidImport	must	start, end and kind of each thing that happened	for each; end may be empty but must be named; not before the earliest day		recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:665	booking_import	booking.invalidImport	must	start, end and kind of each thing that happened	for each; end may be empty but must be named; not before the earliest day		recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:667	booking_import	booking.inconsistentTimeline	must	what happened, in an order that can be	one use open if it is out, none if it is confirmed; pauses inside the uses	values that contradict each other	recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:672	booking_import	booking.invalidImport	must	which one it was, of each use		a pool has one alone	recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:675	booking_import	booking.invalidQuantity	must	how many of each use	for each use; not more than booked		recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:684	booking_import	booking.invalidPause	must	why it was down	for each pause: operatorRequested or serviceInterrupted		recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:686	booking_import	booking.invalidImport	must	what happened, in an order that can be	one use open if it is out, none if it is confirmed; pauses inside the uses	values that contradict each other	recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:693	booking_import	booking.inconsistentTimeline	must	what happened, in an order that can be	one use open if it is out, none if it is confirmed; pauses inside the uses	values that contradict each other	recordExisting	script
+db/migrations/0062_booking_recovery.sql:253	booking_expire_kit	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0073_business_calendar.sql:170	-	calendar.undeclared	set-up	the business calendar of this company	the role moves stock	NOT WALKED: the stock posting begins; opened in ../correct-stock.tsv (READ.md, B4)	start return swap correctActuals	hand
+db/migrations/0077_engine_fact_occurrences.sql:59	engine_facts	engine fact names a non-canonical ID	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0077_engine_fact_occurrences.sql:62	engine_facts	engine fact names no scope, record, subject or change	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0077_engine_fact_occurrences.sql:78	engine_facts	a claimed engine fact owner is not stored in this company	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0078_booking_engine_facts.sql:68	booking_record_change	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0088_booking_class_reservation.sql:172	booking_check_places	booking.classPlaceInvalid	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0088_booking_class_reservation.sql:182	booking_check_places	booking.classPlaceInvalid	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0088_booking_class_reservation.sql:214	booking_bind_class	booking.classMemberTypeMismatch	guard			a class has one type of members	all	script
+db/migrations/0088_booking_class_reservation.sql:373	booking_class_check	booking.classSearchLimit	not this act			the older four-argument function; nothing calls it any more	all	script
+db/migrations/0088_booking_class_reservation.sql:374	booking_class_check	booking.classCapacityTaken	not this act			the older four-argument function; nothing calls it any more	all	script
+db/migrations/0088_booking_class_reservation.sql:482	booking_check_use	booking.capacityTaken	moment			it was, or is, with somebody else	start return swap  correctActuals recordExisting	script
+db/migrations/0088_booking_class_reservation.sql:483	booking_check_use	booking.historicalOverlap	moment			it was, or is, with somebody else	start return swap  correctActuals recordExisting	script
+db/migrations/0088_booking_class_reservation.sql:499	booking_check_handover	booking.capacityTaken	moment			it was, or is, with somebody else	start return swap  correctActuals recordExisting	script
+db/migrations/0088_booking_class_reservation.sql:1023	booking_record_set	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0088_booking_class_reservation.sql:1031	booking_record_set	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0088_booking_class_reservation.sql:1049	booking_record_set	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0090_booking_resource_blocks.sql:41	booking_require_unblocked	booking.invalidResourceBlock	not this act			the older five-argument function; nothing calls it any more	all	script
+db/migrations/0090_booking_resource_blocks.sql:42	booking_require_unblocked	booking.resourceBlocked	not this act			the older five-argument function; nothing calls it any more	all	script
+db/migrations/0091_booking_resource_eligibility.sql:144	booking_check_eligibility	booking.resourceIneligible	set-up	the field that has to match, on the record and on the thing	the role asks that they match	an empty one matches nothing; a different one too: choose another	changeInterval changeQuantity swap start assignUnit chooseUnit changeCount recordOutage recordExisting correctActuals	script
+db/migrations/0105_record_writer_attempts.sql:45	require_grant_attempt	import.grantAttemptMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0121_legacy_approval_upgrade_freeze.sql:45	freeze_legacy_approval_switch	The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0126_booking_exact_sets.sql:452	booking_record_kit	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0126_booking_exact_sets.sql:459	booking_record_kit	booking.evidenceMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0131_booking_member_blocks.sql:68	booking_require_unblocked	booking.invalidResourceBlock	set-up	the status of the thing	the company says which status blocks	empty or unknown status, or the field left the design; on the page of the thing, or Customize	changeInterval changeQuantity swap start assignUnit chooseUnit changeCount recordOutage recordExisting	script
+db/migrations/0131_booking_member_blocks.sql:69	booking_require_unblocked	booking.resourceBlocked	moment			its status blocks it now	changeInterval changeQuantity swap start assignUnit chooseUnit changeCount recordOutage recordExisting	script
+db/migrations/0135_booking_possession_state.sql:32	booking_possession_state	booking.endpointUnavailable	guard			release, rights and company of a question asked before	all	script
+db/migrations/0135_booking_possession_state.sql:37	booking_possession_state	booking.endpointUnavailable	guard			release, rights and company of a question asked before	all	script
+db/migrations/0135_booking_possession_state.sql:47	booking_possession_state	booking.endpointUnavailable	guard			release, rights and company of a question asked before	all	script
+db/migrations/0135_booking_possession_state.sql:58	booking_possession_state	booking.endpointUnavailable	guard			release, rights and company of a question asked before	all	script
+db/migrations/0137_booking_start_guard.sql:25	booking_guard_handed_over_start	booking.startHandedOver	moment			after the hand-over the start stands	changeInterval	script
+db/migrations/0141_booking_state_limit.sql:33	booking_owner_state_allowed	booking.unsupportedBinding	guard			the limit to stages is of the one shape, on a stored field	all	script
+db/migrations/0141_booking_state_limit.sql:40	booking_owner_state_allowed	booking.unsupportedBinding	guard			the limit to stages is of the one shape, on a stored field	all	script
+db/migrations/0141_booking_state_limit.sql:44	booking_owner_state_allowed	booking.endpointUnavailable	guard			the limit to stages is of the one shape, on a stored field	all	script
+db/migrations/0141_booking_state_limit.sql:314	booking_apply_kit	booking.invalidGroup	must	every member of the group (members), and the group (groupId)	the booking is one of a group	2 to 20, each once, the record itself among them; filled by the page of the set	cancel	script
+db/migrations/0141_booking_state_limit.sql:317	booking_apply_kit	booking.invalidGroup	must	every member of the group (members), and the group (groupId)	the booking is one of a group	2 to 20, each once, the record itself among them; filled by the page of the set	cancel	script
+db/migrations/0141_booking_state_limit.sql:321	booking_apply_kit	booking.invalidGroup	must	the cancel of each member (operationId)	the booking is one of a group	one the group names	cancel	script
+db/migrations/0141_booking_state_limit.sql:333	booking_apply_kit	booking.unsupportedForClass	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:341	booking_apply_kit	booking.stalePolicy	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:349	booking_apply_kit	booking.endpointUnavailable	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:351	booking_apply_kit	booking.staleOwnerRevision	moment			changed since	cancel	script
+db/migrations/0141_booking_state_limit.sql:364	booking_apply_kit	booking.endpointUnavailable	must	the company (companyId)	a set of roles	filled by the page	cancel	script
+db/migrations/0141_booking_state_limit.sql:367	booking_apply_kit	booking.invalidGroupOwner	must	the record of each member: this one	a set of roles		cancel	script
+db/migrations/0141_booking_state_limit.sql:377	booking_apply_kit	booking.incompleteSlotSet	must	every role of the set	a set of roles		cancel	script
+db/migrations/0141_booking_state_limit.sql:379	booking_apply_kit	booking.invalidGroup	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:381	booking_apply_kit	booking.invalidGroup	must	every member of the group (members), and the group (groupId)	the booking is one of a group	2 to 20, each once, the record itself among them; filled by the page of the set	cancel	script
+db/migrations/0141_booking_state_limit.sql:388	booking_apply_kit	booking.approvalRequired	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:393	booking_apply_kit	booking.requestKeyConflict	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:395	booking_apply_kit	booking.approvalSpent	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:406	booking_apply_kit	booking.invalidGroup	must	every member of the group (members), and the group (groupId)	the booking is one of a group	2 to 20, each once, the record itself among them; filled by the page of the set	cancel	script
+db/migrations/0141_booking_state_limit.sql:413	booking_apply_kit	booking.setRevisionChanged	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:434	booking_apply_kit	booking.staleOwnerRevision	moment			changed since	cancel	script
+db/migrations/0141_booking_state_limit.sql:437	booking_apply_kit	booking.ownerStateNotAllowed	not this act			a cancel is limited to no stage and takes no place	all	script
+db/migrations/0141_booking_state_limit.sql:469	booking_apply_kit	booking.staleRevision	moment			changed since	cancel	script
+db/migrations/0141_booking_state_limit.sql:470	booking_apply_kit	booking.evidenceMismatch	guard			companies apart, rights, a yes once	cancel	script
+db/migrations/0141_booking_state_limit.sql:483	booking_apply_kit	booking.noLongerAvailable	not this act			a cancel is limited to no stage and takes no place	all	script
+db/migrations/0141_booking_state_limit.sql:484	booking_apply_kit	booking.slotOccupied	not this act			a cancel is limited to no stage and takes no place	all	script
+db/migrations/0141_booking_state_limit.sql:486	booking_apply_kit	booking.endpointUnavailable	must	the booking of each member (bookingId)	the booking is one of a group	also: the design and the rows agree	cancel	script
+db/migrations/0156_ai_employee_accounts.sql:487	ai_change_attribution_guard	ai_employee.attribution	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0158_line_fill_append_source.sql:26	seal_line_fill	lineFill.claimMismatch	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0197_booking_resource_plan.sql:44	booking_within_calendar	booking.invalidResourcePlan	set-up	working hours, days off or capacity field of the plan	the thing has a plan	the plan names a field that is gone; Customize, who may change the app	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:89	booking_plan_refusal	booking.invalidResourcePlan	guard			the plan is an object	all	script
+db/migrations/0197_booking_resource_plan.sql:93	booking_plan_refusal	booking.outsideWorkingCalendar	moment			outside its working hours; for an act that takes hours a limit on them	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:93	booking_plan_refusal	booking.outsideWorkingCalendar	must	start and end	the thing has working hours: inside one working day	a limit the form can know before	changeInterval recordExisting start	second reading
+db/migrations/0197_booking_resource_plan.sql:101	booking_plan_refusal	booking.invalidResourcePlan	set-up	working hours, days off or capacity field of the plan	the thing has a plan	the plan names a field that is gone; Customize, who may change the app	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:111	booking_plan_refusal	booking.invalidResourceTimeOff	set-up	the days off of the thing	it has days off	one ends before it starts; on the record of that day off	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:112	booking_plan_refusal	booking.resourceTimeOff	moment			a day off, or booked by somebody else	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:115	booking_plan_refusal	booking.noLongerAvailable	not this act			only the search for a free one asks this (mode search)	all	script
+db/migrations/0197_booking_resource_plan.sql:121	booking_plan_refusal	booking.noLongerAvailable	moment			a day off, or booked by somebody else	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:125	booking_plan_refusal	booking.invalidResourcePlan	set-up	working hours, days off or capacity field of the plan	the thing has a plan	the plan names a field that is gone; Customize, who may change the app	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:137	booking_plan_refusal	booking.noLongerAvailable	moment			a day off, or booked by somebody else	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:160	booking_guard_plan	booking.noLongerAvailable	moment			a day off, or booked by somebody else	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0197_booking_resource_plan.sql:161	booking_guard_plan	%	moment			a day off, or booked by somebody else	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals	script
+db/migrations/0205_booking_move_open.sql:112	booking_owner_state	booking.endpointUnavailable	guard			the stage of the record is a stored field	all	script
+db/migrations/0205_booking_move_open.sql:118	booking_owner_state	booking.unsupportedBinding	guard			the stage of the record is a stored field	all	script
+db/migrations/0221_unit_stock_custody.sql:150	booking_lock_endpoint_plans	booking.endpointUnavailable	moment			somebody else changes the same now, or it is gone	all	script
+db/migrations/0221_unit_stock_custody.sql:151	booking_lock_endpoint_plans	booking.endpointChanged	moment			somebody else changes the same now, or it is gone	all	script
+db/migrations/0245_standing_authority.sql:425	standing_attribution_guard	standing.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:434	standing_attribution_guard	standing.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:435	standing_attribution_guard	standing.needsAPerson	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:439	standing_attribution_guard	standing.otherCompany	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:441	standing_attribution_guard	standing.notListed	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:445	standing_attribution_guard	standing.notOpen	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:458	standing_change_attribution_guard	standing.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:488	ai_attribution_guard	ai_employee.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:491	ai_attribution_guard	ai_employee.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:518	ai_attribution_guard	ai_employee.attribution	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0245_standing_authority.sql:520	ai_attribution_guard	ai_employee.stopped	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0259_booked_unit_number.sql:110	booking_number_keep	stock.numberHeldByBooking	moment			the last ones in stock are kept for bookings; reached by an order that is held, not by this act	start return swap correctActuals	script
+db/migrations/0268_reviewed_booking_steps.sql:31	booking_apply	booking.unexpectedModuleWrite	guard			the store proves itself, one transaction, one lock order	all	script
+db/migrations/0268_reviewed_booking_steps.sql:34	booking_apply	booking.tryAgain	moment			somebody else changes the same now, or it is gone	all	script
+db/migrations/0293_booking_corrections.sql:1034	booking_guard_fixed_unit	booking.unitOutage	moment			booked out, or still out, in those hours	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals recordOutage	script
+db/migrations/0293_booking_corrections.sql:1038	booking_guard_fixed_unit	booking.classUnitTaken	moment			booked out, or still out, in those hours	changeInterval swap start recordExisting chooseUnit assignUnit correctActuals recordOutage	script
+db/migrations/0343_exchange_asks.sql:27	booking_exchange_asks	booking.exchangeReasonRequired	must	reason	the company asks a reason for an exchange (asks.reason)	the box is marked then	swap	script
+db/migrations/0343_exchange_asks.sql:39	booking_exchange_asks	booking.exchangeOtherKind	set-up	the kind of both things (the link chosen in asks.sameRelationId)	the company allows an exchange for the same kind only	empty on either is refused like a different one; on the page of the thing	swap	script
+db/migrations/0343_exchange_asks.sql:40	booking_exchange_asks	booking.endpointUnavailable	guard			the link is still in the design	swap	script
+db/migrations/0352_kind_count.sql:109	booking_unit_occupancy	booking.invalidResourceTimeOff	set-up	the days off of each of the class	they have days off	one ends before it starts; on the record of that day off	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
+db/migrations/0352_kind_count.sql:123	booking_member_arrivals	booking.unsupportedBinding	guard			the day from which it counts is a stored field	all	script
+db/migrations/0352_kind_count.sql:551	booking_class_check	booking.classCapacityTaken	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
+db/migrations/0352_kind_count.sql:555	booking_class_check	booking.classSearchLimit	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
+db/migrations/0352_kind_count.sql:556	booking_class_check	booking.classCapacityTaken	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
+db/migrations/0352_kind_count.sql:954	booking_apply_class	booking.unsupportedBinding	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:961	booking_apply_class	booking.unsupportedBinding	guard			the role by name is still in the design	chooseUnit	script
+db/migrations/0352_kind_count.sql:962	booking_apply_class	booking.kindPickRequired	must	which one (resourceId)	always		chooseUnit	script
+db/migrations/0352_kind_count.sql:984	booking_apply_class	booking.unsupportedBinding	must	the one it replaces (fromResourceId): not the same one	given		assignUnit	script
+db/migrations/0352_kind_count.sql:991	booking_apply_class	booking.endpointUnavailable	must	which one (resourceId)	always	told as "not available"	recordOutage	script
+db/migrations/0352_kind_count.sql:1016	booking_apply_class	booking.kindOtherRecord	must	onto which line (intoRecordId)	given: a line of the same record		chooseUnit	script
+db/migrations/0352_kind_count.sql:1018	booking_apply_class	booking.stalePolicy	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:1029	booking_apply_class	booking.endpointUnavailable	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:1035	booking_apply_class	booking.approvalRequired	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:1040	booking_apply_class	booking.requestKeyConflict	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:1042	booking_apply_class	booking.endpointChanged	moment			another one is free now	assignUnit	script
+db/migrations/0352_kind_count.sql:1044	booking_apply_class	booking.approvalSpent	guard			a declared step, companies apart, rights, a yes once	all	script
+db/migrations/0352_kind_count.sql:1049	booking_apply_class	booking.staleOwnerRevision	moment			the record changed since the page was read	all	script
+db/migrations/0352_kind_count.sql:1051	booking_apply_class	booking.ownerStateNotAllowed	moment			the stage in which dates may change	changeCount	script
+db/migrations/0352_kind_count.sql:1055	booking_apply_class	booking.ownerStateNotAllowed	moment			the stage in which the role is booked	chooseUnit	script
+db/migrations/0352_kind_count.sql:1076	booking_apply_class	booking.closed	moment			over, changed since, or out	assignUnit releaseUnit chooseUnit changeCount	script
+db/migrations/0352_kind_count.sql:1077	booking_apply_class	booking.staleRevision	moment			over, changed since, or out	assignUnit releaseUnit chooseUnit changeCount	script
+db/migrations/0352_kind_count.sql:1077	booking_apply_class	booking.staleRevision	must	the booking as it was read (bookingRevision)	always	left out it counts as 0; filled where there is a button	assignUnit releaseUnit chooseUnit changeCount	second reading
+db/migrations/0352_kind_count.sql:1078	booking_apply_class	booking.invalidState	moment			over, changed since, or out	assignUnit releaseUnit chooseUnit changeCount	script
+db/migrations/0352_kind_count.sql:1083	booking_apply_class	booking.classUnitTaken	moment			none is free, or all are named	assignUnit	script
+db/migrations/0352_kind_count.sql:1085	booking_apply_class	booking.classMemberRequired	set-up	that it belongs to the class	one is chosen by name	membership, on the page of the class; act addMember	assignUnit	script
+db/migrations/0352_kind_count.sql:1088	booking_apply_class	booking.tryAgain	moment			none is free, or all are named	assignUnit	script
+db/migrations/0352_kind_count.sql:1093	booking_apply_class	booking.classUnitNotAssigned	moment			none is free, or all are named	assignUnit	script
+db/migrations/0352_kind_count.sql:1096	booking_apply_class	booking.classFullyAssigned	moment			none is free, or all are named	assignUnit	script
+db/migrations/0352_kind_count.sql:1107	booking_apply_class	booking.tryAgain	moment			none is free, or all are named	assignUnit	script
+db/migrations/0352_kind_count.sql:1117	booking_apply_class	booking.classMemberRequired	set-up	that it belongs to the kind	always	membership, on the page of the kind; button "Add a ..."	chooseUnit	script
+db/migrations/0352_kind_count.sql:1118	booking_apply_class	booking.classFullyAssigned	moment			nothing asked any more, not arrived, or lost	chooseUnit	script
+db/migrations/0352_kind_count.sql:1121	booking_apply_class	booking.kindNotArrived	moment			nothing asked any more, not arrived, or lost	chooseUnit	script
+db/migrations/0352_kind_count.sql:1123	booking_apply_class	booking.resourceBlocked	moment			nothing asked any more, not arrived, or lost	chooseUnit	script
+db/migrations/0352_kind_count.sql:1141	booking_apply_class	booking.invalidQuantity	must	how many now (quantity)	whole, 1 to 100000, another number than before		changeCount	script
+db/migrations/0352_kind_count.sql:1143	booking_apply_class	booking.invalidQuantity	must	how many now (quantity)	whole, 1 to 100000, another number than before		changeCount	script
+db/migrations/0352_kind_count.sql:1147	booking_apply_class	booking.kindEnded	moment			the company ended asking by kind: only fewer	changeCount	script
+db/migrations/0352_kind_count.sql:1160	booking_apply_class	booking.classUnitNotAssigned	must	which one (resourceId)	always	left out it is "not given to this booking"	releaseUnit	script
+db/migrations/0352_kind_count.sql:1168	booking_apply_class	booking.endpointUnavailable	must	which one (resourceId)	always		addMember removeMember	script
+db/migrations/0352_kind_count.sql:1169	booking_apply_class	booking.reasonRequired	must	reason	always		addMember removeMember	script
+db/migrations/0352_kind_count.sql:1173	booking_apply_class	booking.staleRevision	must	the membership that was read, or "as it is now" (asNow)	always	the button of a kind fills asNow; nothing does for a class	addMember removeMember	script
+db/migrations/0352_kind_count.sql:1176	booking_apply_class	booking.classMemberExists	moment			it belongs to one already	addMember	script
+db/migrations/0352_kind_count.sql:1182	booking_apply_class	booking.classMemberRequired	moment			not one of it, or booked now	removeMember	script
+db/migrations/0352_kind_count.sql:1184	booking_apply_class	booking.classMemberAssigned	moment			not one of it, or booked now	removeMember	script
+db/migrations/0352_kind_count.sql:1199	booking_apply_class	booking.classMemberRequired	set-up	that it belongs to a class	always	membership, on the page of the class; act addMember	recordOutage	script
+db/migrations/0352_kind_count.sql:1200	booking_apply_class	booking.reasonRequired	must	reason	always		recordOutage	script
+db/migrations/0352_kind_count.sql:1201	booking_apply_class	booking.staleRevision	guard			a new one starts at 0; at most 64 places at once	recordOutage	script
+db/migrations/0352_kind_count.sql:1202	-	booking.endpointUnavailable	set-up	business calendar (time zone, start of the day)	always	NOT SEEN BY THE SCRIPT: SELECT INTO STRICT, told by 0352:1272; set when the company is provisioned, no page	recordOutage	hand
+db/migrations/0352_kind_count.sql:1224	booking_apply_class	booking.lockSetLimit	guard			a new one starts at 0; at most 64 places at once	recordOutage	script
+db/migrations/0352_kind_count.sql:1249	booking_apply_class	booking.staleRevision	moment			changed since	recordOutage	script
+db/migrations/0352_kind_count.sql:1268	-	booking.classUnitTaken	moment			NOT SEEN BY THE SCRIPT (a CASE beside "refused"): booked by somebody else	assignUnit chooseUnit	hand
+db/migrations/0352_kind_count.sql:1268	-	booking.noLongerAvailable	moment			NOT SEEN BY THE SCRIPT (a CASE beside "refused"): it is out or booked by name	recordOutage	hand
+db/migrations/0352_kind_count.sql:1269	booking_apply_class	booking.slotOccupied	moment			the record has a booking in this role	chooseUnit recordOutage	script
+db/migrations/0352_kind_count.sql:1270	booking_apply_class	booking.classMemberExists	moment			it belongs to one already	addMember	script
+db/migrations/0352_kind_count.sql:1272	booking_apply_class	booking.endpointUnavailable	guard			the design and the stored rows agree	all	script
+db/migrations/0352_kind_count.sql:1272	booking_apply_class	booking.endpointUnavailable	must	which booking (bookingId)	always	left out, or of another record	assignUnit releaseUnit chooseUnit changeCount	second reading
+db/migrations/0352_kind_count.sql:1309	booking_kind_stock_keep	stock.askedByKind	moment			the last ones in stock are kept for bookings; reached by an order that is held, not by this act	start return swap correctActuals	script
+db/migrations/0352_kind_count.sql:1349	booking_stock_left	stock.bookingChanging	moment			the last ones in stock are kept for bookings; reached by an order that is held, not by this act	start return swap correctActuals	script
+db/migrations/0352_kind_count.sql:1358	booking_stock_left	stock.bookingChanging	moment			the last ones in stock are kept for bookings; reached by an order that is held, not by this act	start return swap correctActuals	script
+db/migrations/0352_kind_count.sql:1561	booking_kind_short	booking.staleRelease	not this act			only told afterwards; a failed read is passed over (executor:1192)	all	script
+db/migrations/0356_rent_stops.sql:83	booking_correct_moment	booking.invalidCorrection	must	start or void, one of them	the stop or the collection is put right		correctActuals	script
+db/migrations/0356_rent_stops.sql:89	booking_correct_moment	booking.correctionNotLast	moment			not the last one, or out of order	correctActuals	script
+db/migrations/0356_rent_stops.sql:92	booking_correct_moment	booking.invalidEffectiveTime	must	when it really was (start)	the stop or the collection is put right; another time than recorded		correctActuals	script
+db/migrations/0356_rent_stops.sql:97	booking_correct_moment	booking.invalidCorrection	must	when it really was (start)	the stop or the collection is put right; another time than recorded		correctActuals	script
+db/migrations/0356_rent_stops.sql:99	booking_correct_moment	booking.momentOrder	moment			not the last one, or out of order	correctActuals	script
+db/migrations/0356_rent_stops.sql:122	booking_late_moment	booking.invalidCorrection	must	which moment (stop or collected) and when	one is entered after the return	moment filled by the button	correctActuals	script
+db/migrations/0356_rent_stops.sql:124	booking_late_moment	booking.staleEvidence	moment			not the last one, or out of order	correctActuals	script
+db/migrations/0356_rent_stops.sql:130	booking_late_moment	booking.momentOrder	moment			not the last one, or out of order	correctActuals	script
+db/migrations/0356_rent_stops.sql:205	booking_fulfil	booking.invalidState	guard			the role is not handed over at all (scheduled)	start return pause resume	script
+db/migrations/0356_rent_stops.sql:208	booking_fulfil	booking.invalidState	moment			not out, not confirmed, or outside its booked hours	return pause resume	script
+db/migrations/0356_rent_stops.sql:211	booking_fulfil	booking.invalidStart	moment			not out, not confirmed, or outside its booked hours	start	script
+db/migrations/0356_rent_stops.sql:215	booking_fulfil	booking.closed	moment			not out, not confirmed, or outside its booked hours	start	script
+db/migrations/0356_rent_stops.sql:225	booking_fulfil	booking.invalidQuantity	must	how many came back (returnedQuantity)	only if given: above 0, at most what is out	left out it is all	return	script
+db/migrations/0356_rent_stops.sql:242	booking_fulfil	booking.collectedAlready	moment			on its way back	swap	script
+db/migrations/0356_rent_stops.sql:244	booking_fulfil	booking.invalidSwap	must	the other one	not the one it has	also: nothing to exchange now	swap	script
+db/migrations/0356_rent_stops.sql:262	booking_fulfil	booking.invalidPause	must	why it is down (pauseReason), the one word of this button	the operation records one kind of pause	filled by the button	pause	script
+db/migrations/0356_rent_stops.sql:266	booking_fulfil	booking.invalidPause	must	no end (until)	it was collected	a value that is refused	pause	script
+db/migrations/0356_rent_stops.sql:267	booking_fulfil	booking.collectedAlready	moment			collected already, or out of order	pause	script
+db/migrations/0356_rent_stops.sql:270	booking_fulfil	booking.momentOrder	moment			collected already, or out of order	pause	script
+db/migrations/0356_rent_stops.sql:278	booking_fulfil	booking.momentOrder	moment			collected already, or out of order	pause	script
+db/migrations/0356_rent_stops.sql:279	booking_fulfil	booking.invalidPause	must	no end (until)	the charge stops	a value that is refused; also: stopped already	pause	script
+db/migrations/0356_rent_stops.sql:286	booking_fulfil	booking.invalidPause	moment			no stop, collected, before the stop, or on an issued invoice	resume	script
+db/migrations/0356_rent_stops.sql:288	booking_fulfil	booking.collectedAlready	moment			no stop, collected, before the stop, or on an issued invoice	resume	script
+db/migrations/0356_rent_stops.sql:291	booking_fulfil	booking.invalidPause	moment			no stop, collected, before the stop, or on an issued invoice	resume	script
+db/migrations/0356_rent_stops.sql:292	booking_fulfil	booking.stopInvoiced	moment			no stop, collected, before the stop, or on an issued invoice	resume	script
+db/migrations/0356_rent_stops.sql:300	booking_fulfil	booking.invalidPause	must	why it is down (pauseReason)	the operation records any pause, or pauses with an end	307 also: down already	pause	script
+db/migrations/0356_rent_stops.sql:304	booking_fulfil	booking.invalidPause	must	until	given: after the start		pause	script
+db/migrations/0356_rent_stops.sql:307	booking_fulfil	booking.invalidPause	must	why it is down (pauseReason)	the operation records any pause, or pauses with an end	307 also: down already	pause	script
+db/migrations/0356_rent_stops.sql:310	booking_fulfil	booking.invalidPause	moment			not down, or before it was	resume	script
+db/migrations/0356_rent_stops.sql:314	booking_fulfil	booking.invalidState	moment			not confirmed, or before its start	noShow	script
+db/migrations/0356_rent_stops.sql:319	booking_fulfil	booking.invalidState	moment			held or confirmed only; and only a pool or class	changeQuantity	script
+db/migrations/0356_rent_stops.sql:320	booking_fulfil	booking.invalidQuantity	must	how many (quantity)	above 0, in the steps of the unit		changeQuantity	script
+db/migrations/0356_rent_stops.sql:326	booking_fulfil	booking.correctionReasonRequired	must	reason	always		correctActuals	script
+db/migrations/0356_rent_stops.sql:329	booking_fulfil	booking.lossFirst	moment			reported lost: that first	correctActuals	script
+db/migrations/0356_rent_stops.sql:333	booking_fulfil	booking.staleEvidence	moment			that entry was changed since	correctActuals	script
+db/migrations/0356_rent_stops.sql:333	booking_fulfil	booking.staleEvidence	must	which entry, as it was read (evidenceId, evidenceRevision)	always, but for a moment entered late	filled by the page	correctActuals	second reading
+db/migrations/0356_rent_stops.sql:337	booking_fulfil	booking.effectiveTimeOutsideBound	moment			longer ago than the role lets be corrected	correctActuals	script
+db/migrations/0356_rent_stops.sql:339	booking_fulfil	booking.lossFirst	moment			reported lost: that first	correctActuals	script
+db/migrations/0356_rent_stops.sql:340	booking_fulfil	booking.invalidCorrection	must	it never happened (takeBack)	a loss is put right	filled by the step	correctActuals	script
+db/migrations/0356_rent_stops.sql:348	booking_fulfil	booking.invalidCorrection	must	takeBack alone	the last hand-over or return is taken back	no time, no other word with it; single things outside a group	correctActuals	script
+db/migrations/0356_rent_stops.sql:354	booking_fulfil	booking.correctionBeforeRecord	moment			not the last thing recorded, or somebody has it	correctActuals	script
+db/migrations/0356_rent_stops.sql:356	booking_fulfil	booking.correctionNotLast	moment			not the last thing recorded, or somebody has it	correctActuals	script
+db/migrations/0356_rent_stops.sql:365	booking_fulfil	booking.correctionNotLast	moment			not the last thing recorded, or somebody has it	correctActuals	script
+db/migrations/0356_rent_stops.sql:374	booking_fulfil	booking.capacityTaken	moment			not the last thing recorded, or somebody has it	correctActuals	script
+db/migrations/0356_rent_stops.sql:385	booking_fulfil	booking.correctionNotLast	moment			not the last thing recorded, or somebody has it	correctActuals	script
+db/migrations/0356_rent_stops.sql:389	booking_fulfil	booking.invalidEffectiveTime	must	start	named and empty		correctActuals	script
+db/migrations/0356_rent_stops.sql:395	booking_fulfil	booking.inconsistentTimeline	must	end	after the start; one that is out has none		correctActuals	script
+db/migrations/0356_rent_stops.sql:400	booking_fulfil	booking.invalidCorrection	must	taken off (void) alone	a pause is taken off	filled by the button	correctActuals	script
+db/migrations/0356_rent_stops.sql:402	booking_fulfil	booking.invalidCorrection	must	taken off (void) alone	a pause is taken off	filled by the button	correctActuals	script
+db/migrations/0356_rent_stops.sql:405	booking_fulfil	booking.invalidCorrection	must	outcome: completed or noShow	whether somebody came is put right	no button brings it	correctActuals	script
+db/migrations/0356_rent_stops.sql:408	booking_fulfil	booking.invalidCorrection	must	something that differs from what is recorded	always		correctActuals	script
+db/migrations/0356_rent_stops.sql:413	booking_fulfil	booking.inconsistentTimeline	moment			does not fit what else is recorded	correctActuals	script
+db/migrations/0356_rent_stops.sql:421	booking_fulfil	booking.staleEvidence	moment			does not fit what else is recorded	correctActuals	script
+db/migrations/0356_rent_stops.sql:431	booking_fulfil	booking.unsupportedBinding	guard			a declared step	start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0356_rent_stops.sql:440	booking_fulfil	booking.inconsistentTimeline	moment			times that overlap, or a pause outside the use	start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0356_rent_stops.sql:446	booking_fulfil	booking.evidenceMismatch	guard			the store proves itself	start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0356_rent_stops.sql:765	booking_linked_state	booking.endpointUnavailable	guard			release, rights and design of a question asked before	all	script
+db/migrations/0356_rent_stops.sql:777	booking_linked_state	booking.unsupportedBinding	guard			release, rights and design of a question asked before	all	script
+db/migrations/0356_rent_stops.sql:862	booking_linked_state	booking.endpointUnavailable	guard			release, rights and design of a question asked before	all	script
+db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0397_going_out.sql:49	booking_apply	booking.requiresReadCommitted	guard			one transaction, the live release, a declared step	all	script
+db/migrations/0397_going_out.sql:52	booking_apply	booking.endpointUnavailable	guard			one transaction, the live release, a declared step	all	script
+db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease	guard			one transaction, the live release, a declared step	all	script
+db/migrations/0397_going_out.sql:60	booking_apply	booking.unsupportedBinding	guard			one transaction, the live release, a declared step	all	script
+db/migrations/0397_going_out.sql:64	booking_apply	booking.unsupportedBinding	guard			one transaction, the live release, a declared step	all	script
+db/migrations/0397_going_out.sql:71	booking_apply	booking.unsupportedBinding	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:77	booking_apply	booking.stockLinkedRole	guard			the role moves stock: this act would leave stock behind; no way through	changeQuantity recordExisting swap correctActuals	script
+db/migrations/0397_going_out.sql:88	booking_apply	booking.invalidImport	must	what happened so far (actuals): a list, at most 128	always, empty where nothing did		recordExisting	script
+db/migrations/0397_going_out.sql:126	booking_apply	booking.endpointUnavailable	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:128	booking_apply	booking.stalePolicy	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:138	booking_apply	booking.endpointUnavailable	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:140	booking_apply	booking.invalidCapacity	must	which one: the record itself	always	a capacity is said on the pool itself	setCapacity	script
+db/migrations/0397_going_out.sql:146	booking_apply	booking.approvalRequired	guard			a yes, once, for exactly this	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:151	booking_apply	booking.requestKeyConflict	guard			a yes, once, for exactly this	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:153	booking_apply	booking.approvalSpent	guard			a yes, once, for exactly this	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision	moment			the record changed since the page was read	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
+db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision	must	the state of the record that was read (expectedRevision)	always	filled by the page; the gateway refuses it first	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	second reading
+db/migrations/0397_going_out.sql:162	booking_apply	booking.ownerStateNotAllowed	moment			the record is in a stage in which the role is not booked	changeInterval	script
+db/migrations/0397_going_out.sql:181	booking_apply	booking.unsupportedForClass	guard			no class	swap recordExisting correctActuals	script
+db/migrations/0397_going_out.sql:183	booking_apply	booking.staleRevision	guard			a new booking starts at 0	recordExisting	script
+db/migrations/0397_going_out.sql:189	booking_apply	booking.sourceConflict	moment			the same source key was taken over before with other values	recordExisting	script
+db/migrations/0397_going_out.sql:213	booking_apply	booking.invalidCapacity	must	how many (quantity) and why (reason)	always; 0 or more, in the steps of the unit	one code for two boxes	setCapacity	script
+db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision	moment			the capacity was changed since	setCapacity	script
+db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision	must	the capacity that was read (capacityRevision)	one was said before	left out it counts as 0; nothing on a page gives it	setCapacity	second reading
+db/migrations/0397_going_out.sql:224	booking_apply	booking.capacityTaken	moment			more are out than would be left	setCapacity	script
+db/migrations/0397_going_out.sql:230	-	booking.endpointUnavailable	set-up	business calendar (time zone, start of the day)	always	NOT SEEN BY THE SCRIPT: SELECT INTO STRICT, told by 0397:348; set when the company is provisioned, no page	recordExisting	hand
+db/migrations/0397_going_out.sql:250	booking_apply	booking.groupOperationRequired	moment			it belongs to a group, or to a place of a class booking	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0397_going_out.sql:252	booking_apply	booking.classPlaceOperationRequired	moment			it belongs to a group, or to a place of a class booking	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0397_going_out.sql:258	booking_apply	booking.classUnassigned	must	no time (effectiveAt) for a class; and every place named	a class booking is handed over	a value that is refused; the names are what is stored now	start	script
+db/migrations/0397_going_out.sql:260	booking_apply	booking.classPartialReturn	must	how many came back: all	a class booking, a number is given		return	script
+db/migrations/0397_going_out.sql:263	booking_apply	booking.invalidQuantity	must	how many (quantity)	a class booking; whole, above 0		changeQuantity	script
+db/migrations/0397_going_out.sql:264	booking_apply	booking.classPlacesAssigned	moment			more places are named than asked for now	changeQuantity	script
+db/migrations/0397_going_out.sql:269	booking_apply	booking.closed	moment			over already	cancel changeInterval start return swap pause resume noShow changeQuantity	script
+db/migrations/0397_going_out.sql:276	booking_apply	booking.staleRevision	moment			the booking changed since the page was read	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	script
+db/migrations/0397_going_out.sql:276	booking_apply	booking.staleRevision	must	the booking as it was read (bookingRevision)	always	left out it counts as 0 (executor:241); filled by the page	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	second reading
+db/migrations/0397_going_out.sql:293	booking_apply	booking.lateEntryNeedsCorrectionRight	guard			later than a hand-over may be entered: needs the right to correct	pause resume	script
+db/migrations/0397_going_out.sql:296	booking_apply	booking.invalidEffectiveTime	must	the day it was lost (effectiveAt), and no number	it is reported lost		return	script
+db/migrations/0397_going_out.sql:305	booking_apply	booking.correctionNotLast	moment			a unit that is stock: only its last use, one end of it	correctActuals	script
+db/migrations/0397_going_out.sql:305	booking_apply	booking.correctionNotLast	must	start or end, not both	the role moves stock	told as "not the last"	correctActuals	second reading
+db/migrations/0397_going_out.sql:308	booking_apply	booking.closed	moment			too long ago, or the record booked something else since	start	script
+db/migrations/0397_going_out.sql:314	booking_apply	booking.unsupportedBinding	must	no new end	the role does not go out late, or it is no single thing, or in a group	a value that is refused	start	script
+db/migrations/0397_going_out.sql:315	booking_apply	booking.newEndNotNeeded	must	no new end	the booked end has not passed	a value that is refused	start	script
+db/migrations/0397_going_out.sql:320	booking_apply	booking.newEndNotPermitted	guard			the right to change the dates, beside the one to hand over	start	script
+db/migrations/0397_going_out.sql:322	booking_apply	booking.ownerStateNotAllowed	moment			the stage in which dates may change	start	script
+db/migrations/0397_going_out.sql:325	booking_apply	booking.newEndOnly	must	new end	the booked end has passed; later than it, the start as it was		start	script
+db/migrations/0397_going_out.sql:334	booking_apply	booking.invalidState	moment			out or over	cancel	script
+db/migrations/0397_going_out.sql:345	booking_apply	booking.noLongerAvailable	moment			booked by somebody else meanwhile	changeInterval swap changeQuantity recordExisting start	script
+db/migrations/0397_going_out.sql:345	booking_apply	booking.newEndTaken	moment			promised to somebody else, or still out	start	script
+db/migrations/0397_going_out.sql:345	booking_apply	booking.capacityTaken	moment			promised to somebody else, or still out	start	script
+db/migrations/0397_going_out.sql:346	booking_apply	booking.capacityTaken	moment			booked by somebody else meanwhile	changeInterval swap changeQuantity recordExisting start	script
+db/migrations/0397_going_out.sql:346	booking_apply	booking.slotOccupied	moment			the record has a booking in this role	recordExisting correctActuals	script
+db/migrations/0397_going_out.sql:348	booking_apply	booking.endpointUnavailable	guard			the design and the stored rows agree	all	script
+db/migrations/0397_going_out.sql:348	booking_apply	booking.endpointUnavailable	must	which booking (bookingId)	always	left out, or of another record; filled by the page	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	second reading
+db/migrations/0406_made_cost.sql:1745	booking_stock_paired	booking.lossStockRequired	set-up	a step that takes it out of stock, or puts it back	it is stock and is reported lost, or found	the action, Customize, who may change the app	return correctActuals	script
+db/migrations/0406_made_cost.sql:1760	booking_stock_paired	booking.stockLinkRemoved	set-up	the role moves stock (the stock link)	it left as stock and the link was taken off since	Customize, who may change the app	return swap correctActuals	script
+db/migrations/0406_made_cost.sql:1761	booking_stock_paired	booking.stockTransferRequired	guard			a booking and its stock move together or not at all	start return swap correctActuals	script
+db/migrations/0406_made_cost.sql:1769	booking_stock_paired	booking.stockLinkRemoved	set-up	the role moves stock (the stock link)	it left as stock and the link was taken off since	Customize, who may change the app	return swap correctActuals	script
+db/migrations/0406_made_cost.sql:1773	booking_stock_paired	booking.stockTransferRequired	guard			a booking and its stock move together or not at all	start return swap correctActuals	script
+db/migrations/0406_made_cost.sql:1780	booking_stock_paired	booking.stockTransferRequired	guard			a booking and its stock move together or not at all	start return swap correctActuals	script
+packages/canonical-model/src/canonicalize.ts:225	appendCanonical	CANON_NUMBER_NOT_SAFE_INTEGER	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/canonicalize.ts:257	appendCanonical	CANON_VALUE_UNSUPPORTED	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/canonicalize.ts:291	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/canonicalize.ts:304	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/date-time-field.ts:286	dateTimeWriteAt	zoneOffsetSeconds(zone, ms)	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/date-time-field.ts:331	civilCandidates	zoneOffsetSeconds(zone, probe)	guard			a fault of a program, not of a person	all	script
+packages/canonical-model/src/date-time-field.ts:341	civilCandidates	zoneOffsetSeconds(zone, candidate.instantMs)	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:319	refuseHandedOverStart	booking.startHandedOver	moment			handed over, billed once already, or cancelled	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:460	refuseSecondPossession	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:464	refuseSecondPossession	booking.possessionOutNow	moment			handed over, billed once already, or cancelled	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:466	refuseSecondPossession	booking.possessionAlreadyRecorded	moment			handed over, billed once already, or cancelled	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:467	refuseSecondPossession	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:511	refuseAsking	booking.kindNeedsLines	must	how many (quantity): 1 only	asked by kind on a record without lines	a value that is refused	changeCount	script
+packages/postgres-provider/src/booking-capability-executor.ts:589	refuseCancelledOwner	booking.ownerCancelled	moment			handed over, billed once already, or cancelled	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:596	ownerDatesKey	uuidV5(idempotencyKey, 'changeInterval\u0000ownerDates')	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:746	changedOwnerDates	booking.invalidInterval	must	when: start and end	the dates of the record follow	kind, start and end as date and time	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:746	changedOwnerDates	booking.invalidInterval	set-up	time zone of the business calendar	the dates of the record follow	no zone; set when the company is provisioned, no page	changeInterval start	second reading
+packages/postgres-provider/src/booking-capability-executor.ts:754	changedOwnerDates	booking.unresolvedBoundary	must	which of the two (offset)	the dates of the record follow; the time falls twice, or not at all		all	script
+packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	must	the record and its state as read (recordId, expectedRevision); and no value this act does not know	always	filled by the page; for a set also company, group and members in their one shape	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:817	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:832	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	moment			the record is archived or gone	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:842	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	must	the company (companyId)	a set of roles	filled by the page	cancel	script
+packages/postgres-provider/src/booking-capability-executor.ts:844	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:880	execute	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:949	execute	booking.approvalRequired	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1012	press	error instanceof ExchangeMoveRefused ? error.cause : error	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1018	execute	error	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1022	execute	SEMANTIC_OPERATION_INPUT_INVALID	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1035	execute	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1074	#applyLoss	booking.lossNeedsAction	set-up	an action with this step	it is reported lost, or found	Customize, who may change the app	return correctActuals	script
+packages/postgres-provider/src/booking-capability-executor.ts:1088	#applyLoss	booking.approvalRequired	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1133	#applyLoss	SEMANTIC_OPERATION_INPUT_INVALID	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1204	#unitStock	SEMANTIC_OPERATION_INPUT_INVALID	must	which booking (bookingId)	the role moves stock	told as "not available"	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1210	#unitStock	booking.invalidQuantity	must	how many came back (returnedQuantity): 1 or nothing	the role moves stock	a value that is refused	return	script
+packages/postgres-provider/src/booking-capability-executor.ts:1212	#unitStock	booking.tryAgain	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1213	#unitStock	booking.stockNotPermitted	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1240	#unitStock	booking.stockReviewChanged	must	the item and both places as they were read (stockItem, stockFrom, stockTo; for the other one stockOut...)	the thing is stock	filled by the review; two codes: not given, or changed since	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1278	#stockOf	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1338	move	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1364	#stockOf	booking.correctionNotLast	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1421	#stockOf	booking.invalidCorrection	must	when it was	the role moves stock; a millisecond or more from what is recorded		correctActuals	script
+packages/postgres-provider/src/booking-capability-executor.ts:1432	#stockOf	booking.handedOverBefore	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1454	#stockOf	SEMANTIC_OPERATION_INPUT_INVALID	must	the other one (replacementResourceId)	the role moves stock		swap	script
+packages/postgres-provider/src/booking-capability-executor.ts:1455	#stockOf	booking.invalidSwap	must	the other one: not the one it has	the role moves stock		swap	script
+packages/postgres-provider/src/booking-capability-executor.ts:1582	#askedCorrection	booking.invalidCorrection	must	start or end, one of them	the role moves stock		correctActuals	script
+packages/postgres-provider/src/booking-capability-executor.ts:1619	#unitTold	error	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1642	#readUnitImage	SEMANTIC_OPERATION_INPUT_INVALID	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1643	#readUnitImage	error	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1679	#moveUnitStock	booking.approvalRequired	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1705	prepared	uuidV5(verifiedGrantId, `${request.idempotencyKey}\u0000${binding.operationId)	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1721	prepared	uuidV5(request.idempotencyKey, 'exchange\u0000back')	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1728	prepared	uuidV5(request.idempotencyKey, `correction\u0000${subject.phase}\u0000${Strin)	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1758	post	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1773	reread	error	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1780	reread	booking.tryAgain	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1783	reread	booking.stockReviewChanged	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1790	#moveUnitStock	error.cause	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1796	#moveUnitStock	await reservedUnitRefusal( this.service.queryGateway, view, // An order's hold stands in t	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1805	#moveUnitStock	booking.correctionPeriodClosed	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1807	#moveUnitStock	booking.correctionStockTooLate	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1810	#moveUnitStock	SEMANTIC_OPERATION_INPUT_INVALID	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1984	#settleGoingOut	booking.notPaid	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1987	#settleGoingOut	new ExchangeMoveRefused(error)	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2099	#settleCorrection	booking.correctionMeterReadings	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2129	#settleCorrection	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2149	#settleCorrection	booking.correctionOpened	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2153	#settleCorrection	booking.correctionOpened	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2155	#settleCorrection	new ExchangeMoveRefused(error)	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2181	#settleDates	booking.datesReviewRequired	must	whether the dates of the record follow (ownerDates)	the dates of the record follow this role	filled by the review of Change dates and of Hand over	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2203	#settleDates	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2208	#settleDates	booking.datesReviewChanged	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2217	#settleDates	booking.datesShared	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2220	#settleDates	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2228	#settleDates	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2242	#settleDates	new ExchangeMoveRefused(error)	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2291	#ownerBookings	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2327	#settleExchange	booking.exchangeNoStage	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2357	#settleExchange	booking.tryAgain	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2364	#settleExchange	uuidV5(request.idempotencyKey, 'exchange\u0000stage')	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2368	#settleExchange	new ExchangeMoveRefused(error)	guard			hands on what was refused inside; no reason of its own	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:2431	#linkedState	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
+packages/postgres-provider/src/document-stock-custody.ts:132	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:135	entity	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:146	link	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:148	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:150	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:160	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:161	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:162	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:172	custodyBinding	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:197	col	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:227	storedTransfer	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:261	col	INVENTORY_DOCUMENT_UNAVAILABLE	guard			the design of the stock step is whole	all	script
+packages/postgres-provider/src/document-stock-custody.ts:321	currentUnit	booking.stockItemEmpty	set-up	its item (link on the thing)	the role moves stock	page of the thing, who may edit it	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:323	currentUnit	booking.stockLocationEmpty	set-up	where it is kept (link on the thing)	the role moves stock	page of the thing, who may edit it	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:325	currentUnit	booking.stockOutLocationEmpty	set-up	where it is when it is out (link on the thing)	the role moves stock	page of the thing, who may edit it	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:327	currentUnit	INVENTORY_DOCUMENT_UNAVAILABLE	set-up	the item has a unit; item and places are of this company and not archived	the role moves stock	page of the item or place; told as INVENTORY_DOCUMENT_UNAVAILABLE without a reason	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:329	currentUnit	booking.stockSameLocation	set-up	two different places	the role moves stock	page of the thing	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:337	currentUnit	booking.stockMovedElsewhere	moment			its stock was moved and its place not	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:344	currentUnit	booking.stockNumberNotLinked	set-up	which field is its number	its item is followed by number	Customize, "Stock moved", who may change the app	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:346	currentUnit	booking.stockNumberEmpty	set-up	its lot or serial number	its item is followed by number	page of the thing	start swap	script
+packages/postgres-provider/src/document-stock-custody.ts:380	requireStillKept	booking.stockKeptElsewhere	moment			kept elsewhere since	correctActuals	script
+packages/postgres-provider/src/going-out.ts:142	askRules	entityOf(storage, entityId)	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/going-out.ts:150	askRules	columnOf(storage, entity, stateFieldId)	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/record-writer-transaction.ts:229	joinRecordWrites	Nested record writer transaction	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/record-writer-transaction.ts:240	joinRecordWrites	Record writer child outlived its transaction callback	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order	guard			a fault of a program, not of a person	all	script
+packages/postgres-provider/src/unit-stock-transfer.ts:223	-	booking.tryAgain	moment			NOT SEEN BY THE SCRIPT (returned as text): somebody else moves the same stock now	start return swap correctActuals	hand
+packages/postgres-provider/src/unit-stock-transfer.ts:228	-	booking.stockPeriodClosed	moment			NOT SEEN BY THE SCRIPT (returned as text): stock is closed for that day	start return swap correctActuals	hand
+packages/postgres-provider/src/unit-stock-transfer.ts:231	-	booking.effectiveTimeOutsideBound	must	when it happened	the role moves stock; not after now	NOT SEEN BY THE SCRIPT (returned as text): a limit the form can know before	start return swap correctActuals	hand
+packages/postgres-provider/src/unit-stock-transfer.ts:233	-	booking.stockShortThen	moment			NOT SEEN BY THE SCRIPT (returned as text): less than nothing where it leaves; without a stated time it is INVENTORY_STOCK_NEGATIVE	start return swap correctActuals	hand
+packages/postgres-provider/src/unit-stock-transfer.ts:234	-	booking.beforeBooksStart	moment			NOT SEEN BY THE SCRIPT (returned as text): before the books of the company start	start return swap correctActuals	hand
