@@ -1,6 +1,6 @@
 # BATCH-290 — lines, totals, copies, papers and lists
 
-Status: BUILDING (all pieces are in; the last checks run)
+Status: BUILDING (all pieces are in; the last seven database files run)
 CI tier: pull request
 Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
 
@@ -62,8 +62,15 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 
 ## Measured (sandbox, 4 cores, other runs beside it)
 - **Compiling is not slower.** The three long design files passed their 90 s limit under load, so each was run on main and here at the same moment: 95.9 and 97.1 s, 92.8 and 91.7 s, 227.2 and 226.9 s for every step compiled cold; all green.
-- **Clocked time over 100,000 records that have clocks:** 6.3 to 7.1 s. **A total of totals over 100,000:** 7.7 to 9.3 s. The sign-in service ends a statement after 10 s, so both are near it; read under load.
+- **Clocked time over 100,000 records that have clocks:** 2.2 s. **A total of totals over 100,000:** 3.5 s. Under load they took up to 7.1 and 9.3 s; the sign-in service ends a statement after 10 s.
 - 500 lines written at once: 4.9 to 6.4 s to look, 5.0 to 6.0 s to press.
+
+## Checked in the lane (no GitHub run was started)
+- Both type projects by their exit code, eslint and prettier on every changed file, boundaries, shipped and demo release, lineage, `new-document-names`, regen and shards, controls, both schema pictures (410 migrations), `git diff --check`.
+- Of the 87 PostgreSQL files that the pieces add or change 82 are green, five still run; and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again.
+- Left to GitHub: `repository-hygiene` and `dependency-boundaries` (three cases) want a real Docker, `test-lock-observability` a user who is not root. Not run here: the PostgreSQL files that share only a helper with the pieces.
+- Eleven controls run red and restored: four of the join (`b290-…`), the three older ones of TOTALS-RULE-1, two that follow the joined text, two of FIRST-STOCK-1.
+- Found by a run and not by a type: an import lost in the join kept every list that offers a file import from opening. The lane's type check had counted lines and not the exit code; it goes by that now.
 
 ## Limits
 - COPY-RECORD-1, LINES-AT-ONCE-1: while 500 lines are reviewed or saved (up to about 9 s), new records of the same number series and changes of roles wait. A row of a file that meets such a lock is tried again before it counts as wrong.
