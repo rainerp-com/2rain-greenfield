@@ -297,7 +297,17 @@ test('an engine says for itself what its rows start from; the block names none',
     budget
       .filter(({ starts }) => starts)
       .map(({ entityId, starts }) => [entityId, starts?.title]),
-    [[BUDGET, 'Paste rows']],
+    [
+      [BUDGET, 'Paste rows'],
+      // BOOKS-IN-1: the journal engine says it for every type it posts.
+      ['northstar.app:entity.bookkeeping_draft', 'Entries from a file'],
+      [
+        'northstar.app:entity.bookkeeping_draft',
+        'Balances when the books start',
+      ],
+      ['northstar.app:entity.bookkeeping_draft', 'Old books by month'],
+      ['northstar.app:entity.legal_entity', 'Accounts from a file'],
+    ],
   );
   for (const file of [
     'customization/src/change-kinds/declare-file-import.ts',

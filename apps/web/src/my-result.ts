@@ -156,6 +156,8 @@ const ENTRY_KINDS: Readonly<Record<string, string>> = {
   recognition: 'Month of a paper',
   manual: 'Journal',
   opening: 'Opening',
+  oldBooks: 'Old books',
+  oldBooksOut: 'Old books, taken out again',
 };
 export const entryKindWords = (kind: string) =>
   ENTRY_KINDS[kind] ?? 'Correction';

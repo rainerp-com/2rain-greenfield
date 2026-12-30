@@ -74,6 +74,7 @@ import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
+import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -90,7 +91,8 @@ export type StepKind =
   | StepEngineKind;
 /** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
  * because a person says something of each record first (a number, an amount). */
-export type StepRowKind = 'carryIn';
+export type StepRowKind =
+  'carryIn' | 'postJournal' | 'openBooks' | 'oldBooks' | 'putAccounts';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -402,6 +404,11 @@ export interface StepAsk {
    * well. Where nothing is offered, or the engine says that its list is not whole
    * (`StepAsking.partly`), it is written, and the engine judges it. */
   readonly written?: true;
+  /** Of a `choice` that is the same for everybody: what there is. */
+  readonly options?: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {
@@ -1992,6 +1999,101 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'amount',
           required: true,
           starts: 'empty',
+        },
+      ],
+    },
+  },
+  // BOOKS-IN-1. By itself a journal is posted by the button of its own Post; here
+  // it is posted in the transaction that makes it and its lines from a list.
+  postJournal: {
+    ...posting('postJournal'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what it posts and says yes',
+    button:
+      'It comes with the rows of a list. One journal is posted by the button of its own page.',
+    onRow: {
+      label: 'Post it with its lines',
+      asks: [
+        {
+          id: 'entry',
+          label: 'Entry number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
+  },
+  // The balances of the day before the books start, whole, as one journal.
+  openBooks: {
+    ...posting('openBooks'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads the whole list and says yes',
+    button: 'It comes with the rows of a list of balances.',
+    onRow: {
+      label: 'Bring in as the balances when the books start',
+      asks: [
+        {
+          id: 'what',
+          label: 'What it is',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
+  },
+  // What the old books said at the end of each month, a journal for each.
+  oldBooks: {
+    ...posting('oldBooks'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads the whole list and says yes',
+    button: 'It comes with the rows of a list of old books by month.',
+    onRow: { label: 'Bring in as old books, month by month', asks: [] },
+  },
+  // By itself an account is put by the button of the company's page; here one for
+  // each row of a list. It makes no record: it acts on the company.
+  putAccounts: {
+    ...action('putAccounts', ['record']),
+    family: 'engine',
+    on: 'own',
+    notAStep: 'a person says the number, name and kind of each account',
+    button:
+      'It comes with the rows of a list. One account is put by the button of the company’s page.',
+    onRow: {
+      label: 'Add an account for each row',
+      asks: [
+        {
+          id: 'code',
+          label: 'Number of the account',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 32,
+        },
+        {
+          id: 'name',
+          label: 'Name of the account',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 200,
+        },
+        {
+          id: 'kind',
+          label: 'Kind of account',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          options: ACCOUNT_KIND_CHOICES,
         },
       ],
     },

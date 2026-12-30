@@ -53,6 +53,13 @@ const TAKES_BACK: Readonly<
     noRecord: true,
   },
 };
+/** BOOKS-IN-1: they name what they take back by `reverses_entry_id`, as a journal that is
+ * turned back does, and the guard holds them by it. */
+const BY_THE_LINK = new Set([
+  'opening.balancesBack',
+  'opening.historyBackOut',
+  'opening.historyOut',
+]);
 /** They take something back, and on accounts no bank sends a statement of: goods, months
  * of income or cost, wear, and what a rate did to what is owed. Their two entries stay two open amounts if ever listed. */
 const NO_BANK_SHOWS_IT = new Set([
@@ -74,6 +81,9 @@ const NO_BANK_SHOWS_IT = new Set([
   'stock.supplierTakeBack',
   'stock.takeBack',
 ]);
+/** BOOKS-IN-1: the way back of a month of old books names no entry. It nets all the same: a
+ * month nets with its own opposite, and its way back with the opposite of that. */
+const NETS_BY_ITSELF = new Set(['opening.historyBack']);
 const STANDS = new Set([
   'bank.deposit',
   'bank.difference',
@@ -87,6 +97,8 @@ const STANDS = new Set([
   'intercompany.post',
   'openItem.carryIn',
   'openItem.issue',
+  'opening.balances',
+  'opening.history',
   'postingRule.post',
   'recognition.end',
   'recognition.run',
@@ -134,7 +146,13 @@ test('every reason of an entry is known, and says whether it takes one back', ()
   assert.ok(said.size > 25, 'the reasons were not found');
   assert.deepEqual(
     [...said].sort(),
-    [...Object.keys(TAKES_BACK), ...NO_BANK_SHOWS_IT, ...STANDS].sort(),
+    [
+      ...Object.keys(TAKES_BACK),
+      ...BY_THE_LINK,
+      ...NETS_BY_ITSELF,
+      ...NO_BANK_SHOWS_IT,
+      ...STANDS,
+    ].sort(),
   );
 });
 

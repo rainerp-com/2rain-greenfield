@@ -79,6 +79,7 @@ const ADMITTED: readonly {
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
       // The names of fields, as the design has them.
+      // What the design calls a field, for the review.
       'record-with-lines.ts': 1,
       'request-context.ts': 1,
       // The answers of two reports, each read as that report by itself.

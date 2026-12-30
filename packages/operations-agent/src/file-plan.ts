@@ -147,6 +147,9 @@ export function fileOfWords(
     ...(said.repeats === 'each' || said.repeats === 'one'
       ? { repeats: said.repeats }
       : {}),
+    ...joinedOf(said.joined),
+    ...wayOf(said.way, match.ways),
+    ...meansOf(said.means, fieldOf),
     ...(Array.isArray(said.kinds) && {
       kinds: said.kinds.map((kind) => {
         const found = match.kinds?.find(
@@ -162,6 +165,67 @@ export function fileOfWords(
     }),
     typed: Object.fromEntries(
       totals.map(([name, value]) => [fieldOf(name)!, String(value)]),
+    ),
+  };
+}
+/** What the whole list is, of the ways its step names. */
+function wayOf(
+  value: ImmutableJsonValue | undefined,
+  ways: Match['ways'],
+): Pick<FileImportFile, 'way'> {
+  if (value === undefined || value === null || !ways) return {};
+  const found = ways.choices.find(({ id }) => id === value);
+  if (!found)
+    throw new BulkWordsError(
+      `way: one of ${ways.choices.map(({ id, label }) => `${id} (${label})`).join(', ')}`,
+    );
+  return { way: found.id };
+}
+/** What the person said of records whose rows may be there twice: one answer for
+ * all, or one for each by its first row. */
+function joinedOf(
+  value: ImmutableJsonValue | undefined,
+): Pick<FileImportFile, 'joined'> {
+  if (value === undefined || value === null) return {};
+  const is = (one: ImmutableJsonValue): one is 'one' | 'twice' | 'out' =>
+    one === 'one' || one === 'twice' || one === 'out';
+  const given = isBag(value) ? value : { all: value };
+  const rows: Record<string, 'one' | 'twice' | 'out'> = {};
+  let all: 'one' | 'twice' | undefined;
+  for (const [row, answer] of Object.entries(given)) {
+    if (!is(answer!) || !(row === 'all' || /^\d{1,7}$/u.test(row)))
+      throw new BulkWordsError(
+        'joined: one, twice or out for all of them, or {first row: one, twice or out, "all": ...}',
+      );
+    if (row !== 'all') rows[row] = answer;
+    else if (answer !== 'out') all = answer;
+  }
+  return { joined: { ...(all && { all }), rows } };
+}
+/** What the person said that words of the file stand for: {field: {word: what}}. */
+function meansOf(
+  value: ImmutableJsonValue | undefined,
+  fieldOf: (value: ImmutableJsonValue) => string | null,
+): Pick<FileImportFile, 'means'> {
+  if (value === undefined || value === null) return {};
+  if (!isBag(value))
+    throw new BulkWordsError(
+      'means: {field: {word of the file: what it is here}}',
+    );
+  return {
+    means: Object.fromEntries(
+      Object.entries(value).map(([field, words]) => {
+        if (!isBag(words!))
+          throw new BulkWordsError(
+            'means: {field: {word of the file: what it is here}}',
+          );
+        return [
+          fieldOf(field)!,
+          Object.fromEntries(
+            Object.entries(words).map(([word, is]) => [word, String(is ?? '')]),
+          ),
+        ];
+      }),
     ),
   };
 }
@@ -239,13 +303,44 @@ export function notReadAnswer(
         answers: answers.map((one) => ({ ...one })),
       })),
     }),
+    ...(state.ways && {
+      way: {
+        about: state.ways.label,
+        choices: state.ways.choices.map((one) => ({ ...one })),
+      },
+    }),
     ...(state.repeated && {
       sameRows: {
         groups: state.repeated.groups,
         some: state.repeated.some.map((rows) => [...rows]),
       },
     }),
-    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "kinds": [...]}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
+    ...(state.words?.length && {
+      words: state.words.slice(0, 40).map((one) => ({
+        field: one.label,
+        word: one.word,
+        row: one.row,
+        ...(one.says && { why: one.says }),
+        choices: one.choices.slice(0, 60).map((each) => ({ ...each })),
+      })),
+    }),
+    ...(state.apart && {
+      maybeTwice: {
+        ...(state.apart.within && {
+          about: `one ${state.apart.within} on several rows: one = each row is a line of its own, twice = written twice`,
+        }),
+        records: state.apart.count,
+        some: state.apart.some
+          .slice(0, 20)
+          .map(({ row, rows, name, same }) => ({
+            firstRow: row,
+            rows: rows.slice(0, 20),
+            name,
+            found: same ? 'some rows are the same' : 'its rows stand apart',
+          })),
+      },
+    }),
+    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...], "means": for "words", {field: {word: id of a choice, or empty to leave it out}}, "way": where "way" is asked, the id of a choice}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
   };
 }
 
@@ -259,8 +354,27 @@ export function fileCard(
 ): Pick<PlannedFile, 'sentence' | 'review' | 'more'> | null {
   if (undo) {
     const rest = job.skipped + job.failed - stay.length;
+    const { how, later, moves = [] } = undo;
+    const own = undo.records - (later?.records ?? 0);
+    const plain = (text: string) => text.replace(/\.$/u, '');
     return {
-      sentence: `takes “${job.name}” back: ${records(undo.records)}. What the file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named`,
+      sentence: how
+        ? [
+            `takes “${job.name}” back: ${records(undo.records)}`,
+            ...(own > 0
+              ? [`${later ? `${n(own)} of them: ` : ''}${plain(how)}`]
+              : []),
+            ...(later
+              ? [
+                  `${n(later.records)} of them stayed because the month was closed: ${plain(later.how)}`,
+                ]
+              : []),
+            ...moves.map(
+              ({ currency, total }) =>
+                `Together ${money(total, currency)} is undone`,
+            ),
+          ].join('. ')
+        : `takes “${job.name}” back: ${records(undo.records)}. What the file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named`,
       review: { columns: [], rows: [] },
       more: [
         ...stay.map(
@@ -309,15 +423,39 @@ export function fileCard(
           `In ${records(review.differs.records)} your own setup says something else than the file: ${review.differs.some.join('; ')}`,
         ]
       : []),
+    ...(review.does && review.new + review.change > 0
+      ? [review.does.replace(/\.$/u, '')]
+      : []),
+    ...(review.follows ?? []).map(
+      ({ label, currency, sum }) => `${label} together ${money(sum, currency)}`,
+    ),
+    // Where the step shows a table and no sums, this is what it books.
+    ...(review.follows?.length
+      ? []
+      : (review.moves ?? []).map(
+          ({ currency, total }) => `Books ${money(total, currency)} together`,
+        )),
+    ...(review.missing?.length
+      ? [
+          `Rows name these, and nobody has them here: ${review.missing.join(', ')}`,
+        ]
+      : []),
     ...(review.leftOutCount
       ? [
-          `${n(review.leftOutCount)} rows left out as totals or repeated headings`,
+          `${n(review.leftOutCount)} rows left out as totals, repeated headings or rows that are there twice`,
         ]
       : []),
     ...(review.ignored.length
       ? [`Columns left out: ${review.ignored.join(', ')}`]
       : []),
     ...review.notes.map((note) => note.replace(/\.$/u, '')),
+    ...(review.tells ?? []).flatMap(({ sentences, tables }) => [
+      ...sentences.map((one) => one.replace(/\.$/u, '')),
+      ...tables.map(
+        ({ title, columns, rows }) =>
+          `${title}: ${rows.map((cells) => cells.map((cell, at) => (at ? `${columns[at] ?? ''} ${cell}` : cell)).join(', ')).join('; ')}`,
+      ),
+    ]),
   ];
   return {
     sentence: parts.join('. '),

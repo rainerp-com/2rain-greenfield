@@ -206,7 +206,9 @@ export function journalLineCells(
     r.label,
     r.role_id,
     r.qualifier ?? '—',
-    r.own ? `${r.entry_kind}, ${ownCurrencyWords(r.own)}` : r.entry_kind,
+    r.own
+      ? `${OLD_BOOKS[r.entry_kind] ?? r.entry_kind}, ${ownCurrencyWords(r.own)}`
+      : (OLD_BOOKS[r.entry_kind] ?? r.entry_kind),
     source,
     money(r.dr),
     money(r.cr),
@@ -216,6 +218,11 @@ export function journalLineCells(
   ];
 }
 
+/** Months of old books: the second entry of a pair takes the first out again. */
+const OLD_BOOKS: Readonly<Record<string, string>> = {
+  oldBooks: 'Old books',
+  oldBooksOut: 'Old books, taken out again',
+};
 type Read = Parameters<SemanticQueryReadModelExecutor>[0];
 
 function periodBoundaryLabel(

@@ -344,10 +344,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.booksStartLocked':
     'The books of this company already hold an entry, so the day they start can no longer change.',
   'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
+  'ledger.openingRefused':
+    'What the books hold does not agree with this list any more. Nothing was booked. Check the list again.',
+  'ledger.historyUnpaired':
+    'A month of old books is booked only together with its exact opposite on the day before the books start. Nothing was booked. Bring the list in again.',
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
-    'The day before the books start has not passed yet, so opening amounts cannot be posted. Post them from that day on.',
+    'A journal of the kind Opening is not posted by this button. The balances of the day before the books start come in as a list: “Balances when the books start”, on the list of journals, once Customize has added it.',
   'ledger.calendarUnavailable':
     'This company has no business calendar, so nobody can say which day it is there. An owner sets one up first.',
   'ledger.accountInactive':
@@ -918,7 +922,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.assetUnknown':
     'There is no asset with that number in this company. Check the number.',
   'fixedAsset.costLineRefused':
-    'No such line: type the number of the journal entry and of a debit line on a fixed asset account.',
+    'No such line: type the number of the journal entry and of a debit line on a fixed asset account. A line of the balances that were brought in when the books started cannot be taken: what is worn already would be written off again.',
   'fixedAsset.costLineRegistered':
     'That line is in service as another asset already.',
   'fixedAsset.costReversalDue':

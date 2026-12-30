@@ -457,7 +457,7 @@ test(
               return {
                 form,
                 ticked: boxes.filter(({ ticked }) => ticked).length,
-                other: /Long Quay, (MI-\d+), not paid yet · 1,200\.00/u.exec(
+                other: /Long Quay, (MI-\d+), not paid yet, 1,200\.00/u.exec(
                   boxes.map(({ says: one }) => one).join('\n'),
                 )?.[1],
               };

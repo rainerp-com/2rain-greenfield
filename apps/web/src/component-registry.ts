@@ -11834,7 +11834,9 @@ function openAccountsLedger(answer: OpenAccounts): string {
     body =
       ledger.kind === 'notReadable'
         ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
-        : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+        : ledger.kind === 'beforeBooks'
+          ? '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>'
+          : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
   const unposted =
     ledger.kind === 'compared' && answer.unposted.length
       ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`

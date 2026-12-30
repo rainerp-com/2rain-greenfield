@@ -85,7 +85,11 @@ import {
   BulkRefusal,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
-import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
+import {
+  FILE_JOB_MILLISECONDS,
+  meansOf,
+  FILE_JOB_PRESSES,
+} from './file-job-page.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -503,6 +507,7 @@ import {
   type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
+  type FileJoined,
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
@@ -8997,7 +9002,7 @@ function lineSurfaces(
         required: false,
         line: entityId,
         ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
-        ...fileImportCurrency(field, form.fields ?? []),
+        ...fileImportCurrency(field, form.fields ?? [], true),
       })),
     ...(authority.status === 'known' ? authority.relationInputs : []).map(
       (relation) => ({
@@ -9021,12 +9026,15 @@ function lineSurfaces(
 function fileImportCurrency(
   field: NonNullable<CompiledSurfaceDefinition['fields']>[number],
   all: NonNullable<CompiledSurfaceDefinition['fields']>,
+  /** On a line: the currency its record names is that of the amount too. */
+  line = false,
 ): { currency?: string | null; currencyFieldId?: string } {
   const currency = field.logical?.currency;
   if (field.kind === 'moneyFieldType' || field.logical?.logicalType === 'money')
     return {
       currency: currency?.kind === 'fixed' ? currency.currencyCode : null,
-      ...(currency?.kind === 'stored' && !currency.via
+      ...(currency?.kind === 'stored' &&
+      (!currency.via || (line && currency.via.length === 1))
         ? { currencyFieldId: currency.fieldId }
         : {}),
     };
@@ -9128,7 +9136,17 @@ export async function renderFileImport(
         ),
       );
     const typed = said('total:');
-    const saidCurrency = said('currency:');
+    const currencySaid = said('currency:');
+    const saidCurrency = {
+      ...Object.fromEntries(
+        start.money.flatMap(({ column, also = [] }) =>
+          also.flatMap((one) =>
+            currencySaid[column] ? [[one, currencySaid[column]]] : [],
+          ),
+        ),
+      ),
+      ...currencySaid,
+    };
     const style = (['dot', 'comma'] as const).find(
       (one) => one === form?.style,
     );
@@ -9156,6 +9174,27 @@ export async function renderFileImport(
     const repeats = (['each', 'one'] as const).find(
       (answer) => answer === form?.repeats,
     );
+    // Once it was asked, no answer is one too: then those records stay out.
+    const joinedAs = (answer: string | undefined) =>
+      (['one', 'twice'] as const).find((one) => one === answer);
+    const all = joinedAs(form?.joined);
+    const joined: FileJoined | undefined =
+      form?.joinedAsked === 'yes'
+        ? {
+            ...(all && { all }),
+            ...(/^[0-9a-f]{32}$/u.test(form.joinedOf ?? '') && {
+              of: form.joinedOf!,
+            }),
+            rows: Object.fromEntries(
+              Object.entries(form).flatMap(([key, value]) => {
+                const row = /^joined-(\d{1,7})$/u.exec(key)?.[1];
+                const answer = value === 'out' ? 'out' : joinedAs(value);
+                return row && answer ? [[row, answer]] : [];
+              }),
+            ),
+          }
+        : undefined;
+    const means = form && meansOf(form);
     const currencies = choices.map(
       (_, i) => form?.['currency-' + String(i + 1)] || null,
     );
@@ -9205,6 +9244,9 @@ export async function renderFileImport(
       ...(choices.length ? { choices, currencies, whose } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(joined ? { joined } : {}),
+      ...(means ? { means } : {}),
+      ...(form?.way ? { way: form.way } : {}),
       ...(style ? { style } : {}),
       typed,
     };
@@ -9220,6 +9262,9 @@ export async function renderFileImport(
       saidCurrency,
       ...(style ? { style } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(joined ? { joined } : {}),
+      ...(means ? { means } : {}),
+      ...(form?.way ? { way: form.way } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
@@ -9330,6 +9375,7 @@ export async function renderFileImport(
                 press,
                 key,
                 FILE_JOB_MILLISECONDS,
+                form.day,
               ),
             )
           : missing();
@@ -9373,7 +9419,12 @@ export async function renderFileImport(
               ? proposal.fieldId
               : null,
           );
-          if (own.every((id) => id !== null)) {
+          // An amount whose currency nobody said yet is asked, not refused.
+          const { money } = state;
+          if (
+            own.every((id) => id !== null) &&
+            own.every((id) => !money.includes(id) || saidCurrency[id])
+          ) {
             const more = {
               choices: own,
               currencies: own.map((id) => saidCurrency[id] ?? null),

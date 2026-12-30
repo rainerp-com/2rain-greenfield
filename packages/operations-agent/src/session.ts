@@ -5103,13 +5103,14 @@ export class OperationsAgentSession {
           undoOf && intent.turn === 'undo' ? undoOf : jobId,
         )
       ).job.jobId;
-    const { state, entityId, page, types } = await files.jobs.read(
+    const { state, entityId, page, types, act } = await files.jobs.read(
       view,
       companyId,
       jobId,
       0,
     );
     const { job } = state;
+    const { moves } = state.undo ?? state.review ?? {};
     const card = fileCard(
       state,
       businessWords(view, catalog).typeLabel(entityId),
@@ -5157,9 +5158,11 @@ export class OperationsAgentSession {
       file: {
         ...card,
         ...(offered && { href: `${offered.href}&importJob=${jobId}` }),
-        ...this.#fileActs(catalog, state, types, risk),
+        ...this.#fileActs(catalog, state, types, risk, act),
         types,
       },
+      // In several currencies nobody can say how much it is together.
+      ...(moves?.length === 1 ? { amount: moves[0]! } : {}),
       targetLabel: `every row of “${job.name}”`,
     };
   }
@@ -5170,7 +5173,22 @@ export class OperationsAgentSession {
     { undo, review }: FileJobState,
     types: readonly string[],
     risk: PlanStep['risk'],
+    /** What runs on each record beside that, or undoes it when it goes back. */
+    act: string | undefined,
   ): Pick<PlannedFile, 'kinds' | 'steps' | 'stepTypes'> {
+    const runs = act === undefined ? undefined : catalog.operation(act);
+    const own =
+      act === undefined
+        ? { kinds: [], steps: [], stepTypes: [] }
+        : {
+            // One that is not in the catalogue is of the riskiest kind.
+            kinds: [
+              runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const),
+            ],
+            steps: [act],
+            stepTypes: [runs ? catalog.operationEntity(runs) : types[0]!],
+          };
+    if (undo && act !== undefined) return own;
     const effects = undo
       ? ['archiveRecordEffect', 'updateRecordEffect']
       : [
@@ -5183,9 +5201,17 @@ export class OperationsAgentSession {
         effects.includes(effectKind(one)),
     );
     return {
-      kinds: [...new Set(acts.map((one) => confirmationClassOf(one, risk)))],
-      steps: acts.map(({ operationId }) => operationId),
-      stepTypes: acts.map((one) => catalog.operationEntity(one)),
+      kinds: [
+        ...new Set([
+          ...acts.map((one) => confirmationClassOf(one, risk)),
+          ...own.kinds,
+        ]),
+      ],
+      steps: [...acts.map(({ operationId }) => operationId), ...own.steps],
+      stepTypes: [
+        ...acts.map((one) => catalog.operationEntity(one)),
+        ...own.stepTypes,
+      ],
     };
   }
 

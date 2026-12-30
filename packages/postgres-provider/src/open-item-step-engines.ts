@@ -9,6 +9,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import { openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
 import {
   isOpenItemCarryIn,
@@ -144,7 +145,11 @@ const press = async (
     throw error;
   }
   return done.outcome === 'succeeded'
-    ? { kind: 'done' as const, says: [] }
+    ? {
+        kind: 'done' as const,
+        says: [],
+        ...(done.readBack && { revision: done.readBack.revision }),
+      }
     : { kind: 'refused' as const, reason: 'unavailable' };
 };
 const CHANGED = {
@@ -154,6 +159,11 @@ const CHANGED = {
 } as const;
 const UNAVAILABLE = { kind: 'refused', reason: 'unavailable' } as const;
 
+/** One that is not used yet lowers what is owed. */
+const LOWERS = {
+  receivable: 'Lowers what customers owe, against opening balances',
+  payable: 'Lowers what you owe suppliers, against opening balances',
+} as const;
 const WORDS = {
   receivable: {
     onto: 'Comes onto what customers owe, against opening balances',
@@ -178,6 +188,12 @@ interface Standing {
   readonly bills: readonly {
     readonly currency: string;
     readonly amount: string;
+  }[];
+  /** Balances of that day that were held against them (BOOKS-IN-1). */
+  readonly balances: readonly {
+    readonly currency: string;
+    readonly entryNumber: number;
+    readonly left: string | null;
   }[];
 }
 
@@ -249,8 +265,11 @@ export function carryInEngine(
       .find(
         (one) => isOpenItemCarryIn(one) && one.item.entityId === thing.entityId,
       );
+    const since = now.balances.flatMap(({ currency, left }) =>
+      left === null ? [] : [openingLeft(currency, left)],
+    );
     if (!binding || !('item' in binding) || !now.day || !now.bills.length)
-      return [];
+      return since;
     const { direction } = binding.item;
     const { owed, account } = WORDS[direction];
     const sums = new Map<string, { cents: bigint; count: number }>();
@@ -274,10 +293,12 @@ export function carryInEngine(
     if (asked.kind !== 'accounts' || asked.ledger?.kind !== 'compared')
       return [
         ...said,
+        ...since,
         `It was not compared with ${account}: that needs the right to read the books.`,
       ];
     return [
       ...said,
+      ...since,
       ...asked.ledger.rows.map((row) => {
         const listed = `On ${asked.day}, ${row.currency ?? ''} ${money(row.listed)} is ${owed} in all, `;
         return row.difference !== null && /^-?0(?:\.0+)?$/u.test(row.difference)
@@ -289,6 +310,14 @@ export function carryInEngine(
   return {
     kind: 'carryIn',
     may: mayDo(options),
+    async holds(view, thing, currency) {
+      const on = ((await standing(view, thing))?.balances ?? []).filter(
+        (one) => currency === null || one.currency === currency,
+      );
+      return on.length
+        ? `${on.map((one) => `The balances in ${one.currency} were held against these: journal entry ${String(one.entryNumber)}.`).join(' ')} Take the balances back first.`
+        : null;
+    },
     async read(view, thing, answers, { filled }) {
       const found = operationOf(view, thing, answers);
       if (!found || !isOpenItemCarryIn(found.binding)) return UNAVAILABLE;
@@ -391,7 +420,10 @@ export function carryInEngine(
             kind: 'totals',
             rows: [
               {
-                label: WORDS[found.item.direction].onto,
+                label:
+                  found.item.side === 'credit'
+                    ? LOWERS[found.item.direction]
+                    : WORDS[found.item.direction].onto,
                 amount: outstanding,
                 currency,
               },
@@ -407,6 +439,7 @@ export function carryInEngine(
               }
             : follows,
         ],
+        moves: { currency, amount: outstanding },
         agreed,
         locks: null,
         run: async (yes) =>
@@ -465,6 +498,12 @@ export function issueEngine(options: Acting): StepEngine {
             rows: review.rows.map((row) => row.map(String)),
           },
         ],
+        ...(review.money && {
+          moves: {
+            currency: review.money.currency,
+            amount: review.money.total,
+          },
+        }),
         agreed,
         locks: null,
         run: async (yes) =>

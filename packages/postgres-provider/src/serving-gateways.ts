@@ -181,6 +181,10 @@ import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
 import { statementEngines } from './statement-steps.js';
+import { postJournalEngine } from './journal-post-step.js';
+import { oldBooksEngine } from './old-books-step.js';
+import { openingBalancesEngine } from './opening-balances-step.js';
+import { putAccountEngine } from './account-put-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -1475,6 +1479,10 @@ export function composeServingGateways(
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    postJournalEngine({ ...acting, pool: runtimePool }),
+    openingBalancesEngine({ ...acting, pool: runtimePool }),
+    oldBooksEngine({ ...acting, pool: runtimePool }),
+    putAccountEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({
       ...acting,

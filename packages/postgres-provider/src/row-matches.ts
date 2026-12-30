@@ -56,6 +56,71 @@ export function comparedAs(as: KeyColumn['as'], cell: string): string {
   return cell;
 }
 
+/** Whether this record has a value in this field. */
+export async function hasValue(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  recordId: string,
+  fieldId: string,
+): Promise<boolean> {
+  const entity = storage.entities.find((e) => e.entityId === entityId)!;
+  const { rowCount } = await withModuleRuntimeRole(client, () =>
+    client.query(
+      `SELECT FROM north_star_module.${quoted(entity.physicalTableName)} r
+        WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
+          AND r.${quoted(entity.recordIdentity.column)} = $1::uuid
+          AND ${columnOf(storage, entityId, fieldId)} IS NOT NULL`,
+      [recordId],
+    ),
+  );
+  return Boolean(rowCount);
+}
+
+/** Records whose text begins with one of these names, as a list called them
+ * (`RowStepAsk.before`), with another field of theirs. */
+export async function recordsCalled(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  of: {
+    readonly entityId: string;
+    readonly company: string | null;
+    readonly text: string;
+    readonly beside: string;
+  },
+  names: readonly string[],
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly called: string;
+    readonly beside: string | null;
+  }[]
+> {
+  const entity = storage.entities.find((e) => e.entityId === of.entityId)!;
+  const text = columnOf(storage, of.entityId, of.text);
+  // Joined by the length of the name, so that each record is looked at once for
+  // each length and not once for each name.
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; called: string; beside: string | null }>(
+      `SELECT r.${quoted(entity.recordIdentity.column)}::text AS id, n.called,
+              ${columnOf(storage, of.entityId, of.beside)}::text AS beside
+         FROM (SELECT DISTINCT length(x) AS long FROM unnest($1::text[]) x) l
+         CROSS JOIN north_star_module.${quoted(entity.physicalTableName)} r
+         JOIN (SELECT DISTINCT x AS called FROM unnest($1::text[]) x) n
+           ON n.called = left(${text}, l.long)
+        WHERE length(n.called) = l.long
+          AND substr(${text}, l.long + 1, 1) IN ('', ' ')
+          AND r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
+          AND r.${quoted(entity.archive.archivedAtColumn)} IS NULL
+          AND ${entity.legalEntity && of.company ? `r.${quoted(entity.legalEntity.column)} = $2::uuid` : '$2::text IS NULL'}`,
+      [names, entity.legalEntity ? of.company : null],
+    ),
+  );
+  return rows;
+}
+
 export interface KeyMatch {
   readonly id: string;
   readonly links: Readonly<Record<string, string | null>>;

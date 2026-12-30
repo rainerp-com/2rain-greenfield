@@ -13,50 +13,15 @@ import {
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 import { nameFieldsOf } from './record-name-fields.js';
+import { ACCOUNT_KINDS } from './account-kinds.js';
+
+export { ACCOUNT_KINDS };
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
 export const BOOKS_WHEN_PAID_SOURCE = 'northstar.ledger:source.when_paid';
 export const BOOKS_WHY_PAID_SOURCE = 'northstar.ledger:source.why_when_paid';
 
-/** The kinds an account can have in the chart, in its order. */
-export const ACCOUNT_KINDS = {
-  cash: 'Cash and bank',
-  undeposited_funds: 'Undeposited funds',
-  receivable: 'Owed by customers',
-  tax_recoverable: 'Tax to get back',
-  prepaid_expense: 'Prepaid costs',
-  inventory_asset: 'Stock',
-  fixed_asset: 'Fixed assets',
-  accumulated_depreciation: 'Depreciation of fixed assets',
-  other_current_asset: 'Other current assets',
-  supplier_prepayments: 'Paid to suppliers in advance',
-  supplier_credit: 'Credit at suppliers',
-  currency_clearing: 'Currency clearing',
-  payable: 'Owed to suppliers',
-  tax_payable: 'Tax to pay',
-  deferred_revenue: 'Income of later months',
-  customer_deposits: 'Deposits of customers',
-  customer_credit: 'Credit of customers',
-  accrued_liability: 'Costs owed, no bill yet',
-  other_current_liability: 'Other current debts',
-  loan: 'Loans',
-  owner_equity: 'Owner',
-  retained_earnings: 'Kept earnings',
-  opening_balance: 'Opening balances',
-  revenue: 'Sales',
-  other_income: 'Other income',
-  discounts_given: 'Discounts given',
-  expense: 'Costs',
-  cost_of_sales: 'Cost of sales',
-  purchase_price_variance: 'Price difference',
-  stock_differences: 'Stock differences',
-  other_expense: 'Other costs',
-  bank_fees: 'Bank fees',
-  rounding_difference: 'Rounding',
-  exchange_gain: 'Exchange gains',
-  exchange_loss: 'Exchange losses',
-} as const;
 export const ACCOUNT_GROUPS = {
   income: 'Income',
   costOfSales: 'Cost of sales',

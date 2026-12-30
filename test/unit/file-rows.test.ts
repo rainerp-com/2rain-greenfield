@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  onceOf,
   openedFile,
   openFileRows,
   plannedFile,
@@ -267,6 +268,7 @@ test('rows of one key are one record; one wrong row, or two different heads, lea
       keyed: [{ column: 'number', as: 'text' }],
       lineFields: ['part', 'pieces'],
       unique: [{ fieldId: 'number', folded: true }],
+      joined: { all: 'one' },
     },
   );
   assert.deepEqual(
@@ -281,6 +283,115 @@ test('rows of one key are one record; one wrong row, or two different heads, lea
       ],
     ],
   );
+});
+
+test('a record whose rows stand apart, or are there twice, waits for the person’s word', async () => {
+  const fields = [
+    field('number', 'textFieldType', { required: true }),
+    field('part', 'textFieldType'),
+    field('pieces', 'integerFieldType'),
+  ];
+  const read = (
+    rows: readonly string[],
+    joined?: PlanRequest['joined'],
+    totals: readonly string[] = [],
+  ) =>
+    planned(`Number,Part,Pieces\n${rows.join('\n')}\n`, {
+      fields,
+      choices: fields.map(({ fieldId }) => fieldId),
+      currencies: [null, null, null],
+      keyed: [{ column: 'number', as: 'text' }],
+      lineFields: ['part', 'pieces'],
+      totals,
+      ...(joined && { joined }),
+    });
+  const kept = ({ records }: Awaited<ReturnType<typeof planned>>) =>
+    records.map(({ rows, why }) => [
+      rows.map(({ row }) => row),
+      why === undefined,
+    ]);
+  // Two lists under each other: K1 whole twice, K2 apart, K3 with two equal lines.
+  const file = [
+    'K1,Bolt,2',
+    'K1,Nut,3',
+    'K2,Bolt,1',
+    'K3,Pin,5',
+    'K3,Pin,5',
+    'K4,Cap,1',
+    'K4,Rod,1',
+    'K1,Bolt,2',
+    'K1,Nut,3',
+    'K2,Nut,1',
+  ];
+  const open = await read(file);
+  const { of: asked, ...found } = open.head.apart;
+  assert.deepEqual(found, {
+    count: 3,
+    some: [
+      { row: 2, rows: [2, 3, 9, 10], name: 'K1', same: true },
+      { row: 4, rows: [4, 11], name: 'K2', same: false },
+      { row: 5, rows: [5, 6], name: 'K3', same: true },
+    ],
+  });
+  // Known by its records: the same question for the same ones, another for others.
+  assert.equal((await read(file, { all: 'one' })).head.apart.of, asked);
+  assert.notEqual((await read(file.slice(0, 8))).head.apart.of, asked);
+  assert.deepEqual(open.head.notes, []);
+  // Nobody said a word: only what cannot be doubted comes in.
+  assert.deepEqual(kept(open), [
+    [[2, 3, 9, 10], false],
+    [[4, 11], false],
+    [[5, 6], false],
+    [[7, 8], true],
+  ]);
+  assert.match(
+    open.records[0]!.why!,
+    /^Rows 2, 3, 9, 10 have the same Number/u,
+  );
+  assert.match(open.records[1]!.why!, /do not stand together/u);
+  assert.deepEqual(kept(await read(file, { all: 'one' })), [
+    [[2, 3, 9, 10], true],
+    [[4, 11], true],
+    [[5, 6], true],
+    [[7, 8], true],
+  ]);
+  const once = await read(file, { all: 'twice', rows: { 5: 'one' } }, [
+    'pieces',
+  ]);
+  assert.deepEqual(kept(once), [
+    [[2, 3], true],
+    // Nothing of it is there twice, so it was not written twice.
+    [[4, 11], false],
+    [[5, 6], true],
+    [[7, 8], true],
+  ]);
+  assert.deepEqual(once.head.notes, ['Rows 5 and 6 count as one record.']);
+  assert.deepEqual(
+    (await read(file, { all: 'one' })).head.notes,
+    [
+      'Rows 2, 3, 9 and 10 count as one record. Rows 4 and 11 count as one record. Rows 5 and 6 count as one record.',
+    ],
+    'nobody is told which rows were joined',
+  );
+  assert.deepEqual(once.head.leftOut, [
+    { row: 9, kind: 'the same as row 2' },
+    { row: 10, kind: 'the same as row 3' },
+  ]);
+  assert.equal(once.head.sums.pieces!.sum, '19');
+  assert.deepEqual(
+    kept(await read(file, { all: 'one', rows: { 2: 'out' } }))[0],
+    [[2, 3, 9, 10], false],
+  );
+  // A list twice over keeps the two equal lines that it has itself.
+  for (const [rows, left] of [
+    ['A B B A B B', [0, 1, 2]],
+    ['A A A', [0]],
+    ['A B B', [0, 1]],
+    ['A B C A B', [0, 1, 2]],
+    ['A B B B B A', [0, 1, 2]],
+    ['A B', [0, 1]],
+  ] as const)
+    assert.deepEqual(onceOf(rows.split(' ')), left, rows);
 });
 
 test('two rows of one key, and one value that must differ, are named over the whole file', async () => {
@@ -354,5 +465,61 @@ test('the worker hands on every row of a large file, and says a refusal', async 
       () => Promise.resolve(),
     ),
     /./u,
+  );
+});
+
+test('one name on several rows with two sides: one takes from the other', async () => {
+  const fields = [
+    field('account', 'textFieldType', { required: true }),
+    field('side', 'enumFieldType', {
+      required: true,
+      options: [
+        { optionId: 'x', label: 'In' },
+        { optionId: 'y', label: 'Out' },
+      ],
+    } as Partial<ImportField>),
+    field('amount', 'decimalFieldType', { currency: 'CAD', required: true }),
+  ];
+  const notes = async (rows: Cell[][]) =>
+    (
+      await planned(one([['Account', 'In', 'Out'], ...rows]), {
+        fields,
+        choices: ['account', 'amount@0', 'amount@1'],
+        currencies: [null, 'CAD', 'CAD'],
+        sides: { amount: 'amount', side: 'side' },
+        keyed: [{ column: 'currency', as: 'text' }],
+        lineFields: ['account', 'side', 'amount'],
+        once: 'account',
+        joined: { all: 'one' },
+      } as Partial<PlanRequest>)
+    ).head.notes.join(' ');
+  const said = 'account A stands on rows 2 and 3: each is a line of its own';
+  assert.equal(
+    await notes([
+      ['A', '500.00', ''],
+      ['A', '', '200.00'],
+    ]),
+    `${said}, together 300.00 in.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '100.00', ''],
+      ['A', '', '350.50'],
+    ]),
+    `${said}, together 250.50 out.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '', '100.00'],
+      ['A', '', '50.00'],
+    ]),
+    `${said}, together 150.00 out.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '70.00', ''],
+      ['A', '', '70.00'],
+    ]),
+    `${said}, together 0.00.`,
   );
 });

@@ -422,12 +422,16 @@ async function readControl(
   if (gate[0]?.ok !== true) return { kind: 'notReadable' } as const;
   // Each currency by itself, as the papers are listed: the statements add up in
   // the currency of the books (CURRENCY-1).
-  const rows = await withModuleRuntimeRole(client, async () => {
-    const started = await client.query(
-      'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
-      access,
-    );
-    if (!started.rowCount) return null;
+  const found = await withModuleRuntimeRole(client, async () => {
+    const [started] = (
+      await client.query<{ books: string }>(
+        'SELECT books_start::text AS books FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+        access,
+      )
+    ).rows;
+    if (!started) return 'notStarted' as const;
+    // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
+    if (day < dayBefore(started.books)) return 'beforeBooks' as const;
     return (
       await client.query<{ currency: string; net: string }>(
         `SELECT b.currency, sum(b.net)::text AS net FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,$5::date) b
@@ -436,7 +440,8 @@ async function readControl(
       )
     ).rows;
   });
-  if (!rows) return { kind: 'notStarted' } as const;
+  if (typeof found === 'string') return { kind: found } as const;
+  const rows = found;
   return {
     kind: 'read',
     totals: rows.map(({ currency, net }) => {
@@ -452,6 +457,10 @@ async function readControl(
   } as const;
 }
 
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 const late = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === '57014';
 /** An authority check that throws is a refusal, except when time ran out. */

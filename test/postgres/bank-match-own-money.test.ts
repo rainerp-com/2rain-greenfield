@@ -260,7 +260,7 @@ test(
             assert.deepEqual(
               own.map(({ says }) => says),
               [
-                `${LATER} To your account 1000 Till, “MONEY FROM BANK” · 400.00`,
+                `${LATER} To your account 1000 Till, “MONEY FROM BANK”, 400.00`,
               ],
             );
             const right = await review(out, [own[0]!.name]);

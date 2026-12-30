@@ -11,7 +11,7 @@ export const NS = 'northstar.app:';
 export const INVOICE = 'custom_customer_invoices';
 export const BILL = 'custom_supplier_bills';
 
-const openBills = (local: string) => ({
+export const openBills = (local: string) => ({
   name: `Open bills on ${local}`,
   draft: (authored: Record<string, unknown>) =>
     asDrafted(authored, {

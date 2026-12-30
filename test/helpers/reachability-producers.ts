@@ -172,6 +172,7 @@ export const reachabilityProducers = [
     'test/unit/side-page.test.ts',
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
+    'test/unit/books-in-design.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -709,6 +710,7 @@ export const reachabilityProducers = [
     'test/unit/bulk-change.test.ts',
     'test/unit/ask-figures.test.ts',
     'test/unit/entry-take-back-reasons.test.ts',
+    'test/unit/old-books-turn.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
