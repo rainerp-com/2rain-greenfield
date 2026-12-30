@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS (joined in the lane but for batch 290 and the last step of DEMAND-1; gates below)
 CI tier: pull request
-Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main b4d5630f7b, with batch 290 at 9da94bb35d (its migrations 0408 to 0410 stand before these; what it opens is in its own record, and FIRST-STOCK-1 there waits for the owner). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main b4d5630f7b, with batch 290 at 9da94bb35d (its migrations 0408 to 0410 stand before these; what it opens is in its own record). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -42,6 +42,7 @@ All of it stays closed in the real sign-in, as each piece left it. Nothing here 
 Three new tables (`stock_holds`, `stock_hold_releases`, `workflow_owners`) are open to no login. BUY-ENOUGH-1, DEMAND-1 and APPROVAL-STEPS-1 give no right to anybody. Bodies that changed for a clock are in the table of `START-1.md`. Compared with batch 288 by the picture of the database: the logins gained these functions and nothing else.
 
 ## The join, by meaning
+- **Numbers that move when batch 289 lands first** (its 0408 to 0412): batch 290's 0408 to 0410 become 0413 to 0415, and these 0411 to 0414 become 0416 to 0419, in the same order, with `node scripts/regen-shared.mjs --after-merge`; `staff_part_waits` must then be compared with 289's text.
 - **Order of the migrations.** APPROVAL-STEPS-1 adds its closed part to `staff_part_waits` as it stands, LOT-TRACE-1 states that function in full. The other way round the part would have been open in silence, so the steps come last.
 - **What can be used is one figure.** Goods on hold are left out where both ways of adding up meet: one record's sum, and LIST-SPEED-1's sum for a whole list. BUY-ENOUGH-1 plans from it.
 - **`listRows` is the one reader of whole lists** for buying and expected need; all portions are of one moment. Test: "a list that changes between two portions is still the list of one moment". Control `b291-list-in-one-snapshot`.
