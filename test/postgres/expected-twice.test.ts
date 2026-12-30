@@ -81,7 +81,10 @@ test(
               'northstar.app:permission.custom_fee_note_read',
               async () => {
                 const said = await x.post(draft, company);
-                assert.ok(said.endsWith(EXPECTED_NOT_CHECKED), said);
+                assert.ok(
+                  said.endsWith(EXPECTED_NOT_CHECKED),
+                  `it was posted, or something was told: ${said}`,
+                );
                 assert.doesNotMatch(said, /432|Paper/u);
               },
             );
@@ -101,7 +104,10 @@ test(
               'northstar.app:permission.custom_fee_note_read',
               async () => {
                 const said = await x.post(draft, company);
-                assert.ok(said.endsWith(EXPECTED_NOT_CHECKED), said);
+                assert.ok(
+                  said.endsWith(EXPECTED_NOT_CHECKED),
+                  `it was posted, or something was told: ${said}`,
+                );
                 await assert.rejects(x.list(company));
               },
             );

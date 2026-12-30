@@ -15,7 +15,12 @@
         {
           "file": "test/postgres/expected.test.ts",
           "name": "two people press at one moment: one draft, dated the last day, that turns back the day after",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "the second person was not given the first one’s draft"
+        },
+        {
+          "file": "test/postgres/expected.test.ts",
+          "name": "a bill of a later month stops nothing; the month carries 410.00 and the next 22.00",
+          "expected": "recordId must be a UUID"
         }
       ]
     },
@@ -38,7 +43,7 @@
     },
     {
       "name": "ac1-refusal-tells",
-      "claim": "Who may not read the bills learns from the refusal neither that one came nor of how much.",
+      "claim": "Who may not read the bills cannot post past them: without the question their missing right would hide the bill that came, and the entry would stand beside it. What they read is the same whether one came or not.",
       "file": "packages/postgres-provider/src/expected-post.ts",
       "original": "    !policy ||\n    !(await mayReadExpected(queryGateway, policy, view, company, rules))\n",
       "replacement": "    !policy\n",
@@ -48,8 +53,13 @@
       "kills": [
         {
           "file": "test/postgres/expected-twice.test.ts",
+          "name": "the bill came before the Post: refused, with its name and amount",
+          "expected": "it was posted, or something was told"
+        },
+        {
+          "file": "test/postgres/expected-twice.test.ts",
           "name": "nothing came, and the person may not read the bills: the same words",
-          "expected": "The expression evaluated to a falsy value"
+          "expected": "it was posted, or something was told"
         }
       ]
     },

@@ -97,7 +97,7 @@ test(
             assert.deepEqual(
               done.map(({ kind }) => kind),
               ['done', 'done'],
-              said,
+              `the second person was not given the first one’s draft: ${said}`,
             );
             assert.match(said, /The draft is made: CAD 410\.00/u);
             assert.match(said, /Somebody made this draft before/u);
