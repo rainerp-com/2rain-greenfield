@@ -8,10 +8,6 @@
  */
 import type { Pool } from 'pg';
 
-import {
-  findParts,
-  type OpenAmount,
-} from '../../domain/src/matching/find-parts.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -103,6 +99,13 @@ const refusalOf = (error: unknown): StepRefused | null => {
   }
   return null;
 };
+/** Whole words, so that a name is found whole and in order, or not at all. */
+const wordsOf = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ')} `;
 /** Whole minor units as people read them, without a sign. */
 const size = (minor: string, places: number): string => {
   const digits = minor.replace('-', '').padStart(places + 1, '0');
@@ -288,7 +291,7 @@ export function paperEngines(options: {
       ),
       days: of('dateFieldType'),
       // A short word is found in every line.
-      texts: texts.filter((one) => one.length >= 4),
+      texts: texts.filter((one) => wordsOf(one).length >= 6),
       ...(currencies.length === 1 && { currency: currencies[0]! }),
     };
   };
@@ -296,24 +299,14 @@ export function paperEngines(options: {
    * near this day, or the only one of them that says what the record says. */
   const best = (
     lines: readonly Line[],
-    { days, texts }: ReturnType<typeof saysOf>,
+    { texts }: ReturnType<typeof saysOf>,
   ): { readonly line: Line; readonly named: boolean } | null => {
     const fits = lines.filter(
       ({ alike, papers, apart }) => alike && papers === 0 && apart <= DAYS,
     );
-    const named = fits.filter((line) => {
-      const paper: OpenAmount = {
-        id: 'paper',
-        amount: Number(line.amount),
-        day: days[0] ?? line.day,
-        days: { before: DAYS, after: DAYS },
-        names: texts,
-      };
-      return findParts(
-        { amount: Number(line.amount), day: line.day, text: line.words },
-        [paper],
-      ).answers.some(({ parts }) => parts[0]!.namedBy !== null);
-    });
+    const named = fits.filter(({ words }) =>
+      texts.some((one) => wordsOf(words).includes(wordsOf(one))),
+    );
     if (named.length === 1) return { line: named[0]!, named: true };
     return fits.length === 1 ? { line: fits[0]!, named: false } : null;
   };

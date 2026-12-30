@@ -124,6 +124,8 @@ const STEP_EXEMPT: Exempt = {
     'nameStatementAccount bringInStatement takeStatementBack startFromLines',
   'a match is kept beside the line and the entry; no field of a record is written':
     'matchLine undoMatch',
+  'whose an account is, and which record proves a line, is kept beside both; no field of a record is written':
+    'sayHolder unsayHolder tieToLine takeOffLine',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };
