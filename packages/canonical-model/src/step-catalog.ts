@@ -406,6 +406,9 @@ export interface StepButton {
    * every row, at every look and press.
    */
   readonly rightsByRow?: true;
+  /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
+   * the arguments of. No page offers that act as a bare command. */
+  readonly asksFor?: string;
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -3515,6 +3518,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ) as Record<BooksActKind, StepCatalogEntry>),
 };
 
+/** Whether a button of the catalogue asks what this act needs. */
+let asked: ReadonlySet<string> | undefined;
+export const askedByButton = (capabilityId: string): boolean =>
+  (asked ??= new Set(
+    Object.values(STEP_CATALOG).flatMap(({ button }) =>
+      typeof button === 'object' && button.asksFor ? [button.asksFor] : [],
+    ),
+  )).has(capabilityId);
+
 /** BOOKS-PARTS-1: an act of an engine on a company as a whole. It stands on the
  * page of any record type: the company is always asked, and starts with that of
  * the page. */
@@ -3562,6 +3574,7 @@ function companyAct({
         ),
       ],
       anywhere: true,
+      asksFor: capabilityId,
       offered: {
         byDesign: ({ part: rows }) => {
           const operation = rows('operations').find(

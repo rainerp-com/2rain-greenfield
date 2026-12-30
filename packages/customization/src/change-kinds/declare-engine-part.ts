@@ -5,8 +5,10 @@ import {
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
 import {
+  partPages,
   placedActs,
   placedThingsOf,
+  restsOnPage,
 } from '../../../canonical-model/src/placed-things.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
 import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
@@ -112,7 +114,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
     const shows = (design: Row) => {
       const placed = placedThingsOf(design) ?? [];
       return [
-        ...(part.pages?.(design) ?? []),
+        ...partPages(design, part),
         ...(part.statements?.(design) ?? []),
       ].filter((one) => placed.includes(one)).length;
     };
@@ -139,6 +141,29 @@ export function enginePartSentences(from: Row, to: Row): string[] {
       lines.push(...part.takenOff.map((one) => `“${label}”: ${one}`));
       if (part.clock !== 'none')
         lines.push(`“${label}”: ${part.clock.takenOff}`);
+      if (placedThingsOf(to)) lines.push(...(part.restsOnIt?.(to) ?? []));
+      for (const id of partPages(to, part)) {
+        if (!placedThingsOf(from)?.includes(id)) continue;
+        const page = rows(to, 'surfaces').find((one) => one.surfaceId === id);
+        const rests = restsOnPage(to, id);
+        if (rests.monthly)
+          lines.push(
+            `“${String(page?.label)}” stays, because a part of the monthly books stands beside it. Take that off, and it goes too.`,
+          );
+        else if (rests.ownPages.length)
+          lines.push(
+            `Pages you made yourself of the same records go with “${String(page?.label)}”, and come back with it: ${quoted(rests.ownPages)}.`,
+          );
+        if (rests.works.length)
+          lines.push(
+            `These go on with the records of “${String(page?.label)}”: ${quoted(rests.works)}.`,
+          );
+      }
+      const left = needs.filter((act) => after.has(act));
+      if (all && left.length)
+        lines.push(
+          `${quoted(left.map(nameOf))} ${left.length === 1 ? 'stays' : 'stay'}. Take ${left.length === 1 ? 'it' : 'them'} off with the part ${left.length === 1 ? 'it is' : 'they are'} of, or by ${left.length === 1 ? 'itself' : 'themselves'}.`,
+        );
       const own = ownListsOver(new PartReads(to), part);
       if (own.length)
         lines.push(

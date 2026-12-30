@@ -414,16 +414,18 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
               .locator('main a[href*="record="]', { hasText: 'TAXONE' })
               .first()
               .click();
+            await page
+              .locator('summary', { hasText: 'Custom actions' })
+              .click();
             await page.getByRole('button', { name: 'Set books start' }).click();
             await page.getByLabel(/^Books start/u).fill('2026-01-01');
+            await page.getByRole('button', { name: 'Review' }).click();
             await page
-              .getByRole('button', { name: 'Review Set books start' })
-              .last()
+              .locator('form[data-step-review] button', {
+                hasText: 'Set books start',
+              })
               .click();
-            await page
-              .getByRole('button', { name: 'Confirm Set books start' })
-              .click();
-            await page.getByText('Set books start: done').waitFor();
+            await page.getByText(/^Done: /u).waitFor();
             await open();
             await pick('Tax One');
             for (const [name, code, label] of [

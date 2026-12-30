@@ -1,3 +1,4 @@
+import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
@@ -2465,7 +2466,9 @@ function recordCommands(
         record.values[command.stateGuard.stateFieldId] === undefined ||
         record.values[command.stateGuard.stateFieldId] ===
           command.stateGuard.fromStateId) &&
-      !taskOwnsCommand(context, command),
+      !taskOwnsCommand(context, command) &&
+      // BOOKS-PARTS-1: it needs answers, which only its own button asks.
+      !(command.capabilityId && askedByButton(command.capabilityId)),
   );
 }
 
@@ -6136,7 +6139,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     : '';
   if (progressiveActions) {
     const secondary: string[] = [];
-    const overflow = [popups, create, customize];
+    const overflow = [create, customize];
     for (const command of commands) {
       if (
         next &&
@@ -6165,6 +6168,8 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       (look?.front ?? '') +
       edit +
       secondary.join('') +
+      // What the company put on this page itself is one press away.
+      popups +
       (more
         ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="action-overflow__menu">${more}</div></details>`
         : '');
@@ -6712,17 +6717,19 @@ function taxAccounts(page: TaxMain): string {
         ]
           .map(escapeHtml)
           .join('<br>'),
-        taxLink(
-          page,
-          'account',
-          now ? 'Choose another account' : 'Choose the account',
-          { tax: tax.componentId, use },
-          name,
-        ),
+        page.choosesAccount
+          ? taxLink(
+              page,
+              'account',
+              now ? 'Choose another account' : 'Choose the account',
+              { tax: tax.componentId, use },
+              name,
+            )
+          : '',
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. Choosing one is the same as “Put account”, with the same right.</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Put account”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */

@@ -665,7 +665,11 @@ export function ownerClicks(
       return asked;
     },
 
-    async pressRefused(name: string) {
+    async pressRefused(
+      name: string,
+      /** False: another person may have been first, or not. */
+      surely = true,
+    ) {
       const before = problems.length;
       await api.press(name);
       await settled();
@@ -674,7 +678,7 @@ export function ownerClicks(
       const own = (line: string) =>
         /^answered 422 \(document\): /iu.test(line) &&
         line.endsWith('): ' + page.url());
-      assert.ok(refused.some(own), name + ' was not refused');
+      assert.ok(!surely || refused.some(own), name + ' was not refused');
       assert.deepEqual(
         refused.filter(
           (line) =>

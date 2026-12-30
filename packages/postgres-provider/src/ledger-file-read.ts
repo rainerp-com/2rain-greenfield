@@ -201,9 +201,16 @@ const trialBalanceOf = (view: RequestRuntimeView) =>
       query.readModel?.binding === JOURNAL_INQUIRY_BINDING &&
       query.readModel.resultFields?.trialBalance !== undefined,
   );
-/** The record type whose books they are; null where this release has none. */
+/** The record type whose books they are; null where this release has none. It is
+ * the ledger's, whether or not a statement of it is placed on a page. */
 export const ledgerOwnerType = (view: RequestRuntimeView): string | null =>
-  trialBalanceOf(view)?.sourceEntityId ?? null;
+  (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly PinnedQuery[];
+    }
+  ).queries.find(
+    ({ readModel }) => readModel?.binding === JOURNAL_INQUIRY_BINDING,
+  )?.sourceEntityId ?? null;
 
 /** Whether this person may open the application's own trial balance here: the
  * journal inquiry right, asked of this person for this company. */

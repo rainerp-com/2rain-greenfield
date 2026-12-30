@@ -1,6 +1,6 @@
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
-import { unplacedThings } from '../../canonical-model/src/placed-things.js';
+import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -2436,13 +2436,15 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
     release.normalizedDefinitionBytes,
   );
   // BOOKS-PARTS-1: what no page of the company has is not in its release.
-  const unplaced = unplacedThings(definition);
+  const payload = (family: string) =>
+    projectionPayload(release.compiled, family);
+  const unplaced = unplacedIn(definition, [
+    payload(PROJECTION_FAMILY_IDS.operationCatalog),
+  ]);
   const actions = definition.operations.filter(
     (op) => op.lifecycle === 'active' && !unplaced.has(op.operationId),
   );
   if (!actions.length) return;
-  const payload = (family: string) =>
-    projectionPayload(release.compiled, family);
   const profile = payload(PROJECTION_FAMILY_IDS.agentDiscovery) as {
     operations: { operationId: string; readBackQueryId: string }[];
     queries: { queryId: string }[];

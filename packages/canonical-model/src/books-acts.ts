@@ -214,7 +214,11 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     label: 'Void deposit',
     does: 'It reverses a deposit with a new journal entry; its receipts can be deposited again. It is refused while the deposit is matched in a bank reconciliation.',
     asks: [
-      text('depositId', 'Deposit journal entry number'),
+      {
+        id: 'depositId',
+        label: 'Deposit journal entry number',
+        type: 'choice',
+      },
       day('date', 'Void date (on or after the deposit)'),
       REASON,
     ],
@@ -532,6 +536,12 @@ registerEnginePart({
     STAYS,
     'Closed months stay closed, and nobody can open one until this is back.',
   ],
+  restsOnIt: (design) =>
+    rows(design, 'documentTaxes').length
+      ? [
+          'The page “Sales tax” and the tax report stay. Only the account of a tax cannot be chosen there while “Put account” stands on no page.',
+        ]
+      : [],
   clock: {
     takenOff:
       'A journal that was agreed to be reversed on a day is still reversed on that day.',

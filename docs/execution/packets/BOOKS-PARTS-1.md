@@ -4,13 +4,15 @@ Status: DESIGN
 CI tier: pull request
 Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, money acts. Design read: REVISE at 08ef5b22f4; its seven musts and seven shoulds are in here. Slice 1 is built; slice 2 is being built.
 
-**Slice 1, where it stands.** The register, the kind, `placedThings`, lists, the wall, and the 24 acts on any record type (`books-acts.ts`, one engine half `company-act-step.ts`). Green here: unit `placed-things` 6, `declare-engine-part-customize` 6 (a made-up part with a button and a list), `change-kind-descriptors` 280, `step-buttons` 100, `ai-builder-parity` 52, `design-writes`, `engine-buttons-stored`; PostgreSQL `books-parts` 4, `books-parts-wall` 4; four controls red and restored; types of everything but the PostgreSQL tests. Not run yet: the whole suites, the pairs of parts, the upgrade cases.
+**A new company starts without the books only from slice 2 on** (the shipped design now says `placedThings: []`); until slice 2 has landed it still sees everything.
+**Slice 1, again** (code read at 6c4751137b: REVISE, four musts; all cured, each with its test). 1: a list over a source stands without the type its query is of, and keeps the acts its rows are told by. 2: what stands comes first; an act that is not placed closes only the engine's own operation. 3: a stored release is read by what it retired itself; only the first store asks the parts of that day. 4: moving money, the tax report and the Sales tax page go on without the books; the tax page says which button is missing; what repeats beside the journals keeps their list; reports, workflows and own pages are named before the yes. Shoulds: Bank off and on again finds its open statement (`books-parts-beside`); a role's tick presses the buttons (`role-shared-month`); each act by itself when it goes; what came along and stays is said; `placedThings` has a reader number; the role form offers no right and no tick that opens nothing.
+**Found by it:** a company's own list over the journals was taken for a page of ours; the Learn guide taught what no page has; every act stood twice on the company page; the company's own buttons lay two menus deep and their form ran on in one line. All cured, for every button.
 **Found on the way:** a role that is for one company alone cannot open the company's record, so it could not press these acts before and cannot now; the button is not shown and says so.
 
 **RULE ZERO.** Blocks: the button block (`addPopupActionRevision`, `STEP_CATALOG`), lists over a source (`saveListView`), saved designs (`starter.ts`). A company places, words, moves and takes off each in Customize, on its own record types, without us. The hand-made company page of 24 Tasks goes.
 
 ## How an engine declares a part (for every later lane)
-`registerEnginePart` in `packages/canonical-model/src/engine-parts.ts`, called once in the engine's own module; `books-acts.ts` has six examples. Nothing else is changed for a new part.
+`registerEnginePart` in `packages/canonical-model/src/engine-parts.ts`, called once in the engine's own module; `books-acts.ts` has six examples. Nothing else is changed for a new part. **One rule:** a page, statement or act that companies have already is lost to them once a part takes it in, unless the upgrade adds it to `placedThings` (or its button) in every design that has it.
 | Field | What it says |
 |---|---|
 | `partId`, `label`, `about` | `<namespace>:part.<name>`, its name, one whole sentence what it is for |
@@ -18,12 +20,12 @@ Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, mone
 | `lists` | IDs of sources of `engine-sources.ts` with a `ready` list: it is saved as the company's own when the part is added |
 | `pages(design)`, `statements(design)` | surfaces of our own lists in the menu, with their type's pages and acts; queries shown on a record |
 | `needs` | acts of ANOTHER part it cannot begin without; placed with it, named before the yes |
-| `takenOff` | whole sentences: what stays, what waits |
+| `takenOff`, `restsOnIt(design)` | whole sentences: what stays, what waits; what of the design that is no part of it changes |
 | `clock` | `none`, or the sentence that says what goes on by the clock |
 
 An act or list is of one part. What no part names is offered as before.
 
-**New rights, logins, SQL functions: none.** One migration (provisional 0408) only puts the new kind on the list that is closed in the real sign-in. If the build needs more, it is listed here first and not taken as given.
+**New rights, logins, SQL functions, migrations: none.** The database closes a kind it does not know in the real sign-in; `staff-review-kinds.ts` names it among those that wait. If the build needs more, it is listed here first and not taken as given.
 
 "Company" below is one customer with a design of its own. Several legal entities in one design share its pages, as today: a button is seen in each of them by whoever has the right there.
 

@@ -8,9 +8,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
+import { shippedApplication } from './design-in-use.js';
 import {
   engineForm,
+  engineHttp,
   placedButton,
   pressOnPage,
   type PageAnswer,
@@ -83,3 +86,65 @@ export const booksActDone = (html: string): boolean =>
 /** Whether there is something to say yes to. */
 export const hasYes = (html: string): boolean =>
   engineForm(html, 'review').stepDigest !== undefined;
+
+/** The company's own page over HTTP, as a person presses an act of the books
+ * there: what the review says, and what the yes to that review does. */
+export function booksPage(
+  baseUrl: string,
+  company: string,
+  headers: Readonly<Record<string, string>> = {
+    cookie: 'northstar-demo-actor=manager',
+  },
+) {
+  const { post } = engineHttp(baseUrl, headers);
+  const path = `/?${new URLSearchParams({
+    surface: 'northstar.app:surface.legal_entity_detail',
+    record: company,
+  }).toString()}`;
+  return {
+    form: (name: string) => post(path, { stepButton: booksButton(name) }),
+    prepare: (name: string, typed: Readonly<Record<string, string>>) =>
+      post(path, {
+        stepButton: booksButton(name),
+        stepStage: 'review',
+        ...Object.fromEntries(
+          Object.entries(
+            booksAnswers(
+              name,
+              company,
+              Object.fromEntries(
+                Object.entries(typed).map(([key, value]) => [
+                  `${name}_${key}`,
+                  value,
+                ]),
+              ),
+            ),
+          ).map(([ask, value]) => [`ask:${ask}`, value]),
+        ),
+      }),
+    confirm: (review: { readonly html: string }) =>
+      post(path, engineForm(review.html, 'review')),
+  };
+}
+
+/** An act as its review knows it: an input by its argument. */
+export const reviewedAct = (name: string) => {
+  const { capabilityId, asks, found = [] } = booksAct(actOf(name).kind)!;
+  const operation = (
+    shippedApplication().operations as {
+      operationId: string;
+      effect: { capability?: { targetId: string } };
+    }[]
+  ).find(({ effect }) => effect.capability?.targetId === capabilityId)!;
+  return {
+    steps: [
+      {
+        operation: { targetId: operation.operationId },
+        bindings: [...asks, ...found].map(({ id }) => ({
+          path: ['arguments', id],
+          value: { source: 'input', inputId: id },
+        })),
+      },
+    ],
+  };
+};

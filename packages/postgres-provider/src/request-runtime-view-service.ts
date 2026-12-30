@@ -1,4 +1,4 @@
-import { unplacedThings } from '../../canonical-model/src/placed-things.js';
+import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { asWhole } from '../../compiler/src/unplaced.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
@@ -1109,24 +1109,22 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
-  // BOOKS-PARTS-1: what the design did not place has to be retired here; the
-  // rest is compared as the whole design declares it.
-  const unplaced = unplacedThings(declarations.definition);
+  // BOOKS-PARTS-1: what the design did not place is retired here, and is compared
+  // as the whole design declares it. The release says what that is, not the parts
+  // of today: a part that is registered later stops nobody.
+  const unplaced = unplacedIn(
+    declarations.definition,
+    consumers.map(({ payload }) => payload),
+  );
   const asDeclared = ({
     familyId,
     payload,
-  }: ReturnType<typeof projectionFor>) => {
-    const found = asWhole(
+  }: ReturnType<typeof projectionFor>) =>
+    asWhole(
       familyId,
       payload as Readonly<Record<string, unknown>>,
       unplaced,
-    );
-    if (!found)
-      throw malformedProjection(
-        'the release has something of an engine’s part that its design did not place',
-      );
-    return found as typeof payload;
-  };
+    ) as typeof payload;
   const whole = {
     operation: asDeclared(operation),
     query: asDeclared(query),

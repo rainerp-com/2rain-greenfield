@@ -67,7 +67,7 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
     };
     assert.deepEqual(await depositPage(o, page), waits);
     const reviewed = await depositPayments(o, cheques, '75');
-    assert.equal(reviewed['Bank account code'], BANK);
+    assert.equal(reviewed['Bank account'], BANK);
     assert.equal(reviewed['Deposit total you expect'], 'CAD 75.00');
     assert.deepEqual(
       await depositPage(o, page),
@@ -103,16 +103,18 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
     assert.deepEqual(await depositPage(second, beside), waits);
     const both = [o, second];
     for (const one of both) await reviewDepositOf(one, cheques, '75');
-    await Promise.all(both.map((one) => one.press('Confirm Deposit receipts')));
+    await Promise.all(
+      both.map((one) => one.pressRefused('Deposit receipts', false)),
+    );
     const told = await Promise.all(both.map((one) => one.text()));
     assert.equal(
-      told.filter((one) => one.includes('Deposit receipts: done')).length,
+      told.filter((one) => one.includes('Done: ')).length,
       1,
       told.join('\n---\n'),
     );
     assert.match(
-      told.find((one) => !one.includes('Deposit receipts: done'))!,
-      /A chosen payment no longer waits to be banked: .* This deposit was not posted\. Choose again from what still waits\./u,
+      told.find((one) => !one.includes('Done: '))!,
+      /is not a payment waiting to be banked in this company\. It may already be in a deposit\. Nothing was posted\./u,
       'the second person is not told in words',
     );
     mark('undone and banked again');

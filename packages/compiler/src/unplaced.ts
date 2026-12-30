@@ -108,23 +108,37 @@ export const withoutUnplaced = <P extends Plan>(
     };
   });
 
-/**
- * The same catalogue as the whole design gives it, for whoever compares a release
- * with its declarations; or null where something that was not placed is not
- * retired in it: such a release is refused.
- */
+/** The same catalogue as the whole design gives it, for whoever compares a release
+ * with its declarations. */
 export function asWhole(
   familyId: string,
   payload: Row,
   closed: ReadonlySet<string>,
-): Row | null {
+): Row {
   const [list, idOf] = LISTS[familyId] ?? [];
-  if (!list || !idOf || !closed.size) return payload;
-  let kept = true;
-  const all = (payload[list] as readonly Row[]).map((one) => {
-    if (!closed.has(String(one[idOf]))) return one;
-    if (one.lifecycle !== 'retired') kept = false;
-    return { ...one, lifecycle: 'active' };
-  });
-  return kept ? { ...payload, [list]: all } : null;
+  return !list || !idOf || !closed.size
+    ? payload
+    : {
+        ...payload,
+        [list]: (payload[list] as readonly Row[]).map((one) =>
+          closed.has(String(one[idOf])) ? { ...one, lifecycle: 'active' } : one,
+        ),
+      };
 }
+
+/** Whether it has something that its design did not place: asked of a release
+ * when it is first stored, by the parts of that day. */
+export const hasUnplaced = (
+  familyId: string,
+  payload: Row,
+  closed: ReadonlySet<string>,
+): boolean => {
+  const [list, idOf] = LISTS[familyId] ?? [];
+  return (
+    !!list &&
+    !!idOf &&
+    (payload[list] as readonly Row[]).some(
+      (one) => closed.has(String(one[idOf])) && one.lifecycle !== 'retired',
+    )
+  );
+};

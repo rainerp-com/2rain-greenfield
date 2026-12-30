@@ -135,6 +135,36 @@ const onOrdersDesign = () =>
     Symbol.for('north-star.test.orders-design')
   ] === true;
 
+/** An act of the books by its button on the company page, filled in, up to what
+ * its review says. The questions are named as its Task named them. */
+export async function reviewAct(
+  o: Clicks,
+  label: string,
+  values: Readonly<Record<string, string>>,
+  /** The form is open already. */
+  opened = false,
+) {
+  const { kind, labels } = booksActCalled(label)!;
+  if (!opened) await o.press(buttonEntry(kind)!.button.label);
+  for (const [name, value] of Object.entries(values))
+    await o.fill(
+      labels[name] ?? name,
+      value === 'yes' ? 'Yes' : value === 'no' ? 'No' : value,
+    );
+  await o.press('Review');
+  return o.reviewed();
+}
+/** The yes to it, and what the page says then. */
+const yesTo = (label: string) =>
+  buttonEntry(booksActCalled(label)!.kind)!.button.label;
+export async function sayYes(o: Clicks, label: string): Promise<string> {
+  await o.press(yesTo(label));
+  return o.text();
+}
+/** The same where the books refuse it: the page says why. */
+export const yesRefused = (o: Clicks, label: string): Promise<string> =>
+  o.pressRefused(yesTo(label));
+
 /**
  * A task on the company record page: press it, type each value, press
  * Review, check what the review page shows, press Confirm, read "done".
@@ -147,17 +177,14 @@ export async function companyTask(
 ) {
   const act = booksActCalled(label);
   if (act && !onOrdersDesign()) {
-    const words = (name: string) => act.labels[name] ?? name;
-    const button = buttonEntry(act.kind)!.button.label;
-    await o.press(button);
-    for (const [name, value] of Object.entries(values))
-      await o.fill(words(name), value === 'yes' ? 'Yes' : value);
-    await o.press('Review');
-    const read = await o.reviewed();
+    const read = await reviewAct(o, label, values);
     for (const [name, value] of Object.entries(shown))
-      assert.equal(read[words(name)], value, label + ' review: ' + name);
-    await o.press(button);
-    assert.match(await o.text(), /Done: /u, label + ' did not finish');
+      assert.equal(
+        read[act.labels[name] ?? name],
+        value,
+        label + ' review: ' + name,
+      );
+    assert.match(await sayYes(o, label), /Done: /u, label + ' did not finish');
     await o.press('Back');
     return;
   }

@@ -397,6 +397,7 @@ test(
                 queryGateway: app.queryGateway,
                 operationGateway: app.operationGateway,
                 operationMediation: app.operationMediation,
+                stepButtons: app.stepButtons,
               };
               return form
                 ? submitSurfaceRuntimeIntent(view, url, form, gateways)
@@ -677,7 +678,7 @@ test(
               await ok(cost.issue('20'));
               const count = await entries(owner);
               const button =
-                /data-review-door="[^"]*bookkeeping_recognition_run"/u;
+                /name="stepButton" value="[^"]*custom_recognize_over_time/u;
               /** The buyer's one role, without one right, for the time of `work`. */
               const without = async (
                 permission: string,
@@ -935,7 +936,7 @@ test(
               const count = await entries(owner);
               assert.equal(
                 await said(cost.void()),
-                'This bill cannot be voided while months of its cost are in the books: 2025-01-31 100.00, 2025-02-28 100.00. Undo them first on the company page with "Reverse last recognition", the latest first, then void the bill. Nothing was changed.',
+                'This bill cannot be voided while months of its cost are in the books: 2025-01-31 100.00, 2025-02-28 100.00. Undo them first with “Take back the last months booked”, the latest first, then void the bill. Nothing was changed. If no page has the button “Take back the last months booked”, add it in Customize; it comes with “Income and costs over time”.',
                 'a bill was voided under months that stay in the books',
               );
               assert.equal(await entries(owner), count);

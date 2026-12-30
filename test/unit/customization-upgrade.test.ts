@@ -2249,8 +2249,8 @@ const cases = {
   declareEnginePart: {
     conflict: applied(base, [BANK_PART]),
     change: BANK_PART,
-    code: 'WHOLE_PACKAGE_FAILURE',
-    subject: 'northstar.app:package.application',
+    code: 'ID_COLLISION',
+    subject: BANK_PART.page,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

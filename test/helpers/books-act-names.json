@@ -144,7 +144,8 @@
       "bank_deposit_total": "expectedTotal"
     },
     "labels": {
-      "Deposit date (YYYY-MM-DD)": "Deposit date"
+      "Deposit date (YYYY-MM-DD)": "Deposit date",
+      "Bank account code": "Bank account"
     }
   },
   "bank_deposit_void": {

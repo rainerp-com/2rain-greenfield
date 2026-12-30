@@ -74,7 +74,7 @@ export const PRODUCT_SURFACE_GRAMMAR_BASELINE = Object.freeze([
     // the journal draft and its lines with the standard list, detail and form
     // surfaces each, the same generic surface shape (and debt) as Location's
     // entity, which measures 13 for one entity.
-    violationCount: 23,
+    violationCount: 6,
   }),
   Object.freeze({
     moduleId: 'northstar.integration_hub:module.integration_hub',

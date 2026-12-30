@@ -243,6 +243,7 @@ async function worldOf(
   };
 
   return {
+    databaseUrl,
     app,
     pool,
     world,

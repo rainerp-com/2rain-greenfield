@@ -26,18 +26,18 @@
     },
     {
       "name": "bp1-released-though-unplaced",
-      "claim": "A release that kept something its design did not place is refused by whoever stores or reads it. The mutant does not look.",
+      "claim": "A release that kept something its design did not place is refused when it is first stored. The mutant does not look.",
       "file": "packages/compiler/src/unplaced.ts",
-      "original": "    if (one.lifecycle !== 'retired') kept = false;\n",
-      "replacement": "",
+      "original": "      (one) => closed.has(String(one[idOf])) && one.lifecycle !== 'retired',\n",
+      "replacement": "      (one) => closed.has(String(one[idOf])) && one.lifecycle === 'none',\n",
       "test": {
         "files": ["test/unit/placed-things.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/placed-things.test.ts",
-          "name": "a release that kept what its design did not place is refused",
-          "expected": "null"
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "UNPLACED_THING_RELEASED"
         }
       ]
     },
@@ -72,6 +72,57 @@
           "file": "test/postgres/books-parts.test.ts",
           "name": "an account, once for one form",
           "expected": "done already"
+        }
+      ]
+    },
+    {
+      "name": "bp1-closes-an-ordinary-edit",
+      "claim": "An act that is not placed closes only the engine's own operation. The mutant closes the ordinary edit of a type with it.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "        if (own.has(id) && !used(id)) closed.add(id);\n",
+      "replacement": "        if (own.size && used) closed.add(id);\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "the ordinary edit is gone"
+        }
+      ]
+    },
+    {
+      "name": "bp1-closes-a-list-over-a-source",
+      "claim": "A list over a source stands without the type its query is of. The mutant takes it for a page of that type.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "      active(one) &&\n      !hasSource(one.list as ListOf) &&\n      of.has(",
+      "replacement": "      active(one) &&\n      of.has(",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a list over the lines of the bank stands without the journals its source rests on",
+          "expected": "Not matched with the bank"
+        }
+      ]
+    },
+    {
+      "name": "bp1-later-part-stops-a-release",
+      "claim": "A stored release is told by itself what it retired. The mutant takes nothing for retired there.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "          one.lifecycle === 'retired' && declared.has(String(one[idOf]))\n",
+      "replacement": "          one.lifecycle === 'none' && declared.has(String(one[idOf]))\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "what a release retired is told by the release, and compared as declared",
+          "expected": "a.b:operation.kept"
         }
       ]
     }
