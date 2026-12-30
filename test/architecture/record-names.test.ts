@@ -84,7 +84,8 @@ const ADMITTED: readonly {
       'buying-orders.ts': 1,
       'credit-exposure.ts': 2,
       'direct-delivery.ts': 4,
-      'docgen-bill.ts': 3,
+      // One of them: the lines a press cannot bill, told only to who reads them.
+      'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,

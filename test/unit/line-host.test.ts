@@ -159,6 +159,7 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
@@ -545,6 +546,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESENTATION_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
+    // TOGETHER-1, in the family of pages.
+    DOCGEN_LINE_CUSTOMER_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,
