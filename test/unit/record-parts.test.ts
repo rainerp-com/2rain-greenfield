@@ -1078,6 +1078,7 @@ test('who approves that a part is taken off reads which button goes with it', ()
                 status: 'active',
                 label: { schemaVersion: 'v6', text: 'Open the gate' },
                 target: { kind: 'engineAction', action: 'giveNumbers' },
+                inputs: [],
                 part: member,
               },
             ],
