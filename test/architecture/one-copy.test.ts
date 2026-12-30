@@ -31,10 +31,11 @@ const KINDS: Readonly<Record<string, { pattern: RegExp; use: string }>> = {
     pattern: /\/\^\(-\?\)\(\\d\+\)\(\?:\\\.\(\\d(?:\+|\{[\d,]+\})\)/gu,
     use: 'readMinor',
   },
-  // A whole ID and nothing beside it. One inside a longer text is another rule.
+  // A whole ID and nothing beside it. One inside a longer text is another rule,
+  // and so is one that takes version 4 only: none of the four does that.
   'record ID': {
     pattern:
-      /\/\^\[(?:0-9a-f|a-f0-9|\\da-f|a-f\\d|0-9a-fA-F)\]\{8\}(?:-|\(\?:-?\[)[^/\n|]*\{12\}\$\//gu,
+      /\/\^\[(?:0-9a-f|a-f0-9|\\da-f|a-f\\d|0-9a-fA-F)\]\{8\}(?:-|\(\?:-?\[)(?![^/\n]*-4\[)[^/\n|]*\{12\}\$\//gu,
     use: 'one of the four of record-id.ts',
   },
 };
@@ -162,6 +163,18 @@ test('each spelling is seen, and the shared file is not counted', () => {
     ),
     {},
     'a token that begins with an ID is another rule',
+  );
+  assert.deepEqual(
+    count(
+      new Map([
+        [
+          file,
+          '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u',
+        ],
+      ]),
+    ),
+    {},
+    'version 4 only is another rule',
   );
 });
 

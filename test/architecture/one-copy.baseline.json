@@ -94,7 +94,6 @@
       "packages/runtime/src/xlsx-writer.ts": 1
     },
     "record ID": {
-      "apps/api/src/assistant-endpoint.ts": 1,
       "apps/api/src/staff-identity.ts": 3,
       "apps/web/src/app-server.ts": 4,
       "apps/web/src/document-email.ts": 1,
