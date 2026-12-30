@@ -809,6 +809,11 @@
           "file": "test/postgres/currency-said.test.ts",
           "name": "a journal by hand says its rate and what it is worth, and is posted at that rate alone",
           "expected": "nobody is told that the rate changed"
+        },
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "money between two own accounts in dollars says it too",
+          "expected": "booked at another rate"
         }
       ]
     },
@@ -911,6 +916,40 @@
           "file": "test/postgres/currency-parts.test.ts",
           "name": "a credit that names its invoice, used at once and used later",
           "expected": "worth more than its paper carried"
+        }
+      ]
+    },
+    {
+      "name": "currency-matched-line-says-its-loss",
+      "claim": "A line of the bank matched with a paper in dollars says before the yes what the paper gains or loses.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "            if (words) looks.push(words);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told",
+          "expected": "Loss CAD 50"
+        }
+      ]
+    },
+    {
+      "name": "currency-matched-line-binds-its-rate",
+      "claim": "The yes to a matched line holds for the rate it was shown at, and for no other.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "        ...(abroad.length && { abroad }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told",
+          "expected": "The line is matched"
         }
       ]
     }
