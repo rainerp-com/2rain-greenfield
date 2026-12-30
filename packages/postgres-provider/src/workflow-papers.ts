@@ -446,8 +446,19 @@ export class WorkflowPapers {
         `It is not a ${own}: no ${[...target.links.map(({ label }) => label), ...target.lines.map(({ label }) => label)].join(', no ') || 'value of one'} was found on it.`,
       );
     const marks: PaperMark[] = [];
-    const mark = (reason: string, column: string | null = null) =>
-      void marks.push({ kind: null, line: null, id: null, column, reason });
+    const mark = (
+      reason: string,
+      column: string | null = null,
+      quotes?: true,
+    ) =>
+      void marks.push({
+        kind: null,
+        line: null,
+        id: null,
+        column,
+        reason,
+        ...(quotes && { quotes }),
+      });
 
     // To whom it is made out.
     const to = beside(ADDRESSED);
@@ -588,7 +599,7 @@ export class WorkflowPapers {
       throw new Refused(
         `No draft was made: ${seen.doubts.slice(0, 5).map(doubtWords).join(' ')}${seen.doubts.length > 5 ? ` And ${String(seen.doubts.length - 5)} more.` : ''}`,
       );
-    for (const one of seen.differs) mark(differenceWords(one));
+    for (const one of seen.differs) mark(differenceWords(one), null, true);
     for (const { fieldId, label } of answer.unread)
       if (target.fields.some((one) => one.fieldId === fieldId && one.compared))
         mark(

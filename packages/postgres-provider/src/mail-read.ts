@@ -18,6 +18,9 @@ import {
   MAILBOX,
   MAILBOX_STANDS,
   MAILBOX_WAYS,
+  PAPER,
+  PAPER_STANDS,
+  paperState,
   RECEIVED,
   SENDER_CHECKS,
   senderCheck,
@@ -225,11 +228,71 @@ function received(
   };
 }
 
+/** Why one waits. Nothing of it is lost: it goes on by itself. */
+const PAPER_WAITS = {
+  dayFull:
+    'As many papers were read as this workflow may read in a day. It goes on by itself.',
+  limitReached:
+    'The part of the monthly limit that papers may use is used up. It goes on in the next month, or when the limit is higher.',
+  noLimit: 'No monthly limit is set for the AI service, so nothing is read.',
+} as const;
+/** A row names its record where this person may open it. Who does not read the
+ * mailbox sees only rows that do, and no word of the paper. */
+function papers(
+  at: EngineReadAt,
+  sourceId: string,
+  partIds: readonly string[],
+  only?: EngineOnly,
+): EngineRelation {
+  const values: unknown[] = [at.companies[0]!.company];
+  const bind = (value: unknown) => `$${String(values.push(value))}`;
+  const records = recordsAsked(only);
+  const types = typedRecords(at, sourceId, partIds, MAIL_PROVIDER, values);
+  const became = types
+    .map(
+      ({ entityId, at: of, title, from, where }) =>
+        `SELECT ${sqlText(entityId)} AS type, r.${of.id} AS id, ${title} AS title FROM ${from}
+          WHERE ${where} AND r.${of.id} IN (SELECT p.record_id FROM papers p WHERE p.record_type = ${sqlText(entityId)})`,
+    )
+    .join('\nUNION ALL\n');
+  const whole = partIds.includes(`${MAIL_PROVIDER}:part.papers`) && !records;
+  return {
+    kind: 'statement',
+    steps: `papers AS MATERIALIZED (SELECT * FROM north_star_internal.file_readings_read($1::uuid, ${bind(at.period?.from ?? null)}::date, ${bind(only?.rowIds ?? null)}::uuid[], ${bind(records)}::uuid[])),
+      became AS MATERIALIZED (${became || 'SELECT NULL::text AS type, NULL::uuid AS id, NULL::text AS title WHERE false'})`,
+    text: `SELECT a.reading_id::text AS row_id, r.type || ' ' || r.id::text AS of_record, r.title, r.type, a.began_at, a.file_name, a.workflow_id,
+             ${sqlOptions('a.stands', byKey(PAPER_STANDS, paperState))} AS stands,
+             CASE WHEN a.blanked THEN 'Its words were taken away, or their time was over.' WHEN a.stands = 'waits' THEN ${sqlOptions('a.waits', PAPER_WAITS)}
+               WHEN a.record_id IS NOT NULL AND r.id IS NULL THEN 'The record is one you may not open.' ELSE a.reason END AS why,
+             coalesce(jsonb_array_length(a.marks), 0) + a.kept_back AS doubts,
+             nullif(concat_ws(' ', (SELECT string_agg(coalesce((m->>'kind') || ' ' || (m->>'line') || ', ', '') || coalesce((m->>'column') || ': ', '') || (m->>'reason'), ' ' ORDER BY at)
+                 FROM jsonb_array_elements(a.marks) WITH ORDINALITY every(m, at) WHERE at <= 20),
+               CASE WHEN a.kept_back > 0 THEN 'And ' || a.kept_back || ' more. Compare the record with its file.' END), '') AS look
+        FROM papers a LEFT JOIN became r ON (r.type, r.id) = (a.record_type, a.record_id)
+       WHERE r.id IS NOT NULL${whole ? ' OR a.whole' : ''}`,
+    values,
+    columns: {
+      of_record: PAPER.record,
+      title: PAPER.title,
+      type: PAPER.type,
+      began_at: PAPER.read,
+      file_name: PAPER.file,
+      workflow_id: PAPER.workflow,
+      stands: PAPER.stands,
+      why: PAPER.why,
+      doubts: PAPER.doubts,
+      look: PAPER.look,
+    },
+  };
+}
+
 registerEngineSourceReader({
   provider: MAIL_PROVIDER,
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
     if (sourceId === MAIL_SOURCES.received)
       return received(at, sourceId, partIds, only);
+    if (sourceId === MAIL_SOURCES.papers)
+      return papers(at, sourceId, partIds, only);
     if (sourceId === MAIL_SOURCES.sent || sourceId === MAIL_SOURCES.open)
       return emails(at, sourceId, partIds, only);
     const values = [at.companies[0]!.company, only?.rowIds ?? null];

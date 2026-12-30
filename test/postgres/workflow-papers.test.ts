@@ -1,13 +1,16 @@
-// postgres-suite: postgres-862 (estimate 240 s)
+// postgres-suite: postgres-862 (estimate 180 s)
 /**
- * BILL-IN-1, slice B, on PostgreSQL: papers that come by email become DRAFTS with
+ * BILL-IN-1, slices B and C, on PostgreSQL: papers that come by email become DRAFTS with
  * all their lines, by a workflow, for a company that cuts reeds. The mail server
  * and the reader are the tests' own: no model, no key, no network.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PAPER } from '../../packages/canonical-model/src/mail-source.js';
+import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { startByMail } from '../../packages/postgres-provider/src/workflow-mail.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import type { EmailWorld } from '../helpers/document-email-world.js';
 import {
   BILLS,
@@ -27,11 +30,14 @@ import {
 import {
   BUNDLE,
   CUT,
+  PAPERS_LIST,
+  papersList,
   REED_TYPES,
   reedDesign,
   reedFill,
   SLIP,
 } from '../helpers/reed-design.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import { textPdf } from '../helpers/text-pdf.js';
 import { clockDesk, COMPANY, J } from '../helpers/workflow-clock-desk.js';
 import {
@@ -121,7 +127,7 @@ test(
           connection,
           pool,
           'papers',
-          reedDesign,
+          [...reedDesign, papersList(reedDesign)],
           REED_TYPES,
           {
             scanner: { scan: async ({ digest }) => ({ clean: true, digest }) },
@@ -526,6 +532,122 @@ test(
                 'limitReached',
               );
               assert.equal(asked.length, before);
+            },
+          );
+
+          await t.test(
+            'the list says what became of each paper, and of its words only to who may read them',
+            async () => {
+              const listed = async (view: RequestRuntimeView) =>
+                (
+                  await readSourceView(
+                    desk.queryGateway,
+                    view,
+                    PAPERS_LIST,
+                    'All',
+                    COMPANY,
+                  )
+                ).rows;
+              const shown = await listed(await desk.gateway.loadView(ada));
+              assert.equal(
+                shown.length,
+                (await pool.query('SELECT 1 FROM platform.file_readings'))
+                  .rowCount,
+              );
+              const row = (rows: typeof shown, id: string | null) =>
+                rows.find(({ recordId }) => recordId === id);
+              const all = await readings();
+              const sum = row(shown, all.get('sum')!.record_id)!;
+              assert.equal(sum.text[PAPER.stands], 'A draft was made');
+              assert.match(sum.text[PAPER.look]!, /given 99\.00/u);
+              const said = J(shown);
+              assert.match(said, /It is not a Reed slip/u);
+              assert.match(
+                said,
+                /part of the monthly limit that papers may use/u,
+              );
+              // Somebody who may open the slips and does not read that mailbox.
+              await desk
+                .person('Bo', [
+                  [SLIP, 'read'],
+                  [SLIP, 'list'],
+                ])
+                .then((bo) =>
+                  bo(async (_, view) => {
+                    const theirs = await listed(view);
+                    assert.ok(theirs.length > 10);
+                    assert.ok(theirs.every(({ recordId }) => recordId));
+                    const seen = row(theirs, all.get('sum')!.record_id)!;
+                    assert.match(
+                      seen.text[PAPER.look]!,
+                      /And 1 more\. Compare/u,
+                    );
+                    assert.doesNotMatch(
+                      J(theirs),
+                      /99\.00|R9|not a Reed slip/u,
+                    );
+                  }),
+                );
+              // Somebody who may open neither.
+              await desk
+                .person('Cy', [['tally', 'read']])
+                .then((cy) =>
+                  cy(async (_, view) =>
+                    assert.deepEqual(await listed(view), []),
+                  ),
+                );
+            },
+          );
+
+          await t.test(
+            'its words go with the words of its email, and after a year; that it was read stays',
+            async () => {
+              const blanked = async () =>
+                (
+                  await pool.query<{ mark: string; words: string }>(
+                    `SELECT f.workflow_id AS mark, concat(f.file_name, f.answer, f.reason, f.marks) AS words FROM platform.file_readings f WHERE f.blanked_at IS NOT NULL`,
+                  )
+                ).rows;
+              assert.deepEqual(await blanked(), []);
+              // One came more than a year ago; the login that runs workflows asks.
+              await pool.query(
+                `ALTER TABLE platform.file_readings DISABLE TRIGGER file_readings_kept;
+                 UPDATE platform.file_readings SET began_at = began_at - interval '366 days'
+                   WHERE reading_id = (SELECT f.reading_id FROM platform.file_readings f JOIN platform.mail_received x USING (tenant_id, environment_id, message_id) WHERE x.subject = 'strange');
+                 ALTER TABLE platform.file_readings ENABLE TRIGGER file_readings_kept;`,
+              );
+              const byAge = () =>
+                withWorkflowTransaction(desk.worker, desk.scope, (client) =>
+                  client.query<{ n: number }>(
+                    'SELECT platform.file_readings_blank() AS n',
+                  ),
+                ).then(({ rows }) => rows[0]!.n);
+              assert.equal(await byAge(), 1);
+              assert.equal(await byAge(), 0);
+              await m.as(
+                ada.principalId,
+                'SELECT platform.mail_in_blank($1,$2,$3,true)',
+                [
+                  COMPANY,
+                  box,
+                  (
+                    await pool.query<{ id: string }>(
+                      "SELECT message_id AS id FROM platform.mail_received WHERE subject = 'S-3'",
+                    )
+                  ).rows[0]!.id,
+                ],
+              );
+              const gone = await blanked();
+              assert.ok(gone.length > 20);
+              assert.ok(gone.every(({ words }) => words === ''));
+              assert.equal(
+                (
+                  await pool.query(
+                    "SELECT 1 FROM platform.file_readings WHERE outcome = 'made' AND record_id IS NOT NULL",
+                  )
+                ).rowCount,
+                await drafts(),
+              );
             },
           );
 

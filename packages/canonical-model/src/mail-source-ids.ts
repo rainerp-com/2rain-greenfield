@@ -8,4 +8,6 @@ export const MAIL_SOURCES = {
   stops: `${MAIL_PROVIDER}:source.stopped`,
   /** MAIL-2: what came to the mailboxes that are read. */
   received: `${MAIL_PROVIDER}:source.received`,
+  /** BILL-IN-1: the papers of it that a workflow read, and what became of each. */
+  papers: `${MAIL_PROVIDER}:source.papers`,
 } as const;

@@ -262,7 +262,7 @@ const GUARD_KINDS = [
 ] as const;
 const CREATE_ONLY = [
   PG + 'workflow-gateway.ts',
-  "operation.effect.kind !== 'createRecordEffect'",
+  "operation.effect.kind === 'createRecordEffect'",
 ] as const;
 const ONE_FACT = [CM + 'booking.ts', 'registerEngineFactProvider({'] as const;
 const PRINTED = [
@@ -2271,6 +2271,8 @@ export const CHOICES = {
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
     // Once for each record that a saved view finds, or for none at all.
     clock: ['record+auto'],
+    // An email that came: it makes a record, and a file of it is read into one.
+    mail: ['record+auto', 'paper+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {

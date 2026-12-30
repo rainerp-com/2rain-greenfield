@@ -274,6 +274,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     recordFollows: 'refused review',
     recordHold: 'outsideWrite',
     run: 'finished',
+    paper: 'isolation kept unavailable',
     schedule:
       'advanceRefused beforeArmed claimInvalid deleteRefused finishInvalid handlerDeadline identityFixed kindUnknown occurrenceFinal occurrenceFixed recurrenceInvalid recurrenceThrew',
     secret: 'versionTaken',

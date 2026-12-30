@@ -36,6 +36,8 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // `typedRecords`, as above: the emails, and the papers that were read.
+      'mail-read.ts': 5,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
@@ -61,9 +63,12 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      'mail-files.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
+      // The words of the design for a field.
+      'record-with-lines.ts': 1,
       'request-context.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,

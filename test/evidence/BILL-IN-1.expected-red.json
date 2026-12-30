@@ -215,6 +215,23 @@
           "expected": "limitReached"
         }
       ]
+    },
+    {
+      "name": "paper-words-to-its-readers",
+      "claim": "What a paper says is told only to who reads the mailbox it came to.",
+      "file": "db/migrations/0413_file_readings.sql",
+      "original": "FILTER (WHERE b.mine OR x.fixed)",
+      "replacement": "FILTER (WHERE true)",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the list says what became of each paper, and of its words only to who may read them",
+          "expected": "99|Compare"
+        }
+      ]
     }
   ]
 }

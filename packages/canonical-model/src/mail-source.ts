@@ -82,6 +82,29 @@ export const RECEIVED = {
   warning: `${P}:column.warning`,
   started: `${P}:column.started`,
 } as const;
+/** BILL-IN-1: one file of an email that a workflow read. */
+export const PAPER = {
+  record: `${P}:column.paper_record`,
+  title: `${P}:column.paper_title`,
+  type: `${P}:column.paper_type`,
+  read: `${P}:column.paper_read`,
+  file: `${P}:column.paper_file`,
+  workflow: `${P}:column.paper_workflow`,
+  stands: `${P}:column.paper_stands`,
+  why: `${P}:column.paper_why`,
+  doubts: `${P}:column.paper_doubts`,
+  look: `${P}:column.paper_look`,
+} as const;
+export const PAPER_STANDS = {
+  made: 'A draft was made',
+  there: 'It was there already',
+  refused: 'No draft was made',
+  waits: 'It waits',
+  asked: 'It is being read',
+  ended: 'Its workflow ended before it was done',
+} as const;
+export const paperState = (stands: keyof typeof PAPER_STANDS): string =>
+  `${P}:paper.${stands}`;
 /** What the company's own mail service said of the sender. */
 export const SENDER_CHECKS = {
   failed: 'Its check failed: it may not be from there',
@@ -438,7 +461,7 @@ registerEngineSourceProvider({
                   RECEIVED.check,
                   RECEIVED.warning,
                   RECEIVED.started,
-                  ...(types.length ? [RECEIVED.title] : []),
+                  RECEIVED.title,
                 ],
                 sort: [{ column: RECEIVED.came, direction: 'descending' }],
               },
@@ -448,6 +471,75 @@ registerEngineSourceProvider({
         ],
       },
     ];
+    const readInto = listedTypes(
+      revision,
+      designRows(revision, 'workflows').flatMap(({ grants }) =>
+        designRows(grants, 'papers').map((one) => String(one.recordTypeId)),
+      ),
+    );
+    mailboxes.push({
+      ...base,
+      sourceId: MAIL_SOURCES.papers,
+      label: 'Papers that were read',
+      row: 'One file of an email that a workflow of yours read, or waits to read.',
+      explains:
+        'You see the papers of the mailboxes you read, and those that became a record you may open. The words of a paper go with the words of its email, and after a year; that it was read stays.',
+      columns: [
+        ...recordColumns(readInto, PAPER).map((one) => ({
+          ...one,
+          empty: true as const,
+        })),
+        column(PAPER.read, 'Came to be read', { kind: 'instant' }),
+        text(PAPER.file, 'File'),
+        text(PAPER.workflow, 'Workflow'),
+        column(
+          PAPER.stands,
+          'What became of it',
+          options(PAPER_STANDS, paperState),
+        ),
+        text(PAPER.why, 'Why'),
+        column(PAPER.doubts, 'Places to look at', { kind: 'count', unit: '' }),
+        text(PAPER.look, 'What to look at'),
+      ],
+      ...(readInto.length && { standsFor: { columnId: PAPER.record } }),
+      parts: [
+        {
+          partId: `${P}:part.papers`,
+          label: 'Papers that were read',
+          rests: { queryIds: [], fieldIds: [] },
+        },
+        ...typeParts(P, readInto, ({ titleFieldIds }) => ({
+          nameFieldIds: titleFieldIds,
+        })),
+      ],
+      ...(readInto.length && { narrowedBy: [PAPER.record] }),
+      reaches: {
+        column: { columnId: PAPER.read },
+        days: 92,
+        most: MOST_DAYS_BACK,
+      },
+      order: [{ columnId: PAPER.read, direction: 'descending' }],
+      ready: [
+        {
+          label: 'Papers that were read',
+          views: [
+            {
+              label: 'All',
+              columns: [
+                PAPER.read,
+                PAPER.file,
+                PAPER.stands,
+                PAPER.why,
+                PAPER.doubts,
+                PAPER.look,
+                PAPER.title,
+              ],
+              sort: [{ column: PAPER.read, direction: 'descending' }],
+            },
+          ],
+        },
+      ],
+    });
     if (types.length === 0) return mailboxes;
     return [
       ...mailboxes,

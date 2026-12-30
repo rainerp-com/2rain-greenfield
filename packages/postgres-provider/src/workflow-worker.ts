@@ -6,6 +6,7 @@ import {
 
 import {
   PostgresWorkflowConsumer,
+  withWorkflowTransaction,
   WorkflowDateRowsDeferred,
 } from './workflow-consumer.js';
 import {
@@ -84,6 +85,14 @@ export class PostgresWorkflowWorker {
       // MAIL-2: what an email starts, goes on in the same pass.
       try {
         await startByMail(this.workerPool, scope);
+      } catch (error) {
+        failures.push(error);
+      }
+      // BILL-IN-1: the words of a paper that was read go after a year.
+      try {
+        await withWorkflowTransaction(this.workerPool, scope, (client) =>
+          client.query('SELECT platform.file_readings_blank()'),
+        );
       } catch (error) {
         failures.push(error);
       }

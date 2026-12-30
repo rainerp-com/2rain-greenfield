@@ -305,6 +305,8 @@ export async function readPaper(
 
 /** Something a person has to look at, and where it stands. */
 export interface PaperMark extends GivenPlace {
+  /** It repeats something of the paper: told only to who may read that. */
+  readonly quotes?: true;
   /** The field or link it is about; null: the line, or the paper itself. */
   readonly id: string | null;
   readonly reason: string;

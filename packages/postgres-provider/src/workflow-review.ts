@@ -149,6 +149,7 @@ const paperLines = (
     one.file
       ? `The paper is kept on the record, in ${label(one.file.fieldId)}.`
       : 'The paper is not kept on the record; it stays with its email.',
+    `The same file is read once. Another file with a number that is there already is refused only where ${label(one.recordTypeId)} has a rule that no other one may say the same; else both become drafts.`,
     `At most ${String(one.mostADay)} papers a day, and never more than ${String(one.sharePercent)}% of the monthly limit for the assistant.`,
   ]);
 

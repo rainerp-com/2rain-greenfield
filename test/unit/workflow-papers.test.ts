@@ -14,6 +14,9 @@ import { workflowRestsBecause } from '../../packages/canonical-model/src/workflo
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { reedDesign } from '../helpers/reed-design.js';
+import { readyList } from '../helpers/source-lists.js';
 import {
   entity,
   field,
@@ -219,4 +222,13 @@ test('only a draft that was made, or one that may be opened, names a record', ()
     { ...MADE, exact: true },
   ])
     assert.ok(paperToldProblem(wrong));
+});
+
+test('a company that sends no email can still list its mail and its papers', () => {
+  for (const source of [MAIL_SOURCES.received, MAIL_SOURCES.papers])
+    // Throws where Customize would refuse its own ready-made list.
+    flowRelease([
+      ...reedDesign,
+      readyList(source)(flowRelease(reedDesign).authored as never),
+    ]);
 });

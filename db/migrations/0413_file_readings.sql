@@ -13,9 +13,18 @@
 --    answer frees the row for another try; after three it is given up.
 -- 4. platform.file_reading_settle: what became of it, once.
 --
+-- 5. north_star_internal.file_readings_read: slice C, the list of what was read.
+--    All of a row for who reads the mailbox its email came to. Of one that made
+--    a record or found one, everybody else is told that much, without a word of
+--    the paper, and the list shows it only to who may open that record.
+-- 6. The words of a paper do not stay for ever: they go with the words of its
+--    email, at once, and after a year (platform.file_readings_blank, for the
+--    login that runs workflows). That it was read, when, and what became of it stays.
+--
 -- They are for a run that is under way, its own call, and its own robot or the
 -- person whose start it is. The purpose 'paper' joins the three of 0279. No role,
--- right or login is new. EXECUTE goes to north_star_runtime alone.
+-- right or login is new. EXECUTE goes to north_star_runtime, 5 to
+-- north_star_module_runtime, 6 to north_star_workflow_worker.
 
 ALTER TABLE platform.assistant_spending_calls DROP CONSTRAINT assistant_spending_calls_purpose_check,
   ADD CONSTRAINT assistant_spending_calls_purpose_check CHECK (purpose IN ('newRecord', 'change', 'chat', 'paper'));
@@ -47,25 +56,32 @@ CREATE TABLE platform.file_readings (
   record_id uuid,
   marks jsonb CHECK (marks IS NULL OR (jsonb_typeof(marks) = 'array' AND octet_length(marks::text) <= 1048576)),
   settled_at timestamptz,
+  blanked_at timestamptz,
   PRIMARY KEY (tenant_id, environment_id, reading_id),
   UNIQUE (tenant_id, environment_id, run_id, effect_id),
   FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id),
-  CHECK ((answer IS NULL) = (answered_at IS NULL)),
+  CHECK (blanked_at IS NOT NULL OR (answer IS NULL) = (answered_at IS NULL)),
+  CHECK (blanked_at IS NULL OR (num_nonnulls(answer, reason, marks) = 0 AND file_name = '')),
   CHECK ((outcome IS NULL) = (settled_at IS NULL)),
   CHECK (outcome IS NOT NULL OR (reason IS NULL AND record_id IS NULL AND marks IS NULL)),
   CHECK (outcome <> 'made' OR record_id IS NOT NULL),
-  CHECK (outcome <> 'refused' OR (record_id IS NULL AND reason IS NOT NULL))
+  CHECK (outcome <> 'refused' OR (record_id IS NULL AND (reason IS NOT NULL OR blanked_at IS NOT NULL)))
 );
 CREATE INDEX file_readings_same ON platform.file_readings (tenant_id, environment_id, company_id, record_type, digest, question);
 CREATE INDEX file_readings_day ON platform.file_readings (tenant_id, environment_id, company_id, workflow_id, record_type, asked_at);
+CREATE INDEX file_readings_email ON platform.file_readings (tenant_id, environment_id, message_id);
+CREATE INDEX file_readings_kept_until ON platform.file_readings (tenant_id, environment_id, began_at) WHERE blanked_at IS NULL;
 ALTER TABLE platform.file_readings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.file_readings FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.file_readings FROM PUBLIC;
 
 -- What was read is kept as it was; an answer and an outcome are written once.
+-- Its words may only be taken away, whole.
 CREATE FUNCTION north_star_internal.file_readings_kept() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF TG_OP = 'UPDATE' AND OLD.outcome IS NULL
+  IF TG_OP = 'UPDATE' AND OLD.blanked_at IS NULL AND NEW.blanked_at IS NOT NULL
+    AND to_jsonb(NEW) - ARRAY['blanked_at','file_name','answer','reason','marks'] = to_jsonb(OLD) - ARRAY['blanked_at','file_name','answer','reason','marks'] THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND OLD.outcome IS NULL AND num_nonnulls(OLD.blanked_at, NEW.blanked_at) = 0
     AND (NEW.tenant_id, NEW.environment_id, NEW.reading_id, NEW.company_id, NEW.workflow_id, NEW.run_id, NEW.effect_id, NEW.message_id,
          NEW.record_type, NEW.digest, NEW.question, NEW.file_name, NEW.content_type, NEW.began_at)
       = (OLD.tenant_id, OLD.environment_id, OLD.reading_id, OLD.company_id, OLD.workflow_id, OLD.run_id, OLD.effect_id, OLD.message_id,
@@ -109,7 +125,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     VALUES (t, e, (c->>'company')::uuid, c->>'workflow', run, effect, (c->>'message')::uuid, typ, hash, asked, left(name, 300), mime, moment)
     ON CONFLICT (tenant_id, environment_id, run_id, effect_id) DO NOTHING;
   SELECT * INTO STRICT own FROM platform.file_readings f WHERE (f.tenant_id, f.environment_id, f.run_id, f.effect_id) = (t, e, run, effect) FOR UPDATE;
-  IF (own.record_type, own.digest) IS DISTINCT FROM (typ, hash) THEN RAISE EXCEPTION 'paper.unavailable'; END IF;
+  IF own.blanked_at IS NOT NULL OR (own.record_type, own.digest) IS DISTINCT FROM (typ, hash) THEN RAISE EXCEPTION 'paper.unavailable'; END IF;
   IF own.outcome IS NOT NULL THEN RETURN jsonb_build_object('state', 'settled', 'outcome', own.outcome, 'recordId', own.record_id, 'reason', own.reason); END IF;
   IF own.answer IS NOT NULL THEN RETURN jsonb_build_object('state', 'answered', 'answer', own.answer); END IF;
   -- The same bytes, asked the same: the answer that is there, or the one that is on its way.
@@ -149,7 +165,7 @@ DECLARE own platform.file_readings; BEGIN
   SELECT * INTO own FROM platform.file_readings f WHERE (f.tenant_id, f.environment_id, f.run_id, f.effect_id)
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), run, effect) FOR UPDATE;
   IF NOT FOUND OR cost < 0 THEN RAISE EXCEPTION 'paper.unavailable'; END IF;
-  IF own.answer IS NOT NULL OR own.outcome IS NOT NULL OR own.tries <> turn OR own.asked_at IS NULL THEN RETURN false; END IF;
+  IF own.blanked_at IS NOT NULL OR own.answer IS NOT NULL OR own.outcome IS NOT NULL OR own.tries <> turn OR own.asked_at IS NULL THEN RETURN false; END IF;
   -- Not known what it did cost: the whole reservation goes on counting.
   IF cost IS NOT NULL THEN
     UPDATE platform.assistant_spending_calls s SET settled_micros = cost, settled_at = clock_timestamp()
@@ -171,6 +187,48 @@ DECLARE own platform.file_readings; BEGIN
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), run, effect);
   RETURN jsonb_build_object('outcome', own.outcome, 'recordId', own.record_id, 'reason', coalesce(own.reason, '')); END $$;
 
+-- `whole`: this person reads the mailbox. To others no word of the paper: not its
+-- figures, not what a line said, only the sentences that are the same for every paper.
+CREATE FUNCTION north_star_internal.file_readings_read(company uuid, since date, readings uuid[], records uuid[])
+RETURNS TABLE (reading_id uuid, began_at timestamptz, workflow_id text, record_type text, file_name text, stands text, waits text, record_id uuid,
+  reason text, marks jsonb, kept_back integer, blanked boolean, whole boolean)
+LANGUAGE sql STABLE ROWS 1000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+  WITH me AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e, north_star_internal.connection_principal() AS p),
+  boxes AS MATERIALIZED (SELECT b.connection_id, north_star_internal.mail_may_read(me.t, me.e, me.p, b.connection_id) AS mine FROM me
+    JOIN platform.mailboxes b ON (b.tenant_id, b.environment_id, b.company_id) = (me.t, me.e, company) AND b.keep_days IS NOT NULL)
+  SELECT f.reading_id, f.began_at, f.workflow_id, f.record_type, nullif(f.file_name, ''),
+      coalesce(f.outcome, CASE WHEN r.status IS DISTINCT FROM 'RUNNABLE' THEN 'ended' WHEN f.waits IS NOT NULL THEN 'waits' ELSE 'asked' END),
+      f.waits, f.record_id, CASE WHEN b.mine THEN f.reason END, said.shown, coalesce(said.kept, 0)::integer, f.blanked_at IS NOT NULL, coalesce(b.mine, false)
+    FROM me JOIN platform.file_readings f ON (f.tenant_id, f.environment_id, f.company_id) = (me.t, me.e, company)
+    LEFT JOIN platform.workflow_runs r ON (r.tenant_id, r.environment_id, r.run_id) = (f.tenant_id, f.environment_id, f.run_id)
+    LEFT JOIN platform.mail_received m ON (m.tenant_id, m.environment_id, m.message_id) = (f.tenant_id, f.environment_id, f.message_id)
+    LEFT JOIN boxes b ON b.connection_id = m.connection_id
+    LEFT JOIN LATERAL (SELECT jsonb_agg(x.one ORDER BY x.at) FILTER (WHERE b.mine OR x.fixed) AS shown, count(*) FILTER (WHERE NOT (coalesce(b.mine, false) OR x.fixed)) AS kept
+      FROM (SELECT one, at, num_nonnulls(one->>'kind', one->>'line', one->>'column', one->>'quotes') = 0 AS fixed
+        FROM jsonb_array_elements(f.marks) WITH ORDINALITY every(one, at)) x) said ON true
+    WHERE (since IS NULL OR f.began_at >= since) AND (readings IS NULL OR f.reading_id = ANY(readings)) AND (records IS NULL OR f.record_id = ANY(records))
+      AND (b.mine OR f.record_id IS NOT NULL) $$;
+
+CREATE FUNCTION north_star_internal.file_readings_with_email() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  UPDATE platform.file_readings f SET blanked_at = clock_timestamp(), file_name = '', answer = NULL, reason = NULL, marks = NULL
+    WHERE (f.tenant_id, f.environment_id, f.message_id) = (NEW.tenant_id, NEW.environment_id, NEW.message_id) AND f.blanked_at IS NULL;
+  RETURN NULL; END $$;
+CREATE TRIGGER file_readings_with_email AFTER UPDATE OF blanked_at ON platform.mail_received
+  FOR EACH ROW WHEN (OLD.blanked_at IS NULL AND NEW.blanked_at IS NOT NULL) EXECUTE FUNCTION north_star_internal.file_readings_with_email();
+
+-- Nothing but its age decides; so many at a time, the oldest first.
+CREATE FUNCTION platform.file_readings_blank() RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE gone integer; BEGIN
+  UPDATE platform.file_readings f SET blanked_at = clock_timestamp(), file_name = '', answer = NULL, reason = NULL, marks = NULL
+    WHERE (f.tenant_id, f.environment_id, f.reading_id) IN (SELECT o.tenant_id, o.environment_id, o.reading_id FROM platform.file_readings o
+      WHERE (o.tenant_id, o.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+        AND o.blanked_at IS NULL AND o.began_at < clock_timestamp() - interval '1 year' ORDER BY o.began_at LIMIT 500 FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS gone = ROW_COUNT; RETURN gone; END $$;
+
+REVOKE ALL ON FUNCTION north_star_internal.file_readings_read(uuid,date,uuid[],uuid[]), north_star_internal.file_readings_with_email(), platform.file_readings_blank() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.file_readings_read(uuid,date,uuid[],uuid[]) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION platform.file_readings_blank() TO north_star_workflow_worker;
 REVOKE ALL ON FUNCTION north_star_internal.file_readings_kept(), north_star_internal.paper_call(uuid,uuid,text),
   platform.file_reading_begin(uuid,uuid,text,text,text,text,text,text,bigint), platform.file_reading_answered(uuid,uuid,integer,text,bigint),
   platform.file_reading_settle(uuid,uuid,text,text,text,uuid,jsonb) FROM PUBLIC;

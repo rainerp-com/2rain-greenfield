@@ -3,7 +3,9 @@
  * slips for what was cut; a slip names its grower and the cutting it is for, and
  * each of its bundles a sort. Everything is made as Customize makes it.
  */
-import { entity, field, relation } from './workflow-flow-world.js';
+import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { readyList } from './source-lists.js';
+import { entity, field, flowRelease, relation } from './workflow-flow-world.js';
 
 const cad = { type: 'money', currency: { kind: 'fixed', code: 'CAD' } };
 const type = (label: string, fields: object[]) => ({
@@ -152,6 +154,11 @@ export const reedDesign: readonly object[] = [
     },
   },
 ];
+/** The ready-made list over what was read, as a press in Customize drafts it. */
+export const papersList = (before: readonly unknown[]) =>
+  readyList(MAIL_SOURCES.papers)(flowRelease(before).authored as never);
+export const PAPERS_LIST =
+  'northstar.app:surface.custom_papers_that_were_read_list';
 export const reedFill = (over: object = {}) => ({
   recordTypeId: entity(SLIP),
   fills: [
