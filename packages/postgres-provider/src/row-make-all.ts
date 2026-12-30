@@ -19,6 +19,7 @@ import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js
 import { ROW_FITS_SOURCE } from '../../canonical-model/src/row-make-ids.js';
 import { fitsRows, type RowRule } from '../../canonical-model/src/row-rule.js';
 import {
+  type AiLimit,
   type DoneDeed,
   kindsOf,
   movesOf,
@@ -28,11 +29,7 @@ import {
 } from '../../operations-agent/src/run-rights.js';
 import type { RunMoves } from '../../operations-agent/src/run-state.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
-import {
-  trustedContextForRequestRuntimeView,
-  type RequestRuntimeView,
-} from '../../runtime/src/request-runtime-view.js';
-import { AgentLimitsOfPerson } from './agent-limits.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { RowRefusal, type RowAsked, type RowHost } from './row-hosts.js';
 import { type RowPlan, rowRefusal, typeLabel } from './row-make.js';
@@ -125,6 +122,12 @@ export type BookRowsItself = (
   run: RowsRun,
 ) => Promise<RowsBooked>;
 
+/** What the company set on its AI, as it is now. It is read here and never changed. */
+export type LimitsOf = (
+  view: RequestRuntimeView,
+  company: string,
+) => Promise<readonly AiLimit[]>;
+
 export interface RowsAtOnceOptions {
   readonly pool: Pool;
   readonly rowsOf: SourceRowsOfRecord;
@@ -176,6 +179,7 @@ export interface RowsAtOnceOptions {
     run?: string,
   ) => Promise<{ readonly books: boolean }>;
   readonly postsBy: (view: RequestRuntimeView, rule: RowRule) => boolean;
+  readonly limitsNow: LimitsOf;
 }
 
 /** The key of one row of a form: the same form never books it twice. */
@@ -752,11 +756,6 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
   const itself: BookRowsItself = async (view, company, requestKey, run) => {
     const { ready, left, unread } = await look(view, company, null);
     const waits = left.map(({ row, why }) => ({ what: nameOf(row), why }));
-    const limits = new AgentLimitsOfPerson(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      company,
-    );
     const may = ready.filter(({ row, rule, asksAPerson }) => {
       const why =
         asksAPerson ??
@@ -779,7 +778,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
       // Read anew for each: a limit that was set meanwhile holds at once.
       const no = whyNot(
         planMay(
-          await limits.list(),
+          await options.limitsNow(view, company),
           false,
           [deed],
           [...run.done, ...mine],

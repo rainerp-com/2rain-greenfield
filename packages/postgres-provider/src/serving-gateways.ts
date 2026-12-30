@@ -1245,6 +1245,12 @@ export function composeServingGateways(
       }),
     ],
     reverses: () => engines.of('turnBack'),
+    limitsNow: (view, company) =>
+      new AgentLimitsOfPerson(
+        runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+      ).list(),
   });
   const engines = stepEngines([
     ...approvalAnswerEngines({

@@ -119,6 +119,8 @@ const HISTORY: Answers = {
     work_log_records`),
   'what was made from a row: its undo lets the row go also when the record is archived, as a merge leaves it':
     words('row_makes'),
+  'that a rule was looked at before anybody agreed to it, word for word as it was then':
+    words('row_rule_looks'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,

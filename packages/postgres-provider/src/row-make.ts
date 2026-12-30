@@ -58,7 +58,11 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
-import { type BookRowsItself, rowsAtOnce } from './row-make-all.js';
+import {
+  type BookRowsItself,
+  type LimitsOf,
+  rowsAtOnce,
+} from './row-make-all.js';
 import { bookedBefore, learntRules } from './row-rule-learnt.js';
 import { readsBalance, waitsOf, type RowWait } from './row-rule-waits.js';
 import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
@@ -236,6 +240,7 @@ export function rowMakeEngines(options: {
   readonly rowsOf: SourceRowsOfRecord;
   readonly receipts: FormReceipts;
   readonly hosts: readonly RowHost[];
+  readonly limitsNow: LimitsOf;
   /** The act that writes the opposite of a posted record. */
   readonly reverses: () => StepEngine | null;
 }): {
@@ -1514,6 +1519,7 @@ export function rowMakeEngines(options: {
     digestOfPlan: (plan) => canonicalizeAndHash(plainPlan(plan)).contentHash,
     make,
     postsBy,
+    limitsNow: options.limitsNow,
   });
   return Object.freeze({
     engines: Object.freeze(
