@@ -1,0 +1,1111 @@
+{
+ "lane": "BOOKS",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "books.core",
+   "name": "Books: first day, accounts, entries from papers, statements",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Books",
+     "at": "packages/domain/src/app/builder.ts:120",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Set books start",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:63",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Put account",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:163",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Set up chart",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:217",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "report",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Trial balance",
+     "at": "packages/domain/src/bookkeeping/reports.ts:22",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "report",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "General ledger detail",
+     "at": "packages/domain/src/bookkeeping/reports.ts:23",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "report",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Income statement",
+     "at": "packages/domain/src/bookkeeping/reports.ts:24",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "report",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Balance sheet",
+     "at": "packages/domain/src/bookkeeping/reports.ts:25",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Report unavailable (each of the four, while there are no books)",
+     "at": "apps/web/src/record-inquiries.ts:66",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "confirm step",
+     "page": "Issue on every invoice, bill and payment",
+     "words": "Account map 0. Books have not started. No journal entry.",
+     "at": "packages/postgres-provider/src/open-item-capability-executor.ts:3238",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "confirm step",
+     "page": "Issue on an invoice once books stand",
+     "words": "A table of accounts with debit and credit, to whoever issues",
+     "at": "packages/postgres-provider/src/open-item-capability-executor.ts:3281",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "Issue on an invoice, first day set and no accounts",
+     "words": "Account setup needed. No account is set up for this posting.",
+     "at": "apps/web/src/surface-runtime.ts:11489",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "Payment on an invoice from before the books",
+     "words": "That document is from before the books started and was never brought in.",
+     "at": "apps/web/src/refusal-words.ts:532",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": false
+    },
+    {
+     "kind": "setup step",
+     "page": "Customize, the ready-made app, when all steps are taken",
+     "words": "Set up the books on the company page before you post.",
+     "at": "apps/web/src/customize-starter.ts:72",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "setup step",
+     "page": "Today, the same",
+     "words": "Set up the books on the company page before you post.",
+     "at": "apps/web/src/component-registry.ts:4237",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, rules and permissions",
+     "words": "Issue posting for ... ; Default counter role; Each line chooses its role",
+     "at": "apps/web/src/customize-screen.ts:4229",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, bill clocked time and price rules",
+     "words": "Posts to: Choose an account role (must be answered)",
+     "at": "apps/web/src/customize-screen.ts:9475",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, price rules",
+     "words": "each charge posted as (role)",
+     "at": "apps/web/src/customize-screen.ts:10386",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "30 rights of the books, \"Read posted books\" among them, in the list of a role",
+     "at": "packages/domain/src/bookkeeping/reports.ts:80",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "source",
+     "page": "Customize, lists and reports",
+     "words": "Papers that are not in the books yet",
+     "at": "packages/canonical-model/src/standing-open-sources.ts:200",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "assistant",
+     "page": "What the assistant is told when it drafts invoices and payments",
+     "words": "credits the receivable, debits undeposited funds, posting roles",
+     "at": "packages/customization/src/ai-draft-kinds.ts:1432",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Papers from before stay without an entry (their issue is kept as \"books had not started\"). Open ones have to be brought in one by one before they can be paid, only if they are dated before the first day, and only on a type that has \"bring in open bills\". Nothing warns before the first day is chosen.",
+   "takeOff": "Not possible: the first day is never emptied again; the day locks with the first entry.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareOpenItemPosting"
+   ]
+  },
+  {
+   "id": "books.hand",
+   "name": "Entries by hand",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Books",
+     "words": "Journal drafts: list, New, search",
+     "at": "packages/domain/src/app/order-entry.ts:7",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "form",
+     "page": "New journal draft",
+     "words": "Kind, Currency, Date, Memo, Account code, Side, Amount",
+     "at": "packages/domain/src/app/order-entry.ts:377",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Step catalogue: any record page",
+     "words": "Turn back this journal; Move money between accounts",
+     "at": "packages/canonical-model/src/step-catalog.ts:3097",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, 33 lines of choice",
+     "words": "Journal draft and Journal draft line in the choice of a type (links, codes, changes, dates, copies, rights)",
+     "at": "packages/domain/src/bookkeeping/draft.ts:381",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Nothing to do: entries begin when it is added.",
+   "takeOff": "Drafts wait; what is posted stays.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.close",
+   "name": "Closing months and years",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Close books through",
+     "at": "packages/domain/src/bookkeeping/close.ts:123",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Close year",
+     "at": "packages/domain/src/bookkeeping/close.ts:129",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Reopen books to",
+     "at": "packages/domain/src/bookkeeping/close.ts:135",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Nothing to fill in for old months; the first closing asks for papers that never got an entry.",
+   "takeOff": "A closed month stays closed and says who can open it.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.deposits",
+   "name": "Money waiting to be taken to the bank",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Deposit receipts",
+     "at": "packages/domain/src/bookkeeping/bank.ts:53",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Void deposit",
+     "at": "packages/domain/src/bookkeeping/bank.ts:54",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "engine",
+     "page": "Every payment type made in Customize or by the ready-made app",
+     "words": "A payment received waits in \"Undeposited funds\" unless its type was made with \"goes to the bank\"",
+     "at": "packages/customization/src/linked-document-draft.ts:1485",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Payments from before stay where they were booked.",
+   "takeOff": "Refuse, or ask first, while money still waits; else it waits with no button to take it out.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.bank",
+   "name": "The bank beside its statement",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Start bank reconciliation",
+     "at": "packages/domain/src/bookkeeping/bank.ts:55",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Match statement lines",
+     "at": "packages/domain/src/bookkeeping/bank.ts:56",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Post bank fee or interest",
+     "at": "packages/domain/src/bookkeeping/bank.ts:57",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Complete bank reconciliation",
+     "at": "packages/domain/src/bookkeeping/bank.ts:58",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Reopen bank reconciliation",
+     "at": "packages/domain/src/bookkeeping/bank.ts:59",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Discard bank reconciliation",
+     "at": "packages/domain/src/bookkeeping/bank.ts:60",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "source",
+     "page": "Customize, lists and reports",
+     "words": "Bank lines that are not matched",
+     "at": "packages/canonical-model/src/standing-open-sources.ts:286",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "role choice",
+     "page": "Roles",
+     "words": "May book the month’s due costs and prepare the bank",
+     "at": "packages/customization/src/role-choice-words.ts:29",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "The first statement takes its opening balance as typed; entries from before stand as outstanding.",
+   "takeOff": "An open reconciliation waits.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.spread",
+   "name": "Income and costs over several months",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Recognize revenue",
+     "at": "packages/domain/src/bookkeeping/recognition.ts:72",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Reverse last recognition",
+     "at": "packages/domain/src/bookkeeping/recognition.ts:78",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, Issue posting",
+     "words": "Recognize lines over time; Costs paid for several months",
+     "at": "apps/web/src/customize-screen.ts:4218",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Lines of an invoice or bill",
+     "words": "Recognize from, Recognition periods; Cost from, Number of months",
+     "at": "packages/customization/src/apply/open-item-posting.ts:490",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Only while posting is first declared for the type: afterwards the change is refused (\"It posts already\"), so another type of invoice is needed.",
+   "takeOff": "What is still to spread waits, and closing is refused until it is booked.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareOpenItemPosting"
+   ]
+  },
+  {
+   "id": "books.assets",
+   "name": "Things the company keeps and wears out",
+   "core": false,
+   "needs": [
+    "books.core",
+    "books.hand"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Set fixed asset accounts",
+     "at": "packages/domain/src/bookkeeping/fixed-assets.ts:33",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Put asset in service",
+     "at": "packages/domain/src/bookkeeping/fixed-assets.ts:34",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Depreciate fixed assets",
+     "at": "packages/domain/src/bookkeeping/fixed-assets.ts:35",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Dispose of asset",
+     "at": "packages/domain/src/bookkeeping/fixed-assets.ts:36",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Something bought before the books started has no purchase line to start from: an opening entry by hand first.",
+   "takeOff": "Assets stay; their months wait and hold back the closing.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.repeat",
+   "name": "Entries that repeat",
+   "core": false,
+   "needs": [
+    "books.hand"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, company settings",
+     "words": "Monthly books: Journals that repeat",
+     "at": "packages/customization/src/change-kinds/declare-monthly-books.ts:40",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Journal draft",
+     "words": "Repeat this journal",
+     "at": "packages/customization/src/change-kinds/declare-monthly-books.ts:42",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Starts from the month a person says.",
+   "takeOff": "What was set up stands again when it is added again.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareMonthlyBooks"
+   ]
+  },
+  {
+   "id": "books.rules",
+   "name": "Own records that write to the books",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, rules and permissions",
+     "words": "When ... posts to the books; four lines of side, role and amount",
+     "at": "apps/web/src/customize-posting-rule.ts:91",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "The step of such a record in a company without books",
+     "words": "The company's books have not started: set the books start before taking this step.",
+     "at": "packages/postgres-provider/src/posting-rule-step.ts:151",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Records already past the step get no entry; the rule posts from then on.",
+   "takeOff": "endPostingRule: it stops posting, its way back stays. Its two steps can never be changed.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "addPostingRule",
+    "endPostingRule"
+   ]
+  },
+  {
+   "id": "books.result",
+   "name": "Result by shop, department or place",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize",
+     "words": "Result by...",
+     "at": "packages/customization/src/change-kinds/declare-result-mark.ts:65",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, link to a cost object",
+     "words": "Cost object for Journal draft; Each journal line; The whole journal",
+     "at": "apps/web/src/customize-screen.ts:4182",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "role choice",
+     "page": "Roles",
+     "words": "May read the result of its own shop, department or place only",
+     "at": "packages/customization/src/role-choice-words.ts:26",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Entries from before have no mark and stay \"not marked\".",
+   "takeOff": "There is no way to take a kind off.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareResultMark"
+   ]
+  },
+  {
+   "id": "books.budget",
+   "name": "Budget",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize",
+     "words": "Budget: Account code, Month, Amount",
+     "at": "packages/customization/src/change-kinds/declare-budget.ts:145",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": false
+    },
+    {
+     "kind": "column",
+     "page": "Income statement",
+     "words": "Budget, Difference",
+     "at": "packages/postgres-provider/src/ledger-statement-read.ts:136",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Any month can be filled in, also past ones.",
+   "takeOff": "Name taken off; the rows stay.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareBudget"
+   ]
+  },
+  {
+   "id": "books.lineaccount",
+   "name": "Each line says its account",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, Issue posting",
+     "words": "Each line may say which account it goes to",
+     "at": "apps/web/src/customize-screen.ts:4229",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Lines of an invoice or bill",
+     "words": "Account",
+     "at": "packages/customization/src/apply/open-item-posting.ts:260",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Can be added to a type that posts already; older lines keep the account they were booked on.",
+   "takeOff": "Not possible to take off.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": [
+    "declareOpenItemPosting"
+   ]
+  },
+  {
+   "id": "books.paid",
+   "name": "Income and costs when paid; the lines and balances as lists",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "report",
+     "page": "Reports, once placed",
+     "words": "Income and costs when paid; Posted lines of the books; Balances of the accounts",
+     "at": "packages/canonical-model/src/books-sources.ts:422",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    },
+    {
+     "kind": "source",
+     "page": "Customize, lists and reports",
+     "words": "What stock is worth, beside the books",
+     "at": "packages/canonical-model/src/standing-open-sources.ts:451",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Reads old entries as they are.",
+   "takeOff": "The report goes, nothing else.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.file",
+   "name": "The whole ledger as a file for the accountant",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Step catalogue: page of a company",
+     "words": "A file of all accounts between two days",
+     "at": "packages/canonical-model/src/step-catalog.ts:3013",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Nothing to do.",
+   "takeOff": "Nothing is lost.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.outside",
+   "name": "For an accountant who keeps the books elsewhere: papers of a month as a file",
+   "core": false,
+   "needs": [],
+   "notBeside": [
+    "books.core"
+   ],
+   "shows": [
+    {
+     "kind": "list",
+     "page": "Lists",
+     "words": "Every list gives a CSV or Excel file; nothing gathers a month of invoices, bills and payments for an accountant",
+     "at": "docs/execution/packets/EXCEL-OUT-1.md:12",
+     "keptAwayBy": "company adds it",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "missing",
+   "B": "missing",
+   "C": "missing",
+   "D": "missing",
+   "E": "never",
+   "F": "never",
+   "G": "never",
+   "H": "missing",
+   "addLater": "Reads papers from before as well.",
+   "takeOff": "The saved lists go.",
+   "oneWay": false,
+   "engines": [],
+   "kinds": []
+  },
+  {
+   "id": "books.stock",
+   "name": "Stock in the books (the setting up only; the figures are COST)",
+   "core": false,
+   "needs": [
+    "books.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Set up stock accounting",
+     "at": "packages/domain/src/bookkeeping/workspace.ts:295",
+     "keptAwayBy": "right",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "notice",
+     "page": "Before the first count",
+     "words": "Do you want this company's stock in the books? Choose the two accounts first; after the first count it is no longer possible.",
+     "at": "packages/postgres-provider/src/stock-difference.ts:166",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "message",
+     "page": "Receive or ship, set up for some actions only",
+     "words": "Stock accounting is not switched on for this action",
+     "at": "packages/postgres-provider/src/inventory-posting-error.ts:119",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": false
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "missing",
+   "addLater": "Refused for good once anything has moved in the company.",
+   "takeOff": "Refused: accounts and choice are permanent.",
+   "oneWay": true,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  },
+  {
+   "id": "books.between",
+   "name": "Between own companies (the buttons only; the rest is COMPANIES)",
+   "core": false,
+   "needs": [
+    "books.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Set intercompany accounts",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:102",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Post intercompany step",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:113",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "The page of a company (Contacts, Companies)",
+     "words": "Reverse intercompany step",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:134",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Once for each partner, when a second company is there.",
+   "takeOff": "A posted step waits without its way back.",
+   "oneWay": false,
+   "engines": [
+    "ledger"
+   ],
+   "kinds": []
+  }
+ ],
+ "leaks": 56,
+ "handedOver": [
+  {
+   "lane": "COST",
+   "what": "Stock in the books for a company whose stock has moved; Inventory value in the menu; cost objects on journals"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "The three buttons between own companies; Tax on journal lines; three currencies; country of the starter accounts' tax rows; the name \"legal entity\""
+  },
+  {
+   "lane": "OWED",
+   "what": "Refunds, deposits held and money paid ahead refuse without books, with wrong words; write-off asks for the right to post journals"
+  },
+  {
+   "lane": "TRADE",
+   "what": "The sentence of the ready-made app that sends everybody to the books"
+  },
+  {
+   "lane": "BILLING",
+   "what": "Forms of time and price rules that must be told an account role"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "30 rights of the books in the list of a role; Customize lists every type of the books"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "Guidance of the assistant in words of the books"
+  }
+ ],
+ "notChecked": [
+  "The real sign-in (only the local demo and its manager were clicked)",
+  "AI employees and automations on acts of the books",
+  "Notices and reminders of the books",
+  "Five companies at once with only some keeping books (read, not run)",
+  "How BOOKS-PARTS-1 and FIRST-STOCK-1 behave once both are joined"
+ ]
+}
