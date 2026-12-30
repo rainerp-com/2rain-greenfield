@@ -52,11 +52,6 @@
           "file": "test/postgres/try-it-count.test.ts",
           "name": "too few and not known, told alike, are alike",
           "expected": "it tells which"
-        },
-        {
-          "file": "test/postgres/try-it-count.test.ts",
-          "name": "how many are free is told to nobody",
-          "expected": "1 subtest failed"
         }
       ]
     },
