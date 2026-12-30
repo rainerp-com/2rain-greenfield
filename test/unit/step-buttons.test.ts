@@ -337,8 +337,7 @@ DESIGNS.push(
     applied(
       books,
       ...customizationTargets(defOf(books) as never).lists.find(
-        ({ surfaceId }) =>
-          surfaceId === 'northstar.no_bill_yet:source.not_here',
+        ({ surfaceId }) => surfaceId === 'northstar.nobillyet:source.not_here',
       )!.ofSource!.ready![0]!.patches,
     ),
   );

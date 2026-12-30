@@ -107,7 +107,7 @@ test(
                 ),
               company,
             });
-            assert.ok(asked.includes('northstar.no_bill_yet:source.not_here'));
+            assert.ok(asked.includes('northstar.nobillyet:source.not_here'));
           },
         );
 

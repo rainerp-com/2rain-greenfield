@@ -582,7 +582,7 @@ const ANSWERED_BEFORE =
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
 /** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
-export const NO_BILL_YET_ROWS = 'northstar.no_bill_yet:source.not_here';
+export const NO_BILL_YET_ROWS = 'northstar.nobillyet:source.not_here';
 const NO_BILL_YET_BY =
   'whoever may make journal drafts here, and may read everything the row is worked out from,';
 

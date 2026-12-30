@@ -23,8 +23,9 @@ import {
 import type { NoBillYetState } from './no-bill-yet-work.js';
 import { NO_BILL_YET_ROWS } from './step-catalog.js';
 
-const P = NO_BILL_YET_ENGINE;
-export const NO_BILL_YET_PROVIDER = P;
+export const NO_BILL_YET_PROVIDER = NO_BILL_YET_ENGINE;
+/** What its IDs begin with: the grammar of an ID has no “_” before the colon. */
+const P = 'northstar.nobillyet';
 export const NO_BILL_YET_SOURCE = NO_BILL_YET_ROWS;
 /** With more rows, or more papers behind them, nothing is told. */
 export const NO_BILL_YET_LIMIT = 2_000;
@@ -260,7 +261,7 @@ export const journalTypeOf = (def: unknown): readonly string[] => {
 };
 
 registerEngineSourceProvider({
-  provider: P,
+  provider: NO_BILL_YET_PROVIDER,
   sources: (def): readonly EngineSourceDeclaration[] => {
     const rules = noBillYetRulesOf(def).flatMap((rule) => {
       const bound = boundNoBillYet(def, rule);
@@ -268,7 +269,7 @@ registerEngineSourceProvider({
     });
     if (!rules.length) return [];
     const beside = rules.some(({ counted }) => counted)
-      ? sourcesBeside(def, P)
+      ? sourcesBeside(def, NO_BILL_YET_PROVIDER)
       : [];
     const papers = rules.flatMap((rule) => (rule.counted ? [] : rule.papers));
     const parties = [
