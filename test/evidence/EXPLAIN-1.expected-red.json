@@ -101,8 +101,8 @@
       "name": "xp1-hidden-is-same",
       "claim": "Two names that are hidden from a person are not the same thing. The mutant compares them.",
       "file": "packages/postgres-provider/src/odd-source-read.ts",
-      "original": "      words?.length && compared.length\n",
-      "replacement": "      words?.length && !compared.length\n",
+      "original": "coalesce(${text(id)}=ANY(${kept()}::text[]),false)`",
+      "replacement": "coalesce(${text(id)}=ANY(${kept()}::text[]) AND false,false)`",
       "test": {
         "files": ["test/postgres/odd-entries-books.test.ts"]
       },

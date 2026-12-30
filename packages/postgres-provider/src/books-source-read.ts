@@ -291,8 +291,16 @@ registerEngineSourceReader({
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
+    // Asked for the record alone, its column names the same types.
+    const record = at.declared?.columns.find(
+      (c) => c.columnId === C.record,
+    )?.value;
     const known =
-      papers?.kind === 'choice' ? papers.options.map((o) => o.optionId) : [];
+      papers?.kind === 'choice'
+        ? papers.options.map((o) => o.optionId)
+        : record?.kind === 'record'
+          ? [...record.typeIds]
+          : [];
     if (byPaid) {
       const goods = at.chosen?.[GOODS_CHOICE];
       // The block refuses a report that does not say; so does the database.

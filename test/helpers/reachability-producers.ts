@@ -355,6 +355,7 @@ export const reachabilityProducers = [
     'test/unit/picture.test.ts',
     'test/unit/button-link.test.ts',
     'test/unit/rate-asks.test.ts',
+    'test/unit/books-exam-marker.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
