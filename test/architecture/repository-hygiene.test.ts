@@ -681,6 +681,7 @@ const suiteDefinitions = [
       'test/unit/totals-kept.test.ts',
       'test/unit/totals-line.test.ts',
       'test/unit/totals-shown.test.ts',
+      'test/unit/try-it-price.test.ts',
       'test/unit/try-it.test.ts',
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',

@@ -100,7 +100,10 @@ const rulesOf = (view: RequestRuntimeView) => {
 };
 
 /** Why these rules can tell no price of anything unsaved, whatever is asked. */
-function whyNever(rules: readonly Rule[], zone: string): TimeWhy | null {
+export function whyNever(
+  rules: readonly Pick<Rule, 'plan' | 'bindings' | 'roles'>[],
+  zone: string,
+): TimeWhy | null {
   if (rules.some(({ bindings }) => bindings.pricedBy)) return 'byThing';
   if (rules.some(({ bindings }) => bindings.rhythm)) return 'byCustomer';
   if (

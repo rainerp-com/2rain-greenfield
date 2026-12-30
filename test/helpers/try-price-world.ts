@@ -13,11 +13,12 @@ import type { EngineSourceReader } from '../../packages/postgres-provider/src/en
 import { COMPANY } from '../agent/agent-world.js';
 import type { DesignChange } from './hire-design.js';
 import { publishedEarlier } from './hire-invoices.js';
+import type {
+  UNITS} from './rate-hires.js';
 import {
   after,
   controls,
   DAY,
-  UNITS,
   words,
   type HireRule,
   type Hires,

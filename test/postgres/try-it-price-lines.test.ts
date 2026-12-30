@@ -87,7 +87,7 @@ test(
           await unit.out();
           await w.clock(FOURTH);
           await unit.back();
-          await w.clock(Date.now());
+          await w.clock('2027-06-05T09:00');
           assert.equal(await s.generate(first.id), 'succeeded');
           assert.deepEqual(await s.cents(unit.line), ['27000']);
         });
