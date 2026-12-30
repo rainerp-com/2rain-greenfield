@@ -584,7 +584,11 @@ test(
                 const asked = await dreams.ask(await dreams.open(), [
                   fair.recordId,
                 ]);
-                assert.match(asked.text, /You may not read all of/u, who);
+                assert.match(
+                  asked.text,
+                  /You may not read all of/u,
+                  `${who}: ${asked.text}`,
+                );
                 assert.doesNotMatch(asked.text, /VASE/u, who);
               };
               const ask = queryGateway.previewEligibility.bind(queryGateway);
