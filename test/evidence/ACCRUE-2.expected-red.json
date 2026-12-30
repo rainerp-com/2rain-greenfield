@@ -79,12 +79,29 @@
         {
           "file": "test/postgres/no-bill-yet-hours.test.ts",
           "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
-          "expected": "The input did not match the regular expression"
+          "expected": "Posted for now 1200.00"
         },
         {
           "file": "test/postgres/no-bill-yet-hours.test.ts",
           "name": "that it was not in the books at one month-end says nothing of a later one",
           "expected": "Not here 1200.00"
+        }
+      ]
+    },
+    {
+      "name": "ac2-asked-is-shown",
+      "claim": "An entry that is posted, and of which something is asked, stands under To look at until a person has answered. Without a state of its own it is among those that ask nothing, and nobody is led to it.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "              ? 'asks'\n",
+      "replacement": "              ? 'stands'\n",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-hours.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Posted for now 1200.00"
         }
       ]
     },

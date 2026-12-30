@@ -292,6 +292,8 @@ export type NoBillYetState =
   | 'both'
   /** An entry by hand may be it: a person looks first. */
   | 'look'
+  /** Posted, and something else may be the same: a person is asked. */
+  | 'asks'
   /** The paper is here and in no books yet. */
   | 'here'
   /** Its usual day has passed and the month has not ended. */
@@ -631,7 +633,9 @@ export function owedRows(ask: OwedThing): readonly NoBillYetRow[] {
             : 'drafted'
           : less
             ? 'both'
-            : 'stands',
+            : asks
+              ? 'asks'
+              : 'stands',
         take.amount,
         {
           take,

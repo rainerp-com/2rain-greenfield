@@ -55,12 +55,13 @@ export const NO_BILL_YET_STATES: Readonly<Record<NoBillYetState, string>> = {
   both: `${P}:state.s2_both`,
   overtaken: `${P}:state.s3_overtaken`,
   look: `${P}:state.s4_look`,
-  here: `${P}:state.s5_here`,
-  soon: `${P}:state.s6_soon`,
-  drafted: `${P}:state.s7_drafted`,
-  stands: `${P}:state.s8_stands`,
-  dismissed: `${P}:state.s9_dismissed`,
-  came: `${P}:state.t1_came`,
+  asks: `${P}:state.s5_asks`,
+  here: `${P}:state.s6_here`,
+  soon: `${P}:state.s7_soon`,
+  drafted: `${P}:state.s8_drafted`,
+  stands: `${P}:state.s9_stands`,
+  dismissed: `${P}:state.t1_dismissed`,
+  came: `${P}:state.t2_came`,
 };
 export const NO_BILL_YET_STATE_WORDS: Readonly<Record<NoBillYetState, string>> =
   {
@@ -68,6 +69,7 @@ export const NO_BILL_YET_STATE_WORDS: Readonly<Record<NoBillYetState, string>> =
     both: 'Twice in this month',
     overtaken: 'Drafted, not needed any more',
     look: 'Look first',
+    asks: 'Posted, and something is asked',
     here: 'Here, not posted',
     soon: 'Late in a month that still runs',
     drafted: 'Drafted',

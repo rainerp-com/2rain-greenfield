@@ -750,7 +750,9 @@ void test('an entry that is posted stands while nobody knows whether something e
     }).map(({ end, state, takenOff }) =>
       [end.slice(0, 7), state, ...(takenOff ? ['taken off'] : [])].join(' '),
     );
-  assert.deepEqual(told({}), ['2026-12 stands', '2027-01 look']);
+  assert.deepEqual(told({}), ['2026-12 asks', '2027-01 look']);
+  // What is owed is known again: nothing is asked any more.
+  assert.equal(told({ owedAt: () => 114_000n })[0], '2026-12 stands');
   // Its own papers left less of it, somebody said that it is the same, or it is
   // in another currency: the entry is too much.
   assert.equal(told({ without: () => 95_000n })[0], '2026-12 both');

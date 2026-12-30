@@ -243,15 +243,26 @@ test(
               await x.noteAt(company, 'missing'),
               /it may be the same: “Monthly bills”, CAD 410.00. If both are owed/u,
             );
-            await x.say(
-              company,
-              'missing',
-              /“Monthly bills” is something else/u,
+            assert.match(
+              await x.say(
+                company,
+                'missing',
+                /“Monthly bills” is something else/u,
+              ),
+              /in this company\."[^\]]*one after all, say “It does not come for .*” on the row of one of them/u,
             );
             assert.deepEqual(await x.at(company, -1), [
               'Not here 410.00',
               'Not here 95.00',
             ]);
+            // The way back that was said: one row is left to draft.
+            await x.say(company, 'missing', /^It does not come for /u);
+            assert.deepEqual(
+              (await x.at(company, -1)).map((row) =>
+                row.replace(/ [\d.]+$/u, ''),
+              ),
+              ['Not expected', 'Not here'],
+            );
           },
         );
 

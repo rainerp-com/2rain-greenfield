@@ -1057,7 +1057,13 @@ export function noBillYetEngines({
               kind: 'follows',
               sentences: [
                 `${chosen.label}.${reason ? ` ${reason}` : ''}`,
-                'It is kept with your name. It counts for everybody in this company, until somebody says it another way.',
+                `It is kept with your name. It counts for everybody in this company${apart ? '' : ', until somebody says it another way'}.`,
+                ...(kind === 'other' ? [others[Number(of)]!.back] : []),
+                ...(kind === 'apart'
+                  ? [
+                      `No other answer takes this back. If they are one after all, say “It does not come for ${month}” on the row of one of them, and the same at each later month-end that asks for both.`,
+                    ]
+                  : []),
                 ...(kind === 'back' && earlier !== null && earlier !== about
                   ? [
                       `Somebody said for ${monthWords(earlier)} that it does not come any more. That is taken back as well: from ${monthWords(earlier)} on it is expected again.`,
@@ -1077,7 +1083,7 @@ export function noBillYetEngines({
                   ? [
                       row.take.state === 'draft'
                         ? 'The draft that was made for it cannot be posted any more. Archive it.'
-                        : row.state === 'stands' && row.owed === null
+                        : row.state === 'asks'
                           ? 'Our entry is one too many then: the list offers its opposite.'
                           : 'What was posted for it stays as it is.',
                     ]

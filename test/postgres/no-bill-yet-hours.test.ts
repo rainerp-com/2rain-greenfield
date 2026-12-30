@@ -315,14 +315,26 @@ test(
             assert.equal(await x.post(draft, company), 'succeeded');
             await archive(await pays(lastDayIn(-1), lastDayIn(-1)));
             await pays(lastDayIn(-1), firstOf(0));
-            assert.deepEqual(await x.at(company, -1), [
-              'Posted for now 1200.00',
-            ]);
-            const note = await x.noteAt(company, 'stands');
+            const asked = ['Posted, and something is asked 1200.00'];
+            assert.deepEqual(await x.at(company, -1), asked);
+            const toLookAt = async () =>
+              (await x.told(company, 'To look at')).map((row) =>
+                row.split(' | ').slice(3).join(' '),
+              );
+            assert.deepEqual(
+              await toLookAt(),
+              asked,
+              'a row that asks is not under “To look at”',
+            );
+            const note = await x.noteAt(company, 'asks');
             assert.match(note, /say so with “Say what it is”/u);
             assert.match(note, /“Paid up to”/u);
             assert.doesNotMatch(note, /Draft the opposite/u);
-            await x.say(company, 'stands', /was not in the books on /u);
+            assert.match(
+              await x.say(company, 'asks', /was not in the books on /u),
+              /in this company\."[^\]]*after all, give its last day as “Paid up to”/u,
+            );
+            assert.deepEqual(await toLookAt(), []);
             assert.deepEqual(await x.at(company, -1), [
               'Posted for now 1200.00',
             ]);

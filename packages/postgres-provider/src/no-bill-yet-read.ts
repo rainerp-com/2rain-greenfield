@@ -240,6 +240,8 @@ export interface Unsure {
 interface Answer {
   readonly key: string;
   readonly label: string;
+  /** What to do where it turns out to be wrong: no answer takes it back. */
+  readonly back: string;
 }
 /** A paper by its record, as a page may open it. */
 export interface PaperRecord {
@@ -1670,6 +1672,7 @@ async function rowsOf(
                 ? oldAt(lastDay).map(({ old }) => ({
                     key: notInBooksKey(old.id, monthOf(lastDay)),
                     label: `${nameOf(old)}, up to ${repeatDayWords(old.through)}, was not in the books on ${repeatDayWords(lastDay)}`,
+                    back: 'If it was in the books after all, give its last day as “Paid up to” with “What is regular”.',
                   }))
                 : [],
             // How much in all, and never whose.
@@ -1962,12 +1965,14 @@ async function rowsOf(
                   {
                     key: recordKey(id),
                     label: `${label} is something else: both are owed`,
+                    back: 'No other answer takes this back. If it is the same after all, say “It does not come any more” on the row of the first month this work is owed for; if something is left, it is written by hand.',
                   },
                   ...(nameless
                     ? [
                         {
                           key: noWorkKey(id),
                           label: `${label} is for no work of ${names.get(party!.id) ?? 'this supplier'} in this list: all of that is owed`,
+                          back: 'No other answer takes this back. If it is for one of them after all, say “It does not come any more” on the row of the first month that work is owed for; if something is left, it is written by hand.',
                         },
                       ]
                     : []),
@@ -2490,6 +2495,7 @@ function onlyOnce(rows: readonly FoundRow[], kept: Kept): readonly FoundRow[] {
     'drafted',
     'overtaken',
     'stands',
+    'asks',
     'both',
   ]);
   const aside = ({ row }: FoundRow) =>
@@ -2660,6 +2666,7 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
   const before = thing.one?.before?.(lastDay) ?? null;
   // It may be there already, and nobody can know it.
   const unsure = unsureOf(found);
+  const posted = `${take?.turnedBack ? `It was turned back on ${repeatDayWords(monthsOn(row.end, 1))}` : kept.today > lastDay ? `It waits to be turned back on ${repeatDayWords(monthsOn(row.end, 1))}` : `It ${back}`}.${named ? ` ${named} has come since.` : ''}`;
   const says: Readonly<Record<NoBillYetRow['state'], string | null>> = {
     missing: thing.income
       ? 'Nothing is drafted for income: your company makes this one itself.'
@@ -2688,7 +2695,8 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
     here: `${named ?? 'It'} is here and not in the books. Post it.`,
     soon: 'Its usual day has passed. It can be drafted once the month has ended.',
     drafted: `The draft is made. A person posts it; it ${back}.${named ? ` ${named} has come since, in a later month.` : ''}`,
-    stands: `${take?.turnedBack ? `It was turned back on ${repeatDayWords(monthsOn(row.end, 1))}` : kept.today > lastDay ? `It waits to be turned back on ${repeatDayWords(monthsOn(row.end, 1))}` : `It ${back}`}.${named ? ` ${named} has come since.` : ''}${unsure ? ` ${[unsure.says, unsure.other, unsure.same ?? []].flat().join(' ')}` : ''}`,
+    stands: posted,
+    asks: `${posted}${unsure ? ` ${[unsure.says, unsure.other, unsure.same ?? []].flat().join(' ')}` : ''}`,
     dismissed: row.hand?.[0]
       ? `Somebody said that it was ${handWords(row.hand[0], thing.currency)}. It is owed again once that entry is turned back.`
       : null,

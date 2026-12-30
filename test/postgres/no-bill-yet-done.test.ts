@@ -295,16 +295,19 @@ test(
             assert.deepEqual(await x.at(company, -1), [
               'Look first -',
               'Look first -',
-              'Posted for now 1140.00',
+              'Posted, and something is asked 1140.00',
             ]);
             assert.match(
-              await x.noteAt(company, 'stands'),
+              await x.noteAt(company, 'asks'),
               /CAD 62\.00, names no work .*say there that it does not come for .*: then the opposite of our entry can be drafted/u,
             );
-            await x.say(
-              company,
-              'stands',
-              /is for no work of .* in this list/u,
+            assert.match(
+              await x.say(
+                company,
+                'asks',
+                /is for no work of .* in this list/u,
+              ),
+              /in this company\."[^\]]*one of them after all, say “It does not come any more”/u,
             );
             assert.deepEqual(await x.at(company, -1), [
               'Not here 1140.00',
@@ -312,6 +315,13 @@ test(
               'Posted for now 1140.00',
             ]);
             assert.doesNotMatch(await x.noteAt(company, 'stands'), /62\.00/u);
+            // The way back that was said: one of them it was, the others stay.
+            await x.say(company, 'missing', /^It does not come any more/u);
+            assert.deepEqual(await x.at(company, -1), [
+              'Not expected 1140.00',
+              'Not here 1140.00',
+              'Posted for now 1140.00',
+            ]);
           },
         );
 
@@ -323,7 +333,10 @@ test(
             await work(company, dayIn(-1, '12'));
             assert.equal(await withAllOffered(company), 6_200 + 114_000);
             await small.void();
-            await x.say(company, 'stands', /^It does not come for /u);
+            assert.match(
+              await x.say(company, 'asks', /^It does not come for /u),
+              /until somebody says it another way.*the list offers its opposite/u,
+            );
             assert.deepEqual(await x.at(company, -1), [
               'Twice in this month 1140.00',
             ]);
@@ -344,8 +357,13 @@ test(
             await off(old);
             await work(day, dayIn(-1, '14'));
             await lookedAt(day, /“Blue tiles” was archived, .*CAD 1,140\.00/u);
-            await x.say(day, 'look', /of 12 .* is something else: both are/u);
+            assert.match(
+              await x.say(day, 'look', /of 12 .* is something else: both are/u),
+              /in this company\."[^\]]*the same after all, say “It does not come any more”/u,
+            );
             assert.deepEqual(await x.at(day, -1), ['Not here 1140.00']);
+            await x.say(day, 'missing', /^It does not come any more/u);
+            assert.deepEqual(await x.at(day, -1), ['Not expected 1140.00']);
 
             const two = await open();
             for (const [on, amount] of [

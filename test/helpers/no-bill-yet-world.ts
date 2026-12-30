@@ -335,7 +335,8 @@ export function noBillYetWorld(w: MarksWorld) {
     return (done as { made: readonly { recordId: string }[] }).made[0]!
       .recordId;
   };
-  /** Says what a row of this state is, by the start of the answer's words. */
+  /** Says what a row of this state is, by the start of the answer's words, and
+   * gives back what a person reads before the yes. */
   const say = async (
     company: string,
     state: NoBillYetState,
@@ -350,8 +351,11 @@ export function noBillYetWorld(w: MarksWorld) {
       ...asked.matchAll(/\{"id":"([^"]+)","label":"((?:[^"\\]|\\.)*)"\}/gu),
     ].find(([, , label]) => words.test(label!));
     assert.ok(found, `no answer ${String(words)}: ${asked}`);
-    const done = await form.done({ answer: found[1]!, reason });
+    const answers = { answer: found[1]!, reason };
+    const review = await form.read(answers);
+    const done = await form.yes(review, answers);
     assert.equal(done.kind, 'done', JSON.stringify(done));
+    return JSON.stringify(review);
   };
   /** Another record behind a link, past every page: a storage step. */
   const relate = async (relationId: string, record: string, to: string) => {
