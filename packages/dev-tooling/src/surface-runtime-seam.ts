@@ -714,6 +714,9 @@ function scanForBypass(
     // page of SurfaceRuntime (and its address, by grouped-report.ts); no
     // surface authority of its own.
     'apps/web/src/source-report.ts',
+    // YEAR-SLIPS-1: the look at the papers such a report makes and the links to
+    // their files, for that same page of SurfaceRuntime; the same.
+    'apps/web/src/row-papers.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

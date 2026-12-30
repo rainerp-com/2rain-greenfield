@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "YEAR-SLIPS-1",
+  "entries": [
+    {
+      "name": "ys1-papers-are-the-total",
+      "claim": "A set of papers, with what got none, is kept only when it adds up to the total of the report (silent harm: a paper lost or counted twice).",
+      "file": "db/migrations/0408_row_papers.sql",
+      "original": "IF wrong THEN RAISE EXCEPTION 'rowPapers.sum'; END IF;",
+      "replacement": "IF false THEN RAISE EXCEPTION 'rowPapers.sum'; END IF;",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "papers that are not the total are not kept",
+          "expected": "papers were kept that are not the total of their report"
+        }
+      ]
+    },
+    {
+      "name": "ys1-rights-of-the-write",
+      "claim": "A set is kept only under the state of rights everything was asked under (silent harm: papers made with a right that was gone).",
+      "file": "db/migrations/0408_row_papers.sql",
+      "original": "    OR platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) IS DISTINCT FROM epoch THEN\n",
+      "replacement": "    OR platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) IS NULL THEN\n",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "a right that is taken away between the reading and the write",
+          "expected": "a set was kept under rights that were gone"
+        }
+      ]
+    },
+    {
+      "name": "ys1-one-of-two-at-once",
+      "claim": "Of two people who make papers of one question at the same moment, the second looks again (silent harm: a paper replaced that nobody saw).",
+      "file": "db/migrations/0408_row_papers.sql",
+      "original": "IF last.set_id IS DISTINCT FROM (made->>'seen')::uuid THEN RAISE EXCEPTION 'rowPapers.madeMeanwhile'; END IF;\n  INSERT",
+      "replacement": "INSERT",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "two people at the same moment: one makes them, the other looks again",
+          "expected": "two sets were kept of one moment"
+        }
+      ]
+    },
+    {
+      "name": "ys1-gone-is-looked-for-first",
+      "claim": "A paper that shows what is no longer in the design is opened by nobody: a right to what is gone would be answered with a yes (silent harm: a hidden field read after it was taken off).",
+      "file": "packages/postgres-provider/src/row-paper-rights.ts",
+      "original": "  if (!(await gateway.restsStand(view as never, rests))) return 'gone';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "a field that is no longer in the design opens no paper",
+          "expected": "its papers are still listed"
+        }
+      ]
+    },
+    {
+      "name": "ys1-one-moment",
+      "claim": "Figures and printed words are of one moment, or nothing is told (silent harm: the address of today beside the figures of before).",
+      "file": "packages/postgres-provider/src/row-papers.ts",
+      "original": "      if ((await handle()) !== first) return refuse(409, MOVED);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "a read outside the snapshot in between ends it, and nothing is told",
+          "expected": "figures and words of two moments were shown as one"
+        }
+      ]
+    },
+    {
+      "name": "ys1-unread-is-not-empty",
+      "claim": "A record its list did not give back is unread, never an empty field (silent harm: a paper with a gap that says nothing is there).",
+      "file": "packages/postgres-provider/src/row-papers.ts",
+      "original": "    if (unread.length)\n",
+      "replacement": "    if (unread.length > ids.length)\n",
+      "test": {
+        "files": ["test/postgres/row-papers-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-papers-kept.test.ts",
+          "name": "a record its list does not give back is unread, not empty",
+          "expected": "“Berit” could not be read"
+        }
+      ]
+    }
+  ]
+}
