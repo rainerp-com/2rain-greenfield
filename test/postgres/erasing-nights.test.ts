@@ -254,6 +254,8 @@ nightTest(
     );
     // Who may press in the other company sees nothing of this one.
     await w.clerk(w.staff, true, w.east);
+    // The right to press in this one, without reading its jobs, tells nothing.
+    await w.clerk(w.staff, true, w.west, true);
     assert.deepEqual(await w.listed(w.staff), [], 'told to another company');
     const both = await w.holds(RULES.jobs, [w.west, w.east]);
     await w.nights(daysFrom(soon(), 1), 1);

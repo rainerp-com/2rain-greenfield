@@ -115,7 +115,7 @@
       "claim": "Nobody presses “Do not erase” without the right a company ticked, or an owner’s seat.",
       "file": "db/migrations/0413_erasing_rules.sql",
       "original": "    IF NOT north_star_internal.erasing_may_hold(t, e, p, at_place.company) THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF; END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF; END IF;",
       "test": {
         "files": ["test/postgres/erasing-nights.test.ts"],
         "namePattern": "^(?:“Do not erase” counts at once, and seven days anew after)$"
