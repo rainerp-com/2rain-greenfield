@@ -86,6 +86,50 @@
           "expected": "only"
         }
       ]
+    },
+    {
+      "name": "a5-parts-closed-in-sets-sql",
+      "claim": "A part of a button that is closed alone is closed inside a set of kinds that ready forms write, in the database.",
+      "file": "db/migrations/0420_button_lists_closed.sql",
+      "original": "exists(@.moreLines) || ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "moreLines"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "moreLines"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each new part of a button, beside a new field",
+          "expected": "moreLines"
+        }
+      ]
+    },
+    {
+      "name": "a5-parts-closed-in-sets-program",
+      "claim": "And the program holds the same list, so a part put on the first list only is found.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.\n            'moreLines',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "every closed part of a kind that a ready form writes waits inside a set too",
+          "expected": "moreLines"
+        }
+      ]
     }
   ]
 }

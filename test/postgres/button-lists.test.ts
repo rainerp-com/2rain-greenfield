@@ -8,8 +8,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import pg from 'pg';
-
 import {
   answer,
   crew,
@@ -17,7 +15,6 @@ import {
   field,
   GAFFLE,
   gaffles,
-  HELPERS,
   LENT,
   lent,
   link,
@@ -32,156 +29,14 @@ import {
   ZIB,
 } from '../helpers/button-lists-design.js';
 import {
-  COMPANY,
-  withTeaHouse,
-  type TeaWorld,
-} from '../helpers/record-copy-world.js';
-
-/** What happens after each list a press reads. In place before the application
- * is, which keeps the way to ask it finds. */
-let afterEachList: (() => Promise<void>) | undefined;
-const prototype = pg.Client.prototype as unknown as {
-  query: (...of: unknown[]) => unknown;
-};
-const asked = prototype.query;
-prototype.query = function (this: unknown, ...of: unknown[]) {
-  const [given] = of;
-  const text =
-    typeof given === 'string'
-      ? given
-      : (given as { readonly text?: string } | undefined)?.text;
-  const then = afterEachList;
-  return then && text?.includes(') AS place')
-    ? (async () => {
-        const answered: unknown = await asked.apply(this, of);
-        await then();
-        return answered;
-      })()
-    : asked.apply(this, of);
-};
-
-const local = MAKE.split(':operation.')[1]!;
-const moment = (civil: string) => ({
-  schemaVersion: 'northstar.date-time-value/v1',
-  civil,
-});
-const spot = {
-  schemaVersion: 'northstar.address-value/v1',
-  text: '7 Reed Lane, Marl',
-  lines: ['7 Reed Lane'],
-  city: 'Marl',
-  country: 'CA',
-  pin: { kind: 'user', latitude: '49.25', longitude: '-123.1' },
-};
-type Thing = readonly [
-  what: string,
-  count: string,
-  use: string | null,
-  more?: object,
-];
-type Values = Record<string, unknown>;
-
-function house({ world, pool }: TeaWorld) {
-  const make = async (
-    of: string,
-    values: Values,
-    relations: Record<string, string> = {},
-    company: string = COMPANY,
-  ) => {
-    const made = await world.invoke(`${of}_create`, {
-      recordId: randomUUID(),
-      legalEntityId: company,
-      values: Object.fromEntries(
-        Object.entries(values).map(([name, value]) => [field(of, name), value]),
-      ) as never,
-      relations,
-    });
-    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-    return made.readBack!;
-  };
-  const zibbet = async (
-    things: readonly Thing[],
-    {
-      helpers = [],
-      company = COMPANY,
-      links = {},
-      ...values
-    }: {
-      readonly helpers?: readonly string[];
-      readonly company?: string;
-      readonly links?: Record<string, string>;
-      readonly [name: string]: unknown;
-    } = {},
-  ) => {
-    const head = await make(ZIB, { name: 'Zib', ...values }, links, company);
-    const lines: string[] = [];
-    for (const [at, [what, count, use, more = {}]] of things.entries())
-      lines.push(
-        (
-          await make(
-            THINGS,
-            {
-              line_number: String(at + 1),
-              what,
-              count,
-              ...(use && { use: answer(THINGS, 'use', use) }),
-              ...more,
-            },
-            { [link(THINGS, 'parent')]: head.recordId },
-            company,
-          )
-        ).recordId,
-      );
-    for (const [at, who] of helpers.entries())
-      await make(
-        HELPERS,
-        { line_number: String(at + 1), who },
-        { [link(HELPERS, 'parent')]: head.recordId },
-        company,
-      );
-    return { ...head, lines };
-  };
-  const press = (
-    head: { readonly recordId: string; readonly revision: number },
-    options: Parameters<typeof world.invoke>[2] = {},
-  ) =>
-    world.invoke(
-      local,
-      { recordId: head.recordId, expectedRevision: head.revision },
-      options,
-    );
-  /** What the press says it made from this one, and that still stands. */
-  const quillons = async (from: string) =>
-    (
-      await pool.query<{ recordId: string }>(
-        `SELECT target_record_id::text AS "recordId"
-           FROM platform.docgen_raised_records WHERE source_record_id = $1`,
-        [from],
-      )
-    ).rows;
-  const linesOf = async (of: string, parent: string) =>
-    (
-      await world.list(`${N}query.${of}_list`, {
-        parentScope: { recordId: parent, relationId: link(of, 'parent') },
-      })
-    )
-      .map(({ values }) => values)
-      .sort(
-        (a, b) =>
-          Number(a[field(of, 'line_number')]) -
-          Number(b[field(of, 'line_number')]),
-      );
-  /** Every record of the made types, whoever and whatever made it. */
-  const all = async () => {
-    const plan = await world.list(`${N}query.${QUIL}_list`);
-    let lines = 0;
-    for (const { recordId } of plan)
-      for (const of of [LENT, SOLD, CREW])
-        lines += (await linesOf(of, recordId)).length;
-    return { quillons: plan.length, lines };
-  };
-  return { zibbet, press, quillons, linesOf, all };
-}
+  afterEachList,
+  house,
+  moment,
+  spot,
+  type Thing,
+  type Values,
+} from '../helpers/button-lists-world.js';
+import { withTeaHouse } from '../helpers/record-copy-world.js';
 
 test(
   'OUTSIDE-1-A5: one press, one record, all its lists or nothing',
@@ -330,7 +185,7 @@ test(
             // then the second list is read: without a second look it would
             // stand in both.
             let read = 0;
-            afterEachList = async () => {
+            afterEachList(async () => {
               if (++read > 1) return;
               const moved = await world.invoke(`${THINGS}_update`, {
                 recordId: line.recordId,
@@ -340,14 +195,14 @@ test(
                 },
               });
               assert.equal(moved.outcome, 'succeeded');
-            };
+            });
             try {
               await assert.rejects(
                 press(from),
                 /Something changed on this record while you were raising it/u,
               );
             } finally {
-              afterEachList = undefined;
+              afterEachList(undefined);
             }
             assert.equal(read, 3, 'the line moved between the readings');
             assert.equal((await quillons(from.recordId)).length, 0);

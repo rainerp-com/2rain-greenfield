@@ -285,3 +285,187 @@ export const gaffles: readonly object[] = [
     },
   },
 ];
+
+const life = (
+  of: string,
+  states: readonly string[],
+  ...moves: (readonly [string, string, string, true?])[]
+) => ({
+  kind: 'declareLifecycle',
+  entity: entity(of),
+  initial: states[0],
+  states: states.map((label) => ({ label })),
+  transitions: moves.map(([label, from, to, cancels]) => ({
+    label,
+    from,
+    to,
+    ...(cancels && { cancels }),
+  })),
+});
+const linkTo = (of: string, label: string, target: string) => ({
+  kind: 'addLink',
+  entity: entity(of),
+  label,
+  target: entity(target),
+  required: false,
+});
+export const LATCH = 'custom_latch';
+export const BOBBIN = 'custom_bobbin';
+export const HANDS = `${BOBBIN}_lines`;
+export const MORROW = 'custom_morrow';
+export const GOODS = `${MORROW}_lines`;
+export const FENNEL = 'custom_fennel';
+export const LET = `${FENNEL}_lines`;
+export const KEPT = `${FENNEL}_kept_goods`;
+export const UNDO = `${N}operation.custom_zibbet_undo_zibbet_quillon_generate_generate`;
+
+/** An answer added after the button was made, without a partner. */
+export const laterAnswers = [
+  [field(ZIB, 'pace'), 'Dawdling'],
+  [field(THINGS, 'shade'), 'Green'],
+].map(([enumField, option]) => ({ kind: 'addChoice', enumField, option }));
+
+/** A button of before: one list, nothing chosen, no choice, no address. */
+const olderButton = {
+  kind: 'declareDocumentGeneration',
+  schemaVersion: v,
+  label: 'Make a bobbin',
+  source: entity(ZIB),
+  target: {
+    kind: 'create',
+    entity: entity(BOBBIN),
+    backLink: link(BOBBIN, 'zibbet'),
+    header: pairs([ZIB, 'name', BOBBIN, 'name']),
+    lines: {
+      from: link(HELPERS, 'parent'),
+      to: link(HANDS, 'parent'),
+      map: pairs([HELPERS, 'who', HANDS, 'who']),
+    },
+    repeat: 'once',
+  },
+};
+
+const cash = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'stored', fieldLabel: 'Currency' },
+});
+const goods = (of: string, label: string, more: object[] = []) =>
+  lines(of, label, [
+    text('What'),
+    { label: 'Currency', type: 'currency' },
+    { label: 'Count', type: 'decimal', scale: 2 },
+    text('Unit'),
+    cash('Price'),
+    ...more,
+  ]);
+const stock = (of: string) => ({
+  kind: 'declareLineStock',
+  schemaVersion: v,
+  recordType: entity(FENNEL),
+  lines: link(of, 'parent'),
+  noun: 'goods',
+  item: link(of, 'item'),
+  quantity: field(of, 'count'),
+  unit: field(of, 'unit'),
+  location: { on: 'header', link: link(FENNEL, 'take_from') },
+  take: { when: 'button' },
+  costing: 'quantityOnly',
+});
+const taking = (into: string, use: string) => ({
+  from: link(GOODS, 'parent'),
+  to: link(into, 'parent'),
+  map: [
+    ...['what', 'currency', 'count', 'unit', 'price'].map((one) => ({
+      from: field(GOODS, one),
+      to: field(into, one),
+    })),
+    { from: link(GOODS, 'item'), to: link(into, 'item') },
+  ],
+  only: { field: field(GOODS, 'use'), options: [answer(GOODS, 'use', use)] },
+});
+/** Money, its currency, a unit and stock, in two lists at once. */
+const stocked: readonly object[] = [
+  type('Morrow', []),
+  linkTo(MORROW, 'Take from', 'location'),
+  goods(MORROW, 'Goods', [choice('Use', ['Lend', 'Sell'])]),
+  linkTo(GOODS, 'Item', 'item'),
+  type('Fennel', []),
+  linkTo(FENNEL, 'Morrow', MORROW),
+  linkTo(FENNEL, 'Take from', 'location'),
+  goods(FENNEL, 'Let goods'),
+  linkTo(LET, 'Item', 'item'),
+  goods(FENNEL, 'Kept goods'),
+  linkTo(KEPT, 'Item', 'item'),
+  stock(LET),
+  stock(KEPT),
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: v,
+    label: 'Make a fennel',
+    source: entity(MORROW),
+    target: {
+      kind: 'create',
+      entity: entity(FENNEL),
+      backLink: link(FENNEL, 'morrow'),
+      header: [
+        { from: field(MORROW, 'name'), to: field(FENNEL, 'name') },
+        { from: link(MORROW, 'take_from'), to: link(FENNEL, 'take_from') },
+      ],
+      lines: taking(LET, 'lend'),
+      moreLines: [taking(KEPT, 'sell')],
+      repeat: 'once',
+    },
+  },
+];
+
+/** What a press meets on its way: actions that press it, a yes that takes it
+ * back, a button of before beside it, and goods with their money. */
+export const edges: readonly object[] = [
+  life(QUIL, ['New', 'Called off'], ['Call off', 'New', 'Called off', true]),
+  ...gaffles,
+  life(GAFFLE, ['Open', 'Shut'], ['Shut', 'Open', 'Shut']),
+  // It shuts only while its latch is loose.
+  type('Latch', []),
+  life(LATCH, ['Loose', 'Fast'], ['Fasten', 'Loose', 'Fast']),
+  linkTo(GAFFLE, 'Latch', LATCH),
+  {
+    kind: 'guardMove',
+    entity: entity(GAFFLE),
+    action: 'Shut',
+    requires: {
+      kind: 'linkedIn',
+      link: link(GAFFLE, 'latch'),
+      states: ['Loose'],
+      whenEmpty: 'allow',
+    },
+  },
+  ...laterAnswers,
+  // "Settle" shuts the gaffle, if it still can, and makes the quillon.
+  {
+    kind: 'addLinkedStep',
+    entity: entity(ZIB),
+    action: 'Settle',
+    link: link(ZIB, 'gaffle'),
+    operation: `${N}operation.${GAFFLE}_action_shut`,
+    whenRefused: 'goOn',
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: entity(ZIB),
+    action: 'Settle',
+    operation: MAKE,
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: v,
+    label: 'Undo this quillon',
+    source: entity(ZIB),
+    target: { kind: 'takeBack', press: MAKE },
+  },
+  type('Bobbin', []),
+  linkTo(BOBBIN, 'Zibbet', ZIB),
+  lines(BOBBIN, 'Hands', [text('Who')]),
+  olderButton,
+  ...stocked,
+];

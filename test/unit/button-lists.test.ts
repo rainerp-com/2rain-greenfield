@@ -27,12 +27,14 @@ import {
   documentGenerationTargets,
   draftDocumentGeneration,
 } from '../../packages/customization/src/document-generation-draft.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import {
   answer,
   crew,
   draftedQuillon,
   entity,
   field,
+  gaffles,
   lent,
   MAKE,
   makeQuillon,
@@ -261,6 +263,55 @@ void test('OUTSIDE-1-A5: an answer added later is named, and gets its partner', 
   );
 });
 
+/** To the letter what the program before these parts said of this button. */
+const OLDER_WORDS =
+  '“Make a quillon” on “Zibbet”: creates one “Quillon” linked back to it, copying “Name”, and up to 100 “Helpers” lines into “Crew” (copying “Who”), each calculated and checked as if a person added it. Pressing it again names the “Quillon” it made; once that is archived, or cancelled for good, it makes another. Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.';
+/** What the approver of a change reads of one button. */
+const readOf = (before: Authored, authored: Authored, label: string) => {
+  const def = (one: Authored) => normalizeApplicationPackage(one) as never;
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: def(before),
+    to: def(authored),
+    storage: [],
+  });
+  const line = text.split('\n').find((one) => one.includes(`“${label}” on `));
+  assert.ok(line, `nothing is read of ${label}: ${text}`);
+  return line;
+};
+
+void test('OUTSIDE-1-A5: the approver reads into which field each thing goes, and an older button as before', () => {
+  const wide = readOf(
+    plain.authored,
+    quillonHouse().authored,
+    'Make a quillon',
+  );
+  for (const said of [
+    '“Name” into “Name”',
+    '“From” into “Begins”',
+    '“Spot” into “Site”',
+    '“Needed” into “Starts”',
+    '“Who” into “Who”',
+    'From “Pace” into “Speed”: “Quick” becomes “Fast”, “Slow” becomes “Calm”.',
+    'From “Shade” into “Colour”: “Red” becomes “Rose”, “Blue” becomes “Navy”.',
+  ])
+    assert.ok(wide.includes(said), `${said}\n${wide}`);
+  const older = after(
+    plain.authored,
+    makeQuillon({
+      addresses: undefined,
+      answers: undefined,
+      moments: undefined,
+      moreLines: undefined,
+      lines: crew,
+    }),
+  );
+  assert.equal(
+    readOf(plain.authored, older.authored, 'Make a quillon'),
+    OLDER_WORDS,
+  );
+});
+
 void test('OUTSIDE-1-A5: only such a button asks for the new reader', () => {
   const asks = (authored: Authored) => {
     const def = normalizeApplicationPackage(authored) as unknown as Parameters<
@@ -281,6 +332,19 @@ void test('OUTSIDE-1-A5: only such a button asks for the new reader', () => {
   assert.equal(older.message, null);
   assert.equal(asks(older.authored), false);
   assert.equal(asks(quillonHouse().authored), true);
+  // A date with a time of a press that makes several records: none had one.
+  const linked = (moments: object[] | undefined) => {
+    const house = quillonHouse(gaffles.slice(0, -2));
+    const all = gaffles.at(-1) as { target: object };
+    const { authored, message } = after(house.authored, {
+      ...all,
+      target: { ...all.target, moments },
+    });
+    assert.equal(message, null);
+    return asks(authored);
+  };
+  assert.equal(linked(pairs([ZIB, 'from', QUIL, 'begins'])), true);
+  assert.equal(linked(undefined), false);
   const older2 = older.authored.documentGenerations as readonly {
     readonly target: object;
   }[];
