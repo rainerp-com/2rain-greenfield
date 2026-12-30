@@ -259,7 +259,7 @@ test(
                 'fee_note',
                 company,
                 today(),
-                [{ amount: '620' }, { amount: '100', role: 'bank_fees' }],
+                [{ amount: '620' }, { amount: '100', role: 'other_expense' }],
                 undefined,
                 undefined,
                 {},

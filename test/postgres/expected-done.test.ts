@@ -209,9 +209,9 @@ test(
             // Nothing is asked for, and “Everything” says why.
             assert.deepEqual(await x.at(company, -1), nothingLeft);
             assert.deepEqual(await x.told(company, 'To look at'), []);
-            // With a bill of its own nothing is left either.
+            // With a bill of its own, of this month, last month stays as it is.
             await named(company, today(), '1140', again);
-            assert.deepEqual(await rows(company), []);
+            assert.deepEqual(await x.at(company, -1), nothingLeft);
             // Entered again with an hour more: only that hour is left.
             const more = await open();
             const first = await work(more, dayIn(-1, '12'));

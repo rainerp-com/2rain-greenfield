@@ -48,18 +48,23 @@
     },
     {
       "name": "ac2-pay-again",
-      "claim": "A pay record that was archived and entered again was in the books before: its hours are not offered a second time.",
+      "claim": "A pay record that was archived later was in the books at the month-end, or it said a wrong day: nobody knows which, so its hours are not offered and a person is asked. Without it they are offered a second time.",
       "file": "packages/postgres-provider/src/expected-read.ts",
-      "original": "        oldAt(endOfMonth(end)).sure?.through ?? knownThrough(end);",
-      "replacement": "        knownThrough(end);",
+      "original": "          if (oldAt(lastDay).length) return null;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/expected-hours.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/expected-hours.test.ts",
-          "name": "the pay record is archived and entered again: last month is not offered 1,200.00 a second time; where nobody can know it, it is looked at first",
-          "expected": "the hours that were paid are offered a second time"
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "Not here 1200.00"
+        },
+        {
+          "file": "test/postgres/expected-hours.test.ts",
+          "name": "that it was not in the books at one month-end says nothing of a later one",
+          "expected": "Not here 1200.00"
         }
       ]
     },
@@ -77,6 +82,50 @@
           "file": "test/postgres/expected-taken-back.test.ts",
           "name": "our own entry for the old bill still stands: the new one is looked at first and names it, until the opposite is posted",
           "expected": "the new bill is offered beside our entry for the old one"
+        }
+      ]
+    },
+    {
+      "name": "ac2-two-accounts",
+      "claim": "Of a bill on two cost accounts that was booked and taken back on one day our entry for each account is found, so the new bill is offered beside neither.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "        ...new Map(nowhere.map((one) => [at(one), one])).values(),",
+      "replacement": "        ...new Map(nowhere.map((one) => [one.record, one])).values(),",
+      "test": {
+        "files": ["test/postgres/expected-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-taken-back.test.ts",
+          "name": "a bill on two cost accounts that was booked and taken back on one day: our entry for each account is found, and nothing is offered beside them",
+          "expected": "the new bill is offered beside our entry on one of the accounts"
+        }
+      ]
+    },
+    {
+      "name": "ac2-says-so",
+      "claim": "Work that was taken off whole is still shown, with its reason and an answer: a cost that is owed is never hidden without a word.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "        add('dismissed', owed, { takenOff: true });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/expected-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Not expected 0.00"
+        },
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Not expected 0.00"
+        },
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
         }
       ]
     },
