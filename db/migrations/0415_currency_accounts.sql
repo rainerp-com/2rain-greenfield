@@ -17,7 +17,7 @@ COMMENT ON COLUMN platform.ledger_accounts.takes_currency IS
 ALTER TABLE platform.ledger_lines DROP CONSTRAINT ledger_lines_amount_positive,
   ADD CONSTRAINT ledger_lines_amount_positive CHECK (amount > 0 OR (amount = 0 AND converted IS NOT NULL AND converted > 0));
 ALTER TABLE platform.ledger_entries DROP CONSTRAINT ledger_entries_rate_from_check,
-  ADD CONSTRAINT ledger_entries_rate_from_check CHECK (rate_from IN ('rate', 'entry', 'arrived', 'homeOnly')),
+  ADD CONSTRAINT ledger_entries_rate_from_check CHECK (rate_from IN ('rate', 'entry', 'arrived', 'homeOnly', 'credited')),
   DROP CONSTRAINT ledger_entries_rate_shape,
   -- An entry of home money only has no rate: it says so.
   ADD CONSTRAINT ledger_entries_rate_shape CHECK (CASE rate_from WHEN 'homeOnly' THEN rate IS NULL AND rate_factor_id IS NULL
@@ -49,7 +49,12 @@ CREATE TABLE platform.currency_exchanges (
   undo_xact xid8,
   undo_from_entry uuid,
   undo_to_entry uuid,
+  -- The payment whose money changed its currency on the way, where it is one: then one of the two
+  -- accounts is what is owed, and the pair goes and comes back with that paper alone (0418).
+  paper_entity text,
+  paper_id uuid,
   PRIMARY KEY (tenant_id, environment_id, exchange_id),
+  CHECK ((paper_entity IS NULL) = (paper_id IS NULL)),
   CHECK (from_currency <> to_currency AND from_account_id <> to_account_id),
   CHECK ((undone_on IS NULL) = (undo_xact IS NULL) AND (undo_xact IS NULL) = (undo_invocation IS NULL)),
   FOREIGN KEY (tenant_id, environment_id, company_id, from_account_id) REFERENCES platform.ledger_accounts,
@@ -62,6 +67,7 @@ CREATE TABLE platform.currency_exchanges (
 );
 CREATE UNIQUE INDEX currency_exchanges_from_once ON platform.currency_exchanges (tenant_id, environment_id, from_entry);
 CREATE UNIQUE INDEX currency_exchanges_to_once ON platform.currency_exchanges (tenant_id, environment_id, to_entry);
+CREATE UNIQUE INDEX currency_exchanges_paper_once ON platform.currency_exchanges (tenant_id, environment_id, paper_id) WHERE paper_id IS NOT NULL;
 ALTER TABLE platform.currency_exchanges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.currency_exchanges FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.currency_exchanges FROM PUBLIC, north_star_runtime;
@@ -77,6 +83,70 @@ CREATE TRIGGER currency_exchanges_filled_once BEFORE UPDATE OR DELETE ON platfor
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.currency_exchange_filled_once();
 CREATE TRIGGER currency_exchanges_kept BEFORE TRUNCATE ON platform.currency_exchanges
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
+
+-- 4b. Beside each use of a paper that carries a rate: what it let go of, and what booked the
+-- difference. Filled by the act of 0418 alone.
+CREATE TABLE platform.open_item_settlements (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  application_entity text NOT NULL,
+  application_id uuid NOT NULL,
+  source_entity text NOT NULL,
+  source_id uuid NOT NULL,
+  target_entity text NOT NULL,
+  target_id uuid NOT NULL,
+  currency_code text NOT NULL REFERENCES platform.ledger_currencies (currency_code),
+  amount bigint NOT NULL CHECK (amount > 0),
+  -- What this use lets go of on each paper, in home money. Their difference is the gain or loss.
+  source_home bigint NOT NULL CHECK (source_home >= 0),
+  target_home bigint NOT NULL CHECK (target_home >= 0),
+  -- Where the difference stood, and where it went; the second is empty where there is none.
+  control_account_id uuid NOT NULL,
+  result_account_id uuid,
+  grant_id uuid NOT NULL,
+  settled_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  consequence_entry uuid,
+  undone_on date,
+  undo_grant uuid,
+  undo_xact xid8,
+  undo_entry uuid,
+  PRIMARY KEY (tenant_id, environment_id, application_entity, application_id),
+  CHECK ((source_home <> target_home) = (result_account_id IS NOT NULL)),
+  CHECK (consequence_entry IS NULL OR result_account_id IS NOT NULL),
+  CHECK ((undone_on IS NULL) = (undo_xact IS NULL) AND (undo_xact IS NULL) = (undo_grant IS NULL) AND (undo_entry IS NULL OR undone_on IS NOT NULL)),
+  FOREIGN KEY (tenant_id, environment_id, company_id) REFERENCES platform.ledger_companies,
+  FOREIGN KEY (tenant_id, environment_id, company_id, control_account_id) REFERENCES platform.ledger_accounts,
+  FOREIGN KEY (tenant_id, environment_id, company_id, result_account_id) REFERENCES platform.ledger_accounts,
+  FOREIGN KEY (tenant_id, environment_id, consequence_entry) REFERENCES platform.ledger_entries,
+  FOREIGN KEY (tenant_id, environment_id, undo_entry) REFERENCES platform.ledger_entries
+);
+CREATE INDEX open_item_settlements_source ON platform.open_item_settlements (tenant_id, environment_id, company_id, source_id);
+CREATE INDEX open_item_settlements_target ON platform.open_item_settlements (tenant_id, environment_id, company_id, target_id);
+CREATE INDEX open_item_settlements_booked ON platform.open_item_settlements (tenant_id, environment_id, consequence_entry) WHERE consequence_entry IS NOT NULL;
+CREATE INDEX open_item_settlements_undone ON platform.open_item_settlements (tenant_id, environment_id, undo_entry) WHERE undo_entry IS NOT NULL;
+ALTER TABLE platform.open_item_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.open_item_settlements FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.open_item_settlements FROM PUBLIC, north_star_runtime;
+-- Only what was empty is filled, once: the entry, and later the undo with its own.
+CREATE TRIGGER open_item_settlements_filled_once BEFORE UPDATE OR DELETE ON platform.open_item_settlements
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.currency_exchange_filled_once();
+CREATE TRIGGER open_item_settlements_kept BEFORE TRUNCATE ON platform.open_item_settlements
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
+
+-- What left or arrived on an account in the money of the books, as a person typed it for this
+-- paper: with the yes, or in the review before it.
+CREATE FUNCTION north_star_internal.currency_cash_moved(item_id uuid) RETURNS numeric
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE g platform.open_item_approval_grants; typed text; BEGIN
+  SELECT * INTO g FROM platform.open_item_approval_grants a
+    WHERE (a.tenant_id, a.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND a.consumed_xact = pg_current_xact_id_if_assigned()
+      AND a.capability_id = 'northstar.openitem:capability.open_item_issue' AND a.input->>'recordId' = item_id::text;
+  typed := CASE WHEN FOUND THEN g.input#>>'{arguments,cashMoved}' ELSE nullif(current_setting('north_star.reviewed_cash_moved', true), '') END;
+  IF typed IS NULL THEN RETURN NULL; END IF;
+  IF typed !~ '^[0-9]{1,13}(\.[0-9]{1,4})?$' OR typed::numeric = 0 THEN RAISE EXCEPTION 'ledger.cashMovedInvalid'; END IF;
+  RETURN typed::numeric; END $$;
 
 -- At commit both halves stand, or neither: of the money that moved, and of what took it back.
 CREATE FUNCTION north_star_internal.currency_exchange_whole() RETURNS trigger
@@ -494,14 +564,18 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
       OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
         WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF; END IF; END $$;
 
+ALTER TABLE north_star_internal.ledger_entry_plans ADD COLUMN currency_paper uuid;
+COMMENT ON COLUMN north_star_internal.ledger_entry_plans.currency_paper IS
+  'CURRENCY-1: the one paper in another currency this plan was made for, with what belongs to it.';
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
  RETURNS boolean
  LANGUAGE sql
  STABLE
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $$
-  SELECT CASE WHEN provenance->>'reasonCode' LIKE 'currency.%'
-    -- CURRENCY-1: the entries of one act of its part, named by the row that act stored.
+  SELECT CASE WHEN provenance->>'reasonCode' LIKE 'currency.%' OR provenance->>'reasonCode' LIKE 'settlement.%'
+    -- CURRENCY-1: the entries of one act of its part, or the difference of a use: named by the row
+    -- that act stored.
     THEN s.company_id = company AND original IS NULL AND kind = 'manual' AND north_star_internal.currency_entry_planned(company, provenance)
     WHEN cardinality(s.mirrors) > 0
     THEN s.company_id = company AND north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
@@ -537,6 +611,16 @@ AS $$
           OR (jsonb_array_length(lines) = 2
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.cash' AND l->>'side' = 'C'))
+          -- CURRENCY-1: a payment of a customer; and the one paper this plan was made for, where money
+          -- stands against what is owed, also through the account in between. Such an entry locks
+          -- accounts and balances alone, all behind the books row.
+          OR (jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'C')
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds') AND l->>'side' = 'D'))
+          OR (s.currency_paper = (provenance->>'recordId')::uuid AND jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable'))
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN
+              ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds', 'northstar.ledger:role.currency_clearing')))
           -- BILL-FIRST-1: a supplier's bill whose goods came in in this very transaction: its claim
           -- names their movements, and every one was written here, of an item the plan holds. What it
           -- clears then belongs to nobody else, so nothing is waited for behind the books.
@@ -604,7 +688,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   subtotal numeric; tax numeric; total numeric; control text; disposition text; leg record; account uuid; candidates uuid[];
   payable boolean := item->>'direction' = 'payable';
   control_role text := CASE WHEN payable THEN 'northstar.ledger:role.payable' ELSE 'northstar.ledger:role.receivable' END;
-  allocations jsonb := coalesce(facts->'allocations','[]'); legs jsonb := '[]'; plan jsonb; account_role text; BEGIN
+  allocations jsonb := coalesce(facts->'allocations','[]'); legs jsonb := '[]'; plan jsonb; account_role text; between_leg record; moved jsonb; BEGIN
   SELECT * INTO period FROM platform.ledger_companies p WHERE (p.tenant_id,p.environment_id,p.company_id)=(t,e,company);
   SELECT m.version INTO map_version FROM platform.ledger_account_maps m WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,company);
   IF map_version IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
@@ -677,15 +761,27 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             -- CURRENCY-1: a bank account in another currency is no choice for this paper.
             AND north_star_internal.currency_fits(a, period.home_currency, currency);
         IF cardinality(candidates)>1 THEN RAISE EXCEPTION 'ledger.ambiguousRole: %',leg.role_id; END IF;
-        account := candidates[1]; END IF;
+        account := candidates[1];
+        -- None is in the currency of this paper: a person says which of the others, and what the bank shows.
+        IF account IS NULL AND leg.role_id='northstar.ledger:role.cash' AND EXISTS (SELECT FROM platform.ledger_accounts a
+            WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)=(t,e,company,leg.role_id) AND a.active
+              AND coalesce(a.takes_currency,period.home_currency)=period.home_currency) THEN RAISE EXCEPTION 'ledger.ambiguousRole: %',leg.role_id; END IF; END IF;
       IF account IS NULL THEN RAISE EXCEPTION 'ledger.unmappedRole: % %',leg.role_id,coalesce(leg.qualifier,''); END IF;
       IF NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id,a.kind_role_id)=
           (t,e,company,account,leg.role_id) AND a.active) THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
+      -- CURRENCY-1: an account in the money of the books. The paper meets the account in between, and
+      -- what the bank shows is a second entry (0418).
+      IF leg.role_id='northstar.ledger:role.cash' AND leg.qualifier IS NULL AND NOT north_star_internal.currency_fits(
+          (SELECT a FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,account)),period.home_currency,currency) THEN
+        SELECT * INTO between_leg FROM north_star_internal.currency_cash_between(company,item_id,account,currency);
+        moved := jsonb_build_object('accountId',account,'amount',between_leg.moved::text,'currency',between_leg.home);
+        account := between_leg.between_id; leg.role_id := 'northstar.ledger:role.currency_clearing'; END IF;
       legs := legs || jsonb_build_array(jsonb_build_object('accountId',account,'roleId',leg.role_id,'qualifier',leg.qualifier,
         'amount',north_star_internal.ledger_minor_units(leg.amount,minor)::text,'side',CASE WHEN leg.role_id=control_role THEN control
           WHEN control='D' THEN 'C' ELSE 'D' END)); END LOOP; END IF;
   plan := jsonb_build_object('tenant',t,'environment',e,'company',company,'entity',item->>'entityId','recordId',item_id,
-    'currency',currency,'date',day,'mapVersion',map_version,'disposition',disposition,'legs',legs,'total',total::text);
+    'currency',currency,'date',day,'mapVersion',map_version,'disposition',disposition,'legs',legs,'total',total::text)
+    || CASE WHEN moved IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('moved',moved) END;
   RETURN plan || jsonb_build_object('postingDigest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
 
 CREATE OR REPLACE FUNCTION platform.open_item_cash_choices(released uuid, operation text, company uuid)
@@ -715,7 +811,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR NOT north_star_internal.ledger_may(company,op->>'permissionId',binding#>>'{item,entityId}') THEN RETURN NULL; END IF;
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('accountId',a.account_id,'code',a.account_code,
         -- CURRENCY-1: said only where a company told an account its currency.
-        'label',a.label || coalesce(' (' || a.takes_currency || ')', ''))
+        'label',a.label || coalesce(' (' || a.takes_currency || ')', '')) || CASE WHEN EXISTS (SELECT FROM platform.currency_setups s
+            WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company)) THEN jsonb_build_object('currency',coalesce(a.takes_currency,
+          (SELECT c.home_currency FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)))) ELSE '{}'::jsonb END
       ORDER BY a.account_code),'[]') FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)=(t,e,company,'northstar.ledger:role.cash') AND a.active
       AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id,d.environment_id,d.company_id)=(t,e,company)
@@ -845,6 +943,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND y.entry_id IN (r.from_entry, r.to_entry)
     WHERE (r.tenant_id, r.environment_id, r.company_id, y.entry_number) = (t, e, head.company, (args->>'entryNumber')::bigint) FOR UPDATE OF r;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.exchangeUnknown: %', args->>'entryNumber'; END IF;
+  IF x.paper_id IS NOT NULL THEN RAISE EXCEPTION 'ledger.exchangeOfPaper: %', args->>'entryNumber'; END IF;
   IF x.undone_on IS NOT NULL THEN RAISE EXCEPTION 'ledger.exchangeUndone: %', to_char(x.undone_on, 'YYYY-MM-DD'); END IF;
   IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, head.company)
       AND m.entry_id IN (x.from_entry, x.to_entry) AND m.live) THEN RAISE EXCEPTION 'ledger.exchangeMatched'; END IF;
@@ -952,7 +1051,7 @@ REVOKE ALL ON FUNCTION north_star_internal.currency_exchange_filled_once(), nort
   north_star_internal.currency_let_go(numeric, numeric, numeric), north_star_internal.currency_use_result(text, numeric, numeric),
   north_star_internal.currency_fits(platform.ledger_accounts, text, text), north_star_internal.currency_account_takes(uuid, uuid, text, text), north_star_internal.currency_line_allowed(uuid, uuid, text, text, text),
   north_star_internal.currency_ordered(uuid, text, text, date, jsonb, jsonb), north_star_internal.currency_entry_planned(uuid, jsonb),
-  north_star_internal.currency_plan(uuid), north_star_internal.currency_cash_account(uuid, text), north_star_internal.currency_reversed_entry(platform.ledger_entries),
+  north_star_internal.currency_cash_moved(uuid), north_star_internal.currency_plan(uuid), north_star_internal.currency_cash_account(uuid, text), north_star_internal.currency_reversed_entry(platform.ledger_entries),
   platform.currency_apply_account(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_exchange(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_exchange_void(uuid, uuid, bigint, text, uuid, text, text, jsonb),

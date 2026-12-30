@@ -74,6 +74,20 @@ const SENTENCES: Readonly<Record<string, Say>> = {
     asked && held && account && on
       ? `${asked} ${held} on account ${account} is not at the rate of ${day(on)} yet. Work out open amounts through ${day(on)} first.`
       : 'Amounts in another currency are not at the rate of that day yet. Work out open amounts first.',
+  exchangeOfPaper: ([entry]) =>
+    `Entry ${entry ?? 'with that number'} belongs to a payment. Take that payment off its papers and void it: both entries go back with it.`,
+  cashMovedNeeded: ([account, home, paper]) =>
+    account && home && paper
+      ? `Account ${account} is in ${home}, and this is in ${paper}. Say how much ${home} the bank shows for it.`
+      : 'That account is in another currency. Say what the bank shows for this there.',
+  cashMovedInvalid: () =>
+    'What the bank shows is an amount above nothing, such as 1392.40.',
+  creditUsedOn: () =>
+    'The paper this credit is used on is not in the books. Look again.',
+  settlementDiverged: () => DOES_NOT_ADD_UP,
+  settlementMissing: () => DOES_NOT_ADD_UP,
+  settlementHalf: () => DOES_NOT_ADD_UP,
+  settlementUnbound: () => DOES_NOT_ADD_UP,
   exchangeHalf: () => DOES_NOT_ADD_UP,
   exchangeUnbound: () => DOES_NOT_ADD_UP,
   homeCurrencyFrozen: ([home]) =>
@@ -118,3 +132,26 @@ export function currencySentence(message: string): string | null {
 export const CURRENCY_REFUSALS: readonly string[] = Object.freeze(
   Object.keys(SENTENCES).map((code) => `ledger.${code}`),
 );
+
+/** What the uses of a payment gain or lose at home, as its preview tells it. */
+export interface UseResults {
+  readonly currency: string;
+  readonly results: readonly {
+    readonly result: 'gain' | 'loss';
+    readonly amount: string;
+    readonly account: string;
+  }[];
+}
+/** The line of the review, read before the yes; nothing where there is none. */
+export const useResultWords = (
+  told: UseResults | null,
+  /** It is taken back: what was gained goes, and what was lost comes back. */
+  back = false,
+): string =>
+  (told?.results ?? [])
+    .map(({ result, amount, account }) =>
+      back
+        ? `The ${result === 'gain' ? 'loss' : 'gain'} of ${told!.currency} ${amount} on ${account} is taken back.`
+        : `${result === 'gain' ? 'Gain' : 'Loss'} ${told!.currency} ${amount}, on ${account}.`,
+    )
+    .join(' ');

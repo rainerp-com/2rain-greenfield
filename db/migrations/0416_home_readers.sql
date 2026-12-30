@@ -925,7 +925,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         -- Money that changed its currency is two entries of one act; so is what took it back.
         coalesce((SELECT f.entry_number::text FROM platform.currency_exchanges r JOIN platform.ledger_entries f
             ON (f.tenant_id, f.environment_id, f.entry_id) = (r.tenant_id, r.environment_id, CASE WHEN x.entry_id IN (r.from_entry, r.to_entry) THEN r.from_entry ELSE r.undo_from_entry END)
-          WHERE x.reason_code IN ('currency.exchange', 'currency.exchangeVoid') AND (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)
+          WHERE (x.reason_code IN ('currency.exchange', 'currency.exchangeVoid') OR (x.reason_code IN ('openItem.issue', 'openItem.void') AND x.rate_from IN ('arrived', 'entry')))
+            AND (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)
             AND x.entry_id IN (r.from_entry, r.to_entry, r.undo_from_entry, r.undo_to_entry)), x.entry_number::text)
       FROM platform.ledger_entries x
       JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)

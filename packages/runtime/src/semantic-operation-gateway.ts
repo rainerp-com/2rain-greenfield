@@ -1730,11 +1730,22 @@ export interface StatedMoment {
   readonly reason: string | null;
 }
 
+export interface UseReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly input: ImmutableJsonValue;
+  readonly company: string;
+}
+
 export interface IssueReviewRequest {
   readonly targetIssueSourceRead?: RegisteredQueryDefinition;
   readonly application?: TargetIssueApplication;
   /** MONEY-TO-BANK-1: the cash account the person picked, by its ID. */
   readonly cashAccount?: string;
+  /** CURRENCY-1: what the bank shows there, where that account is in another
+   * currency than the paper. */
+  readonly cashMoved?: string;
   /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
   readonly endsRecord?: string;
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
@@ -1995,6 +2006,9 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** CURRENCY-1: what a use of a payment, or taking it off, gains or loses in
+   * the currency of the books, in a sentence; nothing in home money. */
+  reviewUse?(request: UseReviewRequest): Promise<string>;
   /** BILL-ACCOUNT-1: read-only; null for who may not issue there. */
   lineAccounts?(
     request: Pick<
@@ -2615,6 +2629,8 @@ export interface CashAccountChoice {
   readonly accountId: string;
   readonly code: string;
   readonly label: string;
+  /** CURRENCY-1: the one it is in, for a company with other currencies. */
+  readonly currency?: string;
 }
 
 /**
@@ -2628,6 +2644,8 @@ export class CashAccountChoiceNeeded extends Error {
   constructor(
     reason: string,
     readonly choices: readonly CashAccountChoice[],
+    /** The currency of the paper. */
+    readonly currency?: string,
   ) {
     super(reason);
   }
@@ -3753,6 +3771,38 @@ export class SemanticOperationGateway {
     );
   }
 
+  /** CURRENCY-1: read before the yes to a use of a payment, or to taking it
+   * off. Whoever may not press it is told nothing. */
+  async reviewUse(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+  ): Promise<string> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return '';
+    return (
+      (await this.#capabilityExecutors
+        .get(definition.effect.capability.targetId)
+        ?.reviewUse?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          input,
+          company,
+        })) ?? ''
+    );
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -3764,6 +3814,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
+    cashMoved?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3835,6 +3886,7 @@ export class SemanticOperationGateway {
           }
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
+      ...(cashMoved !== undefined && { cashMoved }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
       view,

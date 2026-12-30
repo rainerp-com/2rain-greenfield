@@ -42,9 +42,12 @@ ALTER TABLE platform.ledger_entries
   ADD COLUMN rate_day date,
   ADD COLUMN rate_factor_id uuid,
   ADD COLUMN rate_from text CHECK (rate_from IN ('rate', 'entry')),
+  -- The entry of the paper a credit is for, whose rate it takes.
+  ADD COLUMN follows_entry uuid,
   ADD CONSTRAINT ledger_entries_rate_shape CHECK ((rate IS NULL) = (rate_from IS NULL)),
   ADD CONSTRAINT ledger_entries_rate_row FOREIGN KEY (tenant_id, environment_id, rate_factor_id)
-    REFERENCES platform.dated_factors (tenant_id, environment_id, factor_id);
+    REFERENCES platform.dated_factors (tenant_id, environment_id, factor_id),
+  ADD CONSTRAINT ledger_entries_follows_entry FOREIGN KEY (tenant_id, environment_id, follows_entry) REFERENCES platform.ledger_entries;
 COMMENT ON COLUMN platform.ledger_entries.rate IS 'CURRENCY-1: empty means the entry is in the home currency of its company.';
 CREATE INDEX ledger_entries_rate_row ON platform.ledger_entries (tenant_id, environment_id, rate_factor_id)
   WHERE rate_factor_id IS NOT NULL;
@@ -177,19 +180,27 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- In the home currency the plan and its digest are the old ones, byte for byte.
 CREATE FUNCTION north_star_internal.currency_planned(company uuid, facts jsonb, components jsonb, plan jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE home text; rate platform.dated_factors; total numeric; bare jsonb; BEGIN
+DECLARE home text; worth record; bare jsonb; BEGIN
   IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
   SELECT c.home_currency INTO home FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id)
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_planned.company);
   IF home IS NULL OR home IS NOT DISTINCT FROM facts->>'currency' THEN RETURN plan; END IF;
   IF EXISTS (SELECT FROM jsonb_array_elements(components) c WHERE (c->>'tax')::numeric <> 0) THEN
     RAISE EXCEPTION 'ledger.currencyTax'; END IF;
-  rate := north_star_internal.currency_rate_for(company, facts->>'currency', north_star_internal.ledger_civil_date(facts->>'day'));
-  SELECT sum((l->>'amount')::numeric) INTO total FROM jsonb_array_elements(plan->'legs') l WHERE l->>'side' = 'D';
-  bare := (plan - 'postingDigest') || jsonb_build_object('homeRate', jsonb_build_object('rateId', rate.factor_id, 'rate', trim_scale(rate.factor)::text,
-    'day', to_char(rate.factor_date, 'YYYY-MM-DD'), 'currency', home,
-    'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home),
-    'homeTotal', north_star_internal.currency_home_total(total, rate.factor, facts->>'currency', home)::bigint));
+  -- What arrived or left in home money is what it is worth, whatever the rate; else the same answer
+  -- the writer asks for (0418).
+  IF plan ? 'moved' THEN
+    bare := (plan - 'postingDigest') || jsonb_build_object('homeRate', jsonb_build_object('currency', home, 'homeTotal', (plan#>>'{moved,amount}')::bigint,
+      'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home),
+      'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_planned.company, (plan#>>'{moved,accountId}')::uuid))));
+  ELSE
+    SELECT * INTO worth FROM north_star_internal.currency_paper_worth(company, plan->>'entity', (plan->>'recordId')::uuid, facts->>'currency',
+      north_star_internal.ledger_civil_date(facts->>'day'), plan->'legs');
+    bare := (plan - 'postingDigest') || jsonb_build_object('homeRate', jsonb_build_object('rateId', worth.factor_id, 'rate', trim_scale(worth.rate)::text,
+      'day', to_char(worth.rate_day, 'YYYY-MM-DD'), 'currency', home,
+      'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home),
+      'homeTotal', worth.home_total::bigint) || CASE WHEN worth.follows IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('follows', worth.follows) END); END IF;
   RETURN bare || jsonb_build_object('postingDigest', encode(sha256(convert_to(bare::text, 'UTF8')), 'hex')); END $$;
 
 -- At commit: what a stored entry says it is worth at home is worked out again from its own rows.

@@ -198,7 +198,8 @@ test('a new release that leaves out a page no part closes is not stored', async 
   const family = PROJECTION_FAMILY_IDS.surfaceManifest;
   const { canonicalBytesBase64 } = release.artifacts.find(
     ({ artifactKind, domainTag }) =>
-      artifactKind === 'projectionChunk' && String(domainTag).endsWith(`/${family}`),
+      artifactKind === 'projectionChunk' &&
+      String(domainTag).endsWith(`/${family}`),
   )!;
   const pages = JSON.parse(
     Buffer.from(String(canonicalBytesBase64), 'base64').toString('utf8'),

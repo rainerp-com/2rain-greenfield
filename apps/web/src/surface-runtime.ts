@@ -10857,6 +10857,9 @@ async function submitSurfaceRuntimeIntentInContext(
           true,
           submission[SPREAD_END_FIELD] || undefined,
           creditAgainOf(submission) ?? 'ask',
+          (submission[CASH_ACCOUNT_FIELD] &&
+            submission[CASH_MOVED_FIELD]?.trim()) ||
+            undefined,
         );
       // CREDIT-FREES-1: the lines that become due, as the void shows them.
       const dueLines = (
@@ -10899,6 +10902,9 @@ async function submitSurfaceRuntimeIntentInContext(
           // So does the picked cash account: a changed review keeps it.
           ...(submission[CASH_ACCOUNT_FIELD]
             ? { [CASH_ACCOUNT_FIELD]: submission[CASH_ACCOUNT_FIELD] }
+            : {}),
+          ...(submission[CASH_ACCOUNT_FIELD] && submission[CASH_MOVED_FIELD]
+            ? { [CASH_MOVED_FIELD]: submission[CASH_MOVED_FIELD] }
             : {}),
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
@@ -10966,6 +10972,7 @@ async function submitSurfaceRuntimeIntentInContext(
           },
           requestUrl,
           error.choices,
+          error.currency,
         );
       // PREPAID-SPREAD-1: nothing is due; the person may end one bill early.
       if (error instanceof SpreadEndChoiceNeeded)
@@ -15574,6 +15581,8 @@ const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 
 /** MONEY-TO-BANK-1: the posted field naming the picked cash account. */
 const CASH_ACCOUNT_FIELD = 'cashAccount';
+/** CURRENCY-1: and what the bank shows there, in another currency. */
+const CASH_MOVED_FIELD = 'cashMoved';
 
 /** PREPAID-SPREAD-1: the posted field naming the bill to end early. */
 const SPREAD_END_FIELD = 'endsRecord';
@@ -17011,7 +17020,8 @@ async function submitPayment(
           countsAsCredit(source) &&
           !source.credits
             ? ' The lines of this document chose their accounts. This credit lowered one account when it was issued, and using it here moves nothing between them.'
-            : ''),
+            : '') +
+          (await useWords(view, gateways, operationId, input, company)),
         columns: ['Payment available', 'Document balance', 'Amount to apply'],
         rows: [
           [available, selected.balance, amount].map(
@@ -18103,7 +18113,8 @@ async function submitUnapply(
           number +
           ' to ' +
           line.number +
-          '?',
+          '?' +
+          (await useWords(view, gateways, operationId, input, company)),
         columns: ['Document', 'Amount to release'],
         rows: [[line.number, currency + ' ' + line.amount]],
       },
@@ -18120,6 +18131,24 @@ async function submitUnapply(
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
+
+/** CURRENCY-1: the gain or loss in the currency of the books, after the
+ * question; nothing in home money. */
+const useWords = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operationId: string,
+  input: RuntimeViewContract.ImmutableJsonValue,
+  company: string,
+): Promise<string> => {
+  const said = await gateways.operationGateway.reviewUse(
+    view,
+    operationId,
+    input,
+    company,
+  );
+  return said && ` ${said}`;
+};
 
 /**
  * CREDIT-PART-1: what issuing a credit of invoice lines also does in the same
@@ -18812,6 +18841,8 @@ export function renderCashAccountChoice(
   kept: SurfaceRuntimeSubmission,
   requestUrl: string,
   choices: readonly CashAccountChoice[],
+  /** Of the paper. Money on an account in another one changes on the way. */
+  currency?: string,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -18827,8 +18858,25 @@ export function renderCashAccountChoice(
         `<li><label><input type="radio" name="${CASH_ACCOUNT_FIELD}" value="${escapeHtml(choice.accountId)}" required> ${escapeHtml(`${choice.code} ${choice.label}`)}</label></li>`,
     )
     .join('');
+  // CURRENCY-1: only for a company with other currencies does a choice say one.
+  const others = [
+    ...new Set(
+      choices.flatMap((one) =>
+        currency && one.currency && one.currency !== currency
+          ? [one.currency]
+          : [],
+      ),
+    ),
+  ];
+  const moved = others.length
+    ? `<label class="field">What the bank shows for it, on an account in ${escapeHtml(others.join(' or '))}<input name="${CASH_MOVED_FIELD}" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.][0-9]+)?"></label><small class="form-hint">Leave it empty for an account in ${escapeHtml(currency!)}.</small>`
+    : '';
+  const intro =
+    choices.length > 1
+      ? 'This company has more than one cash account. Choose the one the money goes through.'
+      : 'Choose the account the money goes through.';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>This company has more than one cash account. Choose the one the money goes through. You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>${intro} You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset>${moved}<button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }

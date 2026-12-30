@@ -31,6 +31,7 @@ import {
 import type { CurrentPolicyGateway } from '../../runtime/src/request-runtime-view.js';
 import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
 import {
+  CashAccountChoiceNeeded,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
@@ -78,6 +79,20 @@ interface Shape {
   readonly create: string;
   readonly issue: string;
 }
+
+/** The cash accounts of a company a person may pick for the new document. */
+const cashChoices = async (
+  client: PoolClient,
+  view: RequestRuntimeView,
+  { issue }: Pick<Shape, 'issue'>,
+  company: string,
+): Promise<readonly CashAccountChoice[]> =>
+  (
+    await client.query<{ choices: CashAccountChoice[] | null }>(
+      'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+      [view.release.releaseId, issue, company],
+    )
+  ).rows[0]?.choices ?? [];
 
 /** What the released application of one document to these rows is made of. */
 function shapeOf(
@@ -487,6 +502,17 @@ export function settleRows(
         series: documentsMade.map(() => shape.pays.number.sequenceId),
       }),
     );
+    // CURRENCY-1: an account takes one currency. The one a person picked is for
+    // the documents in it; the others go through the one account of theirs.
+    const picked =
+      typeof account === 'string' && UUID.test(account) ? account : undefined;
+    const pickedIn =
+      picked &&
+      (await withRecordWrite(pool, context, (client) =>
+        cashChoices(client, view, shape, company),
+      )).find((one) => one.accountId === picked)?.currency;
+    const accountFor = (currency: string) =>
+      pickedIn === undefined || pickedIn === currency ? picked : undefined;
     const results: TickResult[] = [];
     for (const one of documentsMade) {
       const review = await step(one, 'issue', async (child) => {
@@ -496,12 +522,20 @@ export function settleRows(
           one.recordId,
           company,
           undefined,
-          typeof account === 'string' && UUID.test(account)
-            ? account
-            : undefined,
+          accountFor(one.currency),
           // The one yes of this press covers it: no token of its own leaves.
           false,
-        );
+        ).catch((error: unknown) => {
+          if (
+            picked &&
+            !accountFor(one.currency) &&
+            error instanceof CashAccountChoiceNeeded
+          )
+            throw new TickRefusal(
+              `The account you picked is in ${pickedIn!}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`,
+            );
+          throw error;
+        });
         await invoke(
           child,
           shape.issue,
@@ -583,16 +617,11 @@ export function settleRows(
         return null;
       const shape = shapeOf(view, await storageOf(pool, view), action);
       if (!shape || !company) return null;
-      const { rows } = await withTrustedRequestRead(
+      const choices = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{ choices: CashAccountChoice[] | null }>(
-            'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
-            [view.release.releaseId, shape.issue, company],
-          ),
+        (client) => cashChoices(client, view, shape, company),
       );
-      const choices = rows[0]?.choices ?? [];
       return choices.length
         ? {
             name: SETTLE_ACCOUNT,

@@ -95,7 +95,7 @@ CREATE OR REPLACE FUNCTION north_star_internal.currency_ordered(company uuid, ki
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  x platform.currency_exchanges; leaving boolean; wanted jsonb; units numeric; m platform.currency_month_ends; back boolean; BEGIN
+  x platform.currency_exchanges; leaving boolean; wanted jsonb; units numeric; m platform.currency_month_ends; back boolean; granted uuid; BEGIN
   IF kind = 'manual' AND provenance->>'reasonCode' = 'currency.exchange' THEN
     SELECT * INTO x FROM platform.currency_exchanges r WHERE (r.tenant_id, r.environment_id, r.company_id, r.exchange_id, r.claimed_xact)
       = (t, e, company, (provenance->>'exchangeId')::uuid, pg_current_xact_id());
@@ -127,6 +127,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE r.month_end NOT IN ('turnedBack', CASE WHEN back THEN 'turnedBack' ELSE 'stays' END)
           AND r.role_id NOT IN ('northstar.ledger:role.exchange_gain', 'northstar.ledger:role.exchange_loss')) THEN
       RAISE EXCEPTION 'ledger.monthEndUnbound'; END IF;
+    RETURN QUERY SELECT (SELECT jsonb_agg(l->'home' ORDER BY n) FROM jsonb_array_elements(wanted) WITH ORDINALITY o(l, n)), NULL::numeric, 'homeOnly';
+  ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('settlement.exchange', 'settlement.exchangeBack') THEN
+    -- The difference of uses: worked out again from the rows the act stored in this transaction (0418).
+    back := provenance->>'reasonCode' = 'settlement.exchangeBack'; granted := (provenance->>'grantId')::uuid;
+    wanted := north_star_internal.currency_use_lines(company, granted, back);
+    IF NOT EXISTS (SELECT FROM platform.open_item_settlements s WHERE (s.tenant_id, s.environment_id, s.company_id, s.currency_code) = (t, e, company, currency_ordered.currency)
+          AND CASE WHEN back THEN (s.undo_grant, s.undo_xact) = (granted, pg_current_xact_id()) AND s.undo_entry IS NULL
+            ELSE (s.grant_id, s.settled_xact) = (granted, pg_current_xact_id()) AND s.consequence_entry IS NULL END)
+      OR (SELECT jsonb_agg(jsonb_build_array((l->>'accountId')::uuid, l->>'side', 0) ORDER BY n) FROM jsonb_array_elements(wanted) WITH ORDINALITY o(l, n))
+        IS DISTINCT FROM (SELECT jsonb_agg(jsonb_build_array((l->>'accountId')::uuid, l->>'side', (l->>'amount')::bigint) ORDER BY n)
+          FROM jsonb_array_elements(lines) WITH ORDINALITY o(l, n)) THEN RAISE EXCEPTION 'ledger.settlementUnbound'; END IF;
     RETURN QUERY SELECT (SELECT jsonb_agg(l->'home' ORDER BY n) FROM jsonb_array_elements(wanted) WITH ORDINALITY o(l, n)), NULL::numeric, 'homeOnly'; END IF; END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.currency_entry_planned(company uuid, provenance jsonb)
@@ -147,6 +158,13 @@ AS $$
     WHEN 'currency.monthEndBack' THEN EXISTS (SELECT FROM platform.currency_month_ends r WHERE (r.tenant_id, r.environment_id, r.company_id, r.month_end_id, r.claimed_xact)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, (provenance->>'monthEndId')::uuid, pg_current_xact_id())
       AND r.turned_back <> '[]')
+    -- The difference of the uses of one press, and what turns it back.
+    WHEN 'settlement.exchange' THEN EXISTS (SELECT FROM platform.open_item_settlements r WHERE (r.tenant_id, r.environment_id, r.company_id, r.grant_id, r.settled_xact)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, (provenance->>'grantId')::uuid, pg_current_xact_id())
+      AND r.result_account_id IS NOT NULL AND r.consequence_entry IS NULL)
+    WHEN 'settlement.exchangeBack' THEN EXISTS (SELECT FROM platform.open_item_settlements r WHERE (r.tenant_id, r.environment_id, r.company_id, r.undo_grant, r.undo_xact)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, (provenance->>'grantId')::uuid, pg_current_xact_id())
+      AND r.result_account_id IS NOT NULL AND r.undo_entry IS NULL)
     ELSE false END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_write_entry(released uuid, company uuid, kind text, date_basis jsonb, currency text, lines jsonb, provenance jsonb, original_entry uuid)
@@ -165,7 +183,7 @@ DECLARE
   member jsonb; stored_set uuid; set_ids jsonb := '{}'; original_sets jsonb; cost_catalog jsonb; dimension_catalog jsonb;
   storage jsonb; target_sql text; live boolean;
   line jsonb; n bigint; account uuid; line_role text; line_class text; acct record; accepted jsonb := '[]';
-  reverses uuid; planned boolean; foreign_money boolean; rate platform.dated_factors; follows platform.ledger_entries; from_what text; copied jsonb; whole numeric; ordered record; BEGIN
+  reverses uuid; planned boolean; foreign_money boolean; rate platform.dated_factors; follows platform.ledger_entries; from_what text; copied jsonb; whole numeric; ordered record; worth record; follows_paper uuid; moving platform.currency_exchanges; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   -- R4 tripwire, before lock 3. In a transaction with a plan every entry must be in it.
   -- Without one, one entry stands alone, as before.
@@ -261,12 +279,23 @@ DECLARE
             IS DISTINCT FROM (o.account_id,CASE o.side WHEN 'D' THEN 'C' ELSE 'D' END,o.amount))
         THEN RAISE EXCEPTION 'ledger.takesBackUnnamed'; END IF;
       from_what := 'entry';
-    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('currency.exchange','currency.monthEnd','currency.monthEndBack') THEN
+    ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('currency.exchange','currency.monthEnd','currency.monthEndBack',
+        'settlement.exchange','settlement.exchangeBack') THEN
       SELECT * INTO STRICT ordered FROM north_star_internal.currency_ordered(company, kind, currency, entry_day, lines, provenance);
       copied := ordered.homes; from_what := ordered.from_what; rate.factor := ordered.at_rate;
       rate.factor_date := CASE WHEN ordered.at_rate IS NOT NULL THEN entry_day END;
     ELSIF NOT north_star_internal.currency_may_enter(kind, provenance) THEN
       RAISE EXCEPTION 'ledger.currencyNotHere: %, %', period.home_currency, currency;
+    ELSIF provenance->>'reasonCode' = 'openItem.issue' AND jsonb_path_exists(lines, '$[*] ? (@.roleId == "northstar.ledger:role.currency_clearing")') THEN
+      -- Its money changed its currency on the way: worth what the bank shows, on both of its lines.
+      moving := north_star_internal.currency_paper_exchange(company, currency, entry_day, lines, provenance);
+      copied := jsonb_build_array(moving.home_amount, moving.home_amount); from_what := 'arrived'; rate.factor_date := entry_day;
+      SELECT round(moving.home_amount * 10::numeric ^ (c.minor_unit - h.minor_unit) / (lines#>>'{0,amount}')::bigint, 12) INTO rate.factor
+        FROM platform.ledger_currencies c, platform.ledger_currencies h WHERE c.currency_code = currency AND h.currency_code = period.home_currency;
+    ELSIF provenance->>'reasonCode' = 'openItem.issue' THEN
+      SELECT * INTO STRICT worth FROM north_star_internal.currency_paper_worth(company, provenance->>'sourceTypeId', (provenance->>'recordId')::uuid, currency, entry_day, lines);
+      rate.factor := worth.rate; rate.factor_date := worth.rate_day; rate.factor_id := worth.factor_id;
+      from_what := worth.from_what; follows_paper := worth.follows; whole := worth.home_total;
     ELSE
       rate := north_star_internal.currency_rate_for(company, currency, entry_day);
       from_what := 'rate'; END IF; END IF;
@@ -287,9 +316,11 @@ DECLARE
     IF line ? 'expectedRoleId' AND line->>'expectedRoleId' IS DISTINCT FROM acct.kind_role_id
       THEN RAISE EXCEPTION 'ledger.previewChanged'; END IF;
     -- A withdrawal restores the accounts originally used, even if retired since issue.
-    IF NOT acct.active AND original_entry IS NULL THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
+    IF NOT acct.active AND original_entry IS NULL AND coalesce(provenance->>'reasonCode', '') <> 'settlement.exchangeBack' THEN
+      RAISE EXCEPTION 'ledger.accountInactive'; END IF;
     IF foreign_money AND original_entry IS NULL AND coalesce(from_what, '') <> 'entry' THEN
-      PERFORM north_star_internal.currency_line_allowed(company, account, acct.kind_role_id, period.home_currency, provenance->>'reasonCode'); END IF;
+      PERFORM north_star_internal.currency_line_allowed(company, account, acct.kind_role_id, period.home_currency,
+        CASE WHEN from_what = 'arrived' THEN 'currency.exchange' ELSE provenance->>'reasonCode' END); END IF;
     IF period.home_currency IS NOT NULL AND original_entry IS NULL THEN
       PERFORM north_star_internal.currency_account_takes(company, account, currency, period.home_currency); END IF;
     IF kind IN ('manual','opening','reversal') THEN
@@ -383,8 +414,9 @@ DECLARE
     SELECT jsonb_agg(a || jsonb_build_object('converted', copied->((a->>'n')::integer-1)) ORDER BY (a->>'n')::integer)
       INTO accepted FROM jsonb_array_elements(accepted) a;
   ELSIF foreign_money THEN
-    SELECT coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'D'), 0) INTO whole FROM jsonb_array_elements(accepted) a;
-    whole := north_star_internal.currency_home_total(whole, rate.factor, currency, period.home_currency);
+    IF whole IS NULL THEN
+      SELECT coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'D'), 0) INTO whole FROM jsonb_array_elements(accepted) a;
+      whole := north_star_internal.currency_home_total(whole, rate.factor, currency, period.home_currency); END IF;
     IF whole = 0 THEN RAISE EXCEPTION 'ledger.homeAmountZero'; END IF;
     SELECT jsonb_agg(a || jsonb_build_object('converted', s.converted) ORDER BY s.n) INTO accepted
       FROM jsonb_array_elements(accepted) a JOIN north_star_internal.currency_home_shares(whole, accepted) s
@@ -411,14 +443,14 @@ DECLARE
   INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code, accounting_date,
       recorded_at, entry_kind, source_type_id, record_id, source_header_revision, source_line_set_version, rule_id,
       rule_version, map_version, recognized_through, operation_receipt_id, entry_ordinal, reason_code, entry_number, inputs_digest,
-      reverses_entry_id, rate, rate_day, rate_factor_id, rate_from)
+      reverses_entry_id, rate, rate_day, rate_factor_id, rate_from, follows_entry)
     VALUES (t, e, entry, company, currency, entry_day, recorded, kind, provenance->>'sourceTypeId',
       (provenance->>'recordId')::uuid, (provenance->>'sourceHeaderRevision')::bigint,
       (provenance->>'sourceLineSetVersion')::bigint, provenance->>'ruleId', (provenance->>'ruleVersion')::integer,
       (provenance->>'mapVersion')::bigint, north_star_internal.ledger_civil_date(provenance->>'recognizedThrough'),
       (provenance->>'operationReceiptId')::uuid, (provenance->>'entryOrdinal')::integer, provenance->>'reasonCode',
       entry_no, digest, reverses, coalesce(rate.factor, follows.rate), coalesce(rate.factor_date, follows.rate_day),
-      coalesce(rate.factor_id, follows.rate_factor_id), from_what);
+      coalesce(rate.factor_id, follows.rate_factor_id), from_what, follows_paper);
   INSERT INTO platform.ledger_lines (tenant_id, environment_id, entry_id, line_number, company_id, account_id, role_id,
       qualifier, side, currency_code, amount, dimension_set_id, converted)
     SELECT t, e, entry, (a->>'n')::integer, company, (a->>'accountId')::uuid, a->>'roleId', a->>'qualifier', a->>'side',
@@ -466,9 +498,22 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
   -- Of home money only: nothing of the other currency moves, and a row of the month's end names it.
   IF (whole = 0) <> (x.rate_from IS NOT DISTINCT FROM 'homeOnly') OR (whole = 0 AND NOT EXISTS (SELECT FROM platform.currency_month_ends m
       WHERE (m.tenant_id, m.environment_id, m.company_id, m.currency_code) = (tenant, environment, x.company_id, x.currency_code)
-        AND entry IN (m.entry_id, m.back_entry_id))) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
+        AND entry IN (m.entry_id, m.back_entry_id)) AND NOT EXISTS (SELECT FROM platform.open_item_settlements s
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.currency_code) = (tenant, environment, x.company_id, x.currency_code)
+        AND entry IN (s.consequence_entry, s.undo_entry))) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
   IF x.rate_from = 'arrived' AND NOT EXISTS (SELECT FROM platform.currency_exchanges r WHERE (r.tenant_id, r.environment_id, r.company_id, r.home_amount)
       = (tenant, environment, x.company_id, debits) AND entry IN (r.from_entry, r.to_entry)) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
+  -- A credit: at the rate of the paper it is for. That is the one its own link names, or the one it
+  -- was used on, whole, in this very transaction, with nothing gained or lost.
+  IF x.rate_from = 'credited' AND (NOT EXISTS (SELECT FROM platform.ledger_entries f JOIN platform.open_item_post_dispositions d
+          ON (d.tenant_id, d.environment_id, d.company_id, d.entry_id) = (f.tenant_id, f.environment_id, f.company_id, f.entry_id)
+        WHERE (f.tenant_id, f.environment_id, f.company_id, f.currency_code, f.entry_id, f.rate) = (tenant, environment, x.company_id, x.currency_code, x.follows_entry, x.rate)
+          AND (EXISTS (SELECT FROM north_star_internal.currency_credited(x.company_id, x.source_type_id, x.record_id, true) c
+              WHERE (c.of_entity, c.of_record) = (d.entity_id, d.record_id))
+            OR EXISTS (SELECT FROM platform.open_item_settlements s WHERE (s.tenant_id, s.environment_id, s.company_id, s.source_id, s.target_id, s.settled_xact)
+                = (tenant, environment, x.company_id, x.record_id, d.record_id, pg_current_xact_id()) AND s.amount = whole AND s.source_home = s.target_home AND s.source_home = debits)))
+      OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
+        WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint)) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
   IF x.rate_from = 'rate' THEN
     IF NOT EXISTS (SELECT FROM platform.dated_factors f WHERE (f.tenant_id, f.environment_id, f.factor_id, f.from_unit, f.to_unit, f.factor, f.factor_date)
           = (tenant, environment, x.rate_factor_id, x.currency_code, home, x.rate, x.rate_day)
