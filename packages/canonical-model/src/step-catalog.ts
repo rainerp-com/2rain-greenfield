@@ -3568,7 +3568,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: EXPECTED_ROWS },
       label: 'What is regular here',
-      does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Nothing is drafted or posted.',
+      does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Of something that is counted, such as hours, it keeps what one costs on average, and up to which day it stood in the books at the end of the month. Nothing is drafted or posted.',
       asks: [
         {
           id: 'scope',
@@ -3598,6 +3598,27 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: true,
           starts: 'now',
           maximumLength: 19,
+        },
+        {
+          id: 'rate',
+          label: 'What one costs on average',
+          type: 'amount',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'currency',
+          label: 'Currency',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'through',
+          label: 'In the books at that month-end, up to and with',
+          type: 'day',
+          required: false,
+          starts: 'now',
         },
       ],
       rightsByRow: true,

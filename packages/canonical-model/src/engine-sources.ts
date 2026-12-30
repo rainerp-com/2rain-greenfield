@@ -924,6 +924,26 @@ export class EngineSourceIndex {
     return { names: this.names };
   }
 }
+/** ACCRUE-1: what the OTHER engines let a design list, for an engine that adds up
+ * a list a company chose. It names none of them, and asks itself for nothing. */
+export const sourcesBeside = (
+  revision: unknown,
+  asking: string,
+): readonly ProvidedSource[] =>
+  [...providers.values()]
+    .filter(({ provider }) => provider !== asking)
+    .flatMap(({ provider, sources }) =>
+      (sources?.(revision) ?? []).flatMap((source) =>
+        source.speaksOf === 'now' &&
+        source.rows !== 'mine' &&
+        !source.ofOneRecord &&
+        !source.ownStep &&
+        !source.judged &&
+        sourceProblem(source) === null
+          ? [{ ...source, provider }]
+          : [],
+      ),
+    );
 export const engineSourceIndex = (
   revision: unknown,
   catalogue: () => EngineCatalogue = () => engineCatalogue(revision),

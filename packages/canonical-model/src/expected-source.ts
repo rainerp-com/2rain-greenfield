@@ -6,20 +6,24 @@
  */
 import {
   registerEngineSourceProvider,
+  restsTogether,
+  sourcesBeside,
   type EngineColumnDeclaration,
   type EngineRests,
   type EngineSourceDeclaration,
+  type ProvidedSource,
 } from './engine-sources.js';
 import type { Condition } from './condition.js';
 import {
   boundExpected,
+  EXPECTED_ENGINE,
   expectedRulesOf,
   type BoundExpected,
 } from './expected.js';
 import type { ExpectedState } from './expected-work.js';
 import { EXPECTED_ROWS } from './step-catalog.js';
 
-const P = 'northstar.expected';
+const P = EXPECTED_ENGINE;
 export const EXPECTED_PROVIDER = P;
 export const EXPECTED_SOURCE = EXPECTED_ROWS;
 /** With more rows, or more papers behind them, nothing is told. */
@@ -79,6 +83,7 @@ export function restsOfExpected({
   books,
   done,
   period,
+  counted,
   alsoListIds = [],
 }: Omit<BoundExpected, 'id' | 'label' | 'numbers'>): EngineRests {
   const queryIds = [
@@ -114,6 +119,7 @@ export function restsOfExpected({
         papers.flatMap(({ dayFieldId, amount }) => [
           dayFieldId,
           ...(period ? [period.fromFieldId, period.toFieldId] : []),
+          ...(counted?.paid ? [counted.paid.onFieldId] : []),
           ...(done
             ? [
                 ...(done.quantityFieldId ? [done.quantityFieldId] : []),
@@ -137,6 +143,32 @@ export function restsOfExpected({
     ].sort(),
     ...(links.length && { links }),
   };
+}
+
+/** With a list of another engine: everything that rests on, every part of it. */
+export function restsWith(
+  rule: BoundExpected,
+  sources: readonly ProvidedSource[],
+): EngineRests {
+  const own = restsOfExpected(rule);
+  const source = sources.find(
+    ({ sourceId }) => sourceId === rule.counted?.sourceId,
+  );
+  if (!source) return own;
+  const all = restsTogether([
+    own,
+    ...source.parts.map(({ rests }) => rests),
+    ...source.columns.flatMap(({ columnId, rests }) =>
+      rests &&
+      [rule.counted!.dayColumnId, rule.counted!.quantityColumnId].includes(
+        columnId,
+      )
+        ? [rests]
+        : [],
+    ),
+  ]);
+  // Of a part of it nobody can say how much is owed.
+  return { ...all, wholeQueryIds: all.queryIds };
 }
 
 const text = (columnId: string, label: string): EngineColumnDeclaration => ({
@@ -212,7 +244,10 @@ registerEngineSourceProvider({
       return typeof bound === 'string' ? [] : [bound];
     });
     if (!rules.length) return [];
-    const papers = rules.flatMap((rule) => rule.papers);
+    const beside = rules.some(({ counted }) => counted)
+      ? sourcesBeside(def, P)
+      : [];
+    const papers = rules.flatMap((rule) => (rule.counted ? [] : rule.papers));
     const parties = [
       ...new Set(papers.flatMap(({ party }) => party?.entityId ?? [])),
     ].sort();
@@ -248,14 +283,15 @@ registerEngineSourceProvider({
               })),
             },
           },
-          text(EXPECTED.with, 'With whom'),
+          // The list is known by its first text, so none stands here for nothing.
+          ...(parties.length ? [text(EXPECTED.with, 'With whom')] : []),
           ...record(
             EXPECTED.withRecord,
             'With whom (record)',
             parties,
             EXPECTED.with,
           ),
-          text(EXPECTED.account, 'Account'),
+          ...(drafts.length ? [text(EXPECTED.account, 'Account')] : []),
           text(EXPECTED.month, 'For the month'),
           {
             columnId: EXPECTED.day,
@@ -304,7 +340,7 @@ registerEngineSourceProvider({
         parts: rules.map((rule) => ({
           partId: expectedPartId(rule.id),
           label: rule.label,
-          rests: restsOfExpected(rule),
+          rests: restsWith(rule, beside),
         })),
         speaksOf: 'now',
         companies: 'one',
@@ -312,7 +348,9 @@ registerEngineSourceProvider({
         order: [
           { columnId: EXPECTED.day, direction: 'ascending' },
           { columnId: EXPECTED.state, direction: 'ascending' },
-          { columnId: EXPECTED.with, direction: 'ascending' },
+          ...(parties.length
+            ? [{ columnId: EXPECTED.with, direction: 'ascending' as const }]
+            : []),
         ],
         limits: { rows: EXPECTED_LIMIT },
         ready: [

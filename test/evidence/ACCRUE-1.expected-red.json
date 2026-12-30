@@ -229,6 +229,28 @@
         "files": ["test/unit/expected-work.test.ts"]
       },
       "kills": []
+    },
+    {
+      "name": "ac1-paid-hours-again",
+      "claim": "Hours whose pay stands in the books already do not count again: half a month paid leaves the other half.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "day <= lastDay && (through === undefined || day > through),",
+      "replacement": "day <= lastDay,",
+      "test": {
+        "files": ["test/postgres/expected-hours.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-paid-later",
+      "claim": "Pay that goes into the books in a later month leaves the month it was earned in as it was.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "            .filter(({ on }) => on <= endOfMonth(end))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/expected-hours.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

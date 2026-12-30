@@ -8,13 +8,14 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
+import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import {
   expectedOf,
   fromMinor,
   numbersIn,
   type BoundExpected,
 } from '../../canonical-model/src/expected.js';
-import { restsOfExpected } from '../../canonical-model/src/expected-source.js';
+import { restsWith } from '../../canonical-model/src/expected-source.js';
 import {
   endOfMonth,
   expectedNumbersProblem,
@@ -68,10 +69,12 @@ import {
 } from './record-writer-transaction.js';
 import { journalShapeOf, type JournalShape } from './repeating-journals.js';
 import type {
+  StepAsking,
   StepChoice,
   StepDone,
   StepEngine,
   StepPart,
+  StepReading,
   StepRefused,
   StepThing,
 } from './step-engines.js';
@@ -90,12 +93,21 @@ export async function mayReadExpected(
   company: string,
   rules: readonly BoundExpected[],
 ): Promise<boolean> {
-  if (!rules.length) return false;
+  const sources = view.engines?.sources ?? [];
+  // A list that is not there any more has no right to ask, and tells nothing.
+  if (
+    !rules.length ||
+    rules.some(
+      ({ counted }) =>
+        counted && !sources.some((one) => one.sourceId === counted.sourceId),
+    )
+  )
+    return false;
   const allowed = await restsAsker(
     { gateway: queryGateway, policy },
     view,
     company,
-  )(restsTogether(rules.map(restsOfExpected)));
+  )(restsTogether(rules.map((rule) => restsWith(rule, sources))));
   return allowed !== null;
 }
 /** What is refused under the lock: nothing was written. */
@@ -412,6 +424,122 @@ export function expectedEngines({
     } catch (error) {
       return inWords(error);
     }
+  };
+
+  /** What one of something counted costs on average, and up to when it is paid. */
+  const sayCounted = (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    answers: Readonly<Record<string, string>>,
+    filled: boolean,
+    found: FoundRow,
+    all: Expected,
+  ): StepAsking | StepReading => {
+    const before = all.words.findLast(
+      (one) => one.kind === 'counted' && one.rule === found.thing.rule.id,
+    )?.words;
+    const { end } = found.row;
+    const lastDay = endOfMonth(end);
+    const said = {
+      end,
+      rate: (answers.rate ?? '').trim(),
+      currency: answers.currency || 'CAD',
+      through: (answers.through ?? '').trim(),
+    };
+    const problem =
+      !/^\d{1,9}(\.\d{1,4})?$/u.test(said.rate) || Number(said.rate) <= 0
+        ? 'Give what one costs on average as a number above 0.'
+        : !(said.currency in CURRENCY_MINOR_UNITS_V0)
+          ? 'Choose the currency.'
+          : !/^\d{4}-\d{2}-\d{2}$/u.test(said.through) ||
+              Number.isNaN(Date.parse(said.through)) ||
+              said.through > lastDay
+            ? `Give the last day whose pay stood in the books on ${repeatDayWords(lastDay)}. It is that day or before.`
+            : null;
+    const none = { scope: '', months: '', least: '', stopAfter: '', from: '' };
+    if (!filled || problem)
+      return {
+        kind: 'ask',
+        parts: [facts(found)],
+        closed: none,
+        starts: {
+          rate: String(before?.rate ?? ''),
+          currency: String(before?.currency ?? 'CAD'),
+          through: '',
+        },
+        choices: {
+          currency: Object.keys(CURRENCY_MINOR_UNITS_V0).map((id) => ({
+            id,
+            label: id,
+          })),
+        },
+        hints: [
+          `${whyWords(found)}.`,
+          `“Paid up to” is asked for this month-end alone: up to which day the pay was in the books on ${repeatDayWords(lastDay)}. What was paid later belongs to the later month.`,
+          'It is one average for everybody. It names nobody, and whoever reads this list sees it.',
+        ],
+        problem: filled ? problem : null,
+      };
+    const agreed = ({ all: one }: { all: Expected }) => ({
+      said,
+      before:
+        one.words.findLast(
+          (word) =>
+            word.kind === 'counted' && word.rule === found.thing.rule.id,
+        )?.words ?? null,
+    });
+    return {
+      kind: 'review',
+      parts: [
+        {
+          kind: 'changes',
+          rows: [
+            {
+              label: 'One costs on average',
+              now: before
+                ? `${String(before.currency)} ${String(before.rate)}`
+                : 'not said',
+              becomes: `${said.currency} ${said.rate}`,
+            },
+            {
+              label: `In the books on ${repeatDayWords(lastDay)}, up to and with`,
+              now:
+                before?.end === end
+                  ? String(before.through)
+                  : 'not said for this month-end',
+              becomes: said.through,
+            },
+          ],
+        },
+        {
+          kind: 'follows',
+          sentences: [
+            'What was before that day is paid and is not counted again. What was drafted stays.',
+          ],
+        },
+      ],
+      agreed: agreed({ all }),
+      locks: null,
+      run: (yes) =>
+        saying(
+          view,
+          thing,
+          agreed,
+          yes,
+          (client) =>
+            say(
+              client,
+              view,
+              thing.company!,
+              yes.requestKey,
+              found.thing.rule.id,
+              '',
+              'counted',
+              said,
+            ),
+          'Kept. The list goes by this now.',
+        ),
+    };
   };
 
   return [
@@ -797,6 +925,8 @@ export function expectedEngines({
         if (!now) return refused('notFound');
         const { all, found } = now;
         const about = found.thing;
+        if (about.one?.kind === 'counted')
+          return sayCounted(view, thing, answers, filled, found, all);
         if (about.one)
           return {
             kind: 'nothing',
@@ -825,6 +955,7 @@ export function expectedEngines({
           return {
             kind: 'ask',
             parts: [facts(found)],
+            closed: { rate: '', currency: '', through: '' },
             starts: {
               scope: scopes[0]!.id,
               months: String(from.months),

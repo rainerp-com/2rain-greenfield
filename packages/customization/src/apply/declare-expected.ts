@@ -35,6 +35,36 @@ export function applyExpected(
     patch.billedQuantity,
     patch.stages,
   ].some((one) => one !== undefined);
+  const counts =
+    patch.list !== undefined ||
+    patch.listDay !== undefined ||
+    patch.listMuch !== undefined ||
+    patch.paidDay !== undefined ||
+    patch.paidOn !== undefined;
+  if (counts) {
+    if (
+      patch.entity !== undefined ||
+      work ||
+      (patch.firstDay ??
+        patch.lastDay ??
+        patch.day ??
+        patch.party ??
+        patch.amount)
+    )
+      return fail(
+        'What is counted goes by its list alone. Leave the other choices empty.',
+      );
+    if (
+      patch.list === undefined ||
+      patch.listDay === undefined ||
+      patch.listMuch === undefined
+    )
+      return fail('Choose the list, its day and how much it says.');
+    if ((patch.paidDay === undefined) !== (patch.paidOn === undefined))
+      return fail(
+        'Choose both days of the pay: up to which day it is, and on which day it went into the books.',
+      );
+  }
   const days = patch.firstDay !== undefined || patch.lastDay !== undefined;
   if (
     patch.entity === undefined &&
@@ -59,7 +89,8 @@ export function applyExpected(
     ((old.records ?? old.period)?.entityId !== patch.entity ||
       old.records?.partyRelationId !== patch.party ||
       old.records?.done?.billedRelationId !== patch.billed ||
-      (old.period !== undefined) !== days)
+      (old.period !== undefined) !== days ||
+      old.counted?.sourceId !== patch.list)
   )
     return fail(
       `“${old.label}” looks at something else. Give this one a name of its own, or take that one off first.`,
@@ -76,6 +107,26 @@ export function applyExpected(
       old?.stopAfter ?? EXPECTED_START.stopAfter,
     ),
     from: patch.from ?? old?.from ?? '0',
+    ...(counts && {
+      counted: {
+        sourceId: patch.list!,
+        dayColumnId: patch.listDay!,
+        quantityColumnId: patch.listMuch!,
+        ...(patch.paidDay !== undefined && {
+          paid: {
+            entityId: String(
+              (
+                list(authored, 'fields').find(
+                  (field) => field.fieldId === patch.paidDay,
+                )?.entity as { targetId?: unknown } | undefined
+              )?.targetId,
+            ),
+            dayFieldId: patch.paidDay,
+            onFieldId: patch.paidOn!,
+          },
+        }),
+      },
+    }),
     ...(days && {
       period: {
         entityId: patch.entity!,

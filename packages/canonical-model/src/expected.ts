@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import { listsOf, statementOf } from './books-sources.js';
+import { sourcesBeside, type ProvidedSource } from './engine-sources.js';
 import {
   expectedNumbersProblem,
   type ExpectedNumbers,
@@ -16,6 +17,8 @@ import { isItemEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
+/** This engine in the shared catalogue. */
+export const EXPECTED_ENGINE = 'northstar.expected';
 /** A lower runtime does not know the key and would show no such list. */
 export const EXPECTED_OPERATION_READER = 297;
 
@@ -55,6 +58,21 @@ export const expectedSchemas = (id: z.ZodType<string>) => ({
         /** A paper that says of which days it is. */
         period: z
           .strictObject({ entityId: id, fromFieldId: id, toFieldId: id })
+          .optional(),
+        /** A list of the shared catalogue that says how much there was on a day
+         * (hours that people worked), at what one costs on average: the company
+         * says that, and up to which day it is paid. */
+        counted: z
+          .strictObject({
+            sourceId: id,
+            dayColumnId: id,
+            quantityColumnId: id,
+            /** Records that say up to which day it is paid, and on which day
+             * that went into the books. */
+            paid: z
+              .strictObject({ entityId: id, dayFieldId: id, onFieldId: id })
+              .optional(),
+          })
           .optional(),
       }),
     )
@@ -136,6 +154,14 @@ export interface BoundExpected {
   readonly period?: {
     readonly fromFieldId: string;
     readonly toFieldId: string;
+  };
+  /** By their IDs alone: what they are called is the engine's of today. */
+  readonly counted?: {
+    readonly sourceId: string;
+    readonly dayColumnId: string;
+    readonly quantityColumnId: string;
+    /** The records that say up to when it is paid, and since when. */
+    readonly paid?: ExpectedPapers & { readonly onFieldId: string };
   };
   /** Lists beyond those of the papers. */
   readonly alsoListIds?: readonly string[];
@@ -253,6 +279,9 @@ export function boundExpected(
   const common = { id: rule.id, label: rule.label, numbers };
   if (rule.records && rule.period)
     return 'Look at one thing: records, or a paper that says its days.';
+  if (rule.counted && (rule.records ?? rule.period))
+    return 'Look at one thing: records, a paper that says its days, or a list.';
+  if (rule.counted) return boundCounted(def, rule.counted, common);
   if (rule.period) return boundPeriod(def, rule.period, common);
   if (rule.records?.done) return boundDone(def, rule.records, common);
   if (!rule.records) {
@@ -301,6 +330,72 @@ export function boundExpected(
 }
 
 type Common = Pick<BoundExpected, 'id' | 'label' | 'numbers'>;
+/** The columns a list can be added up by: a day, and how much. */
+export const countedColumns = ({
+  columns,
+}: Pick<ProvidedSource, 'columns'>) => ({
+  days: columns.filter(
+    ({ value, known }) => value.kind === 'date' && known !== 'shown',
+  ),
+  quantities: columns.filter(
+    ({ value, adds, known }) =>
+      value.kind === 'quantity' &&
+      typeof value.unit === 'string' &&
+      adds &&
+      known !== 'shown',
+  ),
+});
+function boundCounted(
+  def: unknown,
+  counted: NonNullable<ExpectedRule['counted']>,
+  common: Common,
+): BoundExpected | string {
+  const { sourceId, dayColumnId, quantityColumnId, paid } = counted;
+  const books = booksOf(def);
+  if (typeof books === 'string') return books;
+  const source = sourcesBeside(def, EXPECTED_ENGINE).find(
+    (one) => one.sourceId === sourceId,
+  );
+  const { days, quantities } = source
+    ? countedColumns(source)
+    : { days: [], quantities: [] };
+  if (
+    !days.some(({ columnId }) => columnId === dayColumnId) ||
+    !quantities.some(({ columnId }) => columnId === quantityColumnId)
+  )
+    return 'Choose a list that says a day and how much, such as the time people clocked.';
+  let paidBy: (ExpectedPapers & { readonly onFieldId: string }) | undefined;
+  if (paid) {
+    const type = typeOf(def, paid.entityId);
+    const listQueryId = type && companyList(def, paid.entityId);
+    if (
+      !listQueryId ||
+      [paid.dayFieldId, paid.onFieldId].some(
+        (fieldId) =>
+          !DAYS.includes(kindOf(fieldOf(def, paid.entityId, fieldId))),
+      )
+    )
+      return 'Choose a record type of a company, its day up to which it is paid, and its day in the books.';
+    paidBy = {
+      entityId: paid.entityId,
+      label: String(type.label),
+      listQueryId,
+      dayFieldId: paid.dayFieldId,
+      onFieldId: paid.onFieldId,
+    };
+  }
+  return {
+    ...common,
+    papers: paidBy ? [paidBy] : [],
+    counted: {
+      sourceId,
+      dayColumnId,
+      quantityColumnId,
+      ...(paidBy && { paid: paidBy }),
+    },
+    books: books!,
+  };
+}
 /** What the books are asked by, or why they cannot be. */
 const booksOf = (def: unknown): BoundExpected['books'] | string => {
   const statementQueryId = statementOf(def);
@@ -556,7 +651,9 @@ export function expectedProblem(
     if (typeof bound === 'string') return { subject: rule.id, message: bound };
   }
   // Two would each expect the same bill.
-  const ofBooks = rules.filter(({ records, period }) => !records && !period);
+  const ofBooks = rules.filter(
+    ({ records, period, counted }) => !records && !period && !counted,
+  );
   if (ofBooks[1])
     return {
       subject: ofBooks[1].id,

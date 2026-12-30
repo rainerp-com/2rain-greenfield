@@ -12,7 +12,7 @@ CREATE TABLE platform.expected_words (
   rule_id text NOT NULL CHECK (length(rule_id) BETWEEN 3 AND 180),
   -- What it is about: a party with an account and a currency, or a type, as its engine writes it. Empty: all of the rule.
   thing text NOT NULL CHECK (length(thing) <= 400),
-  kind text NOT NULL CHECK (kind IN ('numbers', 'account', 'cost', 'month', 'good', 'paper', 'hand')),
+  kind text NOT NULL CHECK (kind IN ('numbers', 'account', 'cost', 'counted', 'month', 'good', 'paper', 'hand')),
   words jsonb NOT NULL CHECK (jsonb_typeof(words) = 'object' AND pg_column_size(words) <= 4096),
   principal_id uuid NOT NULL,
   said_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -166,6 +166,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHEN 'cost' THEN said_words - 'code' = '{}' AND EXISTS (SELECT FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k
           ON k.role_id = a.kind_role_id WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, said_words->>'code')
             AND a.active AND k.role_class = 'expense')
+      -- What one of something counted costs on average, and up to which day it stood in the books at a
+      -- month-end: of nobody in particular.
+      WHEN 'counted' THEN said_words - ARRAY['rate', 'currency', 'through', 'end'] = '{}' AND (said_words->>'end') ~ '^\d{4}-\d{2}-01$' AND (said_words->>'rate') ~ '^[0-9]{1,9}([.][0-9]{1,4})?$'
+        AND (said_words->>'rate')::numeric > 0 AND (said_words->>'through') ~ '^\d{4}-\d{2}-\d{2}$'
+        AND EXISTS (SELECT FROM platform.ledger_currencies u WHERE u.currency_code = said_words->>'currency')
       -- `is`: false takes the word before it back.
       WHEN 'month' THEN about <> '' AND said_words - ARRAY['month', 'is', 'reason'] = '{}' AND (said_words->>'month') ~ '^\d{4}-\d{2}-01$'
         AND jsonb_typeof(said_words->'is') = 'boolean' AND length(btrim(said_words->>'reason')) BETWEEN 1 AND 500

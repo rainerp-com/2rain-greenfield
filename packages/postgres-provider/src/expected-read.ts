@@ -32,6 +32,7 @@ import {
   endOfMonth,
   expectedRows,
   leftOfWork,
+  lessQuantities,
   MOST_MONTHS_LOOKED_AT,
   owedRows,
   type CamePaper,
@@ -54,7 +55,12 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { storageOf } from './charge-so-far.js';
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import { companyDays } from './condition-sql.js';
+import { personOf, SourceListRefusal } from './engine-read-common.js';
+import { engineRelationSql } from './engine-relation-sql.js';
 import {
+  engineSourceReader,
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
@@ -108,7 +114,14 @@ export interface Word {
   readonly rule: string;
   readonly thing: string;
   readonly kind:
-    'numbers' | 'account' | 'cost' | 'month' | 'good' | 'paper' | 'hand';
+    | 'numbers'
+    | 'account'
+    | 'cost'
+    | 'counted'
+    | 'month'
+    | 'good'
+    | 'paper'
+    | 'hand';
   readonly words: Readonly<Record<string, string | number | boolean>>;
   readonly on: string;
 }
@@ -155,7 +168,11 @@ export interface ExpectedThing {
   readonly income: boolean;
   /** One known thing: finished work, or a paper that says its days. */
   readonly one?: PaperRecord & {
-    readonly kind: 'done' | 'period';
+    /** `counted`: so much of a list, of no single record. */
+    readonly kind: 'done' | 'period' | 'counted';
+    /** `counted`: whether nobody said yet what one costs, or up to which day
+     * it stands in the books at this month-end. */
+    readonly unsaid?: (end: string) => boolean;
     /** Why it is owed, up to the last day of a month. */
     readonly why: (lastDay: string) => string;
     readonly from: string;
@@ -569,6 +586,82 @@ async function periodsOf(
   );
   return new Map(limited(rows).map(({ id, ...days }) => [id, days]));
 }
+/** How much of a list there was on each day: read by the engine whose it is, with
+ * its own function and its own rights, as any list over it is. */
+async function countedOf(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  counted: NonNullable<BoundExpected['counted']>,
+  since: string,
+): Promise<readonly { readonly day: string; readonly much: string }[]> {
+  const source = view.engines?.sources.find(
+    ({ sourceId }) => sourceId === counted.sourceId,
+  );
+  const reader = source && engineSourceReader(source.provider);
+  const columns = [counted.dayColumnId, counted.quantityColumnId].map(
+    (columnId) => source?.columns.find((one) => one.columnId === columnId),
+  );
+  const [day, much] = columns;
+  if (!source || !reader?.source || !day || !much)
+    throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+  const companies = await companyDays(client, [company]);
+  const relation = await reader.source(
+    {
+      client,
+      view,
+      storage,
+      companies,
+      period: { from: since, to: companies[0]!.day },
+      person: await personOf(client),
+      own: new Map(),
+      hidden: new Set(),
+      remaining: () => REPORT_READER_POLICY.statementMs,
+    },
+    source.sourceId,
+    source.parts.map(({ partId }) => partId),
+  );
+  if (relation.kind === 'tooMany') throw new TooMany();
+  if (relation.kind === 'refused')
+    throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+  const values: unknown[] = [];
+  const { text, columnName } = engineRelationSql(
+    relation,
+    [day, much],
+    (value) => {
+      values.push(value);
+      return `$${String(values.length)}`;
+    },
+  );
+  const { rows } = await client.query<{ day: string; much: string }>(
+    `SELECT to_char(r.${columnName(day.columnId)},'YYYY-MM-DD') AS day,sum(r.${columnName(much.columnId)})::text AS much
+       FROM (${text}) r WHERE r.${columnName(day.columnId)} IS NOT NULL AND r.${columnName(much.columnId)} IS NOT NULL GROUP BY 1`,
+    values,
+  );
+  return rows;
+}
+/** What these records say: up to which day it is paid, and since when that is in
+ * the books. A day that is paid later leaves the month before it as it was. */
+async function paidThrough(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  paid: ExpectedPapers & { readonly onFieldId: string },
+): Promise<readonly { readonly through: string; readonly on: string }[]> {
+  const table = tableOf(view, storage, paid);
+  const on = table?.column(paid.onFieldId);
+  if (!table?.day || !on) return [];
+  const state = table.column(stageFieldOf(view, paid.entityId));
+  const { rows } = await client.query<{ through: string; on: string }>(
+    `SELECT to_char(${table.day},'YYYY-MM-DD') AS through,to_char(${on},'YYYY-MM-DD') AS "on" FROM ${table.from}
+      WHERE ${table.where} AND ${table.live} AND ${table.day} IS NOT NULL AND ${on} IS NOT NULL
+        AND ${state ? `(${state} IS NULL OR NOT ${state}=ANY($2::text[]))` : '$2::text[] IS NOT NULL'} LIMIT ${String(PAPERS_MOST + 1)}`,
+    [company, cancelledStagesIn(view, storage, paid.entityId)],
+  );
+  return limited(rows);
+}
 /** Of these journals, the ones whose draft is archived. */
 async function archivedOf(
   client: PoolClient,
@@ -787,6 +880,98 @@ async function rowsOf(
               : earnedThrough({ ...days, amount }, lastDay),
         });
       }
+    } else if (rule.counted) {
+      const { counted } = rule;
+      const mine = kept.words.filter(
+        (one) => one.kind === 'counted' && one.rule === rule.id,
+      );
+      const said = mine.at(-1)?.words;
+      const recorded = counted.paid
+        ? await paidThrough(client, view, storage, company, counted.paid)
+        : [];
+      /** Up to which day it stands in the books at a month-end: as its records
+       * say, or as a person said of that very month-end. */
+      const throughAt = (end: string): string | undefined =>
+        [
+          ...recorded
+            .filter(({ on }) => on <= endOfMonth(end))
+            .map(({ through }) => through),
+          ...mine
+            .filter(({ words }) => words.end === end && words.through)
+            .slice(-1)
+            .map(({ words }) => String(words.through)),
+        ]
+          .sort()
+          .at(-1);
+      const unit = view.engines?.sources
+        .find(({ sourceId }) => sourceId === counted.sourceId)
+        ?.columns.find(({ columnId }) => columnId === counted.quantityColumnId);
+      const unitWord =
+        unit?.value.kind === 'quantity' && typeof unit.value.unit === 'string'
+          ? unit.value.unit
+          : '';
+      const days = await countedOf(
+        client,
+        view,
+        storage,
+        company,
+        counted,
+        since,
+      );
+      const currency = said ? String(said.currency) : 'CAD';
+      const minor = minorUnitOf(currency);
+      const rate = said ? String(said.rate) : null;
+      const unsaid = (end: string) =>
+        rate === null || throughAt(end) === undefined;
+      const muchBy = (lastDay: string) => {
+        const through = throughAt(monthOf(lastDay));
+        return days
+          .filter(
+            ({ day }) =>
+              day <= lastDay && (through === undefined || day > through),
+          )
+          .reduce((sum, { much }) => lessQuantities(sum, [`-${much}`]), '0');
+      };
+      known.push({
+        thing: {
+          key: thingKey(null, 'counted', said ? currency : NO_MONEY),
+          rule,
+          party: null,
+          partyName: null,
+          account: null,
+          currency: said ? currency : null,
+          income: false,
+          one: {
+            kind: 'counted',
+            typeId: '',
+            id: '',
+            name: rule.label,
+            from: since,
+            to: kept.today,
+            billIds: new Set(),
+            unsaid,
+            // How much in all, and never whose.
+            why: (lastDay) => {
+              const through = throughAt(monthOf(lastDay));
+              return [
+                `${plainNumber(muchBy(lastDay))}${unitWord && ` ${unitWord}`}`,
+                ...(through === undefined
+                  ? []
+                  : [`after ${repeatDayWords(through)}`]),
+                `up to ${repeatDayWords(lastDay)}${rate === null ? '' : `, at ${amountWords(atPrice('1', rate, minor), currency)!}`}`,
+              ].join(' ');
+            },
+          },
+        },
+        papers: new Map(),
+        monthAt: (end) => end,
+        owedAt: (lastDay) => {
+          const much = muchBy(lastDay);
+          if (/^0(\.0*)?$/u.test(much)) return 0n;
+          // Something is there and nobody said the rest: that is asked.
+          return unsaid(monthOf(lastDay)) ? 1n : atPrice(much, rate!, minor);
+        },
+      });
     } else if (rule.done) {
       const [work] = rule.papers as [ExpectedPapers];
       const { done } = rule;
@@ -945,7 +1130,8 @@ async function rowsOf(
   // What was drafted stays owed, also when no paper of it is read any more.
   for (const { rule: id, thing } of kept.takes) {
     const rule = rules.find((one) => one.id === id);
-    if (rule && !rule.done && !rule.period) building(rule, thing, false);
+    if (rule && !rule.done && !rule.period && !rule.counted)
+      building(rule, thing, false);
   }
   for (const { thing, papers } of things.values())
     if (thing.rule.books)
@@ -1056,29 +1242,39 @@ function rowsOfKnown(
   const own = kept.words.filter(
     (word) => word.rule === thing.rule.id && word.thing === thing.key,
   );
-  return owedRows({
+  const rows = owedRows({
     today: kept.today,
     closedThrough: kept.closedThrough,
     booksStart: kept.booksStart,
-    from: minorOf(thing.rule.numbers.from, minorUnitOf(thing.currency!)),
+    from:
+      thing.one?.kind === 'counted'
+        ? 0n
+        : minorOf(thing.rule.numbers.from, minorUnitOf(thing.currency!)),
     monthAt,
     owedAt,
     papers: [...papers.values()],
     takes,
     ...dismissedOf(own),
-  }).map((row) => {
-    const take = row.take && newest.get(`${row.month} ${row.end}`);
-    return {
-      rowId: rowIdOf(thing, row),
-      thing,
-      row,
-      papers,
-      ...(take && { take }),
-    };
   });
+  return rows
+    .map((row) =>
+      row.state === 'missing' && thing.one?.unsaid?.(row.end)
+        ? { ...row, state: 'look' as const, amount: null }
+        : row,
+    )
+    .map((row) => {
+      const take = row.take && newest.get(`${row.month} ${row.end}`);
+      return {
+        rowId: rowIdOf(thing, row),
+        thing,
+        row,
+        papers,
+        ...(take && { take }),
+      };
+    });
 }
 
-const RANK = { period: 0, done: 1, repeats: 2 } as const;
+const RANK = { period: 0, done: 1, counted: 2, repeats: 3 } as const;
 const rankOf = ({ thing }: FoundRow) => RANK[thing.one?.kind ?? 'repeats'];
 /** The account a cost goes to: its own, or the one a person chose for it. */
 export const costAccountOf = (
@@ -1251,7 +1447,9 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
         : null,
     both: `${named ?? 'The paper'} is in this month, and so is our entry ${String(take?.entry ?? '')}. Draft the opposite, so that it counts once.`,
     overtaken: `${named ?? 'The paper'} came in this month. The draft cannot be posted. Reopen it if it is marked ready, and archive it.`,
-    look: `${row.hand?.length === 1 ? 'An entry' : 'Entries'} by hand on this account may be it: ${(row.hand ?? []).map((one) => `entry ${one.entry} of ${repeatDayWords(one.day)}, ${amountWords(one.amount, thing.currency)!}`).join('; ')}. Say whether it is.`,
+    look: thing.one?.unsaid
+      ? `Say with “What is regular here” what one costs on average, and up to which day it stood in the books on ${repeatDayWords(endOfMonth(row.end))}. Nothing can be drafted before.`
+      : `${row.hand?.length === 1 ? 'An entry' : 'Entries'} by hand on this account may be it: ${(row.hand ?? []).map((one) => `entry ${one.entry} of ${repeatDayWords(one.day)}, ${amountWords(one.amount, thing.currency)!}`).join('; ')}. Say whether it is.`,
     here: `${named ?? 'It'} is here and not in the books. Post it.`,
     soon: 'Its usual day has passed. It can be drafted once the month has ended.',
     drafted: `The draft is made. A person posts it; it ${back}.${named ? ` ${named} has come since, in a later month.` : ''}`,
@@ -1289,7 +1487,7 @@ function valuesOf(
       ? null
       : fromMinor(amount, minor);
   const last =
-    thing.one ??
+    (thing.one?.kind === 'counted' ? undefined : thing.one) ??
     (row.paper && papers.get(row.paper.id)) ??
     row.why.came
       .flatMap(({ paperIds }) => paperIds)

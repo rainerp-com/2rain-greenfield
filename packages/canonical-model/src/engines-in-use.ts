@@ -10,6 +10,7 @@
  */
 import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
+import { expectedRulesOf } from './expected.js';
 import {
   engineCatalogue,
   type ProvidedFigure,
@@ -127,6 +128,9 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (read && lifecycle !== 'retired' && recordSourceList(read) === null)
       sources.add(read);
   }
+  // ACCRUE-1: a rule of what is expected adds up a list of another engine.
+  for (const { counted } of expectedRulesOf(definition))
+    if (counted) sources.add(counted.sourceId);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)
