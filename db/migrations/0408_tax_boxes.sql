@@ -1409,6 +1409,15 @@ CREATE TRIGGER tax_returns_kept_whole BEFORE TRUNCATE ON platform.tax_returns FO
 CREATE TRIGGER tax_return_entries_kept BEFORE UPDATE OR DELETE ON platform.tax_return_entries FOR EACH ROW EXECUTE FUNCTION north_star_internal.tax_returns_kept();
 CREATE TRIGGER tax_return_entries_kept_whole BEFORE TRUNCATE ON platform.tax_return_entries FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.tax_returns_kept();
 
+-- The tax of a line that names none (brought over, or older than the naming): the
+-- first tax of its account, where all taxes of it are of one office. Else NULL.
+CREATE FUNCTION north_star_internal.tax_of_account(company uuid, account uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN count(DISTINCT k.jurisdiction_id) = 1 THEN min(k.component_id) END FROM platform.tax_components k
+    WHERE (k.tenant_id, k.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND k.component_id IN (SELECT north_star_internal.ledger_account_taxes($1, $2))
+$$;
+
 -- ---- The tax of the books, as rows ------------------------------------------
 -- One row: one entry, one tax, one code of its paper, one kind of figure. Its
 -- `day` is the day it counts on: the entry's own; for a late one the first day of
@@ -1477,7 +1486,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         AND c.role_id = 'northstar.ledger:role.receivable')
       AND NOT EXISTS (SELECT FROM borne b WHERE b.entry_id = x.entry_id) GROUP BY 1),
   -- Every line of every tax account. A line the filing wrote moves, and is in no box.
-  lines AS MATERIALIZED (SELECT x.entry_id, l.line_number, l.qualifier AS component_id, l.account_id,
+  lines AS MATERIALIZED (SELECT x.entry_id, l.line_number, coalesce(l.qualifier, north_star_internal.tax_of_account(company, l.account_id)) AS component_id, l.account_id,
       CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END::numeric AS amount, a.kind_role_id = 'northstar.ledger:role.tax_payable' AS collects,
       CASE WHEN x.entry_kind = 'opening' THEN 'broughtOver'
         WHEN EXISTS (SELECT FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id) = (t, e)
@@ -1727,15 +1736,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'beside', (SELECT coalesce(jsonb_object_agg(b.what, b.amount::bigint::text), '{}') FROM (SELECT r.what, sum(r.amount) AS amount
       FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place AND r.what IN ('byHand', 'broughtOver') GROUP BY 1) b),
     -- Each tax account of the office: what stands on it, what this return moves, what stays.
-    'stands', (SELECT coalesce(jsonb_agg(jsonb_build_object('account', a.account_code || ' ' || a.label, 'tax', k.label, 'stoodMinor', h.stood::bigint::text,
+    'stands', (SELECT coalesce(jsonb_agg(jsonb_build_object('account', a.account_code || ' ' || a.label, 'tax', coalesce(k.label, 'No tax was named'), 'stoodMinor', h.stood::bigint::text,
           'movesMinor', coalesce((SELECT sum(CASE l->>'side' WHEN 'D' THEN (l->>'amount')::numeric ELSE -(l->>'amount')::numeric END) FROM jsonb_array_elements(plan->'legs') l
             WHERE l->>'accountId' = h.account_id::text AND l->>'qualifier' = h.qualifier), 0)::bigint::text) ORDER BY a.account_code COLLATE "C", k.label, h.qualifier), '[]')
-      FROM (SELECT l.account_id, l.qualifier, sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::numeric AS stood
+      FROM (SELECT l.account_id, coalesce(l.qualifier, north_star_internal.tax_of_account(company, l.account_id)) AS qualifier,
+          sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::numeric AS stood
           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
+          JOIN platform.ledger_accounts o USING (tenant_id, environment_id, company_id, account_id)
           WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date <= on_day AND x.currency_code = plan->>'currency'
-            AND l.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable') GROUP BY 1, 2) h
-      JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id, k.jurisdiction_id) = (t, e, h.qualifier, place)
-      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, h.account_id)),
+            AND o.kind_role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable') GROUP BY 1, 2) h
+      LEFT JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (t, e, h.qualifier)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, h.account_id)
+      -- An amount that names no tax, on an account of taxes of several offices, is said at each of them.
+      WHERE k.jurisdiction_id = place OR (h.qualifier IS NULL AND EXISTS (SELECT FROM platform.tax_components o WHERE (o.tenant_id, o.environment_id, o.jurisdiction_id) =
+        (t, e, place) AND o.component_id IN (SELECT north_star_internal.ledger_account_taxes(company, h.account_id))))),
     'late', north_star_internal.tax_entries_named(company, released, place, since_day, through_day, 'late'),
     'byHand', north_star_internal.tax_entries_named(company, released, place, since_day, through_day, 'hand'),
     'before', CASE WHEN first > books.books_start THEN north_star_internal.tax_entries_named(company, released, place, books.books_start, first - 1, 'before')
@@ -1889,7 +1903,7 @@ DO $access$ DECLARE tab text; routine regprocedure; BEGIN
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY', tab);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', tab); END LOOP;
   FOR routine IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname IN ('platform', 'north_star_internal') AND p.proname IN ('tax_owed_by_us', 'tax_returns_kept', 'tax_rows_of', 'tax_source_rows',
+      WHERE n.nspname IN ('platform', 'north_star_internal') AND p.proname IN ('tax_owed_by_us', 'tax_returns_kept', 'tax_of_account', 'tax_rows_of', 'tax_source_rows',
         'tax_source_returns', 'tax_return_may', 'tax_return_plan', 'tax_return_told', 'tax_return_review', 'tax_return_file', 'tax_return_undo_review',
         'tax_return_undo', 'tax_return_apply', 'tax_types_seen', 'tax_entries_named', 'tax_return_entry_stands', 'tax_return_did', 'tax_return_companies') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;

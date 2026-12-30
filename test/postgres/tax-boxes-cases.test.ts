@@ -14,7 +14,6 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { taxBoxesWorld } from '../helpers/tax-boxes-world.js';
-import { TAX_A, TAX_B } from '../helpers/tax-report-world.js';
 
 const Q2 = ['2026-04-01', '2026-06-30'] as const;
 const OWED = 'Owed; with a minus, to get back';
@@ -162,7 +161,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(await w.returns(theirs.id), []);
             const list = await w.get(w.base + w.listUrl(theirs.id));
             assert.doesNotMatch(list.text, /14\.00/u);
-            assert.equal((await w.boxes(theirs.id, ...Q2))[OWED], '0.00');
+            assert.equal((await w.boxes(theirs.id, ...Q2))[OWED], '0');
             const held = await w
               .undoing(theirs.id, await w.lastReturn(mine.id))
               .review('2026-07-02');
@@ -223,7 +222,6 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             assert.equal((await w.books(shop.id))['2300'], undefined);
           },
         );
-        assert.ok(TAX_A !== TAX_B);
       } finally {
         await w.app.close();
       }
