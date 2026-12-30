@@ -112,6 +112,22 @@ export const gatheredLinesOf = (
   (finishOf(definition, entityId)?.gathers.lines ??
     []) as readonly GatheredLine[];
 
+/** Every number of a record that a finish of the design counts as a cost, of
+ * whatever type, with the words of its cost line. */
+export const costLineFields = (
+  definition: unknown,
+): readonly { readonly fieldId: string; readonly label: string }[] =>
+  rows(definition, 'operations').flatMap((operation) => {
+    const block = operation.documentPosting;
+    if (!active(operation) || !record(block)) return [];
+    return rows(block.gathers, 'lines')
+      .filter(({ kind }) => kind === 'field')
+      .map(({ fieldId, label }) => ({
+        fieldId: String(fieldId),
+        label: String(label),
+      }));
+  });
+
 export const hasGatheredCost = (definition: unknown): boolean =>
   rows(definition, 'operations').some(
     (operation) => operation.gatheredCost !== undefined,

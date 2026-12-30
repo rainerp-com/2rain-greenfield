@@ -190,7 +190,7 @@
     {
       "name": "code-flow-stop-right",
       "claim": "Only who may retry or cancel a run may stop one (point 5c).",
-      "file": "db/migrations/0413_workflow_clock.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "  IF NOT FOUND OR NOT (north_star_internal.workflow_person_may_stop(t,person) OR (failed AND EXISTS (",
       "replacement": "  IF NOT FOUND OR NOT (true OR (failed AND EXISTS (",
       "test": {
@@ -324,7 +324,7 @@
     {
       "name": "code-flow-design-approver-stops-none",
       "claim": "Whoever may approve designs alone stops no run, as they retry and cancel none (0192).",
-      "file": "db/migrations/0413_workflow_clock.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "    AND NOT north_star_internal.staff_design_review_only(t, person)\n",
       "replacement": "",
       "test": {

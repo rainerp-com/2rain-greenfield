@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 
 import {
   normalizeApplicationPackage,
+  outsideViewsOf,
   ROLE_CHOICES,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -2424,6 +2425,48 @@ part(
       `create ${NS}:surface.${JOB}_form`,
     ],
   },
+);
+part(
+  'role.outside',
+  'The customer of a job may be shown its name once it is done',
+  'declareOutsideView',
+  {
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'customer',
+    ownBy: `${NS}:relation.${JOB}_customer`,
+    title: 'Your jobs',
+    fields: [`${NS}:field.${JOB}_name`],
+    stages: [`${NS}:state.${JOB}_finished`],
+  },
+  { needs: ['stages'] },
+);
+part(
+  'page.outside',
+  'A page for outsiders with words on it',
+  'declareOutsidePage',
+  {
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'How we work',
+    opensFirst: 'yes',
+    texts: ['# How we work\nAsk us for a day.'],
+    parts: ['text 1'],
+  },
+);
+part(
+  'page.outsideJobs',
+  'A page where a customer finds their finished jobs',
+  'declareOutsidePage',
+  (authored: Row) => ({
+    kind: 'declareOutsidePage',
+    audience: 'customer',
+    title: 'Your account',
+    parts: [
+      `table ${outsideViewsOf(authored).find(({ title }) => title === 'Your jobs')!.viewId}`,
+    ],
+  }),
+  { needs: ['role.outside'] },
 );
 part(
   'stage.late',

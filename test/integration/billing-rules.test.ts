@@ -1731,6 +1731,38 @@ test('LOST-UNIT-1B: no minimum of a rule runs past a loss', () => {
   assert.deepEqual([of(false), of(true)], [['50000'], ['6000']]);
 });
 
+test('DATES-PRICE-1: what a least amount added is worked out only where it is asked', () => {
+  // Two days at 30.00 under a least amount of 500.00: it adds 440.00.
+  const least = timePlan({ minimumMoney: 'm' }, { day: 'd' });
+  least.slots.push({ id: 'm', kind: 'money', currency: 'CAD', scale: 2 });
+  const plan = compileRatePlan(least).plan;
+  type Whole = NonNullable<
+    NonNullable<Parameters<typeof reviewArrearsCharges>[3]>['whole']
+  >;
+  const priced = (asks: Pick<Whole, 'asksLeast'>) => {
+    const whole: Whole = { until: roll(2), ...asks };
+    reviewArrearsCharges(
+      plan,
+      evidence(least, 2, { d: '30', m: '500' }),
+      undefined,
+      { whole },
+    );
+    return whole;
+  };
+  // An older caller: the same amounts, and it is never told, nor worked out.
+  const older = priced({});
+  assert.deepEqual(older, {
+    until: roll(2),
+    cents: '50000',
+    parts: { time: '50000' },
+  });
+  assert.deepEqual(priced({ asksLeast: true }), {
+    ...older,
+    asksLeast: true,
+    least: { parts: { time: '44000' } },
+  });
+});
+
 // E1m: E1 with a three-month minimum term (ends Sep 10).
 const threeMonths = { period: 'month', count: 3 } as const;
 const september = '2027-09-01T06:00:00.000Z',

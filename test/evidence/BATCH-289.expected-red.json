@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "packet": "BATCH-289",
+  "entries": [
+    {
+      "name": "next-notes-without-the-right",
+      "claim": "Who may not read the invoices, or not their lines, reads no amount of them in a refusal of Generate, nor beside its charges.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            invoicesSeen: invoicesReadable,\n",
+      "replacement": "            invoicesSeen: true,\n",
+      "test": {
+        "files": [
+          "test/postgres/batch-268-corrected.test.ts",
+          "test/postgres/hire-corrections-bills.test.ts",
+          "test/postgres/pause-rent-credit.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "issued, taken back, credited, and out again later: the next charge bills all of it, to the cent",
+          "expected": "something is still billed for it"
+        },
+        {
+          "file": "test/postgres/hire-corrections-bills.test.ts",
+          "name": "nothing issued: another return bills the new time, and a hand-over that never was bills nothing",
+          "expected": "still asks something for it"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
+          "expected": "is charged again. Ask somebody"
+        },
+        {
+          "file": "test/postgres/pause-rent-credit.test.ts",
+          "name": "over: a credit is owed, given once, and named when the down time is taken off again",
+          "expected": "60.00 of the earlier bills was credited"
+        }
+      ]
+    },
+    {
+      "name": "next-by-hand-said-as-too-much",
+      "claim": "Who may not read the invoices is told after a step that something is still to be done by hand, and not that too much is billed.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    [byHand, BY_HAND_UNSEEN],\n",
+      "replacement": "    [byHand, OVER_BILLED_UNSEEN],\n",
+      "test": {
+        "files": ["test/unit/pressed-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pressed-words.test.ts",
+          "name": "something still to be billed by hand is called that, and not too much billed",
+          "expected": "More is billed than the time costs"
+        },
+        {
+          "file": "test/unit/pressed-words.test.ts",
+          "name": "both are said, a line by its name only to who may read it, and no amount beside",
+          "expected": "More is billed than the time costs"
+        }
+      ]
+    },
+    {
+      "name": "next-picture-that-holds-a-cost",
+      "claim": "A picture that holds what an item costs is offered for no page outside.",
+      "file": "packages/canonical-model/src/outside-view.ts",
+      "original": "      pictureFields(def, entityId).filter(({ id }) => !costs.has(id)),\n",
+      "replacement": "      pictureFields(def, entityId),\n",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^(?:a picture that holds or held what an item costs is offered no more than a field is)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "a picture that holds or held what an item costs is offered no more than a field is",
+          "expected": "site_picture"
+        }
+      ]
+    },
+    {
+      "name": "next-picture-that-held-a-cost",
+      "claim": "Nor one that held it in a release that was live before.",
+      "file": "packages/canonical-model/src/outside-view.ts",
+      "original": "      ({ id }) => id,\n    );\n    return [\n",
+      "replacement": "      () => '',\n    );\n    return [\n",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^(?:a picture that holds or held what an item costs is offered no more than a field is)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "a picture that holds or held what an item costs is offered no more than a field is",
+          "expected": "site_picture"
+        }
+      ]
+    }
+  ]
+}

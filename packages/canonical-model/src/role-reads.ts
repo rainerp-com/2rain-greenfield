@@ -99,6 +99,10 @@ const WITHHELD: readonly RegExp[] = [
   /^recordCopies\[\]\.(?:along\[\]|asksField)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
+  // OUTSIDE-1: what a role of the company does not see says nothing of what a
+  // customer is shown. No person of a role reads by it; the page that shows
+  // staff what outsiders see has to read as that person, through the gateway.
+  /^outsideViews\[\]\.(?:only|parts\[\](?:\.parts\[\])?)\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -129,6 +133,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'formulaRules',
   'logicalFields',
   'operations',
+  // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideViews',
   'permissions',
   'queries',
   // COPY-RECORD-1: read through the one gateway, as whoever presses.
@@ -171,6 +177,9 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+  // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
+  // read it through the gateway, which says of others that they are not shown.
+  /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
 ];
 
 /**
@@ -382,6 +391,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   recordFollowers: 'a record that follows another',
   entities: 'the figures offered to reports',
   firstPages: 'the first page of a role',
+  ownPages: 'a page of your own',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',

@@ -44,7 +44,7 @@
     {
       "name": "count-books-cost-right",
       "claim": "Only a person who may read item costs states one, also past the page. The mutant does not ask when the document is posted.",
-      "file": "db/migrations/0408_finish_cost.sql",
+      "file": "db/migrations/0413_finish_cost.sql",
       "original": "IF coalesce(image->'foundCosts','{}')<>'{}' AND NOT shown THEN",
       "replacement": "IF false AND NOT shown THEN",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "count-books-booked-unit",
       "claim": "A count that costs money does not take a unit whose booking stands. The mutant takes it.",
-      "file": "db/migrations/0408_finish_cost.sql",
+      "file": "db/migrations/0413_finish_cost.sql",
       "original": "IF image->>'effect'<>'adjustment' THEN PERFORM north_star_internal.booking_stock_keep(",
       "replacement": "IF false THEN PERFORM north_star_internal.booking_stock_keep(",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "count-books-unread",
       "claim": "A yes sent without any figures is refused for what it is, before the first fact is written. The mutant writes on, and only the comparison of the figures stops it.",
-      "file": "db/migrations/0408_finish_cost.sql",
+      "file": "db/migrations/0413_finish_cost.sql",
       "original": "IF image->>'differenceDigest' IS NULL AND EXISTS",
       "replacement": "IF false AND EXISTS",
       "test": {

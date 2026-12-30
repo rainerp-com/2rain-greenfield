@@ -288,6 +288,8 @@ export interface StaffPublisher {
   ): Promise<readonly unknown[]>;
   /** STAFF-DRAFTS-1: prepare the reviews signed-in authors requested. */
   prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
+  /** OUTSIDE-1: note what a release that went live shows outside. */
+  writeOutsideNotes?(): Promise<number>;
 }
 
 /**
@@ -758,6 +760,15 @@ export async function runStaffWorkerPass(
   const activations = await runApprovedActivations(worker, realm);
   if (activations.some((outcome) => outcome.status === 'SWAPPED_VERIFIED'))
     await worker.publisher.reconcileServing();
+  // OUTSIDE-1: right after a go-live, for a site is dark until it is noted. A
+  // failure leaves it dark and never ends the pass.
+  await worker.publisher.writeOutsideNotes?.().catch((error: unknown) => {
+    process.stderr.write(
+      'STAFF_OUTSIDE_NOTES_WAITING ' +
+        JSON.stringify(describeRefusal(error)) +
+        '\n',
+    );
+  });
   const staged = worker.publisher.stageDraftedUpgrades
     ? await worker.publisher
         .stageDraftedUpgrades(worker.staging, worker.stagingClock)

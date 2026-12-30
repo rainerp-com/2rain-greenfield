@@ -14,7 +14,7 @@ import { madePlanDeclared } from './made-plan.js';
  * for what is bought and what is made (`made-plan.ts`); what is read is in
  * `postgres-provider/src/enough-read.ts`.
  */
-export const ENOUGH_SURFACE_READER = 297;
+export const ENOUGH_SURFACE_READER = 305;
 export const MOST_USED_DAYS = 730;
 
 /** Numbers of one place: the item itself, or a record type that links to it. */

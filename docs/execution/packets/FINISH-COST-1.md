@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; one independent read, the full run and the owner's yes are still owed)
 CI tier: pull request
-Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215, its BUILT head 2db8f127c (batch 287 in it) joined. Critical: who sees costs. One migration, **0408** (0405 in the lane, renumbered at the join). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
+Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215, its BUILT head 2db8f127c (batch 287 in it) joined. Critical: who sees costs. One migration, **0413** (0405 in the lane, renumbered at the join). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
 
 ## For the owner's yes, in one sentence
 **Once stock is in a company's books, and while no record type brings goods in at a cost, the owner (seat of that company, or every right to read there) may type and read what goods cost in counts, opening stock, corrections and moves between own companies; after a rollback only if they could read the type taken out.** Putting stock in the books before the first such type is FIRST-STOCK-1, whose record holds the whole sentence.
@@ -29,7 +29,7 @@ No page, block, button or record type. The rule about who sees a cost, one engin
 - `cost-home-rights`, `-first-arrival`, `-books-rollback`: their claims "told to nobody" are "told to who could read it, and to nobody else" now.
 
 ## Controls
-`test/evidence/FINISH-COST-1.expected-red.json`: owner-only, seat-of-this-company, day-before, gone-action, gone-average, finish-told. Three of COST-HOME-1 name their cases as they are now. Thirteen older ones follow the text of the restated functions to 0408. All 22 ran red and restored on PostgreSQL.
+`test/evidence/FINISH-COST-1.expected-red.json`: owner-only, seat-of-this-company, day-before, gone-action, gone-average, finish-told. Three of COST-HOME-1 name their cases as they are now. Thirteen older ones follow the text of the restated functions to 0413. All 22 ran red and restored on PostgreSQL.
 
 ## Gates
 Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16 through `fake-docker`.

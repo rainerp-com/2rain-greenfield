@@ -11753,6 +11753,8 @@ export function renderChangeKindForm(
       if (field.options && !options.length && !field.required) return '';
       if (field.shown?.(offer) === false) return '';
       const stands = field.now?.(offer) ?? '';
+      // A form that states a whole starts from what is there: what is not
+      // sent back is taken off.
       const ticked = field.chosen?.(offer) ?? [];
       if (field.control === 'checkboxes')
         return `<fieldset${waiting(field)}><legend>${h(field.label)}</legend>${options
@@ -11780,12 +11782,24 @@ export function renderChangeKindForm(
               `<option value="${h(o.value)}"${o.value === stands ? ' selected' : ''}>${h(o.label)}</option>`,
           )
           .join('')}</select></label>`;
+      if (field.control === 'texts')
+        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
+          { length: field.places ?? 0 },
+          (_, at) =>
+            `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
+        ).join('')}</fieldset>`;
       if (field.control === 'textarea')
         return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
       return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
-  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;
+  const seen = descriptor.builder.seeHref?.(offer);
+  const see = seen
+    ? `<p><a href="${h(seen)}">See it as it stands now</a></p>`
+    : '';
+  const read = descriptor.builder.note?.(offer);
+  const note = read ? `<p>${h(read)}</p>` : '';
+  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
 /** The drafter input a submitted declarative form stands for. */

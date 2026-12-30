@@ -36,7 +36,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     WHERE NOT coalesce(r.resource=ANY(known),false) AND r.resource IN (SELECT b.resource FROM north_star_internal.stock_cost_brought() b)
 $$;
 
--- 0408 whole, asking for both.
+-- 0413 whole, asking for both.
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE route jsonb:=north_star_internal.inventory_valued_route_reads(op,c,r); known text[]; BEGIN
@@ -47,7 +47,7 @@ DECLARE route jsonb:=north_star_internal.inventory_valued_route_reads(op,c,r); k
       WHERE need.permission IS NULL OR NOT north_star_internal.ledger_may(c,need.permission,need.resource)) THEN RETURN NULL; END IF;
   RETURN route; END $$;
 
--- 0408 whole, asking for both.
+-- 0413 whole, asking for both.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_right(c uuid,released uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH live AS MATERIALIZED (SELECT * FROM north_star_internal.stock_cost_query_reads(released)),

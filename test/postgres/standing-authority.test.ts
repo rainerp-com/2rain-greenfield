@@ -1162,6 +1162,32 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
       ],
+      // OUTSIDE-1: who writes down, signs, holds open, closes or reads of a door.
+      'north_star_internal.outside_decision_authority': [
+        "north_star_internal.outside_decision_authority($1,$2,$3,$4,'openOutside','open','{}')",
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.outside_holder_lapse': [
+        `north_star_internal.outside_holder_lapse(jsonb_populate_record(NULL::platform.outside_doors,
+           jsonb_build_object('tenant_id',$1::uuid,'environment_id',$2::uuid,'holder_principal_id',$3::uuid,'company_id',$4::uuid,'needs','[]'::jsonb))) IS NULL`,
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.outside_door_prepare': [
+        "platform.outside_door_prepare($1,'everyone')",
+        [w.west],
+      ],
+      'platform.outside_door_close': [
+        "platform.outside_door_close($1,'everyone')",
+        [w.west],
+      ],
+      'platform.outside_door_shown': [
+        "platform.outside_door_shown($1,'everyone')",
+        [w.west],
+      ],
+      'platform.outside_door_counts': [
+        "platform.outside_door_counts($1,'everyone')",
+        [w.west],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>

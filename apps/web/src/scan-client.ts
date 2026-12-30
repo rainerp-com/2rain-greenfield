@@ -214,8 +214,10 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   const popup = () => [...document.querySelectorAll('dialog[open]')].at(-1) || null;
   // Never away from a form somebody is filling: one that is only for that, or
   // any other one with a box that was changed.
+  // Nor away from what is typed in a page of ours that stands beside this one.
+  const besideTyped = () => [...document.querySelectorAll('iframe')].some((one) => { try { return one.contentWindow.northstarTyped?.() === true; } catch { return false; } });
   const filling = () => popup() || editor() || document.querySelector('#surface-record-form, form[data-step-ask], form [aria-invalid="true"]') ||
-    [...document.querySelectorAll('input, select, textarea')].some((one) => !asks(one) && changed(one));
+    [...document.querySelectorAll('input, select, textarea')].some((one) => !asks(one) && changed(one)) || besideTyped();
   const selectsFor = (type) => [...(popup() || document).querySelectorAll('select[data-takes]')].filter((one) => one.dataset.takes === type && !one.disabled);
   const nameOf = (place) => place.getAttribute('data-takes-label') || 'this box';
   /** Every place on this page for a record of the type, the selected box first. */

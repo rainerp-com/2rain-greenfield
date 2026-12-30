@@ -907,7 +907,7 @@ export function createCompanyMoveGateway(options: {
       throw new Refused('companyMove.noStockAction');
   };
   /** The release names the quantity of a movement only while a document of the
-   * design posts stock (0408 `stock_quantity_column`). */
+   * design posts stock (0413 `stock_quantity_column`). */
   const withoutAction = async (view: RequestRuntimeView) => {
     const { target } = await options.storage(view.release.releaseId);
     const facts = target.entities.find((e) => e.factStorage)?.factStorage;

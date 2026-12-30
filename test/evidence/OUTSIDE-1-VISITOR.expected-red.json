@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-VISITOR",
+  "entries": [
+    {
+      "name": "outside-visitor-state",
+      "claim": "A visitor reads nothing by a door that is not live, whatever else still stands.",
+      "file": "db/migrations/0408_outside_door.sql",
+      "original": "    WHEN d.state IS DISTINCT FROM 'live' THEN 'closed'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a door that is not open gives nothing, also while its plan still stands)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a door that is not open gives nothing, also while its plan still stands",
+          "expected": "\\+ \\{"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-right-asked-at-each-read",
+      "claim": "The right of who opened the door is asked again at every read of a visitor.",
+      "file": "db/migrations/0408_outside_door.sql",
+      "original": "    WHEN north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN north_star_internal.outside_holder_lapse(d)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:who opened it loses a right between two reads: the second gives nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "who opened it loses a right between two reads: the second gives nothing",
+          "expected": "\\+ \\{"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-company-in-the-condition",
+      "claim": "A visitor never reads the record of another company than the door’s.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "the company and the tenant are those of the door, never another’s",
+          "expected": "\\+   'East'"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-archived",
+      "claim": "An archived or merged record is not shown.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": " AND r.%I IS NULL', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": " AND (true OR r.%I IS NULL)', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a record that leaves its stage, loses its yes, is archived or merged is gone at the next read)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a record that leaves its stage, loses its yes, is archived or merged is gone at the next read",
+          "expected": "Drill"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-yes",
+      "claim": "A record that does not say yes is not shown.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a record that leaves its stage, loses its yes, is archived or merged is gone at the next read)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a record that leaves its stage, loses its yes, is archived or merged is gone at the next read",
+          "expected": "Saw"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-stage",
+      "claim": "A record in a stage that was not signed is not shown.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a record that leaves its stage, loses its yes, is archived or merged is gone at the next read)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a record that leaves its stage, loses its yes, is archived or merged is gone at the next read",
+          "expected": "Roof|Wall"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-field-in-what-goes-out",
+      "claim": "A field that waits for a yes is not read.",
+      "file": "db/migrations/0411_outside_pictures.sql",
+      "original": "WITH ORDINALITY f WHERE goes ? (f.value->>'item')))",
+      "replacement": "WITH ORDINALITY f WHERE true))",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a new design is dark until it is checked, and shows less at once and not more)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a new design is dark until it is checked, and shows less at once and not more",
+          "expected": "\\+   'Sell price'|Size"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-asked-after-the-read",
+      "claim": "A door that is closed while records are read gives nothing.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a door that is closed during a read gives nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a door that is closed during a read gives nothing",
+          "expected": "\\+ \\{"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-isolation",
+      "claim": "A read that could not see a door being closed is refused.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door AND x.audience = for_audience;\n  IF NOT FOUND THEN RETURN NULL; END IF;",
+      "replacement": "  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door AND x.audience = for_audience;\n  IF NOT FOUND THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a read that would not see a door being closed is refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a read that would not see a door being closed is refused",
+          "expected": "REPEATABLE READ"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-connection-left-clean",
+      "claim": "Tenant and environment of a door do not stay on the connection of a visitor.",
+      "file": "db/migrations/0409_outside_visitor.sql",
+      "original": "CREATE FUNCTION platform.outside_record(door uuid, view text, record uuid) RETURNS jsonb\nLANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET north_star.tenant_id = '' SET north_star.environment_id = '' AS",
+      "replacement": "CREATE FUNCTION platform.outside_record(door uuid, view text, record uuid) RETURNS jsonb\nLANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:nothing of the door stays on the connection, and what stands there is not looked at)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "nothing of the door stays on the connection, and what stands there is not looked at",
+          "expected": "[0-9a-f]{8}-"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-policy-of-the-reader",
+      "claim": "The owner of the reader sees the rows of the tenant it was given and of no other.",
+      "file": "db/migrations/0409_outside_visitor.sql",
+      "original": "      USING (tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n        AND",
+      "replacement": "      USING (true OR",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:the reader is held by its own policy, and its errors tell no value)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "the reader is held by its own policy, and its errors tell no value",
+          "expected": "[0-9a-f]{8}-"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-effective-rights",
+      "claim": "A right the visitor’s login should not have is seen, whatever way it came.",
+      "file": "db/migrations/0409_outside_visitor.sql",
+      "original": "GRANT USAGE ON SCHEMA platform TO north_star_visitor;",
+      "replacement": "GRANT USAGE ON SCHEMA platform TO north_star_visitor; GRANT SELECT ON platform.tenants TO PUBLIC;",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:the login for visitors may do what the closed list says and nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "the login for visitors may do what the closed list says and nothing else",
+          "expected": "relation platform\\.tenants SELECT"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-lock-functions",
+      "claim": "A login that needs no lock function may run none.",
+      "file": "db/migrations/0409_outside_visitor.sql",
+      "original": "    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn);\n    EXECUTE format('GRANT",
+      "replacement": "    EXECUTE format('GRANT",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:each login may take only the locks it needs)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "each login may take only the locks it needs",
+          "expected": "north_star_visitor pg_advisory_lock"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-sessions-end",
+      "claim": "A visitor’s session that stands in a transaction is ended.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "       OR a.state LIKE 'idle in transaction%' AND a.state_change < clock_timestamp() - interval '10 seconds'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:the job ends sessions of visitors that stand open too long, and no other)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "the job ends sessions of visitors that stand open too long, and no other",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-no-temporary-tables",
+      "claim": "No login of the program may make a temporary table.",
+      "file": "db/migrations/0409_outside_visitor.sql",
+      "original": "    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:no login makes temporary tables or large objects, and a copy that was put back ends the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "no login makes temporary tables or large objects, and a copy that was put back ends the same",
+          "expected": "north_star_visitor TEMPORARY"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-count-left-out",
+      "claim": "A count that cannot be had takes neither the terms nor “Close now” away.",
+      "file": "packages/postgres-provider/src/outside-door.ts",
+      "original": "  }).catch(() => 'unknown' as const);",
+      "replacement": "  });",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a count that cannot be had is left out: the button and the terms are there)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a count that cannot be had is left out: the button and the terms are there",
+          "expected": "lock timeout"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-name-of-the-unit",
+      "claim": "A quantity shows a visitor the name of its unit, not our ID.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "(type?.baseUnit && unitNames.get(fieldId));",
+      "replacement": "(type?.baseUnit && ref(type.baseUnit));",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a quantity goes out with the name of its unit, and no ID where a name is meant)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a quantity goes out with the name of its unit, and no ID where a name is meant",
+          "expected": "capability\\.unit_"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-count-asks-whose-door",
+      "claim": "How many records go out by a door is told only to the person whose door it is.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:an owner sees how many records go out, by the same condition as the reader)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "an owner sees how many records go out, by the same condition as the reader",
+          "expected": "another owner"
+        }
+      ]
+    }
+  ]
+}

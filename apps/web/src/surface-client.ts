@@ -2333,7 +2333,8 @@ export const SURFACE_CLIENT_SCRIPT =
   // SCREENS-UPGRADE-1: a list's Display choice (what groups it, which columns
   // show) is its page's address. This browser remembers the last one, per
   // person and list, and opens that list with it when the address names none.
-  const display = document.querySelector('details[data-list-display]');
+  // A list on a page of the company's own is that page's (own-page-client.ts).
+  const display = document.querySelector('details[data-list-display]:not([data-own-page] *)');
   if (!display) return;
   const person = document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '';
   const key = 'northstar-list:' + person + ':' + display.dataset.listDisplay;

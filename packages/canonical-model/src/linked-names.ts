@@ -10,8 +10,11 @@
  */
 import type { DocumentTemplateRevision } from './document-template-schema.js';
 import type { PaperDefinition } from './linked-paper.js';
+import { leftOutToken, placeToken } from './link-label.js';
 import { partnerCodesOf, type PartnerCodeType } from './partner-codes.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
+
+export { leftOutToken, placeToken };
 
 /** An older reader would print the field of the wrong record, or nothing. */
 export const LINKED_NAME_SURFACE_READER = 257;
@@ -37,20 +40,6 @@ export const isLinkedPlace = <T extends Place>(
   place: T,
 ): place is LinkedPlace<T> => place.via !== undefined;
 export const isOwnPlace = (place: Place): boolean => place.via === undefined;
-
-/**
- * One place by its links and its field: what a form, the drafter and the list
- * of parts left out call it. No ID holds the sign between them.
- */
-export const placeToken = (place: Place): string =>
-  [
-    leftOutToken(place),
-    ...(place.via ?? []).flatMap(({ partner }) => (partner ? [partner] : [])),
-  ].join('>');
-/** The same by its links and field alone, as the database puts it together
- * (`document_names_place`, 0349). */
-export const leftOutToken = ({ via, fieldId }: Place): string =>
-  [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');
 
 /** The codes a step goes to, and where the partner is named; or null. */
 export function partnerStep(
@@ -301,6 +290,8 @@ export function linkedChoices(
   linkLabel: (relationId: string) => string,
   /** The type of the paper's own record. */
   header: string = entityId,
+  /** How many links away. */
+  hops: 1 | 2 = 2,
 ): readonly LinkedChoice[] {
   // The type's own list, else the one that shows most of its records.
   const listFor = (target: string) => {
@@ -340,8 +331,8 @@ export function linkedChoices(
               ]
             : [];
         }),
-        ...(here.length < 2 ? from(target, here, said) : []),
-        ...(here.length < 2 ? theirs(target, here, said) : []),
+        ...(here.length < hops ? from(target, here, said) : []),
+        ...(here.length < hops ? theirs(target, here, said) : []),
       ];
     });
   /** PARTNER-CODES-1: what the partners this record names call the linked one. */

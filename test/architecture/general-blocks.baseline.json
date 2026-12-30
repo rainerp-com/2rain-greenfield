@@ -124,7 +124,17 @@
     "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
-    "apps/web/src/surface-composition.ts | ${h(label)}: ${h(title)} | 1": "test/postgres/totals-line.test.ts"
+    "apps/web/src/surface-composition.ts | ${h(label)}: ${h(title)} | 1": "test/postgres/totals-line.test.ts",
+    "apps/web/src/outside-page.ts | ${text} | 1": "test/unit/outside-page.test.ts",
+    "OUTSIDE_PARAMETER": "outside-page.ts, the page made of parts for people outside: which page or view of the design is looked at",
+    "'outside'": "document-http.ts, the pictures of the page made of parts for people outside: by which company's pages a small copy is looked at",
+    "CUSTOMER_PARAMETER": "outside-page.ts, the page made of parts for people outside: whose page is looked at, a record of any type a view names as its customer",
+    "apps/web/src/own-page.ts | ${h(page.title)} | 1": "test/postgres/own-pages.test.ts",
+    "OWN_PAGE_PARAMETER": "the page block: which page of the company's own design is drawn",
+    "SHOWN_RECORD": "the page block: the record page or empty form of any type that stands beside a page",
+    "'show'": "the page block: the same, as its script keeps it in the address",
+    "HOLDS": "the list block: a stage or choice that a column of any list is kept to",
+    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it"
   },
   "handMadePages": {
     "BOOKS": {
@@ -405,7 +415,9 @@
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026",
-    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)",
+    "declare-outside-page.ts": "Outside page: a page for people outside made of parts (words, any Show-outside view as cards or a table, a button to a page); proof on made-up types in test/unit/outside-page.test.ts",
+    "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts"
   },
   "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }

@@ -413,3 +413,212 @@ test('a sweep login that cannot connect is reported once and the worker runs on 
   await sweeps.close();
   assert.equal(lines.length, 1);
 });
+
+test('sessions from outside are looked at by a clock of their own, one look at a time', async () => {
+  const { watchOutsideSessions } =
+    await import('../../apps/api/src/staff-sweeps.js');
+  const lines: string[] = [];
+  let looks = 0;
+  let inside = 0;
+  const pool = {
+    async query(sql: string) {
+      assert.equal(sql, 'SELECT platform.outside_sessions_end() AS ended');
+      inside += 1;
+      assert.equal(inside, 1);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inside -= 1;
+      looks += 1;
+      if (looks < 3) throw new Error('database unreachable');
+      return { rows: [{ ended: looks === 3 ? 2 : 0 }] };
+    },
+  };
+  const watch = watchOutsideSessions(
+    pool as never,
+    (line) => lines.push(line),
+    5,
+  );
+  while (looks < 5) await new Promise((resolve) => setTimeout(resolve, 5));
+  await watch.close();
+  const [then, still] = [looks, inside];
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual([looks, still], [then, 0]);
+  assert.deepEqual(lines, [
+    'STAFF_OUTSIDE_SESSIONS_FAILED {"reason":"database unreachable"}\n',
+    'STAFF_OUTSIDE_SESSIONS_ENDED 2\n',
+  ]);
+});
+
+test('after each look for small copies the loop rests ten times as long as it took, and never under five seconds with nothing to do', async () => {
+  const { watchOutsidePictures } =
+    await import('../../apps/api/src/staff-sweeps.js');
+  const lines: string[] = [];
+  const rests: number[] = [];
+  const looks = [
+    { busy: false, took: 20, failed: [] },
+    { busy: true, took: 20, failed: [] },
+    { busy: true, took: 900, failed: [] },
+    { busy: false, took: 900, failed: [] },
+    { busy: false, took: 0, failed: [], broke: 'database unreachable' },
+    { busy: true, took: 30, failed: [], broke: 'database unreachable' },
+    { busy: false, took: 1, failed: [{ door: 'one', number: '42P01' }] },
+    { busy: false, took: 1, failed: [], broke: 'again' },
+  ];
+  let inside = 0;
+  let calledOff = false;
+  let working: () => void = () => undefined;
+  const last = new Promise<void>((resolve) => {
+    working = resolve;
+  });
+  const watch = watchOutsidePictures(
+    {} as never,
+    (line) => lines.push(line),
+    async (signal) => {
+      inside += 1;
+      assert.equal(inside, 1);
+      try {
+        const next = looks.shift();
+        if (next) return next;
+        // One that takes long, until the worker is told to end.
+        working();
+        await new Promise<void>((resolve) =>
+          signal!.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        calledOff = true;
+        return { busy: true, took: 0, failed: [], broke: 'called off' };
+      } finally {
+        inside -= 1;
+      }
+    },
+    async (milliseconds) => {
+      rests.push(milliseconds);
+    },
+  );
+  await last;
+  await watch.close();
+  assert.equal(calledOff, true);
+  assert.equal(inside, 0);
+  assert.deepEqual(
+    rests.slice(0, 9),
+    [5_000, 5_000, 200, 9_000, 9_000, 5_000, 5_000, 5_000, 5_000],
+  );
+  assert.deepEqual(lines, [
+    'STAFF_OUTSIDE_PICTURES_FAILED {"reason":"database unreachable"}\n',
+    'STAFF_OUTSIDE_PICTURES_DOOR_FAILED {"door":"one","number":"42P01"}\n',
+    'STAFF_OUTSIDE_PICTURES_FAILED {"reason":"again"}\n',
+  ]);
+});
+
+test('one look counts what the database worked and not the work on a picture, and a picture that fails holds up no other', async () => {
+  const { outsidePictureLooks } =
+    await import('../../packages/postgres-provider/src/outside-pictures.js');
+  let clock = 0;
+  const asked: string[] = [];
+  const picture = (record: string | null) => ({
+    door: 'one',
+    on_field: 'f',
+    on_after: 'r',
+    next_door: 'two',
+    failed: null,
+    record,
+  });
+  let due = [picture('a'), picture('b'), picture('c')];
+  const pool = {
+    query: async (text: string, values: unknown[]) => {
+      clock += 7;
+      const name = /outside_picture_(\w+)/u.exec(text)![1]!;
+      asked.push([name, ...values.slice(0, 3)].map(String).join(' '));
+      return { rows: name === 'due' ? due : [] };
+    },
+  };
+  const look = outsidePictureLooks(
+    pool as never,
+    async () => {
+      clock += 6_000;
+      return { why: 'kind' };
+    },
+    () => clock,
+  );
+  // The third is not begun: ten seconds have gone to the first two.
+  assert.deepEqual(await look(), { busy: true, took: 28, failed: [] });
+  assert.deepEqual(asked.splice(0), [
+    'gone null null null',
+    'due null null null',
+    'keep one a undefined',
+    'keep one b undefined',
+  ]);
+  due = [{ ...picture(null), door: 'two', next_door: 'one' }];
+  assert.deepEqual(await look(), { busy: false, took: 14, failed: [] });
+  due = [picture(null)];
+  await look();
+  // Each door goes on where it stood.
+  assert.deepEqual(
+    asked.filter((one) => one.startsWith('due')),
+    ['due two null null', 'due one f r'],
+  );
+});
+
+test('a look that breaks as a whole goes on at another door and another company', async () => {
+  const { outsidePictureLooks } =
+    await import('../../packages/postgres-provider/src/outside-pictures.js');
+  const doors = ['1', '5', 'f'].map(
+    (n) => n.repeat(8) + '-0000'.repeat(3) + '-' + n.repeat(12),
+  );
+  const companies = ['2', '8'].map((n) => ({
+    tenant: n.repeat(8) + '-0000'.repeat(3) + '-' + '0'.repeat(12),
+    environment: doors[0]!,
+    company: doors[0]!,
+  }));
+  /** As SQL finds them: the first from there on, and after the last the first. */
+  const from = <T>(all: readonly T[], is: (one: T) => boolean) =>
+    all.find(is) ?? all[0]!;
+  let slow: readonly string[] = [];
+  let asked: string[] = [];
+  const pool = {
+    query: async (text: string, [at, , , last]: (string | null)[]) => {
+      const gone = text.includes('outside_picture_gone');
+      const door = from(doors, (one) => one >= (at ?? ''));
+      const of = from(companies, ({ tenant }) =>
+        last === null || !at ? true : tenant > at,
+      );
+      const name = gone ? of.tenant : door;
+      asked.push(name);
+      if (slow.includes(name)) throw new Error('statement timeout');
+      return {
+        rows: [
+          gone
+            ? {
+                ...of,
+                on_after: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+                gone: 0,
+                doors: [],
+                door: null,
+                failed: null,
+              }
+            : {
+                door,
+                on_field: null,
+                on_after: null,
+                next_door: from(doors, (one) => one > door),
+                failed: null,
+                record: null,
+              },
+        ],
+      };
+    },
+  };
+  for (const one of [...doors, ...companies.map(({ tenant }) => tenant)]) {
+    slow = [one];
+    asked = [];
+    const look = outsidePictureLooks(pool as never);
+    let broke = 0;
+    for (let n = 0; n < 600; n += 1) if ((await look()).broke) broke += 1;
+    // It is asked again at its turn, and never holds up the others. Where
+    // nobody knows which one broke, the next place is any, hence so many looks.
+    assert.ok(broke > 0 && broke < 450, `${one} broke ${String(broke)} of 600`);
+    for (const other of [...doors, ...companies.map(({ tenant }) => tenant)])
+      assert.ok(
+        asked.filter((name) => name === other).length > 20,
+        `${other} waits behind ${one}`,
+      );
+  }
+});

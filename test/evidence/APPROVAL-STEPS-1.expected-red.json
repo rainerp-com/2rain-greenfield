@@ -59,7 +59,7 @@
     {
       "name": "as-one-passage",
       "claim": "A yes that was not used ends when the stage changes and does not come back (approval).",
-      "file": "db/migrations/0414_approval_steps.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "FOR EACH ROW WHEN (NEW.kind = 'transitioned') EXECUTE FUNCTION north_star_internal.move_approval_passage_over();",
       "replacement": "FOR EACH ROW WHEN (NEW.kind = 'never') EXECUTE FUNCTION north_star_internal.move_approval_passage_over();",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "as-one-person",
       "claim": "One person does not give two steps of one record (approval).",
-      "file": "db/migrations/0414_approval_steps.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "           AND p_other.withdrawn_at IS NULL AND p_target.withdrawn_at IS NULL\n",
       "replacement": "           AND false\n",
       "test": {
@@ -118,7 +118,7 @@
     {
       "name": "as-asker-by-tick",
       "claim": "Where one person may give several steps, nobody gives one of what they asked for (approval).",
-      "file": "db/migrations/0414_approval_steps.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "(p_step.requested_by = p_person OR (p_step.decided_by = p_person",
       "replacement": "((p_step.decided_by = p_person",
       "test": {
@@ -172,7 +172,7 @@
     {
       "name": "as-closed-sql",
       "claim": "And in the database (rights).",
-      "file": "db/migrations/0414_approval_steps.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "('approvalSteps',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").inOrder')),",
       "replacement": "('approvalSteps',false),",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "as-withdrawn-is-final",
       "claim": "Nothing is decided or used on a request that was withdrawn (once only).",
-      "file": "db/migrations/0414_approval_steps.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "  IF OLD.withdrawn_at IS NOT NULL THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
