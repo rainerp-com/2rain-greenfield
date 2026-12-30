@@ -602,7 +602,7 @@
         {
           "file": "test/postgres/currency-bank.test.ts",
           "name": "a difference in dollars goes back at the cents it was booked with",
-          "expected": "."
+          "expected": "ledger\\.|338"
         }
       ]
     },
