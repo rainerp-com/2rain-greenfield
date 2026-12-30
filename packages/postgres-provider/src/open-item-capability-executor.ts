@@ -3130,6 +3130,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   computed: string;
                 }[];
                 creditedClaims?: readonly CreditedClaim[];
+                /** CURRENCY-1: what the paper is worth in the currency of the books. */
+                homeRate?: {
+                  rate: string;
+                  day: string;
+                  currency: string;
+                  homeTotal: string | number;
+                  minorUnit: number;
+                };
                 recognition?: {
                   lines: {
                     roleId: string;
@@ -3241,6 +3249,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               printed === computed
                 ? ` ${name} is ${currency} ${printed}, as printed.`
                 : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
+          if (plan.homeRate)
+            detail += ` ${currency} ${total} at ${plan.homeRate.rate} of ${plan.homeRate.day}: ${plan.homeRate.currency} ${decimal(BigInt(plan.homeRate.homeTotal), plan.homeRate.minorUnit)}.`;
           if (plan.taxInCost !== undefined)
             detail += ` ${taxInCostSentence(plan.taxInCost, currency, plan.minorUnit)}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.

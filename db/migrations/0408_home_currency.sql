@@ -188,6 +188,7 @@ DECLARE home text; rate platform.dated_factors; total numeric; bare jsonb; BEGIN
   SELECT sum((l->>'amount')::numeric) INTO total FROM jsonb_array_elements(plan->'legs') l WHERE l->>'side' = 'D';
   bare := (plan - 'postingDigest') || jsonb_build_object('homeRate', jsonb_build_object('rateId', rate.factor_id, 'rate', trim_scale(rate.factor)::text,
     'day', to_char(rate.factor_date, 'YYYY-MM-DD'), 'currency', home,
+    'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home),
     'homeTotal', north_star_internal.currency_home_total(total, rate.factor, facts->>'currency', home)::bigint));
   RETURN bare || jsonb_build_object('postingDigest', encode(sha256(convert_to(bare::text, 'UTF8')), 'hex')); END $$;
 

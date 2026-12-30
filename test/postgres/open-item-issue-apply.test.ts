@@ -1981,6 +1981,23 @@ test(
                   ),
                   /openItem\.currencyMismatch/u,
                 );
+                // CURRENCY-1: a paper in dollars says what it is worth at home; one in home money does not.
+                for (const [currency, worth] of [
+                  ['USD', /USD 5\.00 at 1\.35 of 2020-05-03: CAD 6\.75\./u],
+                  ['CAD', null],
+                ] as const) {
+                  const { review: shown } = await review(
+                    await b.draft('fee_note', [['5', b.counter]], COMPANY, {
+                      currency,
+                    }),
+                    {
+                      source: (await posted('10', COMPANY, { currency }))
+                        .recordId,
+                    },
+                  );
+                  if (worth) assert.match(shown.summary, worth);
+                  else assert.doesNotMatch(shown.summary, / at \d/u);
+                }
                 await refusesReview(
                   'another company',
                   '3',
