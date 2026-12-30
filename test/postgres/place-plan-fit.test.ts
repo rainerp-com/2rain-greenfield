@@ -669,7 +669,8 @@ test('somebody holds a stop at that moment: the booking goes back too', async ()
     who: await w.norp('Norp H'),
   });
   const stop = await zorb('Ha', 20, { trip: id, turn: 1 });
-  const u = await zorb('U', 21, { takes: 45 });
+  // It shuts before the later ones leave: five places are offered, no more.
+  const u = await zorb('U', 21, { takes: 45, shuts: '04:00' });
   const { places } = await offers(u);
   const { yes } = await fit(
     u,
