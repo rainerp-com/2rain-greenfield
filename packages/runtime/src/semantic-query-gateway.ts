@@ -5140,7 +5140,7 @@ export function registeredSemanticQueryFromPinnedView(
         : []),
       // POSTING-RULES-1: read by the posting kernel only (migration 0210).
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
-      // BANK-MATCH-1: read by the database alone, at each match.
+      // BANK-MATCH-1: read by the ledger alone, at each match.
       ...(Object.hasOwn(payload, 'amountMatching') ? ['amountMatching'] : []),
       // READ-SCOPE-1: read by role-reads.ts of this package.
       ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
