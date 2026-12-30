@@ -79,7 +79,7 @@
       "name": "bs1-other-than-agreed",
       "claim": "An act that says something else than before the yes is not done: it stops and shows both.",
       "file": "packages/postgres-provider/src/ready-set-run.ts",
-      "original": "      if (agreed && digest !== agreed.digest)",
+      "original": "      if (agreed?.digest && digest !== agreed.digest)",
       "replacement": "      if (agreed && digest === '')",
       "test": {
         "files": ["test/postgres/ready-set-clicks.test.ts"]
