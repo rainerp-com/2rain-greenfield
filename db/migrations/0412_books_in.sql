@@ -59,12 +59,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         north_star_internal.ledger_bound_column(b.line, b.binding#>>'{handTax,useFieldId}')) ELSE '' END, b.line->>'physicalTableName',
       b.relation#>>'{relationColumn,physicalName}', b.line#>>'{archive,archivedAtColumn}')
     USING t, e, company, draft_id, b.binding ? 'handTax' LOOP
-    BEGIN PERFORM north_star_internal.ledger_hand_tax(company, one.account_id, b.binding->'handTax', one.line);
+    <<of_tax>> BEGIN PERFORM north_star_internal.ledger_hand_tax(company, one.account_id, b.binding->'handTax', one.line);
     EXCEPTION WHEN raise_exception THEN
       IF SQLERRM !~ '^ledger\.handTax[A-Za-z]+: ' THEN RAISE; END IF;
       IF NOT EXISTS (SELECT FROM jsonb_array_elements(answer->'lines') l WHERE (l->>'line')::bigint = one.place) THEN
         answer := jsonb_set(answer, '{lines}', (answer->'lines') || jsonb_build_object('line', one.place, 'account', one.code,
-          'amount', one.amount, 'doubt', substring(SQLERRM FROM '^ledger\.([A-Za-z]+): '))); END IF; END; END LOOP;
+          'amount', one.amount, 'doubt', substring(SQLERRM FROM '^ledger\.([A-Za-z]+): '))); END IF; END of_tax; END LOOP;
   RETURN answer || jsonb_build_object('day', head.day, 'currency', head.currency, 'places', minor,
     'booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD')); END $$;
 REVOKE ALL ON FUNCTION platform.ledger_entry_doubts(uuid,text,uuid,uuid) FROM PUBLIC;
