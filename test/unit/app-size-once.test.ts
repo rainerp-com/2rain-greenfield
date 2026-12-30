@@ -39,6 +39,7 @@ import {
   costField,
   marginField,
 } from '../helpers/item-cost-people.js';
+import { plainOffers } from '../helpers/offers-plain.js';
 
 type Projections = LoadedRequestRuntimeDefinition['projections'];
 const PERSON = (n: number) => `c3000000-0000-4000-8000-00000000000${String(n)}`;
@@ -221,20 +222,6 @@ const company = () => {
   return canonicalize(normalizeApplicationPackage(authored as never));
 };
 
-/** As plain data. A ready list with buttons brings new names for them each time
- * the offers are read; they are told by their order here, the same on both. */
-const plain = (value: unknown) => {
-  const order = new Map<string, string>();
-  const text = JSON.stringify(value).replace(
-    /(:action\.custom_|"revisionId":")([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/gu,
-    (_, before: string, id: string) => {
-      if (!order.has(id)) order.set(id, `new-${String(order.size + 1)}`);
-      return before + order.get(id)!;
-    },
-  );
-  return JSON.parse(text) as unknown;
-};
-
 test('what Customize offers is whole on a frozen release, and trying the pairs changes nothing of it', () => {
   const text = company();
   const said: unknown[] = [];
@@ -253,7 +240,10 @@ test('what Customize offers is whole on a frozen release, and trying the pairs c
     assert.ok(targets.boards?.length, 'no board is offered');
     // And here it would show: this design can be written.
     const open = JSON.parse(text) as never;
-    assert.deepEqual(plain(customizationTargets(open)), plain(targets));
+    assert.deepEqual(
+      plainOffers(customizationTargets(open)),
+      plainOffers(targets),
+    );
     assert.equal(canonicalize(open), text, 'an offer wrote into the design');
     // Shared by everybody who opens the page, so nobody can change it.
     assert.throws(() => {
