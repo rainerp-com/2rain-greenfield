@@ -99,6 +99,7 @@ import {
   wordlessNote,
   wordsOfRows,
 } from './supplied-line-words.js';
+import { blankBillables } from './docgen-collect-blank.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -121,7 +122,9 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    moved, left the candidates, or whose line or digest moved is withdrawn
  *    (and re-drafted while still a candidate);
  * 4. a press always commits its withdrawals (as Bill): when the draft part
- *    refuses, nothing is drafted and the refusals are named;
+ *    refuses, nothing is drafted and the refusals are named. A record that
+ *    can be billed but has no day, customer or currency is found by no press:
+ *    it is not billed, and said (`docgen-collect-blank.ts`);
  * 5. write: the lines onto this invoice (the core refuses a non-draft, or a
  *    changed customer, currency or company), then each collected record FOR
  *    SHARE at the revision read and the invoice at the reviewed revision,
@@ -753,11 +756,19 @@ export async function executeCollect(
           text,
           'A record of this customer cannot be billed as it stands.',
         );
+      /** COLLECT-SAYS-1: what can be billed and no press finds. */
+      let unfound: Awaited<ReturnType<typeof blankBillables>> = {
+        sentences: [],
+        names: [],
+      };
       const refuseWith = (sentences: readonly PressSentence[]): never =>
         refused(
           oneSentenceEach(
             sayFor(sentences, readable).map(({ text }) => text),
-            candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
+            [
+              ...candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
+              ...unfound.names,
+            ],
           ),
         );
 
@@ -1284,8 +1295,27 @@ export async function executeCollect(
             'Released a record of this customer from an invoice that was archived.',
           ),
         );
+      // COLLECT-SAYS-1: once it is known which lines stand on a bill.
+      const billed = supplied
+        .filter((row) => !withdraw.includes(row.line_id))
+        .flatMap((row) => row.sources[0] ?? []);
+      unfound = await blankBillables(client, {
+        view: r.view,
+        ...tenantScope,
+        company,
+        party,
+        currency,
+        sources: plans.map((plan) => ({
+          ...plan,
+          company: identifier(plan.entity.legalEntity!.column),
+          billed: billed
+            .filter(({ entityId }) => entityId === plan.entity.entityId)
+            .map(({ recordId }) => recordId),
+        })),
+        readable,
+      });
       if (!lines.length && !withdraw.length) {
-        if (refusals.length) refuseWith(refusals);
+        if (refusals.length) refuseWith([...refusals, ...unfound.sentences]);
         if (skipped && skipped === pending.length)
           refuseWith([
             {
@@ -1294,9 +1324,15 @@ export async function executeCollect(
                 'Nothing was billed. Ask someone who may read the records billed here.',
               about: pending.map((c) => c.entity.entityId),
             },
+            ...unfound.sentences,
           ]);
         const none = 'Nothing new to collect for this customer and period.';
-        refuseWith([{ text: none, plain: none, about: [] }, ...held]);
+        refuseWith([
+          ...(unfound.sentences.length
+            ? unfound.sentences
+            : [{ text: none, plain: none, about: [] }]),
+          ...held,
+        ]);
       }
       // The core writes one line set per call: copied cells must agree, so
       // lines of types that copy different fields go in separate calls.
@@ -1515,7 +1551,12 @@ export async function executeCollect(
         documentId: invoiceId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        ...storedPressNotes(sayFor([...notes, ...held, ...refusals], readable)),
+        ...storedPressNotes(
+          sayFor(
+            [...notes, ...held, ...refusals, ...unfound.sentences],
+            readable,
+          ),
+        ),
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },

@@ -109,6 +109,8 @@ const ADMITTED: readonly {
       // One of them: the lines a press cannot bill, told only to who reads them.
       'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
+      // COLLECT-SAYS-1: of types that Collect bills, for who may read them.
+      'docgen-collect-blank.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,
       'docgen-invoiced-guard.ts': 1,
