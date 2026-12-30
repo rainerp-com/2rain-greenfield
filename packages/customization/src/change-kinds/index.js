@@ -1,0 +1,160 @@
+import { boardView } from './board-view.js';
+import { calendarView } from './calendar-view.js';
+import { resourceRowsView } from './resource-rows-view.js';
+import { timelineView } from './timeline-view.js';
+import { bookingSet } from './booking-set.js';
+import { farDatesKind } from './declare-far-dates.js';
+import { companyLookKind } from './declare-company-look.js';
+import { ownCompanyBillsKind } from './declare-own-company-bills.js';
+import { clockAsksKind } from './declare-clock-asks.js';
+import { costLinesKind } from './declare-cost-lines.js';
+import { clockStartKind } from './declare-clock-start.js';
+import { dueTermsKind } from './declare-due-terms.js';
+import { followerKind } from './declare-follower.js';
+import { resultMarkKind } from './declare-result-mark.js';
+import { journalTaxKind } from './declare-journal-tax.js';
+import { budgetKind } from './declare-budget.js';
+import { orderedCostKind } from './declare-ordered-cost.js';
+import { firstPageKind } from './declare-first-page.js';
+import { stepDeadlineKind } from './declare-step-deadline.js';
+import { heldMoneyKind } from './declare-held-money.js';
+import { changeHistoryKind } from './declare-change-history.js';
+import { fileImportKind } from './declare-file-import.js';
+import { recordCodesKind } from './declare-record-codes.js';
+import { buyingOrdersKind } from './declare-buying-orders.js';
+import { costPlanKind } from './declare-cost-plan.js';
+import { madePlanKind } from './declare-made-plan.js';
+import { numberingKind } from './declare-numbering.js';
+import { clockStagesKind } from './declare-clock-stages.js';
+import { timeCorrectionsKind } from './declare-time-corrections.js';
+import { dayClockKind } from './declare-day-clock.js';
+import { preparedBillsKind } from './declare-prepared-bills.js';
+import { monthlyBooksKind } from './declare-monthly-books.js';
+import { startingValueKind } from './declare-starting-value.js';
+import { keptWhileKind } from './declare-kept-while.js';
+import { keptLinksKind } from './declare-kept-links.js';
+import { linkLaterKind } from './declare-link-later.js';
+import { documentEmailKind } from './declare-document-email.js';
+import { workPlanKind } from './add-work-plan.js';
+import { meterReadingKind } from './add-meter-reading.js';
+import { dueKind } from './declare-due.js';
+import { stockCostsKind } from './declare-stock-costs.js';
+import { labourCostKind } from './declare-labour-cost.js';
+import { permissionByNameKind } from './declare-permission-by-name.js';
+import { roleReadsKind } from './declare-role-reads.js';
+import { openingBillsKind } from './opening-bills.js';
+export * from './descriptor.js';
+export * from './builder.js';
+export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { farDatesKind } from './declare-far-dates.js';
+export { companyLookKind } from './declare-company-look.js';
+export { ownCompanyBillsKind } from './declare-own-company-bills.js';
+export { clockAsksKind } from './declare-clock-asks.js';
+export { costLinesKind } from './declare-cost-lines.js';
+export { clockStartKind } from './declare-clock-start.js';
+export { dueTermsKind } from './declare-due-terms.js';
+export { followerKind } from './declare-follower.js';
+export { resultMarkKind } from './declare-result-mark.js';
+export { journalTaxKind } from './declare-journal-tax.js';
+export { budgetKind } from './declare-budget.js';
+export { orderedCostKind } from './declare-ordered-cost.js';
+export { firstPageKind } from './declare-first-page.js';
+export { stepDeadlineKind } from './declare-step-deadline.js';
+export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
+export { changeHistoryKind } from './declare-change-history.js';
+export { fileImportKind } from './declare-file-import.js';
+export { recordCodesKind } from './declare-record-codes.js';
+export { buyingOrdersKind } from './declare-buying-orders.js';
+export { costPlanKind } from './declare-cost-plan.js';
+export { madePlanKind } from './declare-made-plan.js';
+export { numberingKind } from './declare-numbering.js';
+export { startingValueKind } from './declare-starting-value.js';
+export { clockStagesKind } from './declare-clock-stages.js';
+export { timeCorrectionsKind } from './declare-time-corrections.js';
+export { dayClockKind } from './declare-day-clock.js';
+export { preparedBillsKind } from './declare-prepared-bills.js';
+export { monthlyBooksKind } from './declare-monthly-books.js';
+export { keptWhileKind } from './declare-kept-while.js';
+export { keptLinksKind } from './declare-kept-links.js';
+export { linkLaterKind } from './declare-link-later.js';
+export { documentEmailKind } from './declare-document-email.js';
+export { workPlanKind } from './add-work-plan.js';
+export { meterReadingKind } from './add-meter-reading.js';
+export { dueKind } from './declare-due.js';
+export { stockCostsKind } from './declare-stock-costs.js';
+export { labourCostKind } from './declare-labour-cost.js';
+export { permissionByNameKind } from './declare-permission-by-name.js';
+export { roleReadsKind } from './declare-role-reads.js';
+export { openingBillsKind } from './opening-bills.js';
+/**
+ * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
+ * registry order. `scripts/new-change-kind.mjs` appends a new kind here; the
+ * registries that derive from this list pick it up without an edit.
+ */
+export const CHANGE_KINDS = Object.freeze([
+    boardView,
+    calendarView,
+    resourceRowsView,
+    timelineView,
+    permissionByNameKind,
+    labourCostKind,
+    meterReadingKind,
+    dueKind,
+    bookingSet,
+    keptWhileKind,
+    keptLinksKind,
+    documentEmailKind,
+    workPlanKind,
+    stockCostsKind,
+    changeHistoryKind,
+    fileImportKind,
+    recordCodesKind,
+    roleReadsKind,
+    startingValueKind,
+    preparedBillsKind,
+    buyingOrdersKind,
+    monthlyBooksKind,
+    madePlanKind,
+    costPlanKind,
+    numberingKind,
+    clockStagesKind,
+    timeCorrectionsKind,
+    dayClockKind,
+    journalTaxKind,
+    budgetKind,
+    openingBillsKind,
+    orderedCostKind,
+    firstPageKind,
+    heldMoneyKind,
+    stepDeadlineKind,
+    companyLookKind,
+    dueTermsKind,
+    followerKind,
+    linkLaterKind,
+    clockStartKind,
+    clockAsksKind,
+    costLinesKind,
+    ownCompanyBillsKind,
+    resultMarkKind,
+    farDatesKind,
+]);
+const BY_KIND = new Map(CHANGE_KINDS.map((d) => [d.kind, d]));
+export function changeKindDescriptor(kind) {
+    return typeof kind === 'string' ? BY_KIND.get(kind) : undefined;
+}
+export function isDescribedPatch(patch) {
+    return BY_KIND.has(patch.kind);
+}
+/** The descriptor kinds whose surface revision is checked like a Board. */
+export function isDescribedBoardRevision(patch) {
+    return BY_KIND.get(patch.kind)?.boardRevision === true;
+}
+/** The apply dispatch of every described kind (apply.ts applyOne). */
+export function applyDescribed(authored, patch, context) {
+    const descriptor = BY_KIND.get(patch.kind);
+    return descriptor.apply(authored, patch, context);
+}
+/** Board-revision supersession sets keyed by every described board kind. */
+export function describedBoardSupersession(superseded) {
+    return Object.fromEntries(CHANGE_KINDS.filter((d) => 'boardRevision' in d && d.boardRevision).map((d) => [d.kind, superseded()]));
+}

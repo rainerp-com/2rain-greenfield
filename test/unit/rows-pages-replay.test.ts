@@ -301,6 +301,7 @@ test('an engine says for itself what its rows start from; the block names none',
         'northstar.app:entity.bookkeeping_draft',
         'Balances when the books start',
       ],
+      ['northstar.app:entity.bookkeeping_draft', 'Old books by month'],
       ['northstar.app:entity.legal_entity', 'Accounts from a file'],
     ],
   );

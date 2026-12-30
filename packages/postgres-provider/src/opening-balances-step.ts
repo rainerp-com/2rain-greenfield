@@ -274,9 +274,9 @@ interface Acting {
 /** What the balances of that day and the old books before it do alike: what the
  * ledger is asked, its press, and the way back. */
 export function openingPresses(options: Acting) {
-  const { pool, operationGateway, mediation } = options;
+  const { pool, mediation } = options;
   const { actsOf, invoke } = journalPresses(options);
-  type View = Parameters<typeof operationGateway.invoke>[0];
+  type View = Parameters<SemanticOperationGateway['invoke']>[0];
   const ask = async <T>(
     view: RequestRuntimeView,
     sql: string,

@@ -1,0 +1,61 @@
+import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
+import { billedWithin } from '../../canonical-model/src/billing-family.js';
+import { takenUpAgainWords } from '../../canonical-model/src/billing-running-charge.js';
+import { isGenerateCharges } from '../../canonical-model/src/charge-stages.js';
+import { chargeStageRefusal } from '../../runtime/src/charge-stages.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { billingPlansIn } from './billing-quote.js';
+import { takenUpSince } from './called-off-times.js';
+import { recordTable, quotedIdentifier as identifier } from './record-table.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+export async function takenUpWords(client, view, storage, record, stage) {
+    const { entityId, recordId } = record;
+    const rules = billingPlansIn(view.projections.surface.payload).flatMap((plan) => {
+        const { bindings } = plan;
+        if (!bindings?.agreedInterval || !bindings.drafts)
+            return [];
+        const type = registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)?.sourceEntityId;
+        const parent = storage.relations.find((one) => one.relationId === billedWithin(plan)?.relationId);
+        const own = type === entityId;
+        if (!own && parent?.targetEntityId !== entityId)
+            return [];
+        const entity = storage.entities.find((one) => one.entityId === type);
+        const end = entity?.columns.find((one) => one.canonicalFieldId === bindings.agreedInterval.endFieldId);
+        // What is billed by its use counts from its next hand-over, never by this.
+        return entity && end && !billingEvidenceQuery(bindings.arrearsSource)
+            ? [
+                {
+                    plan,
+                    zone: bindings.agreedInterval.zone,
+                    generate: bindings.drafts.generateOperationId,
+                    entity,
+                    end: identifier(end.physicalName),
+                    of: own
+                        ? 'record_id'
+                        : identifier(parent.relationColumn.physicalName),
+                },
+            ]
+            : [];
+    });
+    if (!rules.length)
+        return null;
+    const catalog = parsePinnedOperationCatalog(view.projections.operation.payload);
+    const open = rules.filter(({ generate }) => {
+        const made = catalog.find((one) => one.operationId === generate && isGenerateCharges(one));
+        return !chargeStageRefusal(view, entityId, made?.precondition, stage);
+    });
+    const goesOn = [];
+    for (const rule of open) {
+        const { rowCount } = await withModuleRuntimeRole(client, () => client.query(`SELECT FROM ${recordTable(rule.entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${rule.of}=$3::uuid AND archived_at IS NULL
+            AND (${rule.end} IS NULL OR ${rule.end} > now()) LIMIT 1`, [view.tenantId, view.environmentId, recordId]));
+        if (rowCount)
+            goesOn.push(rule);
+    }
+    const [first] = goesOn;
+    const since = first && (await takenUpSince(client, view, storage, record, stage));
+    return first && since
+        ? takenUpAgainWords(first.zone, since, goesOn.some(({ plan }) => plan.components.some((c) => 'timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod')))
+        : null;
+}

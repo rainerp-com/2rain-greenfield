@@ -1,0 +1,189 @@
+import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
+import { agreeWords, NUMBER_GIVEN_WORDS, TEXT_GIVEN_WORDS, } from '../../../packages/customization/src/record-fact-draft.js';
+/** What was chosen on one of the forms, or null when it is not on offer. */
+export function recordFactSubmission(target, form) {
+    if (form.requires === 'countedInFull') {
+        const count = target.counts?.find((one) => one.measureId === form.count);
+        return count ? { kind: 'countedInFull', count: count.measureId } : null;
+    }
+    if (form.requires === 'textGiven') {
+        const text = target.texts?.find((one) => one.fieldId === form.text);
+        return text ? { kind: 'textGiven', field: text.fieldId } : null;
+    }
+    // SMALL-GAPS-275: the linked record is still there; two links agree.
+    if (form.requires === 'linkedActive') {
+        const link = target.activeLinks?.find((one) => one.relationId === form.activeLink);
+        if (!link)
+            return null;
+        const asked = link.lines.flatMap((table) => {
+            const answers = table.choices.flatMap((choice) => {
+                const answer = choice.options.find((option) => option.id === form[`line:${choice.fieldId}`]);
+                return answer ? [{ field: choice.fieldId, answer: answer.label }] : [];
+            });
+            return answers.length ? [{ lines: table.relationId, answers }] : [];
+        });
+        // One line answers for the record; two tables are two rules.
+        if (asked.length > 1)
+            return null;
+        return {
+            kind: 'linkedActive',
+            link: link.relationId,
+            ...(asked[0] ? { line: asked[0] } : {}),
+        };
+    }
+    if (form.requires === 'linksAgree') {
+        const links = target.agreeing?.find((one) => agreeKey(one) === form.compare);
+        return links
+            ? {
+                kind: 'linksAgree',
+                link: links.through.relationId,
+                theirs: links.theirs.relationId,
+                own: links.own.relationId,
+                ...(form.saves === 'yes' ? { saves: true } : {}),
+            }
+            : null;
+    }
+    if (form.requires === 'numberGiven') {
+        const number = target.numbers?.find((one) => one.fieldId === form.number);
+        return number ? { kind: 'numberGiven', field: number.fieldId } : null;
+    }
+    if (form.requires === 'noOther') {
+        const chosen = (of, prefix) => of.filter((one) => form[`${prefix}:${one.id}`] !== undefined);
+        const known = target.sameable;
+        const same = chosen(known?.parts ?? [], 'same').map((one) => one.id);
+        const states = (known?.states ?? []).filter((one) => form[`stage:${one.id}`] !== undefined);
+        return same.length && states.length
+            ? { kind: 'noOther', same, states: states.map((one) => one.label) }
+            : null;
+    }
+    if (form.requires === 'hasLine') {
+        const list = target.lists?.find((one) => one.relationId === form.list);
+        return list ? { kind: 'hasLine', lines: list.relationId } : null;
+    }
+    const from = form.requires === 'linkedHereIn'
+        ? target.linkedHere?.find((one) => one.relationId === form.linkedHere)
+        : undefined;
+    const states = (from?.states ?? []).filter((state) => form[`stage:${state.id}`] !== undefined);
+    return from && states.length
+        ? {
+            kind: 'linkedHereIn',
+            link: from.relationId,
+            ...(from.throughLines && { throughLines: true }),
+            states: states.map((state) => state.label),
+            ...(form.whenNone === 'allow' ? { whenNone: 'allow' } : {}),
+            ...(from.stays && form.stays === 'yes' ? { stays: true } : {}),
+        }
+        : null;
+}
+/** EVERY-LINKED-1: the same tick for linked records and for lines. */
+export const staysLabel = (type, linked) => `Keep it so: once a ${type} is finished by this action, no unfinished ${linked} record can be added or reopened on it (only when the action is refused, not when it warns)`;
+export function recordFactForms(target) {
+    return [
+        ...(target.linkedHere ?? []).map((from) => ({
+            legend: `${target.label} waits for every ${from.label} record`,
+            about: `Before an action on ${target.label}, every ${from.label} record that links to it is looked at. The ones in another stage are named only to a person who may read them.`,
+            requires: 'linkedHereIn',
+            given: ['linkedHere', from.relationId],
+            ask: `Every ${from.label} record must be:`,
+            boxes: [
+                ...from.states.map((state) => ({
+                    name: `stage:${state.id}`,
+                    label: state.label,
+                })),
+                {
+                    name: 'whenNone',
+                    value: 'allow',
+                    label: `A ${target.label} without any ${from.label} record may still go ahead`,
+                },
+                ...(from.stays
+                    ? [
+                        {
+                            name: 'stays',
+                            value: 'yes',
+                            label: staysLabel(target.label, from.label),
+                        },
+                    ]
+                    : []),
+            ],
+        })),
+        ...(target.counts ?? []).map((count) => ({
+            legend: `${target.label} waits until its ${count.linesLabel} are counted in full`,
+            about: `Before an action on ${target.label}, what is left on each line is looked at, as counted by ${count.countedBy}. What is left is named only to a person who may read all that decides it; for anybody else it counts as not finished.`,
+            requires: 'countedInFull',
+            given: ['count', count.measureId],
+            boxes: [],
+        })),
+        ...(target.activeLinks ?? []).map((link) => ({
+            legend: `${target.label}: its ${link.label} is still active`,
+            about: `Before an action on ${target.label}, it is looked at whether what its ${link.label} leads to was archived or merged into another record. A ${target.label} that links to none is not affected.`,
+            requires: 'linkedActive',
+            given: ['activeLink', link.relationId],
+            choices: link.lines.map((table) => ({
+                ask: `It must also have a line of ${table.label} with these answers (choose none to leave that out):`,
+                selects: table.choices.map((choice) => ({
+                    name: `line:${choice.fieldId}`,
+                    label: choice.label,
+                    options: choice.options,
+                })),
+            })),
+            boxes: [],
+        })),
+        ...(target.agreeing ?? []).map((links) => ({
+            legend: `${target.label}: ${agreeWords('', links)}`,
+            about: `Two links are compared: the ${links.theirs.label} of its ${links.through.label}, and its own ${links.own.label}. A ${target.label} without a ${links.own.label} (work for yourselves), or without a ${links.through.label}, is not affected. One whose ${links.through.label} has no ${links.theirs.label} is.`,
+            requires: 'linksAgree',
+            given: ['compare', agreeKey(links)],
+            boxes: [
+                {
+                    name: 'saves',
+                    value: 'yes',
+                    label: `Also refuse to save a ${target.label} where the two differ (only when the action is refused, not when it warns)`,
+                },
+            ],
+        })),
+        ...(target.texts ?? []).map((text) => ({
+            legend: `an action on ${target.label} needs “${text.label}”`,
+            about: `The action is refused while “${text.label}” on the record is empty. Use it for a reason. ${TEXT_GIVEN_WORDS}`,
+            requires: 'textGiven',
+            given: ['text', text.fieldId],
+            alone: true,
+            boxes: [],
+        })),
+        ...(target.numbers ?? []).map((number) => ({
+            legend: `an action on ${target.label} needs “${number.label}”`,
+            about: `The action is refused while “${number.label}” on the record is empty. ${NUMBER_GIVEN_WORDS}`,
+            requires: 'numberGiven',
+            given: ['number', number.fieldId],
+            alone: true,
+            boxes: [],
+        })),
+        ...(target.sameable
+            ? [
+                {
+                    legend: `${target.label}: the same one is never dealt with twice`,
+                    about: `An action on ${target.label} is refused while another one of the same company says the same and is in one of the stages you tick. Tick every stage in which that other one was dealt with, also one for a record that was made void or done by hand. Two people at the same moment cannot both pass.`,
+                    requires: 'noOther',
+                    given: ['noOther', 'yes'],
+                    ask: 'What says that it is the same, and in which stages another one counts:',
+                    boxes: [
+                        ...target.sameable.parts.map((one) => ({
+                            name: `same:${one.id}`,
+                            label: `The same ${one.label}`,
+                        })),
+                        ...target.sameable.states.map((one) => ({
+                            name: `stage:${one.id}`,
+                            label: `The other one is ${one.label}`,
+                        })),
+                    ],
+                },
+            ]
+            : []),
+        ...(target.lists ?? []).map((list) => ({
+            legend: `an action on ${target.label} needs a line under “${list.label}”`,
+            about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,
+            requires: 'hasLine',
+            given: ['list', list.relationId],
+            boxes: [],
+        })),
+    ];
+}

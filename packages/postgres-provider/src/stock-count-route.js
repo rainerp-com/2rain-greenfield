@@ -1,0 +1,912 @@
+import { stockInBooks } from './record-merge-carry.js';
+import { randomUUID } from 'node:crypto';
+import { recordCreations } from './record-creation-occurrences.js';
+import { evaluateRegisteredOperationPrecondition, } from '../../runtime/src/semantic-operation-gateway.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
+import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import { InventoryPostingError, } from './inventory-posting-service.js';
+import { loadInventoryPostingConfiguration } from './migrations.js';
+import { auditFieldId, withModuleRuntimeRole, } from './module-runtime-interpreter.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import { PostgresTrustService } from './trust/postgres-trust-service.js';
+/** Each command's states before and after; Post is the kernel's own. */
+const TRANSITIONS = {
+    start: [['draft'], 'counting'],
+    review: [['counting'], 'reviewed'],
+    reopen: [['reviewed'], 'counting'],
+    cancel: [['draft', 'counting', 'reviewed'], 'cancelled'],
+};
+/** The count's storage, resolved once from the compiled target. */
+export function stockCountBinding(storage) {
+    const entity = (suffix) => storage.entities.filter((candidate) => candidate.entityId.endsWith(`:entity.${suffix}`));
+    const [count] = entity('stock_count');
+    const [line] = entity('stock_count_line');
+    const [movement] = entity('inventory_movement');
+    if (!count || !line || !movement)
+        return null;
+    // A release from before the count route (an earlier entry of the lineage,
+    // replayed or served) has no route to bind: its counts are records only.
+    const has = (target, suffix) => target.columns.some((column) => column.canonicalFieldId.endsWith(`:field.${suffix}`));
+    if (!has(line, 'stock_count_line_physical_quantity') ||
+        !has(count, 'stock_count_count_type') ||
+        !has(count, 'stock_count_counting_mode'))
+        return null;
+    if (!count.legalEntity ||
+        !line.legalEntity ||
+        !movement.legalEntity ||
+        count.legalEntity.column !== line.legalEntity.column ||
+        count.legalEntity.column !== movement.legalEntity.column) {
+        throw inputError('stock count storage lacks one legal-entity ownership');
+    }
+    const relationColumn = (source, target) => {
+        const relations = storage.relations.filter((relation) => relation.sourceEntityId === source &&
+            relation.targetEntityId === target &&
+            relation.relationColumn.origin !== 'field');
+        if (relations.length !== 1) {
+            throw inputError('stock count storage lacks a unique relation');
+        }
+        return safeIdentifier(relations[0].relationColumn.physicalName);
+    };
+    const state = requiredColumn(count.columns, 'stock_count_state');
+    const kind = requiredColumn(count.columns, 'stock_count_kind');
+    return Object.freeze({
+        count,
+        countFields: Object.freeze({
+            countedAt: physicalField(count, 'stock_count_counted_at'),
+            kind: safeIdentifier(kind.physicalName),
+            locationId: physicalField(count, 'stock_count_location_id'),
+            reasonCode: physicalField(count, 'stock_count_reason_code'),
+            reasonNarrative: physicalField(count, 'stock_count_reason_narrative'),
+            state: safeIdentifier(state.physicalName),
+        }),
+        kinds: Object.freeze({
+            correction: requiredOption(kind, 'stock_count_kind_correction'),
+            initial: requiredOption(kind, 'stock_count_kind_initial'),
+            reversal: requiredOption(kind, 'stock_count_kind_reversal'),
+        }),
+        legalEntityColumn: safeIdentifier(count.legalEntity.column),
+        line,
+        lineFields: Object.freeze({
+            counted: physicalField(line, 'stock_count_line_counted_quantity'),
+            expected: physicalField(line, 'stock_count_line_expected_quantity'),
+            itemId: physicalField(line, 'stock_count_line_item_id'),
+            lineNumber: physicalField(line, 'stock_count_line_line_number'),
+            physical: physicalField(line, 'stock_count_line_physical_quantity'),
+            reversal: physicalField(line, 'stock_count_line_reversal_of_movement_id'),
+            unitId: physicalField(line, 'stock_count_line_unit_id'),
+            variance: physicalField(line, 'stock_count_line_variance_quantity'),
+        }),
+        tracking: has(line, 'stock_count_line_tracking_number') &&
+            has(movement, 'inventory_movement_tracking_number')
+            ? Object.freeze({
+                line: physicalField(line, 'stock_count_line_tracking_number'),
+                movement: physicalField(movement, 'inventory_movement_tracking_number'),
+            })
+            : null,
+        lineSessionColumn: relationColumn(line.entityId, count.entityId),
+        movement,
+        movementFields: Object.freeze({
+            effectiveAt: physicalField(movement, 'inventory_movement_effective_at'),
+            itemId: physicalField(movement, 'inventory_movement_item_id'),
+            locationId: physicalField(movement, 'inventory_movement_location_id'),
+            quantity: physicalField(movement, 'inventory_movement_quantity_delta'),
+            sourceId: physicalField(movement, 'inventory_movement_source_id'),
+            sourceLine: physicalField(movement, 'inventory_movement_source_line'),
+            sourceType: physicalField(movement, 'inventory_movement_source_type'),
+            unitId: physicalField(movement, 'inventory_movement_unit_id'),
+        }),
+        states: Object.freeze({
+            cancelled: requiredOption(state, 'stock_count_state_cancelled'),
+            counting: requiredOption(state, 'stock_count_state_counting'),
+            draft: requiredOption(state, 'stock_count_state_draft'),
+            posted: requiredOption(state, 'stock_count_state_posted'),
+            reviewed: requiredOption(state, 'stock_count_state_reviewed'),
+        }),
+        startsEmpty: new Set(['correction', 'opening'].map((type) => requiredOption(requiredColumn(count.columns, 'stock_count_count_type'), `stock_count_count_type_${type}`))),
+        countTypeFieldId: requiredColumn(count.columns, 'stock_count_count_type')
+            .canonicalFieldId,
+        openingType: requiredOption(requiredColumn(count.columns, 'stock_count_count_type'), 'stock_count_count_type_opening'),
+        supersedesColumn: relationColumn(count.entityId, count.entityId),
+    });
+}
+/** The count and its live lines, read as a proposal for the command. */
+export async function hydrateStockCount(context, binding, requestContext, recordId) {
+    return withTrustedRequestTransaction(context.pool, requestContext, (client) => withModuleRuntimeRole(client, () => readStockCount(client, binding, requestContext, recordId, false)));
+}
+/**
+ * The kernel command for a reviewed count: the stored evidence as it is, the
+ * count itself as its source, its counted instant as the posting's.
+ */
+export function stockCountPostingCommand(request, input, count) {
+    return Object.freeze({
+        authorization: Object.freeze({
+            decision: 'ALLOW',
+            evaluatorVersion: request.policyEvaluatorVersion,
+            policyVersion: request.policyVersion,
+        }),
+        channel: request.channel,
+        effectiveAt: count.countedAt,
+        idempotencyKey: request.idempotencyKey,
+        kind: count.kind,
+        legalEntityId: count.legalEntityId,
+        lines: Object.freeze(count.lines.map((line) => Object.freeze({
+            countedQuantity: line.countedQuantity,
+            expectedQuantity: line.expectedQuantity,
+            itemId: line.itemId,
+            reversalOfMovementId: line.reversalOfMovementId,
+            sourceLine: line.lineNumber,
+            stockCountLineId: line.stockCountLineId,
+            ...(line.trackingNumber === null
+                ? {}
+                : { trackingNumber: line.trackingNumber }),
+            unitId: line.unitId,
+            varianceQuantity: line.varianceQuantity,
+        }))),
+        locationId: count.locationId,
+        reason: Object.freeze({
+            code: count.reasonCode ?? '',
+            narrative: count.reasonNarrative,
+        }),
+        sourceId: input.recordId,
+        sourceRevision: input.expectedRevision,
+        sourceType: 'stockCount',
+        stockCountId: input.recordId,
+        stockDimensionSetVersion: 'v1',
+        supersedesStockCountId: count.supersedesStockCountId,
+    });
+}
+/**
+ * Start counting (draft -> counting): a line for every product the ledger
+ * holds above zero at the count's location now, or -- for a correction -- for
+ * every product the corrected count named, each not counted yet; a quick
+ * correction or an opening count lists nothing. Expected, counted and
+ * variance start at zero for Review to replace.
+ *
+ * Review (counting -> reviewed): the counted instant is now; each line's
+ * expected is the ledger at the location as of it, its counted quantity the
+ * physical count entered and its variance their difference. A reversal's
+ * lines are derived instead, each the exact inverse of a movement the count
+ * it reverses posted.
+ *
+ * Return to counting (reviewed -> counting, never a reversal) keeps physical
+ * entries and clears the figures derived at Review. Cancel count (draft,
+ * counting or reviewed -> cancelled) ends a count without changing its lines.
+ *
+ * Each runs as an idempotent accepted mutation: a key with a receipt replays
+ * it whatever the count's revision is now, and only a new execution is held
+ * to the shown revision, the reversal rule and the declared precondition,
+ * under the count's row lock.
+ */
+export async function executeStockCountChange(context, binding, request, command, input, authorizedLegalEntityId) {
+    const now = canonicalInstant(context.currentInstant());
+    return new PostgresTrustService(context.pool).executeIdempotentAcceptedMutation(request.context, await context.actorIssuer.issue(request.context), {
+        actionId: request.definition.operationId,
+        idempotencyKey: request.idempotencyKey,
+        inputDigest: request.inputDigest,
+        releaseContentHash: request.view.release.contentHash,
+        releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
+    }, async (client) => {
+        // Read before the module role is assumed: the configuration is the
+        // platform's, the count the module's.
+        const configuration = command === 'review'
+            ? await loadInventoryPostingConfiguration(client, {
+                environmentId: request.context.environmentId,
+                legalEntityId: authorizedLegalEntityId,
+                tenantId: request.context.tenantId,
+            })
+            : null;
+        // OWNER-COUNT-1, COUNT-BOOKS-1: only where a difference is money. When
+        // each line's physical count was last entered, read from the change
+        // history before the module role is assumed. The count and its lines are
+        // locked first and stay locked, so no entry changes between this read
+        // and the review.
+        const books = command === 'review' &&
+            (await withModuleRuntimeRole(client, () => stockInBooks(client, authorizedLegalEntityId)));
+        const entered = books
+            ? await readPhysicalEntries(client, binding, request.context, await withModuleRuntimeRole(client, () => readStockCount(client, binding, request.context, input.recordId, true)))
+            : null;
+        return withModuleRuntimeRole(client, async () => {
+            const count = await readStockCount(client, binding, request.context, input.recordId, true);
+            if (count.legalEntityId !== authorizedLegalEntityId) {
+                throw inputError('the count scope changed after authorization');
+            }
+            // A new execution: the key has no receipt (the trust service replays
+            // one before this runs), so the count must still be as it was shown,
+            // and the operation's declared precondition must hold on it now.
+            if (count.currentRevision !== input.expectedRevision) {
+                throw new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', 'the count changed since it was shown');
+            }
+            // A reversal's lines are derived from the count it reverses, never
+            // counted, so it is not returned to counting: a reviewed reversal is
+            // posted or cancelled (review round 1, ruling SC-6). The route says so
+            // itself, ahead of the declared precondition that says the same, so a
+            // release whose Return to counting lacks that term still refuses.
+            if (command === 'reopen' && count.kind === 'reversal') {
+                throw inputError('a reversal is not counted, so it is not returned to counting; post or cancel it');
+            }
+            const precondition = evaluateRegisteredOperationPrecondition(request.definition.precondition, count.values);
+            if (precondition.outcome !== 'holds') {
+                throw inputError(precondition.outcome === 'unsupported'
+                    ? 'the count precondition is not executable'
+                    : 'the count precondition does not hold');
+            }
+            const [states, to] = TRANSITIONS[command];
+            const from = states.find((state) => count.state === binding.states[state]);
+            if (!from) {
+                throw new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', 'the count changed since it was shown');
+            }
+            let lineCount = 0;
+            if (command === 'start') {
+                lineCount = await startCount(client, binding, request, count, now);
+            }
+            else if (command === 'review') {
+                const role = count.kind === 'initial' ? 'count' : 'correction';
+                const narrative = count.reasonNarrative?.trim() ?? '';
+                if (!count.reasonCode?.trim() ||
+                    (configuration.reasonRequirements[role] === 'codeAndNarrative' &&
+                        narrative.length === 0)) {
+                    throw new InventoryPostingError('INVENTORY_COUNT_REASON_REQUIRED', `a ${role} requires ${configuration.reasonRequirements[role]} before it is reviewed`, books
+                        ? {
+                            sentence: configuration.reasonRequirements[role] ===
+                                'codeAndNarrative'
+                                ? 'Say why this count is made: press Edit, choose a Reason, write a short Narrative and save. Then review it again.'
+                                : 'Say why this count is made: press Edit, choose a Reason and save. Then review it again.',
+                        }
+                        : {});
+                }
+                lineCount =
+                    count.kind === 'reversal'
+                        ? await deriveReversalLines(client, binding, request, count)
+                        : await reviewCountedLines(client, binding, request, count, now, entered);
+            }
+            else if (command === 'reopen') {
+                for (const line of count.lines) {
+                    await updateLine(client, binding, request, count, line, {
+                        counted: '0',
+                        expected: '0',
+                        variance: '0',
+                    });
+                }
+                lineCount = count.lines.length;
+            }
+            const updated = await client.query(`UPDATE ${table(binding.count)}
+              SET ${quoted(binding.countFields.state)} = $5,
+                  ${command === 'review' ? `${quoted(binding.countFields.countedAt)} = $7::timestamptz,` : ''}
+                  ${quoted(binding.count.optimisticRevision.column)} = ${quoted(binding.count.optimisticRevision.column)} + 1
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND ${quoted(binding.legalEntityColumn)} = $3
+              AND ${quoted(binding.count.recordIdentity.column)} = $4
+              AND ${quoted(binding.count.optimisticRevision.column)} = $6
+              AND ${quoted(binding.count.archive.archivedAtColumn)} IS NULL
+          RETURNING ${quoted(binding.count.optimisticRevision.column)}::integer AS revision`, [
+                request.context.tenantId,
+                request.context.environmentId,
+                count.legalEntityId,
+                input.recordId,
+                binding.states[to],
+                input.expectedRevision,
+                ...(command === 'review' ? [now] : []),
+            ]);
+            if (updated.rowCount !== 1 ||
+                updated.rows[0].revision !== input.expectedRevision + 1) {
+                throw new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', 'the count changed while it was being updated');
+            }
+            const metadata = {
+                lines: { classification: 'INTERNAL', value: lineCount },
+                operationId: {
+                    classification: 'INTERNAL',
+                    value: request.definition.operationId,
+                },
+            };
+            return {
+                mutationResult: {
+                    legalEntityId: count.legalEntityId,
+                    recordId: input.recordId,
+                },
+                command: {
+                    actionId: request.definition.operationId,
+                    causationId: null,
+                    channel: request.channel,
+                    correlationId: randomUUID(),
+                    invocationId: randomUUID(),
+                    metadata,
+                    releaseContentHash: request.view.release.contentHash,
+                    releaseId: request.view.release.releaseId,
+                    policy: {
+                        decision: 'ALLOW',
+                        evaluatorVersion: request.policyEvaluatorVersion,
+                        policyVersion: request.policyVersion,
+                        relevantInputs: metadata,
+                        schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+                    },
+                    change: {
+                        changeDocumentId: randomUUID(),
+                        recordId: input.recordId,
+                        recordType: binding.count.entityId,
+                        revision: input.expectedRevision + 1,
+                        changes: [
+                            {
+                                classification: 'INTERNAL',
+                                fieldId: auditFieldId(canonicalFieldId(binding.count, 'stock_count_state')),
+                                oldState: {
+                                    state: 'VALUE',
+                                    value: binding.states[from],
+                                },
+                                newState: {
+                                    state: 'VALUE',
+                                    value: binding.states[to],
+                                },
+                            },
+                            ...(command === 'review'
+                                ? [
+                                    {
+                                        classification: 'INTERNAL',
+                                        fieldId: auditFieldId(canonicalFieldId(binding.count, 'stock_count_counted_at')),
+                                        oldState: {
+                                            state: 'VALUE',
+                                            value: count.countedAt,
+                                        },
+                                        newState: { state: 'VALUE', value: now },
+                                    },
+                                ]
+                                : []),
+                        ],
+                    },
+                    event: {
+                        eventId: randomUUID(),
+                        eventSchemaVersion: 'northstar.inventory-stock-count-event/v1',
+                        eventType: request.definition.operationId.replace(':operation.', ':event.'),
+                        payload: metadata,
+                    },
+                    outbox: {
+                        outboxId: randomUUID(),
+                        deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
+                    },
+                },
+            };
+        });
+    });
+}
+async function startCount(client, binding, request, count, now) {
+    if (count.kind === 'reversal') {
+        throw inputError('a reversal is not counted: its lines come from the count it reverses');
+    }
+    const type = count.values[binding.countTypeFieldId];
+    if (count.kind === 'initial' &&
+        typeof type === 'string' &&
+        binding.startsEmpty.has(type))
+        return 0;
+    const m = binding.movementFields;
+    const numbers = {
+        line: binding.tracking ? quoted(binding.tracking.line) : 'NULL::text',
+        movement: binding.tracking
+            ? quoted(binding.tracking.movement)
+            : 'NULL::text',
+    };
+    const products = count.kind === 'initial'
+        ? await client.query(`SELECT ${quoted(m.itemId)}::text AS "itemId", ${quoted(m.unitId)} AS "unitId",
+                  ${numbers.movement} AS "trackingNumber"
+             FROM ${table(binding.movement)}
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND ${quoted(binding.legalEntityColumn)} = $3
+              AND ${quoted(m.locationId)} = $4
+              AND ${quoted(m.effectiveAt)} <= $5::timestamptz
+              AND ${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
+            GROUP BY ${quoted(m.itemId)}, ${quoted(m.unitId)}, ${numbers.movement}
+           HAVING sum(${quoted(m.quantity)}) > 0
+            ORDER BY ${quoted(m.itemId)}, ${numbers.movement}`, [
+            request.context.tenantId,
+            request.context.environmentId,
+            count.legalEntityId,
+            count.locationId,
+            now,
+        ])
+        : await client.query(`SELECT ${quoted(binding.lineFields.itemId)}::text AS "itemId",
+                  ${numbers.line} AS "trackingNumber",
+                  ${quoted(binding.lineFields.unitId)} AS "unitId"
+             FROM ${table(binding.line)}
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND ${quoted(binding.legalEntityColumn)} = $3
+              AND ${quoted(binding.lineSessionColumn)} = $4
+              AND ${quoted(binding.line.archive.archivedAtColumn)} IS NULL
+            ORDER BY ${quoted(binding.lineFields.lineNumber)},
+                     ${quoted(binding.line.recordIdentity.column)}`, [
+            request.context.tenantId,
+            request.context.environmentId,
+            count.legalEntityId,
+            count.supersedesStockCountId ??
+                invalid('a correction names the count it corrects'),
+        ]);
+    // LOT-SERIAL-2: one line for each lot or serial of a tracked product.
+    const counted = new Set(count.lines.map(stockKey));
+    let lineNumber = Math.max(0, ...count.lines.map((line) => Number(line.lineNumber)));
+    let added = 0;
+    for (const product of products.rows) {
+        const itemId = String(product.itemId).toLowerCase();
+        const key = stockKey({ itemId, trackingNumber: product.trackingNumber });
+        if (counted.has(key))
+            continue;
+        counted.add(key);
+        lineNumber += 1;
+        await insertLine(client, binding, request, count, {
+            counted: '0',
+            expected: '0',
+            itemId,
+            lineNumber: String(lineNumber),
+            physical: null,
+            reversal: null,
+            trackingNumber: product.trackingNumber,
+            unitId: String(product.unitId),
+            variance: '0',
+        });
+        added += 1;
+    }
+    return added;
+}
+async function reviewCountedLines(client, binding, request, count, now, 
+/** Null outside the books: the review is what it always was there. */
+entered) {
+    // COUNT-BOOKS-1: in the books a refusal says what to do. Elsewhere the page
+    // says what it always said.
+    const plain = (sentence) => (entered ? sentence : undefined);
+    if (count.lines.length === 0) {
+        throw inputError('add at least one product before the count is reviewed', plain('Nothing is counted yet. Press Edit, add at least one product with its physical count and save. Then review it again.'));
+    }
+    const uncounted = count.lines.filter((line) => line.physicalQuantity === null);
+    if (uncounted.length > 0) {
+        throw inputError(`${String(uncounted.length)} line(s) are not counted yet: line ${uncounted.map((line) => line.lineNumber).join(', ')}`, plain(`Not counted yet: ${lineWords(uncounted)}. Press Edit and enter the physical count, 0 when none is there. Then review it again.`));
+    }
+    const items = new Set();
+    for (const line of count.lines) {
+        if (items.has(stockKey(line))) {
+            throw inputError(line.trackingNumber === null
+                ? `line ${line.lineNumber} counts a product another line already counts`
+                : `line ${line.lineNumber} counts number ${line.trackingNumber}, which another line already counts`, plain(`Line ${line.lineNumber} counts ${line.trackingNumber === null ? 'a product' : `number ${line.trackingNumber}`}${line.trackingNumber === null ? '' : ','} that another line already counts. Press Edit, remove one of the two lines and enter the whole quantity on the other. Then review it again.`));
+        }
+        items.add(stockKey(line));
+        if (line.physicalQuantity.startsWith('-')) {
+            throw inputError(`line ${line.lineNumber}: a physical count is never negative`, plain(`Line ${line.lineNumber}: a physical count is never below zero. Press Edit and enter what is there, 0 when none is.`));
+        }
+    }
+    if (entered)
+        await assertNothingMovedSinceCounted(client, binding, request, count, now, entered);
+    const m = binding.movementFields;
+    const number = binding.tracking
+        ? quoted(binding.tracking.movement)
+        : 'NULL::text';
+    const ledger = await client.query(`SELECT ${quoted(m.itemId)}::text AS "itemId", ${number} AS "trackingNumber",
+            COALESCE(sum(${quoted(m.quantity)}), 0)::text AS quantity
+       FROM ${table(binding.movement)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(m.locationId)} = $4
+        AND ${quoted(m.itemId)} = ANY($5::uuid[])
+        AND ${quoted(m.effectiveAt)} <= $6::timestamptz
+        AND ${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
+      GROUP BY ${quoted(m.itemId)}, ${number}`, [
+        request.context.tenantId,
+        request.context.environmentId,
+        count.legalEntityId,
+        count.locationId,
+        [...new Set(count.lines.map((line) => line.itemId))],
+        now,
+    ]);
+    const posted = new Map(ledger.rows.map((row) => [
+        stockKey({
+            itemId: String(row.itemId).toLowerCase(),
+            trackingNumber: row.trackingNumber,
+        }),
+        scaled(String(row.quantity)),
+    ]));
+    const numbered = new Set(ledger.rows
+        .filter((row) => row.trackingNumber !== null)
+        .map((row) => String(row.itemId).toLowerCase()));
+    for (const line of count.lines) {
+        if (line.trackingNumber === null && numbered.has(line.itemId))
+            throw new InventoryPostingError('INVENTORY_TRACKING_NUMBER_REQUIRED', `line ${line.lineNumber} counts a product followed by lot or serial number; count each number on a line of its own`);
+        const expected = posted.get(stockKey(line)) ?? 0n;
+        if (expected < 0n) {
+            throw inputError(`line ${line.lineNumber}: posted stock of this product is below zero here, so it cannot be counted`);
+        }
+        const countedQuantity = scaled(line.physicalQuantity);
+        await updateLine(client, binding, request, count, line, {
+            counted: decimal(countedQuantity),
+            expected: decimal(expected),
+            variance: decimal(countedQuantity - expected),
+        });
+    }
+    return count.lines.length;
+}
+/** "line 1" or "lines 1, 3", as the count's own page numbers them. */
+const lineWords = (lines) => (lines.length === 1 ? 'line ' : 'lines ') +
+    lines.map((line) => line.lineNumber).join(', ');
+/**
+ * OWNER-COUNT-1: the transaction that last entered each line's physical
+ * count, from the line's change history (the runtime login reads its own
+ * tenant's under row security; the module role reads none of it).
+ */
+async function readPhysicalEntries(client, binding, context, count) {
+    const { rows } = await client.query(`SELECT DISTINCT ON (d.record_id) d.record_id AS line, d.writer_xid::text AS xid
+       FROM platform.trust_business_change_documents d
+      WHERE d.tenant_id = $1 AND d.environment_id = $2
+        AND d.record_type = $3 AND d.record_id = ANY($4::text[])
+        AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c
+                     WHERE c->>'fieldId' = $5)
+      ORDER BY d.record_id, d.revision DESC`, [
+        context.tenantId,
+        context.environmentId,
+        binding.line.entityId,
+        count.lines.map((line) => line.stockCountLineId),
+        auditFieldId(canonicalFieldId(binding.line, 'stock_count_line_physical_quantity')),
+    ]);
+    return new Map(rows.map((row) => [row.line.toLowerCase(), row.xid]));
+}
+/**
+ * OWNER-COUNT-1: a physical count speaks for the moment it was entered. When
+ * stock of the product moved at this location since, its book no longer means
+ * what the counter saw: one missing of 7, then one shipped, reads "6 expected,
+ * 6 counted" and the loss disappears. So Review refuses and names the lines to
+ * count again; entering a line again answers it. Two transactions are ordered
+ * by their database transaction ids, never by a clock. Which transaction
+ * wrote a movement is its row's xmin (movements are never updated).
+ */
+async function assertNothingMovedSinceCounted(client, binding, request, count, now, entered) {
+    const m = binding.movementFields;
+    const { rows } = await client.query(`SELECT l.line
+       FROM unnest($5::text[], $6::text[], $7::text[], $9::text[]) AS l(line, item, xid, number)
+      WHERE EXISTS (
+        SELECT FROM ${table(binding.movement)} m
+         WHERE m.tenant_id = $1 AND m.environment_id = $2
+           AND m.${quoted(binding.legalEntityColumn)} = $3
+           AND m.${quoted(m.locationId)} = $4
+           AND m.${quoted(m.itemId)}::text = l.item
+           AND (l.number IS NULL OR ${binding.tracking ? `m.${quoted(binding.tracking.movement)}` : 'NULL::text'} = l.number)
+           AND m.${quoted(m.effectiveAt)} <= $8::timestamptz
+           AND m.${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
+           AND (l.xid IS NULL
+             OR age(m.xmin) < age((l.xid::numeric % 4294967296)::text::xid)))`, [
+        request.context.tenantId,
+        request.context.environmentId,
+        count.legalEntityId,
+        count.locationId,
+        count.lines.map((line) => line.lineNumber),
+        count.lines.map((line) => line.itemId),
+        count.lines.map((line) => entered.get(line.stockCountLineId) ?? null),
+        now,
+        count.lines.map((line) => line.trackingNumber),
+    ]);
+    if (rows.length === 0)
+        return;
+    const moved = new Set(rows.map((row) => row.line));
+    const lines = count.lines.filter((line) => moved.has(line.lineNumber));
+    throw new InventoryPostingError('INVENTORY_COUNT_EXPECTED_STALE', `stock moved at the count's location after ${lineWords(lines)} was counted; count again`, {
+        sentence: `Stock moved here after it was counted: ${lineWords(lines)}. Count again: press Edit, empty the physical count and save, then enter what is there now and save. Then review it again.`,
+    });
+}
+/**
+ * A reversal's lines: one for each movement the count it reverses posted,
+ * each its exact inverse at the same location, so each passes the kernel's
+ * per-line compensation check. That the set is complete -- every movement,
+ * once -- is this derivation's doing; the kernel checks each line against
+ * the movement it names, not the set against the reversed count. Runs only
+ * on a reversal with no lines yet: a reviewed reversal is never returned to
+ * counting (SC-6), so it is never derived twice.
+ */
+async function deriveReversalLines(client, binding, request, count) {
+    if (count.lines.length > 0) {
+        throw inputError('a reversal derives its lines from the count it reverses; it has its own');
+    }
+    const reversed = count.supersedesStockCountId ??
+        invalid('a reversal names the count it reverses');
+    const original = await readStockCount(client, binding, request.context, reversed, false);
+    if (original.state !== binding.states.posted ||
+        original.locationId !== count.locationId ||
+        original.legalEntityId !== count.legalEntityId) {
+        throw inputError('a reversal reverses one posted count at the same location');
+    }
+    const m = binding.movementFields;
+    const movements = await client.query(`SELECT ${quoted(binding.movement.recordIdentity.column)}::text AS "movementId",
+            ${quoted(m.quantity)}::text AS quantity,
+            ${quoted(m.sourceLine)} AS "sourceLine"
+       FROM ${table(binding.movement)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(m.sourceType)} = 'stockCount'
+        AND ${quoted(m.sourceId)} = $4
+        AND ${quoted(binding.movement.archive.archivedAtColumn)} IS NULL`, [
+        request.context.tenantId,
+        request.context.environmentId,
+        count.legalEntityId,
+        reversed,
+    ]);
+    const bySourceLine = new Map(movements.rows.map((row) => [String(row.sourceLine), row]));
+    if (movements.rows.length !== original.lines.length) {
+        throw inputError('the reversed count does not read back as it posted');
+    }
+    for (const line of original.lines) {
+        const movement = bySourceLine.get(line.lineNumber);
+        if (!movement) {
+            throw inputError('the reversed count does not read back as it posted');
+        }
+        await insertLine(client, binding, request, count, {
+            // Back from what was counted to what was expected.
+            counted: line.expectedQuantity,
+            expected: line.countedQuantity,
+            itemId: line.itemId,
+            lineNumber: line.lineNumber,
+            physical: line.expectedQuantity,
+            reversal: String(movement.movementId).toLowerCase(),
+            trackingNumber: line.trackingNumber,
+            unitId: line.unitId,
+            variance: decimal(-scaled(String(movement.quantity))),
+        });
+    }
+    return original.lines.length;
+}
+async function readStockCount(client, binding, requestContext, recordId, lock) {
+    const count = binding.count;
+    const f = binding.countFields;
+    const header = await client.query(`SELECT ${quoted(count.recordIdentity.column)}::text AS "recordId",
+            ${quoted(count.optimisticRevision.column)}::integer AS revision,
+            ${quoted(binding.legalEntityColumn)}::text AS "legalEntityId",
+            ${quoted(f.state)} AS state,
+            ${quoted(f.kind)} AS kind,
+            ${quoted(f.locationId)}::text AS "locationId",
+            to_char(${quoted(f.countedAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "countedAt",
+            ${quoted(f.reasonCode)} AS "reasonCode",
+            ${quoted(f.reasonNarrative)} AS "reasonNarrative",
+            ${quoted(binding.supersedesColumn)}::text AS "supersedesStockCountId",
+            ${count.columns.map((column, index) => `${quoted(column.physicalName)} AS ${quoted(`field_${String(index)}`)}`).join(',\n            ')}
+       FROM ${table(count)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(count.recordIdentity.column)} = $3
+        AND ${quoted(count.archive.archivedAtColumn)} IS NULL
+      ${lock ? 'FOR NO KEY UPDATE' : ''}`, [requestContext.tenantId, requestContext.environmentId, recordId]);
+    const row = header.rows[0];
+    if (!row || header.rows.length !== 1) {
+        throw inputError('the stock count is missing or archived');
+    }
+    const values = {};
+    count.columns.forEach((column, index) => {
+        values[column.canonicalFieldId] = immutableDatabaseValue(row[`field_${String(index)}`]);
+    });
+    const kind = row.kind === binding.kinds.initial
+        ? 'initial'
+        : row.kind === binding.kinds.correction
+            ? 'correction'
+            : row.kind === binding.kinds.reversal
+                ? 'reversal'
+                : invalid('the stock count kind is not supported');
+    const l = binding.lineFields;
+    const lines = await client.query(`SELECT ${quoted(binding.line.recordIdentity.column)}::text AS "stockCountLineId",
+            ${quoted(binding.line.optimisticRevision.column)}::integer AS revision,
+            ${quoted(l.lineNumber)}::text AS "lineNumber",
+            ${quoted(l.itemId)}::text AS "itemId",
+            ${quoted(l.unitId)} AS "unitId",
+            ${quoted(l.expected)}::text AS "expectedQuantity",
+            ${quoted(l.counted)}::text AS "countedQuantity",
+            ${quoted(l.variance)}::text AS "varianceQuantity",
+            ${quoted(l.physical)}::text AS "physicalQuantity",
+            ${quoted(l.reversal)}::text AS "reversalOfMovementId",
+            ${binding.tracking ? quoted(binding.tracking.line) : 'NULL::text'} AS "trackingNumber"
+       FROM ${table(binding.line)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(binding.lineSessionColumn)} = $4
+        AND ${quoted(binding.line.archive.archivedAtColumn)} IS NULL
+      ORDER BY ${quoted(l.lineNumber)}, ${quoted(binding.line.recordIdentity.column)}
+      ${lock ? 'FOR NO KEY UPDATE' : ''}`, [
+        requestContext.tenantId,
+        requestContext.environmentId,
+        String(row.legalEntityId),
+        recordId,
+    ]);
+    const revision = Number(row.revision);
+    if (!Number.isSafeInteger(revision) || revision <= 0) {
+        throw inputError('the stock count revision is invalid');
+    }
+    return Object.freeze({
+        countedAt: requiredText(row.countedAt, 'countedAt'),
+        currentRevision: revision,
+        kind,
+        legalEntityId: requiredUuid(row.legalEntityId, 'legalEntityId'),
+        lines: Object.freeze(lines.rows.map((line) => Object.freeze({
+            countedQuantity: canonicalDecimal(line.countedQuantity),
+            expectedQuantity: canonicalDecimal(line.expectedQuantity),
+            itemId: requiredUuid(line.itemId, 'line.itemId'),
+            lineNumber: requiredText(line.lineNumber, 'line.lineNumber'),
+            physicalQuantity: line.physicalQuantity === null
+                ? null
+                : canonicalDecimal(line.physicalQuantity),
+            reversalOfMovementId: line.reversalOfMovementId === null
+                ? null
+                : requiredUuid(line.reversalOfMovementId, 'line.reversal'),
+            revision: Number(line.revision),
+            stockCountLineId: requiredUuid(line.stockCountLineId, 'line.stockCountLineId'),
+            trackingNumber: line.trackingNumber === null ||
+                String(line.trackingNumber).trim() === ''
+                ? null
+                : String(line.trackingNumber),
+            unitId: requiredText(line.unitId, 'line.unitId'),
+            varianceQuantity: canonicalDecimal(line.varianceQuantity),
+        }))),
+        locationId: requiredUuid(row.locationId, 'locationId'),
+        reasonCode: nullableText(row.reasonCode),
+        reasonNarrative: nullableText(row.reasonNarrative),
+        recordId: requiredUuid(row.recordId, 'recordId'),
+        state: requiredText(row.state, 'state'),
+        supersedesStockCountId: row.supersedesStockCountId === null
+            ? null
+            : requiredUuid(row.supersedesStockCountId, 'supersedesStockCountId'),
+        values: Object.freeze(values),
+    });
+}
+async function insertLine(client, binding, request, count, line) {
+    const l = binding.lineFields;
+    const columns = [
+        'tenant_id',
+        'environment_id',
+        binding.legalEntityColumn,
+        binding.line.recordIdentity.column,
+        binding.line.optimisticRevision.column,
+        l.lineNumber,
+        l.itemId,
+        l.unitId,
+        l.expected,
+        l.counted,
+        l.variance,
+        l.physical,
+        l.reversal,
+        binding.lineSessionColumn,
+        ...(binding.tracking ? [binding.tracking.line] : []),
+    ];
+    const recordId = randomUUID();
+    const values = [
+        request.context.tenantId,
+        request.context.environmentId,
+        count.legalEntityId,
+        recordId,
+        1,
+        Number(line.lineNumber),
+        line.itemId,
+        line.unitId,
+        line.expected,
+        line.counted,
+        line.variance,
+        line.physical,
+        line.reversal,
+        count.recordId,
+        ...(binding.tracking ? [line.trackingNumber] : []),
+    ];
+    const inserted = await client.query(`INSERT INTO ${table(binding.line)} (${columns.map(quoted).join(', ')})
+     VALUES (${values.map((_, index) => `$${String(index + 1)}`).join(', ')})`, values);
+    if (inserted.rowCount !== 1) {
+        throw inputError('a count line was not written');
+    }
+    await recordCreations(client, binding.line, count.legalEntityId, [recordId]);
+}
+/** LOT-SERIAL-2: the stock a line counts: its product and, if any, number. */
+function stockKey(line) {
+    return `${line.itemId}\u001f${line.trackingNumber === null ? '' : canonicalStockTrackingNumber(line.trackingNumber)}`;
+}
+async function updateLine(client, binding, request, count, line, figures) {
+    const l = binding.lineFields;
+    const revision = quoted(binding.line.optimisticRevision.column);
+    const updated = await client.query(`UPDATE ${table(binding.line)}
+        SET ${quoted(l.expected)} = $5,
+            ${quoted(l.counted)} = $6,
+            ${quoted(l.variance)} = $7,
+            ${revision} = ${revision} + 1
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(binding.line.recordIdentity.column)} = $4
+        AND ${revision} = $8`, [
+        request.context.tenantId,
+        request.context.environmentId,
+        count.legalEntityId,
+        line.stockCountLineId,
+        figures.expected,
+        figures.counted,
+        figures.variance,
+        line.revision,
+    ]);
+    if (updated.rowCount !== 1) {
+        throw new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', `count line ${line.lineNumber} changed while updating its review figures`);
+    }
+}
+function canonicalInstant(value) {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.valueOf())) {
+        throw inputError('the request clock is not an instant');
+    }
+    return parsed.toISOString();
+}
+function scaled(value) {
+    const match = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/u.exec(value);
+    if (!match)
+        throw inputError('a quantity must be a decimal');
+    const fraction = (match[3] ?? '').padEnd(18, '0');
+    if (fraction.length > 18)
+        throw inputError('a quantity has too many digits');
+    const magnitude = BigInt(`${match[2]}${fraction}`);
+    return match[1] === '-' ? -magnitude : magnitude;
+}
+function decimal(value) {
+    const negative = value < 0n;
+    const digits = (negative ? -value : value).toString().padStart(19, '0');
+    const whole = digits.slice(0, -18).replace(/^0+(?=\d)/u, '');
+    const fraction = digits.slice(-18).replace(/0+$/u, '');
+    const text = fraction ? `${whole}.${fraction}` : whole;
+    return negative && text !== '0' ? `-${text}` : text;
+}
+function canonicalDecimal(value) {
+    return decimal(scaled(requiredText(value, 'quantity')));
+}
+function requiredOption(column, suffix) {
+    const option = column.fieldContract.enumOptionIds.find((value) => value.endsWith(`:option.${suffix}`));
+    if (!option)
+        throw inputError(`stock count storage lacks ${suffix}`);
+    return option;
+}
+function requiredColumn(columns, suffix) {
+    const matches = columns.filter((column) => column.canonicalFieldId.endsWith(`:field.${suffix}`));
+    if (matches.length !== 1) {
+        throw inputError(`stock count storage lacks exactly one ${suffix} field`);
+    }
+    return matches[0];
+}
+function physicalField(entity, suffix) {
+    return safeIdentifier(requiredColumn(entity.columns, suffix).physicalName);
+}
+function canonicalFieldId(entity, suffix) {
+    return requiredColumn(entity.columns, suffix).canonicalFieldId;
+}
+function immutableDatabaseValue(value) {
+    if (value === null ||
+        typeof value === 'boolean' ||
+        typeof value === 'string') {
+        return value;
+    }
+    if (typeof value === 'number' && Number.isSafeInteger(value))
+        return value;
+    if (value instanceof Date)
+        return value.toISOString();
+    throw inputError('stock count storage returned a non-canonical value');
+}
+function nullableText(value) {
+    return value === null || value === undefined ? null : String(value);
+}
+function requiredText(value, name) {
+    if (typeof value !== 'string' || value.length === 0) {
+        throw inputError(`${name} must be nonempty text`);
+    }
+    return value;
+}
+function requiredUuid(value, name) {
+    const text = requiredText(value, name).toLowerCase();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(text)) {
+        throw inputError(`${name} must be a UUID`);
+    }
+    return text;
+}
+function table(entity) {
+    return `north_star_module.${quoted(entity.physicalTableName)}`;
+}
+function quoted(value) {
+    return `"${safeIdentifier(value)}"`;
+}
+function safeIdentifier(value) {
+    if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value)) {
+        throw inputError('compiled storage contains an unsafe identifier');
+    }
+    return value;
+}
+function invalid(message) {
+    throw inputError(message);
+}
+/** `sentence`: what the page says instead of the code (plain-refusals.ts). */
+function inputError(message, sentence) {
+    return new InventoryPostingError('INVENTORY_POSTING_INPUT_INVALID', message, sentence ? { sentence } : {});
+}

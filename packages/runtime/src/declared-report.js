@@ -1,0 +1,400 @@
+export { openedSourceReport, } from '../../canonical-model/src/source-report-body.js';
+export { sourceChoicesOf } from './source-report.js';
+import { createHash, createHmac, randomBytes, timingSafeEqual, } from 'node:crypto';
+import { canonicalize, GROUPED_RESULT_VERSION, SEVERAL_KEY, isRaisedFrom, } from '@north-star/canonical-model';
+import { effectiveMeasures, reportColumnFor, reportDimensionLabel, filterParameterId, } from '../../canonical-model/src/declared-report.js';
+import { csvCell } from './report-csv-cell.js';
+import { isReportDay } from './report-period.js';
+import { reportChart } from './report-chart.js';
+import { pivotLayout, pivotPageSlice, } from './report-pivot-page.js';
+export function registeredReportFromPinnedView(view, queryId) {
+    const payload = view.projections.query.payload;
+    if (!payload || typeof payload !== 'object' || !('groupedReports' in payload))
+        return undefined;
+    const terms = payload.groupedReports;
+    if (!Array.isArray(terms))
+        return undefined;
+    const report = terms.find((term) => term.queryId === queryId);
+    if (!report)
+        return undefined;
+    return { report, collection: report.revision.body.source };
+}
+/** Only a compiled and verified first-party adapter can supply grouped facts.
+ * The adapter acquires the live grants on the recorded source queries. */
+export function registeredReportReadModelFromPinnedView(view, queryId) {
+    const payload = view.projections.query.payload;
+    if (!payload ||
+        typeof payload !== 'object' ||
+        !('reportReadModels' in payload) ||
+        !Array.isArray(payload.reportReadModels))
+        return undefined;
+    for (const source of payload.reportReadModels) {
+        if (source &&
+            typeof source === 'object' &&
+            'queryId' in source &&
+            source.queryId === queryId &&
+            'profile' in source &&
+            typeof source.profile === 'string' &&
+            'sourceQueryId' in source &&
+            typeof source.sourceQueryId === 'string')
+            return { profile: source.profile, sourceQueryId: source.sourceQueryId };
+    }
+    return undefined;
+}
+export const REPORT_READER_POLICY = Object.freeze({
+    facts: 10_000,
+    groups: 500,
+    page: 50,
+    bytes: 2 * 1024 * 1024,
+    statementMs: 2000,
+    deadlineMs: 5000,
+});
+/** Whether this run leaves void papers out: the report says so, and nobody
+ * asked for them on the page or by choosing Void in a filter. */
+export function voidPapersLeftOut(report, req) {
+    const { voidPapers } = report;
+    const kept = report.revision.body
+        .voidPapers;
+    if (!voidPapers || !kept || req.voidPapers === 'counted')
+        return false;
+    const asked = req.parameters[filterParameterId(kept)];
+    return asked === undefined || typeof asked === 'string'
+        ? asked !== voidPapers.stateId
+        : !(Array.isArray(asked) && asked.includes(voidPapers.stateId));
+}
+const key = randomBytes(32);
+export const reportHash = (v) => createHash('sha256').update(canonicalize(v)).digest('hex');
+export const sealReportCursor = (value) => {
+    const data = Buffer.from(JSON.stringify(value)).toString('base64url');
+    return (data + '.' + createHmac('sha256', key).update(data).digest('base64url'));
+};
+export function unsealReportCursor(value) {
+    if (value.length > 32_768)
+        return null;
+    const [data, sig, extra] = value.split('.');
+    if (!data || !sig || extra !== undefined)
+        return null;
+    const expected = createHmac('sha256', key).update(data).digest();
+    const supplied = Buffer.from(sig, 'base64url');
+    if (supplied.length !== expected.length ||
+        !timingSafeEqual(supplied, expected))
+        return null;
+    return JSON.parse(Buffer.from(data, 'base64url').toString());
+}
+export const partitionLabel = (r) => r.partition.kind === 'currency'
+    ? r.partition.code
+    : r.partition.kind === 'noCurrency'
+        ? 'No currency'
+        : '';
+export function displayGroupKey(report, i, value, title) {
+    const dim = report.revision.body.dimensions[i];
+    if (value !== null && typeof value === 'object')
+        return 'Restricted';
+    if (value === SEVERAL_KEY)
+        return 'Several records';
+    if (dim?.kind === 'link' &&
+        value === null &&
+        dim.via.length === 1 &&
+        isRaisedFrom(dim.via[0]))
+        return 'Not raised from one';
+    if (dim?.kind === 'link' && value !== null)
+        return title || 'Unnamed';
+    if (dim?.kind === 'age')
+        return value === null
+            ? dim.absentLabel
+            : (dim.bands.find((b) => b.bandId === value)?.label ?? value);
+    const field = dim && reportColumnFor(report, dim);
+    return value === null
+        ? 'Unspecified'
+        : dim?.kind === 'calendar'
+            ? value
+            : (field?.options?.find((o) => o.id === value)?.label ?? value);
+}
+/** RB-1: a v4 body's column axis, labelled as its dimensions are. */
+export function reportColumnLabel(report) {
+    const body = report.revision.body;
+    if (body.version !== 'grouped-report/v4' || !body.columns)
+        return null;
+    const axis = body.columns;
+    const label = reportColumnFor(report, axis)?.label ?? axis.fieldId;
+    return axis.kind === 'calendar'
+        ? label + ' (month)'
+        : axis.kind === 'age'
+            ? label + ' age'
+            : label;
+}
+export function displayColumnKey(report, value) {
+    const body = report.revision.body;
+    const axis = body.version === 'grouped-report/v4' ? body.columns : undefined;
+    if (value !== null && typeof value === 'object')
+        return 'Restricted';
+    if (value === SEVERAL_KEY)
+        return 'Several records';
+    if (axis?.kind === 'age')
+        return value === null
+            ? axis.absentLabel
+            : (axis.bands.find((b) => b.bandId === value)?.label ?? value);
+    if (value === null)
+        return 'Unspecified';
+    if (axis?.kind === 'calendar')
+        return value;
+    const field = axis && reportColumnFor(report, axis);
+    if (field?.type === 'boolean')
+        return value === 'true' ? 'Yes' : 'No';
+    return field?.options?.find((o) => o.id === value)?.label ?? value;
+}
+export function reportCsv(report, snapshot, company, 
+/** Said in a column of its own by a report that can leave void papers out. */
+voidLeftOut = false) {
+    const { body } = report.revision;
+    const measures = effectiveMeasures(report);
+    const labels = body.dimensions.map((_, i) => reportDimensionLabel(report, i));
+    const pivot = snapshot.pivot;
+    const axisLabel = pivot?.byColumn ? reportColumnLabel(report) : null;
+    const prefix = [
+        'Row',
+        'Company',
+        'Business date',
+        'Time zone',
+        'Day boundary',
+        'Read instant',
+        ...(report.voidPapers ? ['Void papers'] : []),
+    ];
+    const header = [
+        ...prefix,
+        ...labels,
+        ...(axisLabel === null ? [] : [axisLabel]),
+        'Currency',
+        ...measures.flatMap((m) => [
+            m.label,
+            'Unit',
+            'Records without ' + m.label,
+            // v2 only: an average carries its exact ratio as evidence.
+            ...(m.operator.kind === 'average'
+                ? [m.label + ' exact sum', m.label + ' exact count']
+                : []),
+        ]),
+    ];
+    // RB-1: a pivot's levels as their own rows; a column the line does not
+    // group by is blank, like a total's keys.
+    const line = (kind, r, rowKeys) => {
+        const keys = [
+            ...body.dimensions.map((_, i) => i < rowKeys
+                ? displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i])
+                : ''),
+            ...(axisLabel === null
+                ? []
+                : [
+                    r.keys.length > rowKeys
+                        ? displayColumnKey(report, r.keys[rowKeys] ?? null)
+                        : '',
+                ]),
+        ];
+        return row(kind, r, keys);
+    };
+    const row = (kind, r, pivotKeys) => {
+        const context = [
+            kind,
+            company,
+            snapshot.horizon.businessDate,
+            snapshot.horizon.zone,
+            snapshot.horizon.boundary,
+            snapshot.horizon.readInstant,
+            ...(report.voidPapers ? [voidLeftOut ? 'Left out' : 'Counted'] : []),
+        ];
+        const keys = pivotKeys ??
+            body.dimensions.map((_, i) => kind === 'Total'
+                ? ''
+                : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]));
+        return [
+            ...[...context, ...keys, partitionLabel(r)].map((v) => csvCell(v)),
+            ...r.cells.flatMap((c) => [
+                csvCell(c.value ?? '', true),
+                csvCell(c.unitId ?? ''),
+                csvCell(String(c.recordsWithoutMeasure), true),
+                ...(c.exact
+                    ? [csvCell(c.exact.sum, true), csvCell(String(c.exact.count), true)]
+                    : []),
+            ]),
+        ].join(',');
+    };
+    const n = body.dimensions.length;
+    return ([
+        header.map((v) => csvCell(v)).join(','),
+        ...(pivot
+            ? [
+                ...snapshot.groups.map((r) => line('Group', r, n)),
+                ...pivot.rowTotals.map((r) => line('Row total', r, n)),
+                ...pivot.subtotals.map((r) => line('Subtotal', r, 1)),
+                ...pivot.subtotalCells.map((r) => line('Subtotal', r, 1)),
+                ...pivot.columnTotals.map((r) => line('Column total', r, 0)),
+                ...snapshot.totals.map((r) => line('Total', r, 0)),
+            ]
+            : [
+                ...snapshot.groups.map((r) => row('Group', r)),
+                ...snapshot.totals.map((r) => row('Total', r)),
+            ]),
+    ].join('\r\n') + '\r\n');
+}
+export function reportPage(view, report, req, snapshot, limits) {
+    const dimensionLabels = report.revision.body.dimensions.map((_, i) => reportDimensionLabel(report, i));
+    const dimensionTypes = report.revision.body.dimensions.map((d) => {
+        const field = reportColumnFor(report, d);
+        return d.kind === 'age'
+            ? 'choice'
+            : d.kind === 'calendar'
+                ? d.unit === 'month'
+                    ? 'text'
+                    : 'date'
+                : field.basis === 'civilDate'
+                    ? 'date'
+                    : field.type;
+    });
+    const measureLabels = effectiveMeasures(report).map((m) => m.label);
+    const layout = snapshot.pivot &&
+        pivotLayout(snapshot, snapshot.pivot, reportColumnLabel(report), (k) => displayColumnKey(report, k));
+    const page = groupedReportPage(view, req, layout ? { ...snapshot, groups: [...layout.grid] } : snapshot, limits, {
+        ...(layout && { layout }),
+        dimensionLabels,
+        dimensionTypes,
+        measureLabels,
+        revisionId: report.revision.revisionId,
+        optionLabels: report.columns.map((c) => c.options ?? null),
+    });
+    // After the page's own checks: a report that may not be shown has no chart.
+    if (page.kind !== 'page')
+        return page;
+    const chart = reportChart(report, snapshot, {
+        group: (row, i) => displayGroupKey(report, i, row.keys[i] ?? null, row.keyLabels?.[i]),
+        partition: partitionLabel,
+    });
+    return chart ? { ...page, chart } : page;
+}
+/** Registered read models and generated collections bind the same page contract. */
+export function groupedReportPage(view, req, snapshot, limits, metadata) {
+    const { dimensionLabels, dimensionTypes, measureLabels } = metadata;
+    const result = {
+        ...(metadata.coverage && { coverage: metadata.coverage }),
+        groups: snapshot.groups,
+        totals: snapshot.totals,
+        dimensionLabels,
+        dimensionTypes,
+        measureLabels,
+        ...(metadata.layout && {
+            pivot: {
+                columnLabel: metadata.layout.columnLabel,
+                columns: metadata.layout.columns,
+                rows: metadata.layout.rows,
+                columnTotals: metadata.layout.columnTotals,
+                subtotals: metadata.layout.subtotals,
+            },
+        }),
+    };
+    if (snapshot.groups.length > limits.groups ||
+        Buffer.byteLength(JSON.stringify(result)) > limits.bytes)
+        return { kind: 'narrow' };
+    const resultDigest = reportHash({
+        ...result,
+        labels: metadata.optionLabels,
+    });
+    const binding = reportHash([
+        view.principalId,
+        view.tenantId,
+        view.environmentId,
+        req.company,
+        view.release.releaseId,
+        view.pointer.fence,
+        view.entryPolicyVersion,
+        req.queryId,
+        metadata.revisionId,
+        req.parameters,
+        ...(req.voidPapers ? [{ voidPapers: req.voidPapers }] : []),
+        snapshot.horizon.businessDate,
+        snapshot.horizon.zone,
+        snapshot.horizon.boundary,
+        resultDigest,
+    ]);
+    if (req.export && req.export.resultDigest !== binding)
+        return { kind: 'refresh' };
+    const rowKey = (r) => canonicalize([r.partition, r.keys]);
+    let start = 0;
+    const now = Date.parse(snapshot.horizon.readInstant);
+    if (req.cursor) {
+        const token = unsealReportCursor(req.cursor);
+        if (!token || now >= token.expires || token.binding !== binding)
+            return { kind: 'refresh' };
+        const index = snapshot.groups.findIndex((r) => rowKey(r) === token.last);
+        if (index < 0)
+            return { kind: 'refresh' };
+        start = index + 1;
+    }
+    const groups = snapshot.groups.slice(start, start + req.pageSize);
+    const next = start + groups.length < snapshot.groups.length
+        ? sealReportCursor({
+            binding,
+            last: rowKey(groups.at(-1)),
+            expires: now + 900_000,
+        })
+        : null;
+    return {
+        ...result,
+        kind: 'page',
+        schemaVersion: GROUPED_RESULT_VERSION,
+        groups,
+        ...(metadata.layout && {
+            pivot: pivotPageSlice(metadata.layout, start, req.pageSize),
+        }),
+        next,
+        resultDigest: binding,
+        horizon: snapshot.horizon,
+    };
+}
+export function validReportParameters(report, req) {
+    const declarations = report.revision.body.filters;
+    if (!req.parameters ||
+        typeof req.parameters !== 'object' ||
+        Array.isArray(req.parameters))
+        return false;
+    const date = (value) => typeof value === 'string' && isReportDay(value);
+    return Object.entries(req.parameters).every(([id, value]) => {
+        const filter = declarations.find((f) => filterParameterId(f) === id);
+        const field = filter && reportColumnFor(report, filter);
+        if (!field || !filter)
+            return false;
+        if (filter.kind === 'dateRange')
+            return (!!value &&
+                typeof value === 'object' &&
+                'from' in value &&
+                'until' in value &&
+                Object.keys(value).length === 2 &&
+                date(value.from) &&
+                // A last day before the first one: the run moves the first.
+                date(value.until));
+        if (filter.kind === 'membership')
+            return (Array.isArray(value) &&
+                value.length > 0 &&
+                value.length <= 32 &&
+                value.every((v) => field.options?.some((o) => o.id === v)));
+        if (typeof value !== 'string' ||
+            value.length > Math.min(field.maximumLength ?? 512, 512))
+            return false;
+        switch (field.type) {
+            case 'choice':
+                return !!field.options?.some((o) => o.id === value);
+            case 'boolean':
+                return ['true', 'false'].includes(value);
+            case 'integer':
+                return /^-?(0|[1-9]\d{0,17})$/u.test(value);
+            case 'quantity':
+            case 'decimal':
+                return /^-?(0|[1-9]\d{0,37})(\.\d{1,18})?$/u.test(value);
+            case 'date':
+                return date(value);
+            case 'instant':
+                return (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(value) &&
+                    Number.isFinite(Date.parse(value)));
+            default:
+                return true;
+        }
+    });
+}

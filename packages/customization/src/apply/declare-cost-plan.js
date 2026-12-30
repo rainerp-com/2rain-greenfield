@@ -1,0 +1,241 @@
+import { lineStockBindings, } from '../../../canonical-model/src/line-stock.js';
+import { classifyLinkDependents, LINK_DEPENDENT_REGISTRY, linkSetMayBeEmitted, } from '../../../canonical-model/src/link-set-dependents.js';
+import { collectCosts } from './ledger-cost-object.js';
+import { relationLabels } from '../relation-labels.js';
+import { copyEngineButtons } from './engine-buttons.js';
+import { isTenantId, list, refusal, } from './shared.js';
+const target = (value) => String(value?.targetId);
+const rows = (def, key) => (def[key] ?? []).filter((r) => r.lifecycle !== 'retired');
+/**
+ * PARTS-BY-SECTION-1: every link of the lines to a record of the same company
+ * that belongs to this record, or to one this record belongs to, as
+ * `link of the line, link of what it names, link of the record`. A design that
+ * allows several is asked which; none is worked out for it.
+ */
+function waysToCount(def, host) {
+    const links = rows(def, 'relations').filter((r) => r.ownership === 'reference' && r.cardinality === 'manyToOne');
+    const from = (entityId) => links.filter((r) => target(r.sourceEntity) === entityId);
+    const words = relationLabels(def);
+    const label = (entityId) => String(rows(def, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId);
+    return from(host.lineEntity).flatMap((line) => {
+        const named = target(line.targetEntity);
+        const entity = rows(def, 'entities').find((e) => e.entityId === named);
+        if (!isTenantId(named) ||
+            named === host.entity ||
+            entity?.companyOwnership !== 'entityOwned')
+            return [];
+        const says = `“${words(String(line.relationId))}” of the line`;
+        return from(named).flatMap((part) => {
+            const shared = target(part.targetEntity);
+            const id = `${String(line.relationId)} ${String(part.relationId)}`;
+            if (shared === host.entity)
+                return [{ value: id, label: `${says}, a record of the same one` }];
+            // Only a record the company built says that two belong together: a
+            // customer, a place or an item that both name does not.
+            if (!isTenantId(shared))
+                return [];
+            return from(host.entity)
+                .filter((above) => target(above.targetEntity) === shared)
+                .map((above) => ({
+                value: `${id} ${String(above.relationId)}`,
+                label: `${says}, of the same ${label(shared)}`,
+            }));
+        });
+    });
+}
+const requiredLink = (def, relationId) => rows(def, 'relations').some((r) => r.relationId === relationId && r.required === true);
+/** Record types whose lines take stock and put its cost on the record. */
+export function costPlanHosts(def) {
+    const collects = new Set((def.costObjects ?? []).map((c) => String(c.entityId)));
+    const seen = new Set();
+    return lineStockBindings(def).flatMap(({ operationId, binding }) => {
+        const { host, slip } = binding;
+        const issue = rows(def, 'operations').find((o) => o.operationId === slip.issueOperation)?.documentPosting;
+        const entity = rows(def, 'entities').find((e) => e.entityId === host.entity);
+        const machine = rows(def, 'stateMachines').find((m) => target(m.entity) === host.entity);
+        if (!entity ||
+            !isTenantId(host.entity) ||
+            !collects.has(host.entity) ||
+            issue?.costObjectLink === undefined ||
+            // One table of a record's lines is its plan.
+            seen.has(host.entity))
+            return [];
+        seen.add(host.entity);
+        const initial = target(machine?.initialState);
+        const ways = waysToCount(def, host);
+        const { costFor } = host;
+        const now = costFor &&
+            [costFor.relation, costFor.part, costFor.host].filter(Boolean).join(' ');
+        return [
+            {
+                entityId: host.entity,
+                label: String(entity.label),
+                operationId,
+                opened: host.costPlan?.states[0] ?? null,
+                state: String(machine?.machineId).replace(':', ':derived_state_field.'),
+                stages: (machine?.states ?? [])
+                    .filter((s) => s.stateId !== initial)
+                    .map((s) => ({ value: String(s.stateId), label: String(s.label) })),
+                countsFor: costFor ? [] : ways,
+                chosen: now
+                    ? (ways.find((way) => way.value === now)?.label ?? now)
+                    : null,
+                moves: rows(def, 'operations')
+                    .find((o) => o.operationId === costFor?.setBy)
+                    ?.label?.toString() ?? null,
+                named: requiredLink(def, costFor?.relation),
+            },
+        ];
+    });
+}
+/**
+ * LINK-SET-LATER, A9 lifted for this one link: the action that puts a saved
+ * line on another record its parts are for. It asks for the right that edits
+ * the line today and no other, and always for a person's yes. None where
+ * something else in the design holds the link in place, nor for a link every
+ * line must have: no action changes a required link (LINK-SET-LATER, S1).
+ */
+export function lineMover(def, relation, lineEntity, label = `Change “${relationLabels(def)(relation)}”`, dependents = LINK_DEPENDENT_REGISTRY) {
+    const edit = rows(def, 'operations').find((o) => o.effect.kind === 'updateRecordEffect' &&
+        target(o.effect.entity) === lineEntity);
+    const operationId = `${relation.replace(':relation.', ':operation.')}_set`;
+    if (!edit ||
+        requiredLink(def, relation) ||
+        list(def, 'operations').some((o) => o.operationId === operationId) ||
+        !linkSetMayBeEmitted(classifyLinkDependents(def, relation, dependents)))
+        return null;
+    const { module, permission, readBack, schemaVersion, tier } = edit;
+    const { entity } = edit.effect;
+    return {
+        confirmation: 'humanRequired',
+        effect: {
+            entity,
+            kind: 'setRelationEffect',
+            relationId: relation,
+            schemaVersion,
+        },
+        kind: 'operationDefinition',
+        label: label.slice(0, 80),
+        module,
+        operationId,
+        permission,
+        readBack,
+        schemaVersion,
+        tier,
+    };
+}
+/** The lines whose parts count for what they name, and what moving one of them
+ * is called; null where no action does it. */
+export function costPlanMover(design, entityId) {
+    const host = costPlanHosts(design).find((one) => one.entityId === entityId);
+    const lines = lineStockBindings(design).find(({ operationId }) => operationId === host?.operationId)?.binding.host;
+    const mover = rows(design, 'operations').find(({ operationId }) => operationId === lines?.costFor?.setBy);
+    return lines && mover
+        ? { lineEntity: lines.lineEntity, label: String(mover.label) }
+        : null;
+}
+const fail = (sentence) => refusal('CUSTOMIZE_COST_PLAN_INVALID', sentence);
+export function applyCostPlan(authored, patch) {
+    const host = costPlanHosts(authored).find((h) => h.entityId === patch.entity);
+    if (!host)
+        return fail(`Choose a record type you built whose lines take stock and put its cost on the record (${patch.entity}).`);
+    const way = host.countsFor.find((one) => one.value === patch.countsFor);
+    if (patch.keeping === 'byLine' && host.chosen !== null)
+        return fail(`The parts of ${host.label} count for what their line names already. That is chosen once.`);
+    if (patch.keeping === 'byLine' && !way)
+        return fail(`Choose what the parts of ${host.label} count for from the list. A line needs a link to it, and it needs one to ${host.label} or to the record both belong to.`);
+    if ((patch.keeping === 'byLine') !== (patch.countsFor !== undefined))
+        return fail('Say what parts count for only with that choice.');
+    if (patch.keeping === 'byLine' && patch.stage !== undefined)
+        return fail('Keep the planned cost in a change of its own.');
+    const [relation, part, above] = way?.value.split(' ') ?? [];
+    if (patch.keeping === 'no' && host.opened === null)
+        return fail(`No plan of the cost is kept on ${host.label} now.`);
+    if (patch.keeping === 'whenOpened' &&
+        !host.stages.some((s) => s.value === patch.stage))
+        return fail(`Choose the stage of ${host.label} in which it counts as opened: not the one a new record starts in.`);
+    if (patch.keeping === 'whenOpened' && host.opened === patch.stage)
+        return fail(`The plan of ${host.label} is kept at that stage already.`);
+    // What a line names has a cost of its own from now on, and so a margin.
+    const named = target(rows(authored, 'relations').find((r) => r.relationId === relation)
+        ?.targetEntity);
+    if (way &&
+        !(authored.costObjects ?? []).some((one) => one.entityId === named)) {
+        const refused = collectCosts(authored, named);
+        if (refused)
+            return refused;
+    }
+    const lines = lineStockBindings(authored).find(({ operationId }) => operationId === host.operationId).binding.host.lineEntity;
+    const mover = relation ? lineMover(authored, relation, lines) : null;
+    const next = list(authored, 'operations').map((operation) => {
+        if (operation.operationId !== host.operationId)
+            return operation;
+        const lineStock = operation.lineStock;
+        const next = { ...lineStock.host };
+        if (way)
+            return {
+                ...operation,
+                lineStock: {
+                    ...lineStock,
+                    host: {
+                        ...next,
+                        costFor: {
+                            relation,
+                            part,
+                            ...(above && { host: above }),
+                            ...(mover && { setBy: mover.operationId }),
+                        },
+                    },
+                },
+            };
+        delete next.costPlan;
+        return {
+            ...operation,
+            lineStock: {
+                ...lineStock,
+                host: {
+                    ...next,
+                    ...(patch.keeping === 'whenOpened' && {
+                        costPlan: { state: host.state, states: [patch.stage] },
+                    }),
+                },
+            },
+        };
+    });
+    authored.operations = mover ? [...next, mover] : next;
+    copyEngineButtons(authored, patch.buttons);
+    return null;
+}
+/** What the approver reads when it is added, changed or taken off. */
+export function costPlanSentences(from, to) {
+    const before = new Map(costPlanHosts(from).map((h) => [h.entityId, h]));
+    return costPlanHosts(to).flatMap((host) => {
+        const counts = host.chosen !== null && !before.get(host.entityId)?.chosen
+            ? [
+                `The parts of each line of “${host.label}” count for what the line names: ${host.chosen}. A line that names one of another record is refused, wherever it is written, and a new line that names none gets the only one there is, where there is only one. Lines that name none stand apart.`,
+                `The cost stays posted on “${host.label}”, as before: nothing is posted for this, and no closed month changes. What is put back, put right, scrapped or costs more later follows its line. A line that goes to another one takes its cost along once, on that day; the months before stay. The pages show it only to people who may see what items cost, it cannot be taken off again, and no permission is added.`,
+                host.moves === null
+                    ? host.named
+                        ? `A line that is saved keeps what it names: every line must name one, and a link that must be there is not changed once the line is saved. For another one, add a new line that names it.`
+                        : `A line that is saved keeps what it names: something else in this design holds that link in place.`
+                    : `On the page of a “${host.label}” each line gets “${host.moves}”. Whoever may edit the line may use it: they read from which record to which one it goes, the day it counts from and the cost that goes along, and say yes. Where an edit of the line is refused, this is too. The assistant, links and automatic steps cannot use it.`,
+            ]
+            : [];
+        return [...counts, ...planSentences(host, before.get(host.entityId))];
+    });
+}
+function planSentences(host, from) {
+    const was = from?.opened ?? null;
+    if (was === host.opened)
+        return [];
+    if (host.opened === null)
+        return [
+            `“${host.label}” no longer keeps what its parts were planned to cost. Plans that were kept are shown nowhere, and stand again when this is added again.`,
+        ];
+    const stage = host.stages.find((s) => s.value === host.opened)?.label;
+    return [
+        `When a “${host.label}” moves to “${String(stage)}”, what its lines need and what each part costs then are kept: the item’s standard cost, or its average in stock where it has none. The cost is always compared with the first plan; opened again, a record shows beside it what changed. Work and services are not kept in stock, so they are named and not compared.`,
+        `Its page shows planned, actual and the difference for each part, supplier bills and the total, only to people who may see what items cost. Records opened before this have no plan. Hours and overhead are in neither figure, nothing is posted and no permission is added.`,
+    ];
+}

@@ -294,7 +294,7 @@
         {
           "file": "test/postgres/moving-over-edges.test.ts",
           "name": "taken back, a row written twice counts once",
-          "expected": "A bank statement was matched"
+          "expected": "Taken back: 1. Stay: 0."
         }
       ]
     },
@@ -311,7 +311,7 @@
         {
           "file": "test/postgres/moving-over.test.ts",
           "name": "papers under the balances do not go back",
-          "expected": "Taken back: 0"
+          "expected": "Taken back: 1. Stay: 0."
         }
       ]
     },

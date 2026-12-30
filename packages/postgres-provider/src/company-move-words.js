@@ -1,0 +1,148 @@
+export const NOTHING_MOVED = 'This press moved nothing in either company.';
+/** The one answer for a company that is not yours and one that is not there. */
+export const COMPANY_MOVE_UNAVAILABLE = 'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.';
+/** What follows from the yes, for whatever shows it before the yes. */
+export function companyMoveTold(shown) {
+    const { from, to, books, undo, total, lately } = shown;
+    return [
+        undo
+            ? `This takes a move back: the goods leave ${from} and are in ${to} again.`
+            : `These goods leave ${from} and come to ${to}.`,
+        ...(lately
+            ? [
+                'Some of the same goods went the same way a few minutes ago. This moves more of them.',
+            ]
+            : []),
+        !books
+            ? `Neither company keeps its stock in the books, so only the pieces move and nothing is booked. The goods come to ${to} without a known cost.`
+            : total === null
+                ? 'It is booked in both companies at what the goods cost. The amounts are not shown to you.'
+                : `Cost: ${total}, the same in both companies.`,
+        ...(books && !undo
+            ? [
+                `If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in ${from} and is a cost there.`,
+                'Make no invoice between the two companies for these goods as well: they would be owed twice.',
+            ]
+            : []),
+    ];
+}
+/** What a stock document is half of; the other company only for who holds it. */
+export const companyMoveHalfSaid = (side, undo, other) => {
+    const move = `move ${other === null ? 'between companies' : `${side === 'from' ? 'to' : 'from'} ${other}`}`;
+    return undo
+        ? `With this ${move} an earlier one was taken back.`
+        : `These goods ${side === 'from' ? 'left' : 'came'} in a ${move}.`;
+};
+/** The press went through, and then nothing could be read. */
+export const COMPANY_MOVE_WENT = 'The goods were moved in both companies. What was moved cannot be shown at this moment.';
+const day = (date) => !date
+    ? 'that day'
+    : new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+    }).format(new Date(`${date}T00:00:00Z`));
+/** The sentence for a refusal of the database (`companyMove.*`), or null. */
+export function companyMoveSentence(message, names) {
+    const [, code, rest = ''] = /^companyMove\.(\w+)(?:: (.*))?$/u.exec(message) ?? [];
+    if (code === undefined)
+        return null;
+    const [side = '', first = '', second = ''] = rest.split(' ');
+    const at = side === 'to' ? names.to : names.from;
+    const both = `${names.from} and ${names.to}`;
+    const said = (() => {
+        switch (code) {
+            case 'unavailable':
+                return COMPANY_MOVE_UNAVAILABLE;
+            case 'notOpen':
+                return 'Moving goods between your own companies is not open here yet. The owner can ask whoever set this system up to open it.';
+            case 'reviewed':
+                return 'In this design stock posted by hand has a review of its own, which goods between companies cannot pass.';
+            case 'sameCompany':
+                return 'Choose two different companies. Inside one company, use a stock transfer.';
+            case 'invalid':
+                return 'Choose both companies and both places, and give every line a product and a quantity above zero.';
+            case 'tax':
+                return `${rest.includes(' ') ? `${both} have` : `${at} has`} sales tax set up. Goods between two companies may carry sales tax, and how is not decided yet, so they cannot be moved this way.`;
+            case 'oneInBooks':
+                return `${at} keeps its stock in the books and ${side === 'to' ? names.from : names.to} does not. Goods can only be moved when both do, or neither.`;
+            case 'booksSince':
+                return 'One of these companies has started to keep its stock in the books since the goods were moved, so the move cannot be taken back. Move the goods back as a new move.';
+            case 'noAccounts':
+                return `The accounts for what ${both} owe each other are not set, or one of them is switched off. Set the intercompany accounts in each of the two first.`;
+            case 'beforeBooks':
+                return `The books of ${at} have not started yet.`;
+            case 'closed':
+                return `The books of ${at} are closed through ${day(second)}, and this would be booked on ${day(first)}. Reopen the month there first.`;
+            case 'days':
+                return `At this moment it is ${day(side)} in ${names.from} and ${day(first)} in ${names.to}, and both have to book it on one day. Try again when it is the same day in both.`;
+            case 'costSince':
+                return `${names.line(first)} has had a cost added in ${at} since: freight, or a supplier's bill at another price. The move cannot be taken back while it stands. Take that cost back first, or move the goods back as a new move.`;
+            case 'costUnknown':
+                return `What these goods cost ${names.from} is not known: there are fewer of them than you want to move, an earlier movement still waits for the books, or they were bought in two currencies.`;
+            case 'later':
+                return `${names.from} or ${names.to} has a stock movement of one of these products that is dated later than now. Try again after that moment.`;
+            case 'currency':
+                return `${names.to} keeps these goods, or its books, in another currency than ${names.from}. Nothing is converted.`;
+            case 'lotDate':
+                return `${names.line(rest)} has one expiry date in ${names.from} and another in ${names.to}. Correct one of them first.`;
+            case 'undone':
+                return 'This move was taken back already.';
+            case 'leftSince':
+                return `Some of ${names.line(rest)} has left ${names.from} since these goods came, and took its share of what they cost with it. The move can no longer be taken back. Move what is left as a new move.`;
+            default:
+                return 'Something changed since you read this. Read it again before you say yes.';
+        }
+    })();
+    // A right that is missing says nothing about what an earlier press did.
+    return ['unavailable', 'notOpen'].includes(code)
+        ? said
+        : `${said} ${NOTHING_MOVED}`;
+}
+/** For whoever has only the refusal and none of the names. */
+export const NO_NAMES = {
+    from: 'the company the goods leave',
+    to: 'the company they come to',
+    line: () => 'one of these products',
+};
+/** The sentence for a refusal of the posting kernel, by its code. */
+export function companyMoveStockSentence(code, names, 
+/** Whose half refused, and what it named. */
+at, undo) {
+    const { company, thing, place } = at;
+    const said = (() => {
+        switch (code) {
+            case 'INVENTORY_STOCK_NEGATIVE':
+                return undo
+                    ? `${thing} is no longer at ${place} in ${company}: it has moved on since. Bring it back there first, or move the goods back as a new move.`
+                    : `${company} does not have that much of ${thing} at ${place}.`;
+            case 'FULFILLMENT_RESERVATION_SHORTAGE':
+                return `${thing} at ${place} in ${company} is held for somebody. Take less, or release it first.`;
+            case 'INVENTORY_TRACKING_NUMBER_REQUIRED':
+                return `${thing} is followed by lot or serial number. Enter the number on its line.`;
+            case 'INVENTORY_TRACKING_NUMBER_NOT_TRACKED':
+                return `${thing} is not followed by lot or serial number. Leave the number empty.`;
+            case 'INVENTORY_TRACKING_NUMBER_INVALID':
+                return 'A lot or serial number has 1 to 80 visible characters.';
+            case 'INVENTORY_TRACKING_UNIT_QUANTITY':
+                return `${thing} is followed by serial number: one piece on each line, with its own number.`;
+            case 'INVENTORY_TRACKING_UNIT_DUPLICATE':
+                return `${names.to} has a piece of ${thing} with this serial number already.`;
+            case 'INVENTORY_TRACKING_SWITCH_OFF':
+                return `${company} does not follow lots and serial numbers yet. The owner turns that on in the settings first.`;
+            case 'INVENTORY_ITEM_INACTIVE':
+            case 'INVENTORY_ITEM_MERGED':
+                return 'One of these products is archived or no longer kept in stock.';
+            case 'INVENTORY_LOCATION_INACTIVE':
+                return 'One of the two places is archived.';
+            case 'INVENTORY_LEGAL_ENTITY_INACTIVE':
+                return COMPANY_MOVE_UNAVAILABLE;
+            case 'INVENTORY_PERIOD_CLOSED':
+                return `Stock is closed for today in ${company}. Reopen the stock period there first.`;
+            case 'INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED':
+                return `${company} wants an approval for this much stock, which cannot be asked for from here. Move less at once.`;
+            default:
+                return `${company} does not accept this stock movement (${code}).`;
+        }
+    })();
+    return `${said} ${NOTHING_MOVED}`;
+}

@@ -1,0 +1,43 @@
+/**
+ * MARK-SENT-1: how a recorded send is told, on a page, in a list and before a
+ * yes, and what a record itself says about being sent.
+ */
+import { DOCUMENT_SEND_WAYS, } from '../../canonical-model/src/document-send.js';
+import { NAME_NOT_SHOWN } from '../../canonical-model/src/role-reads.js';
+import { documentSendOf } from './document-send-operations.js';
+import { parsePinnedOperationCatalog } from './semantic-operation-gateway.js';
+/** Nothing recorded, and issued here. */
+export const NO_SENDING = Object.freeze({
+    sends: Object.freeze([]),
+    carriedIn: false,
+});
+/** One of the two operations of this record type, or null. */
+export const sendOperation = (view, entityId, action = 'sent') => documentSendOf(parsePinnedOperationCatalog(view.projections.operation.payload), entityId, action);
+export const standingSend = (sends) => sends.find((send) => send.withdrawn === null) ?? null;
+export const howSent = (send) => send.way === 'byHand'
+    ? 'by hand'
+    : send.way === 'other'
+        ? 'another way'
+        : `by ${DOCUMENT_SEND_WAYS[send.way].toLowerCase()}`;
+export const recordedBy = (name) => name || 'a person without a staff name';
+/** To whom, or that this person may not see it. */
+export const sentTo = (send) => send.sentTo === null ? `(${NAME_NOT_SHOWN})` : send.sentTo;
+/** The send a person takes back, as they read it before confirming. */
+export const takenBackWords = (send) => `Sent ${howSent(send)} on ${send.sentOn} to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)}`;
+export function sendingState(binding, record) {
+    const state = record.values[binding.stateFieldId];
+    if (typeof state !== 'string')
+        return 'unknown';
+    if (state === binding.states.draft)
+        return 'draft';
+    if (state === binding.states.void)
+        return 'void';
+    return binding.states.issued.includes(state) ? 'issued' : 'unknown';
+}
+/** The record's own date, where its page shows one. */
+export function documentDay(binding, record) {
+    const value = binding.documentDateFieldId && record.values[binding.documentDateFieldId];
+    return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/u.test(value)
+        ? value.slice(0, 10)
+        : null;
+}

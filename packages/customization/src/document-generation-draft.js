@@ -1,0 +1,1287 @@
+import { BillRulesDraft, draftBillRules, } from './bill-rules-draft.js';
+import { draftReadyStages } from './ready-to-bill-draft.js';
+import { ButtonWhen, draftButtonCondition, } from './button-condition-draft.js';
+import { noteUnreadOffer } from './unread-offers.js';
+import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
+import { billStagesOf, bindOpenItems, isOpenItemIssue, DOCGEN_PER_LINKED_CAP, docgenLineNumberFieldId, documentGenerationsOf, documentGenerationCopyProblem, documentGenerationCurrencyCopy, documentGenerationUnfilled, builtInGenerationSource, generationSourceOf, generationTargetOf, markFields, lineStockBindings, } from '@north-star/canonical-model';
+import { z } from 'zod';
+import { catalogDefinition } from './catalog-definition.js';
+import { SHARE_TEXT_LENGTH } from '../../canonical-model/src/bill-share.js';
+import { generationChoiceProblem } from './apply/document-generation.js';
+import { isTenantId } from './apply/shared.js';
+import { billStagesSentence, chosenStages } from './bill-stage-words.js';
+import { beforeDiscountWords, billedAmountWords, discountChoices, isDiscount, otherAmounts, pricedBillCopies, takenAmountWords, fixedTotalWords, takenLineTotals, workedOutFrom, } from './priced-bill-copies.js';
+import { DeclareDocumentGenerationSchema, LineWordsSchema, } from './document-generation.js';
+import { chosenWords, draftButtonWords, lineWordsOffer, lineWordsSentence, } from './line-words-draft.js';
+import { draftPressUndo, PressUndoDraft, } from './press-undo-draft.js';
+import { draftLineMove, LineMoveDraft, } from './line-move-draft.js';
+import { postingRoleLabel } from './open-item-posting.js';
+import { relationLabels } from './relation-labels.js';
+import { draftTimeBilling, TimeBillingDraft, } from './time-billing-draft.js';
+import { CollectDraft, draftCollect, } from './collect-draft.js';
+const rows = (source, key) => {
+    const value = source?.[key];
+    return Array.isArray(value) ? value : [];
+};
+const targetOf = (value) => value && typeof value === 'object'
+    ? value.targetId
+    : undefined;
+const active = (row) => row !== undefined && row.lifecycle !== 'retired';
+const id = z.string().min(1).max(200);
+const pairs = z.array(z.strictObject({ from: id, to: id })).max(24);
+const ForEachLinked = z.strictObject({
+    link: id,
+    states: z.array(id).max(12),
+});
+/** The listed offer a choice names: its pair, and its link when it has one. */
+export const generationTargetFor = (targets, source, entity, link) => targets.find((t) => t.source === source && t.entity === entity && t.forEach?.link === link);
+const GenerationMark = z.strictObject({
+    field: id,
+    option: id,
+    first: id.optional(),
+});
+/**
+ * The drafted choice. Its keys are flat (`raiseFrom`, `creates`) because the
+ * drafter's tool schema refuses a key that is an object in one kind and text
+ * in another (`source`, `target`).
+ */
+export const DocumentGenerationDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    raiseFrom: id,
+    creates: id,
+    // Empty reaches the draft's own sentence (Choose the link ...).
+    backLink: z.string().max(200),
+    whenStates: z.array(id).min(1).max(12).optional(),
+    copy: pairs,
+    copyLines: z
+        .strictObject({
+        from: id,
+        to: id,
+        copy: pairs,
+        // DOCUMENT-FROM-SOURCE-1: only the lines whose needed is more than
+        // their have, the difference copied into `into`.
+        onlyShort: z.strictObject({ needed: id, have: id, into: id }).optional(),
+    })
+        .optional(),
+    repeat: z.enum(['once', 'eachPress']).optional(),
+    // MANY-MAKERS-1: one for each record that links here, in these stages.
+    forEachLinked: ForEachLinked.optional(),
+    // RECORD-FOLLOWS-2: a choice it writes, and what the first button writes.
+    writesChoice: GenerationMark.optional(),
+});
+export { catalogDefinition };
+export function documentGenerationTargets(source) {
+    let def;
+    try {
+        def = catalogDefinition(source);
+    }
+    catch {
+        noteUnreadOffer();
+        return [];
+    }
+    if (def.languageVersion !== 'v6')
+        return [];
+    const entities = new Map(rows(source, 'entities').map((e) => [String(e.entityId), e]));
+    const label = (entityId) => String(entities.get(entityId)?.label ?? entityId);
+    const relations = rows(source, 'relations').filter(active);
+    const fields = rows(source, 'fields').filter(active);
+    const linkLabel = relationLabels(source);
+    const timed = new Set(fields
+        .filter((f) => f.fieldType?.kind === 'dateTimeFieldType')
+        .map((f) => String(f.fieldId)));
+    const lineTablesOf = (headerId) => relations.filter((r) => r.ownership === 'parentScopedChild' &&
+        targetOf(r.targetEntity) === headerId);
+    const isLine = (entityId) => relations.some((r) => r.ownership === 'parentScopedChild' &&
+        targetOf(r.sourceEntity) === entityId);
+    const headers = [...entities.values()]
+        .filter((e) => active(e) &&
+        isTenantId(String(e.entityId)) &&
+        /:entity\.custom_/u.test(String(e.entityId)) &&
+        e.companyOwnership === 'entityOwned' &&
+        !isLine(String(e.entityId)))
+        .map((e) => String(e.entityId));
+    // RECORD-FOLLOWS-1: a line makes one record of a type the owner built, once.
+    const lineSources = [...entities.keys()].filter((id) => active(entities.get(id)) &&
+        /:entity\.custom_/u.test(id) &&
+        entities.get(id)?.companyOwnership === 'entityOwned' &&
+        isLine(id));
+    // DOCUMENT-FROM-SOURCE-1: built-in documents their own module admits
+    // (`generationTarget`), with the fields a button may fill.
+    const admitted = new Map([...entities.values()]
+        .filter((e) => active(e) && !/:entity\.custom_/u.test(String(e.entityId)))
+        .flatMap((e) => {
+        const admission = generationTargetOf(def, String(e.entityId));
+        return admission ? [[String(e.entityId), admission]] : [];
+    }));
+    /** Every field and reference link of a holder, as a copy end. */
+    const ends = (entityId) => [
+        ...fields
+            .filter((f) => targetOf(f.entity) === entityId)
+            .map((f) => ({ id: String(f.fieldId), label: String(f.label) })),
+        ...relations
+            .filter((r) => r.ownership === 'reference' && targetOf(r.sourceEntity) === entityId)
+            .map((r) => ({
+            id: String(r.relationId),
+            label: linkLabel(String(r.relationId)),
+        })),
+    ];
+    /** The copies into `to` from `from` (and from `also`, then each is named by
+     * its record type), each accepted on its own; undefined
+     * when a required field or link of `to` can be filled from nothing. */
+    const copiesOf = (from, to, skip, allowed, also, 
+    /** RECORD-FOLLOWS-2: dates with a time too, for a button without lines. */
+    moments = false) => {
+        const into = { entityId: to, label: label(to) };
+        const unfilled = documentGenerationUnfilled(def, into, skip);
+        const required = new Set([...unfilled.fields, ...unfilled.links]);
+        const copies = ends(to)
+            .filter((end) => !skip.has(end.id) && (!allowed || allowed.has(end.id)))
+            .map((end) => ({
+            to: end.id,
+            toLabel: end.label,
+            required: required.has(end.id),
+            from: [from, ...(also ? [also] : [])].flatMap((holder) => ends(holder).flatMap((candidate) => {
+                const holders = [
+                    { entityId: holder, label: label(holder) },
+                    into,
+                ];
+                const pair = { from: candidate.id, to: end.id };
+                if (documentGenerationCopyProblem(def, pair, holders[0], holders[1], skip, !!allowed, moments) !== null)
+                    return [];
+                const currency = documentGenerationCurrencyCopy(def, pair, holders[0], holders[1]);
+                // The currency copy must itself be a listed copy.
+                if (currency &&
+                    documentGenerationCopyProblem(def, currency, holders[0], holders[1], skip, !!allowed) !== null)
+                    return [];
+                return [
+                    {
+                        ...candidate,
+                        ...(also && {
+                            label: `${candidate.label} of the ${label(holder)}`,
+                        }),
+                        ...(currency && { withCurrency: currency }),
+                        ...(timed.has(candidate.id) && { timed: true }),
+                    },
+                ];
+            })),
+        }))
+            .filter((copy) => copy.from.length > 0);
+        const offered = new Set(copies.map((c) => c.to));
+        return [...required].every((r) => offered.has(r)) ? copies : undefined;
+    };
+    /** RECORD-FOLLOWS-2: the choices a button may write into a new record. */
+    const marksOf = (entityId) => markFields(def, entityId).map(({ fieldId, label: name, options }) => ({
+        field: fieldId,
+        label: name,
+        required: fields.some((f) => f.fieldId === fieldId && f.presence === 'required'),
+        options: options.map((one) => ({ id: one.optionId, label: one.label })),
+    }));
+    const machineStates = (entityId) => {
+        const machine = rows(source, 'stateMachines').find((m) => active(m) && targetOf(m.entity) === entityId);
+        return rows(machine, 'states').map((s) => ({
+            id: String(s.stateId),
+            label: String(s.label ?? s.stateId),
+        }));
+    };
+    /** The stored numbers of a line, for what it needs and what it has. */
+    const numbersOf = (lineId) => fields
+        .filter((f) => targetOf(f.entity) === lineId &&
+        ['exactDecimalFieldType', 'quantityFieldType'].includes(String(f.fieldType?.kind)))
+        .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+    const shortOf = (fromLines, copies) => {
+        const numbers = numbersOf(fromLines);
+        const into = copies.flatMap((c) => {
+            const from = numbers.filter((n) => c.from.some((f) => f.id === n.id));
+            return from.length >= 2
+                ? [{ id: c.to, label: c.toLabel, numbers: from }]
+                : [];
+        });
+        return into.length ? into : undefined;
+    };
+    const lineTablesFor = (sourceId, toTables, allowed) => lineTablesOf(sourceId).flatMap((fromTable) => toTables.flatMap((toTable) => {
+        const fromLines = String(targetOf(fromTable.sourceEntity));
+        const toLines = String(targetOf(toTable.sourceEntity));
+        const copies = copiesOf(fromLines, toLines, new Set([
+            String(toTable.relationId),
+            docgenLineNumberFieldId(toLines),
+        ]), allowed);
+        const short = copies?.length ? shortOf(fromLines, copies) : undefined;
+        return copies?.length
+            ? [
+                {
+                    from: String(fromTable.relationId),
+                    fromLabel: label(fromLines),
+                    to: String(toTable.relationId),
+                    toLabel: label(toLines),
+                    copies,
+                    ...(short && { short }),
+                },
+            ]
+            : [];
+    }));
+    /** The links on the new record that point back to the source. */
+    const backLinksOf = (sourceId, entityId) => relations
+        .filter((r) => active(r) &&
+        r.ownership === 'reference' &&
+        targetOf(r.sourceEntity) === entityId &&
+        targetOf(r.targetEntity) === sourceId)
+        .map((r) => ({
+        id: String(r.relationId),
+        label: linkLabel(String(r.relationId)),
+    }));
+    /** BUILTIN-LINKS-1: the states a record moves on to (not its first). */
+    const laterStates = (entityId) => {
+        const machine = rows(source, 'stateMachines').find((m) => active(m) && targetOf(m.entity) === entityId);
+        const initial = targetOf(machine?.initialState);
+        return machineStates(entityId).filter((s) => s.id !== initial);
+    };
+    /**
+     * BUILTIN-LINKS-2 (review S1): from a built-in source only the line copies
+     * that keep a quantity's unit, as the binder (`docgenLineUnit`) requires:
+     * the item into the item, the unit into the unit, the declared quantity
+     * only into the declared quantity; a line table whose quantity cannot keep
+     * its unit is not offered.
+     */
+    const keepUnits = (sourceId, admission, tables) => {
+        if (!builtInGenerationSource(def, sourceId))
+            return tables;
+        const declared = generationSourceOf(def, sourceId)?.lines;
+        const t = admission.lines?.quantity;
+        return tables.flatMap((table) => {
+            if (declared?.relation !== table.from)
+                return [];
+            const s = declared.quantity;
+            if (!t)
+                return [table];
+            if ('itemBaseUnitFieldId' in s.unit &&
+                ('fieldId' in t.unit ||
+                    s.unit.itemBaseUnitFieldId !== t.unit.itemBaseUnitFieldId))
+                return [];
+            const pin = new Map([
+                [t.itemFieldId, s.itemFieldId],
+                [t.fieldId, s.fieldId],
+                ...('fieldId' in s.unit && 'fieldId' in t.unit
+                    ? [[t.unit.fieldId, s.unit.fieldId]]
+                    : []),
+            ]);
+            const copies = table.copies
+                .map((c) => ({
+                ...c,
+                from: c.from.filter((f) => pin.has(c.to)
+                    ? f.id === pin.get(c.to)
+                    : f.id !== s.fieldId && f.id !== s.itemFieldId),
+            }))
+                .filter((c) => c.from.length > 0);
+            if (table.copies.some((c) => c.required && !copies.some((k) => k.to === c.to)))
+                return [];
+            // The shortfall copies a difference of two numbers, neither of which
+            // is known to be counted in the line's unit: not offered here.
+            return [
+                {
+                    from: table.from,
+                    fromLabel: table.fromLabel,
+                    to: table.to,
+                    toLabel: table.toLabel,
+                    copies,
+                },
+            ];
+        });
+    };
+    /** DOCUMENT-FROM-SOURCE-1: a built-in document its module admits. */
+    const builtInTarget = (sourceId, entityId, admission) => {
+        const header = copiesOf(sourceId, entityId, new Set(admission.stamp ?? []), new Set(admission.fields));
+        if (!header)
+            return undefined;
+        const lineTables = admission.lines
+            ? keepUnits(sourceId, admission, lineTablesFor(sourceId, lineTablesOf(entityId).filter((r) => r.relationId === admission.lines.relation), new Set(admission.lines.fields)))
+            : [];
+        const target = {
+            source: sourceId,
+            sourceLabel: label(sourceId),
+            entity: entityId,
+            entityLabel: label(entityId),
+            builtIn: true,
+            // BUILTIN-LINKS-1: an owner link on the built-in document to the
+            // source may carry the way back (optional: the once-store keeps it).
+            backLinks: backLinksOf(sourceId, entityId),
+            states: machineStates(sourceId),
+            header,
+            lineTables,
+        };
+        // Apply must accept the first choice (the record-level rules).
+        return accepted(target, {
+            kind: 'declareDocumentGeneration',
+            label: `Create ${target.entityLabel}`.slice(0, 60),
+            raiseFrom: sourceId,
+            creates: entityId,
+            backLink: '',
+            copy: header
+                .filter((c) => c.required)
+                .map((c) => ({ from: c.from[0].id, to: c.to })),
+        });
+    };
+    const buttons = documentGenerationsOf(def);
+    /**
+     * The target when apply accepts its first choice. MANY-MAKERS-1: beside a
+     * button that is there already, with the line tables that are free.
+     */
+    const accepted = (target, first) => {
+        const fits = (choice) => generationChoiceProblem(def, documentGenerationMember(target, choice)) ===
+            null;
+        const there = buttons.find((g) => g.sourceEntityId === target.source &&
+            g.target.kind === 'create' &&
+            g.target.entityId === target.entity);
+        if (!there)
+            return fits(first) ? target : undefined;
+        const lineTables = target.lineTables.filter((table) => {
+            const required = table.copies.filter((c) => c.required);
+            return fits({
+                ...first,
+                label: secondButtonName(target, table),
+                copyLines: {
+                    from: table.from,
+                    to: table.to,
+                    copy: (required.length ? required : table.copies.slice(0, 1)).map((c) => ({ from: c.from[0].id, to: c.to })),
+                },
+            });
+        });
+        const whole = besideWhole(target, first, there, fits);
+        return lineTables.length || whole
+            ? { ...target, lineTables, beside: there.label, ...whole }
+            : undefined;
+    };
+    /** RECORD-FOLLOWS-2: a second button that makes the whole of the same, told
+     * apart by a choice no other button writes. */
+    const besideWhole = ({ source: sourceId, entity, marks }, first, there, fits) => {
+        const written = buttons.flatMap((g) => g.sourceEntityId === sourceId &&
+            g.target.kind === 'create' &&
+            g.target.entityId === entity &&
+            g.target.mark
+            ? [g.target.mark]
+            : []);
+        const own = there.target.kind === 'create' ? there.target.mark : undefined;
+        const free = (marks ?? []).flatMap((mark) => {
+            if (own && own.fieldId !== mark.field)
+                return [];
+            const options = mark.options.filter((one) => !written.some(({ optionId }) => optionId === one.id));
+            const [option, other] = options;
+            return option &&
+                (own || other) &&
+                fits({
+                    ...first,
+                    label: `${first.label.slice(0, 50)} (${option.label.slice(0, 7)})`,
+                    writesChoice: {
+                        field: mark.field,
+                        option: option.id,
+                        ...(own ? {} : { first: other.id }),
+                    },
+                })
+                ? [{ ...mark, options }]
+                : [];
+        });
+        return free.length
+            ? {
+                marks: free,
+                whole: {
+                    writes: own
+                        ? ((marks ?? [])
+                            .flatMap(({ options }) => options)
+                            .find(({ id: one }) => one === own.optionId)?.label ?? null)
+                        : null,
+                },
+            }
+            : undefined;
+    };
+    const targets = [];
+    // BUILTIN-LINKS-1: a record type may raise its own type (a link on it to
+    // itself is the way back); the binder then asks for a gate that excludes
+    // the state a new record starts in, which the first trial below omits, so
+    // the pair is tried with every state but that one.
+    // BUILTIN-LINKS-2: a built-in company document (the sales order) may be
+    // the source too, by the binder's own shape rule.
+    const builtInSources = [...entities.keys()].filter((entityId) => builtInGenerationSource(def, entityId));
+    for (const sourceId of [...headers, ...builtInSources, ...lineSources])
+        for (const entityId of [...headers, ...admitted.keys()]) {
+            const admission = admitted.get(entityId);
+            if (admission) {
+                if (sourceId === entityId || lineSources.includes(sourceId))
+                    continue;
+                const target = builtInTarget(sourceId, entityId, admission);
+                if (target)
+                    targets.push(target);
+                continue;
+            }
+            const backLinks = backLinksOf(sourceId, entityId);
+            if (!backLinks.length)
+                continue;
+            // The back links are filled by the button itself.
+            const marks = marksOf(entityId).filter(({ options }) => options.length);
+            // One the new record cannot do without is written by the button.
+            const needed = marks.find((one) => one.required);
+            const header = copiesOf(sourceId, entityId, new Set([
+                ...backLinks.map((b) => b.id),
+                ...(needed ? [needed.field] : []),
+            ]), undefined, undefined, true);
+            if (!header)
+                continue;
+            const lineTables = lineTablesFor(sourceId, lineTablesOf(entityId));
+            const target = {
+                source: sourceId,
+                sourceLabel: label(sourceId),
+                entity: entityId,
+                entityLabel: label(entityId),
+                backLinks,
+                states: machineStates(sourceId),
+                header,
+                lineTables,
+                ...(marks.length ? { marks: needed ? [needed] : marks } : {}),
+            };
+            // The record-level rules (create and update operations, grants, the
+            // record page and its room, a button already there): apply must accept
+            // the first choice.
+            const self = sourceId === entityId;
+            const settled = self ? laterStates(sourceId) : undefined;
+            if (self && !settled?.length)
+                continue;
+            const offered = accepted(target, {
+                kind: 'declareDocumentGeneration',
+                label: `Create ${target.entityLabel}`.slice(0, 60),
+                raiseFrom: sourceId,
+                creates: entityId,
+                backLink: backLinks[0].id,
+                copy: header
+                    .filter((c) => c.required)
+                    .map((c) => ({ from: c.from[0].id, to: c.to })),
+                ...(settled && { whenStates: settled.map((s) => s.id) }),
+                ...(needed && {
+                    writesChoice: {
+                        field: needed.field,
+                        option: needed.options[0].id,
+                    },
+                }),
+            });
+            if (offered)
+                targets.push(self ? { ...offered, states: settled, raisesItself: true } : offered);
+        }
+    // MANY-MAKERS-1: a record that others name makes one for each of them.
+    for (const link of relations) {
+        const linked = String(targetOf(link.sourceEntity));
+        const sourceId = String(targetOf(link.targetEntity));
+        if (link.ownership !== 'reference' ||
+            linked === sourceId ||
+            !headers.includes(linked) ||
+            !headers.includes(sourceId))
+            continue;
+        const states = machineStates(linked);
+        if (!states.length)
+            continue;
+        for (const entityId of headers) {
+            const backLinks = backLinksOf(linked, entityId);
+            if (!backLinks.length || entityId === linked || entityId === sourceId)
+                continue;
+            const header = copiesOf(linked, entityId, new Set(backLinks.map((b) => b.id)), undefined, sourceId);
+            if (!header)
+                continue;
+            const target = {
+                source: sourceId,
+                sourceLabel: label(sourceId),
+                entity: entityId,
+                entityLabel: label(entityId),
+                forEach: {
+                    link: String(link.relationId),
+                    linkLabel: linkLabel(String(link.relationId)),
+                    entityLabel: label(linked),
+                    states,
+                },
+                backLinks,
+                states: machineStates(sourceId),
+                header,
+                lineTables: [],
+            };
+            const trial = documentGenerationMember(target, {
+                kind: 'declareDocumentGeneration',
+                label: forEachName(target),
+                raiseFrom: sourceId,
+                creates: entityId,
+                backLink: backLinks[0].id,
+                copy: header
+                    .filter((c) => c.required)
+                    .map((c) => ({ from: c.from[0].id, to: c.to })),
+                forEachLinked: {
+                    link: String(link.relationId),
+                    states: [states.at(-1).id],
+                },
+            });
+            if (generationChoiceProblem(def, trial) === null)
+                targets.push(target);
+        }
+    }
+    return targets.sort((a, b) => `${a.sourceLabel} ${a.entityLabel}`.localeCompare(`${b.sourceLabel} ${b.entityLabel}`));
+}
+/** What the form suggests for a second button, told apart from the first. */
+export const secondButtonName = (target, table) => `Create ${target.entityLabel.toLowerCase()} from ${(table?.fromLabel ?? 'lines').toLowerCase()}`.slice(0, 60);
+export const forEachName = (target) => `Create ${target.entityLabel.toLowerCase()} for each ${target.forEach.entityLabel.toLowerCase()}`.slice(0, 60);
+function documentGenerationMember(target, choice) {
+    const isTimed = ({ from, to }) => target.header
+        .find((copy) => copy.to === to)
+        ?.from.some((one) => one.id === from && one.timed) === true;
+    const moments = choice.copy.filter(isTimed);
+    return DeclareDocumentGenerationSchema.parse({
+        kind: 'declareDocumentGeneration',
+        schemaVersion: 'v6',
+        label: choice.label,
+        source: target.source,
+        ...(choice.whenStates && { gate: { states: choice.whenStates } }),
+        target: {
+            kind: 'create',
+            entity: target.entity,
+            // A built-in document has no link back (`builtIn`).
+            ...(choice.backLink && { backLink: choice.backLink }),
+            header: choice.copy.filter((pair) => !isTimed(pair)),
+            ...(moments.length && { moments }),
+            ...(choice.copyLines && {
+                lines: {
+                    from: choice.copyLines.from,
+                    to: choice.copyLines.to,
+                    map: choice.copyLines.copy,
+                    ...(choice.copyLines.onlyShort && {
+                        short: choice.copyLines.onlyShort,
+                    }),
+                },
+            }),
+            ...(choice.forEachLinked && { perLinked: choice.forEachLinked }),
+            repeat: choice.repeat ?? 'once',
+            ...(choice.writesChoice && { mark: choice.writesChoice }),
+        },
+    });
+}
+/** RECORD-FOLLOWS-2: why the choice it writes does not fit, or null. */
+function markChoiceProblem({ marks = [], whole, beside, entityLabel }, { writesChoice: mark, copyLines }) {
+    const needed = marks.find((one) => one.required);
+    if (!mark)
+        return needed
+            ? `Say what the button writes into ${needed.label}: required on ${entityLabel}.`
+            : null;
+    if (copyLines)
+        return `A button that copies lines writes no choice of its own. Choose No lines, or write nothing.`;
+    const field = marks.find((one) => one.field === mark.field);
+    const listed = (option) => field?.options.some((one) => one.id === option);
+    if (!field || !listed(mark.option))
+        return `Choose what the button writes from the listed choices of ${entityLabel}: ${marks.map((one) => `${one.label} (${one.options.map((o) => o.label).join(', ')})`).join('; ')}.`;
+    if (whole && whole.writes === null) {
+        if (!listed(mark.first) || mark.first === mark.option)
+            return `Say what “${beside}” writes into ${field.label} from now on, and another choice than this button.`;
+    }
+    else if (mark.first !== undefined)
+        return 'Only a button that writes nothing yet is given a choice here.';
+    return null;
+}
+/** Every copy listed, no field filled twice, every required one filled. */
+function copiesProblem(copies, chosen, into) {
+    const seen = new Set();
+    const label = (id) => copies.find((c) => c.to === id)?.toLabel ?? id;
+    for (const pair of chosen) {
+        const copy = copies.find((c) => c.to === pair.to);
+        if (!copy)
+            return `Choose a listed field or link of ${into} to copy into.`;
+        if (seen.has(pair.to))
+            return `${into} has two values copied into ${copy.toLabel}.`;
+        seen.add(pair.to);
+        const from = copy.from.find((f) => f.id === pair.from);
+        if (!from)
+            return `${copy.toLabel} on ${into} can be copied only from ${copy.from.map((f) => f.label).join(', ')}.`;
+        const currency = from.withCurrency;
+        if (currency &&
+            !chosen.some((p) => p.from === currency.from && p.to === currency.to))
+            return `Copy ${label(currency.to)} into ${into} as well: ${copy.toLabel} is an amount in that currency.`;
+    }
+    const missing = copies.filter((c) => c.required && !seen.has(c.to));
+    return missing.length
+        ? `Copy a value into ${missing.map((c) => c.toLabel).join(', ')}: required on ${into}.`
+        : null;
+}
+/**
+ * The `declareDocumentGeneration` member for a listed choice, in the
+ * member's own key order. Anything not listed is refused here, before apply.
+ */
+export function draftDocumentGeneration(targets, input) {
+    const choice = DocumentGenerationDraft.parse(input);
+    const target = generationTargetFor(targets, choice.raiseFrom, choice.creates, choice.forEachLinked?.link);
+    if (!target)
+        throw new Error('Choose a listed pair of company-owned record types: one you built, and one you built with a link back or a listed built-in document.');
+    const { forEach } = target;
+    if (forEach) {
+        const chosen = choice.forEachLinked.states;
+        if (!chosen.length ||
+            new Set(chosen).size !== chosen.length ||
+            chosen.some((s) => !forEach.states.some((x) => x.id === s)))
+            throw new Error(`Choose the stages of ${forEach.entityLabel} in which it gets a ${target.entityLabel}: ${forEach.states.map((s) => s.label).join(', ')}.`);
+        if (choice.copyLines || choice.repeat === 'eachPress')
+            throw new Error(`A button that makes a ${target.entityLabel} for each ${forEach.entityLabel} copies no lines, and makes one only where there is none yet.`);
+    }
+    else if (target.beside !== undefined &&
+        !choice.copyLines &&
+        !(target.whole && choice.writesChoice))
+        throw new Error(`“${target.beside}” makes a ${target.entityLabel} from a ${target.sourceLabel} already. ${[
+            ...(target.whole
+                ? [
+                    `Say what this second button writes into a choice of the ${target.entityLabel}: ${target.marks.map((m) => m.label).join(', ')}.`,
+                ]
+                : []),
+            ...(target.lineTables.length
+                ? [
+                    `Choose lines of its own for this second button: ${target.lineTables.map((l) => l.fromLabel).join(', ')}.`,
+                ]
+                : []),
+        ].join(' Or: ')}`);
+    const marked = markChoiceProblem(target, choice);
+    if (marked)
+        throw new Error(marked);
+    if (target.builtIn) {
+        if (choice.backLink !== '' &&
+            !target.backLinks.some((b) => b.id === choice.backLink))
+            throw new Error(target.backLinks.length
+                ? `Leave the link back empty, or choose a link on ${target.entityLabel} that points back to the ${target.sourceLabel}: ${target.backLinks.map((b) => b.label).join(', ')}.`
+                : `A ${target.entityLabel} has no link back; leave the link empty. Pressing again names the ${target.entityLabel} it made.`);
+        if (choice.repeat === 'eachPress')
+            throw new Error(`A button raises a ${target.entityLabel} once per ${target.sourceLabel}.`);
+    }
+    else if (!target.backLinks.some((b) => b.id === choice.backLink))
+        throw new Error(`Choose the link on ${target.entityLabel} that points back to the ${forEach?.entityLabel ?? target.sourceLabel}: ${target.backLinks.map((b) => b.label).join(', ')}.`);
+    if (target.raisesItself && !choice.whenStates?.length)
+        throw new Error(`A ${target.sourceLabel} raising a ${target.entityLabel} is limited to states a new one does not start in: ${target.states.map((s) => s.label).join(', ')}.`);
+    if (choice.whenStates?.some((s) => !target.states.some((x) => x.id === s)) ||
+        new Set(choice.whenStates).size !== (choice.whenStates?.length ?? 0))
+        throw new Error(target.states.length
+            ? `Choose states of ${target.sourceLabel} for when the button can be used: ${target.states.map((s) => s.label).join(', ')}.`
+            : `${target.sourceLabel} has no lifecycle: the button can always be used.`);
+    const header = copiesProblem(target.header, choice.copy, target.entityLabel);
+    if (header)
+        throw new Error(header);
+    if (choice.copyLines) {
+        const lines = target.lineTables.find((l) => l.from === choice.copyLines.from && l.to === choice.copyLines.to);
+        if (!lines)
+            throw new Error(target.lineTables.length
+                ? `Choose listed line tables to copy: ${target.lineTables.map((l) => `${l.fromLabel} into ${l.toLabel}`).join(', ')}.`
+                : `${target.sourceLabel} has no lines that can be copied into ${target.entityLabel}.`);
+        if (!choice.copyLines.copy.length)
+            throw new Error(`Choose at least one value to copy into the ${lines.toLabel} lines, or choose No lines.`);
+        const only = choice.copyLines.onlyShort;
+        if (only) {
+            const into = lines.short?.find((i) => i.id === only.into);
+            if (!into)
+                throw new Error(lines.short
+                    ? `Choose where the difference goes on each ${lines.toLabel}: ${lines.short.map((i) => i.label).join(', ')}.`
+                    : `${lines.fromLabel} has no two numbers to compare; copy every line.`);
+            const number = (x) => into.numbers.some((n) => n.id === x);
+            if (!number(only.needed) ||
+                !number(only.have) ||
+                only.needed === only.have)
+                throw new Error(`Choose two different numbers of each ${lines.fromLabel} line, what it needs and what it has, from: ${into.numbers.map((n) => n.label).join(', ')}.`);
+        }
+        // The difference is a copy of what a line needs into its field, so the
+        // listed-copy, no-field-twice and required rules apply to it as well.
+        const problem = copiesProblem(lines.copies, [
+            ...choice.copyLines.copy,
+            ...(only ? [{ from: only.needed, to: only.into }] : []),
+        ], lines.toLabel);
+        if (problem)
+            throw new Error(problem);
+    }
+    return documentGenerationMember(target, choice);
+}
+/** The sentence the form and the review show for a drafted button. */
+export function documentGenerationSentence(target, member) {
+    const t = member.target;
+    if (t.kind !== 'create')
+        return '';
+    const copied = (copies, chosen) => chosen.map((p) => {
+        const copy = copies.find((c) => c.to === p.to);
+        const from = copy?.from.find((f) => f.id === p.from)?.label ?? p.from;
+        return `${from} into ${copy?.toLabel ?? p.to}`;
+    });
+    const lines = t.lines &&
+        target.lineTables.find((l) => l.from === t.lines.from && l.to === t.lines.to);
+    const short = t.lines?.short;
+    const named = (id) => [
+        ...(lines?.short ?? []),
+        ...(lines?.short ?? []).flatMap((i) => i.numbers),
+    ].find((n) => n.id === id)?.label ?? id;
+    const parts = [
+        ...copied(target.header, [...t.header, ...(t.moments ?? [])]),
+        ...(lines
+            ? [
+                short
+                    ? `each ${lines.fromLabel} line whose ${named(short.needed)} is more than its ${named(short.have)} as a ${lines.toLabel} line with the difference in ${named(short.into)}`
+                    : `each ${lines.fromLabel} line as a ${lines.toLabel} line`,
+            ]
+            : []),
+    ];
+    const back = t.backLink
+        ? target.backLinks.find((b) => b.id === t.backLink)?.label
+        : undefined;
+    if (t.perLinked && target.forEach) {
+        const { entityLabel, linkLabel, states: stages } = target.forEach;
+        const chosen = t.perLinked.states.map((s) => stages.find((x) => x.id === s)?.label ?? s);
+        return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} for each ${entityLabel} that names it through ${linkLabel}, is ${chosen.join(' or ')} and has none yet, linked back to that ${entityLabel}${parts.length ? `, copying ${parts.join(', ')}` : ''}. The person reads them by name and confirms; all are made or none, at most ${String(DOCGEN_PER_LINKED_CAP)} in one press${states(member, target)}.`;
+    }
+    if (target.builtIn)
+        return `“${member.label}” on a ${target.sourceLabel} creates a draft ${target.entityLabel}${back ? ` that links back through ${back}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}; once per record, and the ${target.entityLabel} then goes through its own review and approval${states(member, target)}.`;
+    const field = target.marks?.find((one) => one.field === t.mark?.field);
+    const option = (one) => field?.options.find((o) => o.id === one)?.label ?? '';
+    const writes = field
+        ? `. It writes “${option(t.mark.option)}” into ${field.label}${t.mark.first ? `, and “${target.beside}” writes “${option(t.mark.first)}” there from now on` : ''}, so the two kinds stand in one list and are told apart`
+        : '';
+    return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states(member, target)}${writes}.`;
+}
+function states(member, target) {
+    const names = member.gate?.states.map((s) => target.states.find((x) => x.id === s)?.label ?? s);
+    return names ? `; only while ${names.join(' or ')}` : '';
+}
+/** `total`: the line's own total a taken bill is compared with; `states`: the
+ * stages the record is billed in. Named, because both are optional. */
+export function lineBillingMember(t, label, { total, states, words, roleId, } = {}) {
+    return DeclareDocumentGenerationSchema.parse({
+        kind: 'declareDocumentGeneration',
+        schemaVersion: 'v6',
+        label,
+        source: t.source,
+        ...(states && { gate: { states } }),
+        target: {
+            kind: 'bill',
+            document: t.document,
+            counterparty: t.customer,
+            currency: t.currency,
+            lines: t.taken
+                ? {
+                    kind: 'taken',
+                    relation: t.lines,
+                    price: t.amount,
+                    ...(total !== undefined && { total }),
+                    ...(t.taken.describe !== undefined && {
+                        describe: t.taken.describe,
+                    }),
+                    ...(roleId !== undefined && { role: { roleId } }),
+                }
+                : {
+                    kind: 'relation',
+                    relation: t.lines,
+                    amount: t.amount,
+                    ...(t.copy && { copy: t.copy }),
+                    ...(words && !t.share && { words }),
+                    ...(t.share && { share: t.share }),
+                    ...(roleId !== undefined && { role: { roleId } }),
+                },
+            earned: { kind: t.taken ? 'taken' : 'pressDay' },
+        },
+    });
+}
+export function lineBillingTargets(source) {
+    return billingTargets(source, false).filter((t) => !t.share);
+}
+/** EVERY-LINKED-1: the same lines, billed up to a percent typed each time. */
+export function shareBillingTargets(source) {
+    return billingTargets(source, false).filter((t) => !!t.share);
+}
+/** Every line a button may bill, as the form and the assistant list them. */
+export const billingOffers = (targets) => [
+    ...(targets.lineBilling ?? []),
+    ...(targets.shareBilling ?? []),
+];
+/**
+ * BILL-TAKEN-1: the same choices for lines that take from stock: what was
+ * taken, times a listed amount of the line as the price of one unit.
+ */
+export function takenBillingTargets(source) {
+    return billingTargets(source, true);
+}
+function billingTargets(source, taken) {
+    const entities = rows(source, 'entities').filter(active);
+    const tables = entities.filter((e) => rows(e.reportSource, 'amounts').length);
+    if (!tables.length)
+        return [];
+    const def = catalogDefinition(source);
+    if (def.languageVersion !== 'v6')
+        return [];
+    const bound = bindOpenItems(def);
+    if (bound.status !== 'bound')
+        return [];
+    const links = rows(source, 'relations').filter(active);
+    const fields = rows(source, 'fields').filter(active);
+    const linkLabel = relationLabels(source);
+    const taking = new Map(taken
+        ? lineStockBindings(source).map(({ binding }) => [binding.host.lines, binding.host.quantity])
+        : []);
+    if (taken && !taking.size)
+        return [];
+    const result = [];
+    for (const operation of bound.binding.operations.values()) {
+        if (!isOpenItemIssue(operation))
+            continue;
+        const invoice = operation.item;
+        if (invoice.direction !== 'receivable' ||
+            invoice.side !== 'debit' ||
+            !invoice.lines ||
+            invoice.scale < 2)
+            continue;
+        const doc = entities.find((e) => e.entityId === invoice.entityId);
+        const party = targetOf(links.find((r) => r.relationId === invoice.counterpartyRelationId)
+            ?.targetEntity);
+        if (!doc || !party || !isTenantId(invoice.entityId))
+            continue;
+        const { posting } = invoice;
+        const roles = posting?.counterRole.lineRoleFieldId
+            ? posting.counterRole.allowedRoleIds.map((id) => ({
+                id,
+                label: postingRoleLabel(id),
+            }))
+            : undefined;
+        // The bill line's first text field, in page order, says what was taken.
+        const describe = fields
+            .filter((f) => targetOf(f.entity) === invoice.lines.entityId &&
+            !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+            f.fieldId !== posting?.counterRole.lineAccountFieldId &&
+            f.fieldType?.kind === 'textFieldType')
+            .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
+        // EVERY-LINKED-1: the first one long enough to say which share is billed.
+        const says = fields
+            .filter((f) => targetOf(f.entity) === invoice.lines.entityId &&
+            !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+            f.fieldId !== posting?.counterRole.lineAccountFieldId &&
+            f.fieldType?.kind === 'textFieldType' &&
+            Number(f.fieldType.maximumLength) >= SHARE_TEXT_LENGTH)
+            .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
+        for (const table of tables) {
+            const parent = links.find((r) => r.ownership === 'parentScopedChild' &&
+                targetOf(r.sourceEntity) === table.entityId);
+            if (!parent || (taken && !taking.has(String(parent.relationId))))
+                continue;
+            const header = entities.find((e) => e.entityId === targetOf(parent.targetEntity));
+            if (!header ||
+                header.companyOwnership !== 'entityOwned' ||
+                !isTenantId(String(header.entityId)) ||
+                header === doc)
+                continue;
+            const customers = links.filter((r) => r.ownership === 'reference' &&
+                targetOf(r.sourceEntity) === header.entityId &&
+                targetOf(r.targetEntity) === party);
+            for (const entry of rows(table.reportSource, 'amounts')) {
+                const amount = fields.find((f) => f.fieldId === entry.fieldId &&
+                    targetOf(f.entity) === table.entityId);
+                const currency = entry.currency;
+                if (!amount || currency?.kind !== 'stored')
+                    continue;
+                const code = fields.find((f) => f.fieldId === currency.fieldId &&
+                    targetOf(f.entity) === header.entityId);
+                if (!code ||
+                    isDiscount(def, String(table.entityId), String(amount.fieldId), invoice.lines.entityId))
+                    continue;
+                // An amount worked out from the quantity is no price of one unit.
+                if (taken &&
+                    workedOutFrom(def, String(amount.fieldId), taking.get(String(parent.relationId))))
+                    continue;
+                const totals = taken
+                    ? takenLineTotals(source, String(table.entityId), String(amount.fieldId))
+                    : [];
+                // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
+                const copy = taken
+                    ? []
+                    : pricedBillCopies(def, String(table.entityId), invoice.lines.entityId);
+                const discounts = discountChoices(def, String(table.entityId), String(amount.fieldId), invoice.lines.entityId, copy);
+                const nameOf = (id) => String(fields.find((f) => f.fieldId === id)?.label);
+                const asked = discounts
+                    .map((d) => ` · ${discountQuestion(d)}`)
+                    .join('');
+                const others = taken
+                    ? takenAmountWords(def, String(amount.fieldId), totals, nameOf)
+                    : billedAmountWords(String(amount.label), otherAmounts(def, String(amount.fieldId)).map(nameOf));
+                const before = taken
+                    ? ''
+                    : beforeDiscountWords(def, String(amount.fieldId), discounts);
+                const copied = copy.length
+                    ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
+                    : '';
+                // A line of what was taken is described by its slip, nothing else.
+                const words = taken
+                    ? undefined
+                    : lineWordsOffer(def, { entityId: String(table.entityId), titled: false }, {
+                        lineEntityId: invoice.lines.entityId,
+                        taken: [
+                            invoice.lines.amountFieldId,
+                            ...taxLineFieldIds(operation.tax),
+                            ...copy.map((m) => m.to),
+                            ...discounts.map((d) => d.into),
+                        ],
+                        makes: invoice.entityId,
+                    });
+                const stages = billStagesOf(def, String(header.entityId));
+                for (const customer of customers) {
+                    const choice = {
+                        source: String(header.entityId),
+                        document: invoice.entityId,
+                        customer: String(customer.relationId),
+                        lines: String(parent.relationId),
+                        amount: String(amount.fieldId),
+                        currency: { fieldId: String(code.fieldId) },
+                        ...(copy.length && { copy }),
+                        ...(discounts.length && { discounts }),
+                        ...(words && { words }),
+                        ...(stages.length && { stages }),
+                        ...(roles && { roles }),
+                        description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
+                        ...(taken && {
+                            taken: {
+                                ...(typeof describe === 'string' && { describe }),
+                                totals,
+                            },
+                        }),
+                    };
+                    if (generationChoiceProblem(def, lineBillingMember(choice, 'Bill lines', {
+                        words: words?.suggested,
+                        roleId: roles?.[0]?.id,
+                    })) === null)
+                        result.push(choice);
+                    if (!taken && !copy.length && !discounts.length && says)
+                        for (const deposit of [
+                            undefined,
+                            ...rows(table.reportSource, 'amounts').flatMap((one) => one.fieldId !== entry.fieldId &&
+                                JSON.stringify(one.currency) === JSON.stringify(entry.currency)
+                                ? [String(one.fieldId)]
+                                : []),
+                        ]) {
+                            const share = {
+                                ...(deposit !== undefined && { deposit }),
+                                describe: says,
+                            };
+                            const plain = { ...choice };
+                            delete plain.words;
+                            const offered = {
+                                ...plain,
+                                share,
+                                description: `${choice.description} · in shares, up to a percent typed each time${deposit === undefined ? '' : `, with ${nameOf(deposit)} as a deposit to take off in step`}`,
+                            };
+                            if (generationChoiceProblem(def, lineBillingMember(offered, 'Bill lines', {
+                                roleId: roles?.[0]?.id,
+                            })) === null)
+                                result.push(offered);
+                        }
+                }
+            }
+        }
+    }
+    // Neither the choice nor the resulting approval can depend on list order.
+    // Withhold indistinguishable mappings instead of guessing which one to bill.
+    const seen = new Set();
+    const ambiguous = new Set();
+    const key = (value) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    for (const item of result) {
+        const display = key(item.description);
+        if (seen.has(display))
+            ambiguous.add(display);
+        seen.add(display);
+    }
+    return result.filter((item) => !ambiguous.has(key(item.description)));
+}
+// Submit a stable reference to the entire mapping, not its position in a
+// possibly changed list. A stale or fabricated choice never drafts.
+export const lineBillingKey = (t) => JSON.stringify([
+    t.source,
+    t.document,
+    t.customer,
+    t.lines,
+    t.amount,
+    t.currency,
+    // Only a taken choice adds to the key: every other key keeps its text.
+    ...(t.taken
+        ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
+        : []),
+    ...(t.share ? ['share', t.share.deposit ?? '', t.share.describe] : []),
+    ...(t.copy ? [t.copy] : []),
+    ...(t.discounts?.length
+        ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
+        : []),
+]);
+/** What a listed mapping says of one discount field, before it is answered. */
+function discountQuestion(d) {
+    const names = d.from.map((f) => f.label);
+    if (d.preselected !== undefined)
+        return `${d.intoLabel} is filled from ${names[0]}, unless you choose none`;
+    return names.length
+        ? `you choose what fills ${d.intoLabel}: ${names.join(', ')} or none`
+        : `${d.intoLabel} stays blank: no value of the lines fits it`;
+}
+/** Discount fields of a mapping somebody has still to answer. */
+export const openDiscounts = (target, answers = {}) => (target.discounts ?? []).filter((d) => d.from.length > 0 &&
+    d.preselected === undefined &&
+    answers[d.into] === undefined);
+/** The line totals of a mapping somebody has still to choose from. */
+export const openTotals = (target) => (target.taken?.totals.length ?? 0) > 1 ? target.taken.totals : [];
+/**
+ * The amount of the line a bill of what was taken is compared with: the only
+ * other one, or the one that was chosen. Never left out in silence.
+ */
+function chosenTotal(target, answer) {
+    const totals = target.taken?.totals ?? [];
+    if (answer === undefined && totals.length < 2)
+        return totals[0];
+    const chosen = totals.find((t) => t.id === answer);
+    if (!chosen)
+        throw new Error(totals.length
+            ? `Choose which amount of the line is its total: ${totals.map((t) => t.label).join(', ')}. The press compares it with what is billed.`
+            : 'This billing rule has no line total to choose.');
+    return chosen;
+}
+export function draftLineBilling(targets, key, label, answers = {}, 
+/** Which listed amount is the line's total, when there are several. */
+totalFieldId, whenStates, words, 
+/** PAIRS-FIX-1: the account of its lines, on a bill whose lines choose. */
+roleId) {
+    const target = targets.find((t) => lineBillingKey(t) === key);
+    if (!target)
+        throw new Error('Choose a listed source, customer and invoice mapping.');
+    const states = chosenStages(target.stages, whenStates);
+    const discounts = target.discounts ?? [];
+    if (Object.keys(answers).some((id) => !discounts.some((d) => d.into === id)))
+        throw new Error('Choose a discount for a listed field of this invoice.');
+    const [open] = openDiscounts(target, answers);
+    if (open)
+        throw new Error(`Choose what fills ${open.intoLabel}: ${open.from.map((f) => f.label).join(', ')}, or none.`);
+    const total = chosenTotal(target, totalFieldId);
+    const chosen = discounts.map((d) => {
+        const id = answers[d.into] === undefined
+            ? (d.preselected ?? null)
+            : answers[d.into];
+        const from = d.from.find((f) => f.id === id);
+        if (id !== null && !from)
+            throw new Error(`Choose a listed value for ${d.intoLabel}: ${d.from.map((f) => f.label).join(', ') || 'only none'}.`);
+        return { ...d, from };
+    });
+    const copy = [
+        ...(target.copy ?? []),
+        ...chosen.flatMap(({ from, into }) => from ? [{ from: from.id, to: into }] : []),
+    ];
+    const said = chosenWords(target.words, words);
+    const role = target.roles?.find((r) => r.id === roleId);
+    if (target.roles && !role)
+        throw new Error(`The lines of this bill choose their account. Choose the one these lines are posted to: ${target.roles.map((r) => r.label).join(', ')}.`);
+    if (!target.roles && roleId !== undefined)
+        throw new Error('This bill has one account for every line; leave the account out.');
+    return {
+        member: lineBillingMember({ ...target, ...(copy.length && { copy }) }, label, { total: total?.id, states, words: said, roleId: role?.id }),
+        description: target.description,
+        /** What each line will say, said beside the preview. */
+        words: target.taken?.describe
+            ? 'Each line says how much was taken and on which slip.'
+            : target.share
+                ? 'Each line says which share of which amount it bills.'
+                : lineWordsSentence(target.words, said),
+        /** What a bill of what was taken is compared with, beside the preview. */
+        total: total
+            ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
+            : null,
+        /** PAIRS-FIX-1: the chosen account, said beside the preview. */
+        account: role ? `Each line is posted to ${role.label}.` : null,
+        /** In which stages it is billed, said beside the preview. */
+        stages: billStagesSentence(target.stages, states),
+        /** The pairs that were chosen, said beside the preview. */
+        discounts: chosen.map(({ from, intoLabel }) => from
+            ? `${intoLabel} is filled from ${from.label}.`
+            : `${intoLabel} stays blank: a discount on the line is not carried over.`),
+    };
+}
+/**
+ * AI-BUILDER-PARITY-1: what the AI drafter accepts for a button, the union of
+ * the two Customize forms' choices: a create-from button (DocumentGenerationDraft)
+ * or the billing button (a listed line billing key, `lineBillingKey`, and the
+ * button name). The drafter reads this only as its tool description;
+ * draftDocumentGenerationFromInput hands the choice to the very builder the
+ * screen calls, by the screen's own rule (a billing key named means billing).
+ */
+const BillDiscounts = z
+    .array(z.strictObject({ into: id, from: id.nullable() }))
+    .max(3);
+const ButtonWords = z.strictObject({
+    button: id,
+    billed: id,
+    /** Absent takes the listed suggestion, null writes none. */
+    words: LineWordsSchema.nullable().optional(),
+});
+const ReadyToBill = z.strictObject({
+    /** A listed live button. */
+    button: id,
+    /** Its listed stages that mean the work is done; none takes the page off. */
+    states: z.array(id).max(12),
+});
+const ReadyDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().min(1).max(60),
+    readyToBill: ReadyToBill,
+});
+const ButtonConditionDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().min(1).max(60),
+    buttonWhen: ButtonWhen,
+});
+/** STAGE-BILLS-1: what the lines of a listed live button are. */
+const LineRulesDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().min(1).max(60),
+    lineRules: BillRulesDraft,
+});
+const ButtonWordsDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().min(1).max(60),
+    buttonWords: ButtonWords,
+});
+export const DocumentGenerationDrafterInput = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    raiseFrom: id.optional(),
+    creates: id.optional(),
+    backLink: z.string().max(200).optional(),
+    whenStates: z.array(id).min(1).max(12).optional(),
+    copy: pairs.optional(),
+    copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
+    repeat: z.enum(['once', 'eachPress']).optional(),
+    forEachLinked: ForEachLinked.optional(),
+    /** STAGE-BILLS-1: what the lines of a listed live button are. */
+    lineRules: BillRulesDraft.optional(),
+    billMapping: z.string().min(1).max(2000).optional(),
+    billDiscounts: BillDiscounts.optional(),
+    // INVOICE-WORDS-1: absent takes the listed suggestion, null writes none.
+    billWords: LineWordsSchema.nullable().optional(),
+    // INVOICE-WORDS-1: the words of a listed button that is already live.
+    buttonWords: ButtonWords.optional(),
+    // SMALL-GAPS-275: which stages of a live button's record are ready to bill.
+    readyToBill: ReadyToBill.optional(),
+    // FACTS-OF-DATES-1: what must hold of the record for a live button.
+    buttonWhen: ButtonWhen.optional(),
+    // BILL-TAKEN-1: which listed amount is the line's total.
+    billTotal: id.optional(),
+    // PAIRS-FIX-1: which listed account its lines are posted to.
+    billRole: id.optional(),
+    // RECORD-FOLLOWS-2: the listed choice the new record is told apart by.
+    writesChoice: GenerationMark.optional(),
+    // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
+    collect: CollectDraft.optional(),
+    // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
+    time: TimeBillingDraft.optional(),
+    // START-UNDO-1: a listed press whose records the button takes back.
+    undo: PressUndoDraft.optional(),
+    // LINES-MOVE-1: listed lines that a person may move to another record.
+    moveLines: LineMoveDraft.optional(),
+});
+const MoveLinesDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    moveLines: LineMoveDraft,
+});
+const UndoButtonDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    undo: PressUndoDraft,
+});
+const TimeButtonDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    whenStates: z.array(id).min(1).max(12).optional(),
+    time: TimeBillingDraft,
+});
+const CollectButtonDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().trim().min(1).max(60),
+    collect: CollectDraft,
+});
+// The label is passed as the screen passes it to draftLineBilling (untrimmed).
+const BillingDraft = z.strictObject({
+    kind: z.literal('declareDocumentGeneration'),
+    label: z.string().min(1).max(60),
+    billMapping: z.string().min(1).max(2000),
+    billDiscounts: BillDiscounts.optional(),
+    billWords: LineWordsSchema.nullable().optional(),
+    billTotal: id.optional(),
+    billRole: id.optional(),
+    whenStates: z.array(id).min(1).max(12).optional(),
+});
+export function draftDocumentGenerationFromInput(targets, input) {
+    if (input &&
+        typeof input === 'object' &&
+        input.moveLines !== undefined) {
+        const parsed = MoveLinesDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('A button that moves lines has only kind, label and moveLines (listed lines, the stages, and listed fields or links that stay alike or are copied).');
+        return draftLineMove(targets.lineMoves ?? [], parsed.data.label, parsed.data.moveLines);
+    }
+    if (input &&
+        typeof input === 'object' &&
+        input.undo !== undefined) {
+        const parsed = UndoButtonDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('A button that undoes a press has only kind, label and undo (a listed press and, for an action, a listed way back).');
+        return draftPressUndo(targets.pressUndos ?? [], parsed.data.label, parsed.data.undo);
+    }
+    // INVOICE-WORDS-1: a words choice names only kind, label and buttonWords.
+    if (input &&
+        typeof input === 'object' &&
+        input.buttonWords !== undefined) {
+        const parsed = ButtonWordsDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('Words of a live button have only kind, label (the button’s own) and buttonWords (a listed button and billed, copied exactly, and the words).');
+        const { words, ...key } = parsed.data.buttonWords;
+        return draftButtonWords(targets.wordedButtons ?? [], key, words).member;
+    }
+    // SMALL-GAPS-275: and so does what is ready to bill.
+    if (input &&
+        typeof input === 'object' &&
+        input.readyToBill !== undefined) {
+        const parsed = ReadyDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('Ready to bill has only kind, label (the button’s own) and readyToBill (a listed button and its listed stages).');
+        return draftReadyStages(targets.readyButtons ?? [], parsed.data.readyToBill);
+    }
+    // FACTS-OF-DATES-1: and what must hold for a button to be there.
+    if (input &&
+        typeof input === 'object' &&
+        input.buttonWhen !== undefined) {
+        const parsed = ButtonConditionDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('When a button is there has only kind, label (the button’s own) and buttonWhen (a listed button and up to three of its listed facts).');
+        return draftButtonCondition(targets.conditionButtons ?? [], parsed.data.buttonWhen);
+    }
+    // STAGE-BILLS-1: and what its lines are.
+    if (input &&
+        typeof input === 'object' &&
+        input.lineRules !== undefined) {
+        const parsed = LineRulesDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('What the lines of a bill are has only kind, label (the button’s own) and lineRules (a listed button and its rules, of listed IDs).');
+        return draftBillRules(targets.billRules ?? [], parsed.data.lineRules);
+    }
+    // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
+    if (input &&
+        typeof input === 'object' &&
+        input.time !== undefined) {
+        const parsed = TimeButtonDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('A button that bills clocked time has only kind, label, time (a listed mapping and rate, the rounding and the detail) and whenStates (listed stages it is billed in).');
+        return draftTimeBilling(targets.timeBilling ?? [], parsed.data.label, parsed.data.time, parsed.data.whenStates);
+    }
+    // RATED-SOURCES-1: a collect choice names only kind, label and collect.
+    if (input &&
+        typeof input === 'object' &&
+        input.collect !== undefined) {
+        const parsed = CollectButtonDraft.safeParse(input);
+        if (!parsed.success)
+            throw new Error('A collect button has only kind, label and collect (an invoice, its period and the record types it collects, all listed).');
+        return draftCollect(targets.collect ?? [], parsed.data.label, parsed.data.collect);
+    }
+    if (!input ||
+        typeof input !== 'object' ||
+        input.billMapping === undefined)
+        return draftDocumentGeneration(targets.documentGenerations ?? [], input);
+    const parsed = BillingDraft.safeParse(input);
+    if (!parsed.success)
+        throw new Error('A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), billRole (one of the listed accounts), whenStates (listed stages it is billed in) and billWords (what each line says).');
+    return draftLineBilling(billingOffers(targets), parsed.data.billMapping, parsed.data.label, Object.fromEntries((parsed.data.billDiscounts ?? []).map((d) => [d.into, d.from])), parsed.data.billTotal, parsed.data.whenStates, parsed.data.billWords, parsed.data.billRole).member;
+}

@@ -1,0 +1,3243 @@
+/**
+ * STEPS-1 (`docs/design-notes/BLOCK-GAPS.md`, cause 2): the one catalogue of
+ * what an action may also do. Each entry states once what every reader needs:
+ * the record it acts on, what the person is shown before the yes, whose right
+ * it takes and why it may refuse. The compiler, the runner, the forms, the
+ * assistant and the approver's words read it; none of them keeps a list of its
+ * own. What a step writes is `capabilityInserts` of its operation: the one
+ * place for that, so it is not said a second time here.
+ *
+ * Admission rule: an entry moves a record, sets a field, makes a DRAFT, or
+ * (STEPS-2) posts through the call of its own button what an earlier step of
+ * the same list made: the slip is taken, the invoice issued. LOST-UNIT-1B: or
+ * it takes back whole what an earlier press of this record posted and did, by
+ * the buttons that undo each.
+ *
+ * BUTTON-ACTS-1: or it is the act of an engine that a company puts behind a
+ * button of its own. `button` says all a page, a list, the ticked rows and the
+ * assistant need of it; the engine half is found by the entry's kind and
+ * nothing else (`step-engines.ts` of the provider package). An entry that pays,
+ * posts or sends says so in `onlyByYes`: it runs under a person's yes that
+ * showed its figures, be it the yes of its button, of a reviewed list of steps
+ * or of an import; never by a company rule, and never with nobody there.
+ */
+import { DOCUMENT_SEND_REASON_MAXIMUM, DOCUMENT_SEND_TO_MAXIMUM, } from './document-send.js';
+import { HELD_MONEY_ROLE } from './held-money-role.js';
+import { isItemEntity, isMovementEntity } from './item-costs.js';
+import { changeableLinks } from './link-set.js';
+import { EMAIL_ADDRESS_MAXIMUM } from './document-email.js';
+import { EMAIL_SUBJECT_MAXIMUM, EMAIL_WORDS_MAXIMUM, } from './document-email-schema.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
+import { stockDocumentOf } from './stock-document.js';
+import { preparedPresses } from './rate-plans-of.js';
+import { recordGetOf } from './record-fact.js';
+import { isCompanyEntity } from './role-choices.js';
+import { needTypes } from './buying-needs-types.js';
+import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
+import { writeOffOffers } from './write-off.js';
+import { flowTypes, WORKFLOW_OPEN_SOURCE, WORKFLOW_RUNS_SOURCE, } from './workflow-sources.js';
+import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
+import { isLabel } from './label-paper.js';
+import { numberedParts } from './numbered-parts.js';
+import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
+const EFFECTS = {
+    pays: 'It pays money.',
+    posts: 'It posts to the books.',
+    sends: 'It sends something out of the company.',
+    books: 'It books, or changes what is booked.',
+    movesStock: 'It moves stock.',
+    givesAccess: 'It gives somebody a right or access.',
+};
+/** Whether an act pays, posts, sends, books or moves stock, in the platform's
+ * own words: whoever approves a button and whoever presses it read this, however
+ * the company worded the button. */
+export const stepEffects = ({ posts, onlyByYes, also = [], }) => [
+    ...new Set([
+        ...(onlyByYes ? [onlyByYes] : []),
+        ...(posts ? ['posts'] : []),
+        ...also,
+    ]),
+].map((one) => EFFECTS[one]);
+const CHANGED = [
+    'linkEmpty',
+    'stale',
+    'permission',
+    'unavailable',
+    'tryAgain',
+    'refused',
+    'sameTwice',
+    'sameRecord',
+];
+/** Why an entry of before stands behind no button as itself. */
+const AS_TASK = 'The record has an action of its own for it: put that action on a button.';
+const IN_A_LIST = 'It works on what an earlier step of the same action made, so it is only a step.';
+/** What every entry behind a button may answer. */
+export const BUTTON_REFUSALS = {
+    notAllowed: 'You do not have the right to do this here.',
+    notFound: 'That is not here, or you cannot open it.',
+    changed: 'Something changed since you looked. Nothing was done.',
+    unavailable: 'This cannot be done here.',
+};
+const REASON = {
+    id: 'reason',
+    label: 'Reason',
+    type: 'text',
+    required: true,
+    starts: 'empty',
+    maximumLength: 200,
+};
+const ORDER_SUPPLIER = {
+    id: 'supplier',
+    label: 'Supplier',
+    type: 'choice',
+    required: false,
+    starts: 'now',
+};
+const ORDER_QUANTITY = {
+    id: 'quantity',
+    label: 'Quantity',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+};
+const ORDER_ASKS = [
+    {
+        id: 'price',
+        label: 'Price of one',
+        type: 'amount',
+        required: false,
+        starts: 'now',
+    },
+    {
+        id: 'currency',
+        label: 'Currency',
+        type: 'text',
+        required: false,
+        starts: 'now',
+        maximumLength: 3,
+    },
+    {
+        id: 'place',
+        label: 'Deliver to',
+        type: 'choice',
+        required: false,
+        starts: 'now',
+    },
+    {
+        id: 'expected',
+        label: 'Expected on (empty: by the lead time of the items)',
+        type: 'day',
+        required: false,
+        starts: 'empty',
+    },
+];
+/** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
+export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
+/** SOURCES-MORE-1: the sources whose rows wait for a person's yes. */
+export const APPROVALS_WAITING_SOURCE = 'northstar.approvals:source.waiting';
+/** The engine of approvals keeps a reason with every answer. */
+const ANSWER_REASON = { ...REASON, maximumLength: 1_000 };
+const APPROVER = 'whoever the company named to approve the request, and who did not ask for it,';
+const ANSWER_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notAllowed: 'This request is no longer available to you.',
+    notFound: 'This request is no longer available to you.',
+    selfRefused: 'Another authorized person must decide this request.',
+    alreadyDecided: 'This request already has a decision.',
+    stale: 'The record, or the application itself, changed after the request was made, so it cannot be approved any more. Send it back; whoever asked can ask again.',
+    notReadable: 'You cannot approve this request, because you may not see all of it.',
+    sameDecider: 'One person gives one step, and you had a part in another step of this.',
+    earlierStep: 'An earlier step of this approval no longer counts. It is replaced first, on the record.',
+    replaced: 'This was approved before, so it is replaced or asked for again, not sent back.',
+};
+const ANSWERED_BEFORE = 'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
+/** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
+export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** BULK-1: the source whose rows are the changes to many records that run in a
+ * company. */
+export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
+/** On the page of a company, for whoever may read that company. */
+const onCompany = ({ part, operationsOf }) => part('entities')
+    .filter(({ lifecycle }) => lifecycle !== 'retired')
+    .map(({ entityId }) => String(entityId))
+    .filter(isCompanyEntity)
+    .flatMap((entityId) => {
+    const read = recordGetOf({
+        operations: operationsOf(entityId, 'createRecordEffect'),
+        queries: part('queries'),
+    }, entityId);
+    return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+});
+const BY_AN_OWNER = 'an owner of the business does it by hand, on the page of the company';
+const NOT_BY_YOU = 'Only an owner of the business adds and lifts the limits of the AI. Nothing was changed.';
+const correctsTime = (operation) => {
+    const clock = operation.timeClock;
+    return clock?.operation === 'correct'
+        ? {
+            entityId: String(clock.entityId),
+            operationIds: [String(operation.operationId)],
+        }
+        : null;
+};
+/** CLOCKS-1: the types on whose records a person may say what they do. */
+const namesWork = ({ operationsWith }) => {
+    const found = new Map();
+    for (const { operationId, timeClock } of operationsWith('registeredCapabilityEffect')) {
+        const named = timeClock?.named;
+        if (!named)
+            continue;
+        const entityId = String(named.parentEntityId);
+        found.set(entityId, [
+            ...(found.get(entityId) ?? []),
+            String(operationId),
+            String(named.createOperationId),
+        ]);
+    }
+    return [...found].map(([entityId, operationIds]) => ({
+        entityId,
+        operationIds: [...new Set(operationIds)].sort(),
+        needs: 'any',
+    }));
+};
+/** MARK-SENT-1: the documents we give to somebody, told as the operations are
+ * (`isSentByUs`): the two operations are derived from the Issue of each. */
+const documentsWeSend = ({ part }) => {
+    const held = new Set(part('openItemPostings').flatMap(({ openItemEntityId, counterRole }) => {
+        const roles = counterRole?.allowedRoleIds;
+        return Array.isArray(roles) &&
+            roles.length === 1 &&
+            roles[0] === HELD_MONEY_ROLE
+            ? [String(openItemEntityId)]
+            : [];
+    }));
+    return part('openItems').flatMap(({ entityId, direction, sending, issue }) => issue &&
+        (sending
+            ? sending === 'marked'
+            : direction === 'receivable' && !held.has(String(entityId)))
+        ? [{ entityId: String(entityId), operationIds: [], needs: 'any' }]
+        : []);
+};
+/** The types whose records a customer may be given a link to. */
+const opensToCustomers = ({ part }) => part('customerLinks').map(({ entityId }) => ({
+    entityId: String(entityId),
+    operationIds: [],
+    needs: 'any',
+}));
+/** SEND-MAIL-1: the types whose papers this app sends. A customer's statement is
+ * sent from the page of the account. */
+const documentsWeEmail = ({ part }) => part('documentEmails').flatMap(({ entityId, customerRelationId }) => customerRelationId
+    ? [{ entityId: String(entityId), operationIds: [], needs: 'any' }]
+    : []);
+/** What a person reads and may change of one email before it goes. */
+const EMAIL_ASKS = [
+    {
+        id: 'address',
+        label: 'Email address',
+        type: 'text',
+        required: true,
+        starts: 'now',
+        maximumLength: EMAIL_ADDRESS_MAXIMUM,
+    },
+    {
+        id: 'subject',
+        label: 'Subject',
+        type: 'text',
+        required: true,
+        starts: 'now',
+        maximumLength: EMAIL_SUBJECT_MAXIMUM,
+    },
+    {
+        id: 'words',
+        label: 'Words',
+        type: 'text',
+        required: true,
+        starts: 'now',
+        maximumLength: EMAIL_WORDS_MAXIMUM,
+    },
+];
+const SENT_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    said: 'Nothing was recorded.',
+};
+const TIME_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notFound: 'This time is not here for you to correct.',
+    notAllowed: 'This time is not here for you to correct.',
+    changed: 'This entry was changed. Check it and try again.',
+    refused: 'Time could not be recorded. Try again.',
+};
+/** TIME-RULES-1: the types whose clock asks something of this sort (`clock-asks.ts`), and the
+ * operation of their clock the act rests on. */
+const whereAsked = (operation, asks) => ({ bound }) => {
+    const clocks = bound('timeClock').map((one) => ({
+        clock: one.timeClock,
+        operationId: String(one.operationId),
+    }));
+    return clocks.flatMap(({ clock }) => {
+        const rests = clocks.find((one) => one.clock.operation === operation &&
+            one.clock.blockId === clock.blockId);
+        return clock.operation === 'clockIn' &&
+            rests &&
+            clock.asks &&
+            asks(clock.asks)
+            ? [
+                {
+                    entityId: String(clock.entityId),
+                    operationIds: [rests.operationId],
+                },
+            ]
+            : [];
+    });
+};
+const HOURS_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notFound: 'These hours are not here for you to approve.',
+    notAllowed: 'You may not approve hours here. Whoever may correct this time approves it.',
+    changed: 'The hours changed since you looked. Read them again; nothing was approved.',
+    refused: 'This could not be recorded. Try again.',
+};
+const TIME_COMPARED = {
+    before: 'The entry itself is compared again under the lock. The stage and the approval of its record, which only the sentences speak of, are compared before that.',
+};
+/** The types with a link that may change on a saved record, by the operation of
+ * each link: who may change one may not change every other. */
+const linksThatChange = ({ operationsWith, }) => {
+    const sets = operationsWith('setRelationEffect');
+    if (!sets.length)
+        return [];
+    const of = new Map();
+    // A posting says which link is the place of a booked record.
+    for (const { entityId, operationId } of changeableLinks({
+        operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
+    }))
+        of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
+    return [...of].map(([entityId, operationIds]) => ({
+        entityId,
+        operationIds,
+        needs: 'any',
+    }));
+};
+/** INTERCO-STOCK-1: a move between own companies is made and posted as two
+ * ordinary stock documents, so it rests on the actions of one. */
+const makesMoves = ({ part, operation }) => {
+    const found = stockDocumentOf(part('entities').map(({ entityId }) => String(entityId).split(':')[0]), operation);
+    return (found && {
+        documentType: found.entityId,
+        operationIds: [
+            found.create,
+            found.createLine,
+            String(found.post.operationId),
+        ],
+    });
+};
+/** SCAN-1: the types whose records have codes, with the edit whose right it
+ * takes to change them. */
+const codedTypes = (makes = false, 
+/** Also a record that names one batch or unit of such a record. */
+ofParts = false) => ({ part, operationsOf }) => {
+    const coded = part('recordCodes');
+    const numbered = ofParts && coded.length ? numberedParts(part) : [];
+    return coded.flatMap((one) => {
+        const entityId = String(one.entityId);
+        const [edit] = operationsOf(entityId, 'updateRecordEffect')
+            .map(({ operationId }) => String(operationId))
+            .sort();
+        return edit && (!makes || one.makes === true)
+            ? [
+                entityId,
+                ...numbered.flatMap((own) => own.ofEntityId === entityId ? [own.entityId] : []),
+            ].map((on) => ({ entityId: on, operationIds: [edit] }))
+            : [];
+    });
+};
+/** The types with a label in use, and the ones whose records name a batch or a
+ * unit of theirs. It rests on their own read. */
+const labelledTypes = (def) => {
+    const all = def;
+    const part = (key) => all[key] ?? [];
+    const live = new Set(part('documentTemplatePointers').map((one) => String(one.activeRevisionId)));
+    const labelled = new Set(part('documentTemplateRevisions').flatMap((one) => live.has(String(one.revisionId)) &&
+        isLabel(one)
+        ? [String(one.entityId)]
+        : []));
+    if (!labelled.size)
+        return [];
+    return [
+        ...labelled,
+        ...numberedParts(part).flatMap(({ entityId, ofEntityId }) => labelled.has(ofEntityId) ? [entityId] : []),
+    ].flatMap((entityId) => {
+        const read = recordGetOf(def, entityId);
+        return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+    });
+};
+/** SCAN-1: whether a list can be looked through for the records that link to
+ * one: it is a list of records, with a view a company or we saved. */
+const listsRecords = (surface) => {
+    const list = surface.list;
+    return (surface.lifecycle !== 'retired' &&
+        surface.surfaceRole === 'list' &&
+        list !== undefined &&
+        list.source === undefined &&
+        Array.isArray(list.views) &&
+        list.views.length > 0);
+};
+const linkedLists = ({ part }) => {
+    const idOf = (value) => String(value?.targetId ?? '');
+    const queries = new Map(part('queries').map((one) => [String(one.queryId), one]));
+    const listed = new Set(part('surfaces').flatMap((surface) => listsRecords(surface)
+        ? [idOf(queries.get(idOf(surface.dataSource))?.sourceEntity)]
+        : []));
+    const reads = new Map(part('queries').flatMap((one) => one.queryType === 'get' && one.lifecycle !== 'retired' && !one.readModel
+        ? [[idOf(one.sourceEntity), String(one.queryId)]]
+        : []));
+    return part('relations').flatMap((one) => {
+        const entityId = idOf(one.targetEntity);
+        const read = reads.get(entityId);
+        return one.lifecycle !== 'retired' &&
+            one.cardinality === 'manyToOne' &&
+            listed.has(idOf(one.sourceEntity)) &&
+            read
+            ? [{ entityId, operationIds: [read] }]
+            : [];
+    });
+};
+/** The types whose saved records are filled in with lines, on a form of theirs,
+ * where a line links to another record. */
+const countedLines = ({ part, operationsOf }) => {
+    const idOf = (value) => String(value?.targetId ?? '');
+    const relations = new Map(part('relations').map((one) => [String(one.relationId), one]));
+    return part('surfaces').flatMap((surface) => {
+        const editor = surface.documentEditor;
+        const parent = relations.get(String(editor?.parentRelationId));
+        if (surface.lifecycle === 'retired' || !editor || !parent)
+            return [];
+        const [add] = operationsOf(idOf(parent.sourceEntity), 'createRecordEffect').map(({ operationId }) => String(operationId));
+        const links = [
+            ...(editor.lineFields ?? []),
+            ...(editor.lineRelations ?? []),
+        ].some((one) => one.reference?.getQueryId);
+        return add && links
+            ? [{ entityId: idOf(parent.targetEntity), operationIds: [add] }]
+            : [];
+    });
+};
+/** SCAN-1: every type and every source of rows that has a page, once the camera
+ * may read codes. The query it names is that of the type the camera is for. */
+const cameraPages = ({ part }) => {
+    const idOf = (value) => String(value?.targetId ?? '');
+    const queries = part('queries');
+    const coded = part('recordCodes').find(({ camera }) => camera === true);
+    const read = queries.find((one) => one.queryType === 'get' &&
+        one.lifecycle !== 'retired' &&
+        !one.readModel &&
+        idOf(one.sourceEntity) === coded?.entityId);
+    if (!coded || !read)
+        return [];
+    const operationIds = [String(read.queryId)];
+    const typeOf = new Map(queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]));
+    return part('surfaces').flatMap((surface) => {
+        if (surface.lifecycle === 'retired' ||
+            !['record', 'list'].includes(String(surface.surfaceRole)))
+            return [];
+        const entityId = typeOf.get(idOf(surface.dataSource));
+        const sourceId = surface.list?.sourceId;
+        return entityId
+            ? [{ entityId, operationIds }]
+            : typeof sourceId === 'string'
+                ? [{ sourceId, operationIds }]
+                : [];
+    });
+};
+const CODE_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notFound: 'That record is not here, or you cannot open it.',
+    noPart: 'This names no batch and no unit by its number, so there is nothing a code could go on. Nothing was changed.',
+    notAllowed: 'You do not have the right to change the codes of this record.',
+    gone: 'This code is not on this record any more. Nothing was changed.',
+    removed: 'That record was removed, so it takes no code. Restore it first, or choose another one. Nothing was changed.',
+};
+const CODE_IN_USE = {
+    taken: 'This code is already in use here, on another record. Take it off there first. Nothing was changed.',
+    numberOf: 'This is already the number of another record here, so a scan would have to ask which. Nothing was changed.',
+};
+const CODE_COMPARED = {
+    before: 'The code, its record and the right are asked again under the lock of the code. Whether it is the number of another record is looked for just before that.',
+};
+const CODE_OF_PART = 'Where the record names one batch or unit of a thing, the code is that of the batch or the unit.';
+const A_PERSON_READS_IT = 'a person reads the code from the thing in front of them';
+const MOVE_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notAllowed: 'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.',
+    notFound: 'This move does not exist, or you cannot open it.',
+    changed: 'Something changed since you read this. Read it again before you say yes. This press moved nothing in either company.',
+    refused: 'These goods cannot be moved like this. This press moved nothing in either company.',
+};
+/** INTERCO-BILL-1: each pair of the part `ownCompanyBills`, with the actions
+ * that make such a bill and the record types both papers are with. */
+const billsThere = ({ part, operationsOf }) => {
+    const relations = new Map(part('relations').map((one) => [String(one.relationId), one]));
+    const items = new Map(part('openItems').map((one) => [String(one.entityId), one]));
+    const end = (relationId, side) => relations.get(String(relationId))?.[side]?.targetId;
+    const idOf = (entityId, effect) => operationsOf(String(entityId), effect).map(({ operationId }) => String(operationId))[0];
+    return part('ownCompanyBills').flatMap((one) => {
+        const [invoice, bill] = [
+            items.get(String(one.invoiceEntityId)),
+            items.get(String(one.billEntityId)),
+        ];
+        const line = end(bill?.lines?.relationId, 'sourceEntity');
+        const made = [bill?.entityId, line].map((of) => idOf(of, 'createRecordEffect'));
+        return invoice && made.every((id) => id !== undefined)
+            ? [
+                {
+                    invoice: String(one.invoiceEntityId),
+                    operationIds: made,
+                    parties: [invoice, bill].map((item) => {
+                        const party = String(end(item.counterpartyRelationId, 'targetEntity'));
+                        return { party, edit: idOf(party, 'updateRecordEffect') };
+                    }),
+                },
+            ]
+            : [];
+    });
+};
+const NO_BILL_THERE = 'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
+const NOT_NAMED_HERE = 'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
+/** SHOP-STOCK-1: the type whose stock is kept, where a design keeps any. */
+const itemsInStock = ({ part, operationsOf, }) => {
+    const types = part('entities').flatMap(({ entityId, lifecycle }) => lifecycle === 'retired' ? [] : [String(entityId)]);
+    // No operation of the release is its right: the database asks all of it.
+    return types.some(isMovementEntity)
+        ? types
+            .filter((type) => isItemEntity(type) &&
+            operationsOf(type, 'updateRecordEffect').length > 0)
+            .map((entityId) => ({ entityId, operationIds: [], needs: 'any' }))
+        : [];
+};
+const LOT_COMPANY = {
+    id: 'company',
+    label: 'Company',
+    type: 'company',
+    required: true,
+    starts: 'now',
+};
+const LOT = {
+    id: 'lot',
+    label: 'Lot',
+    type: 'choice',
+    required: true,
+    starts: 'empty',
+    after: 'company',
+};
+const LOT_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    itemOff: 'The lots of this item have no expiry date in any company of yours. The owner can turn it on.',
+    withheld: 'You may not see the stock movements of this company, so its lots are not shown to you.',
+    said: 'Nothing was changed.',
+};
+/** BOM-1: the types whose lines are added from a linked record. A fill is an
+ * action of its own for each link, under the right of the type's edit. */
+const fillsLines = ({ part, operationsOf, }) => part('lineFills').flatMap(({ targetEntity }) => {
+    const entityId = String(targetEntity);
+    const [edit] = operationsOf(entityId, 'updateRecordEffect');
+    return edit
+        ? [{ entityId, operationIds: [String(edit.operationId)], needs: 'any' }]
+        : [];
+});
+/** MERGE-RECORDS-1: a type whose records are archived and edited by actions of
+ * its own. A line belongs to its record, and a company is no record to merge. */
+const mergesRecords = ({ operationsOf, operationsWith, part, }) => {
+    const lines = new Set(part('relations')
+        .filter(({ ownership }) => ownership === 'parentScopedChild')
+        .map(({ sourceEntity }) => String(sourceEntity.targetId)));
+    return operationsWith('archiveRecordEffect').flatMap(({ operationId, effect }) => {
+        const entityId = String(effect.entity.targetId);
+        const [edit] = operationsOf(entityId, 'updateRecordEffect');
+        return edit &&
+            !lines.has(entityId) &&
+            !entityId.endsWith(':entity.legal_entity')
+            ? [
+                {
+                    entityId,
+                    operationIds: [String(operationId), String(edit.operationId)],
+                },
+            ]
+            : [];
+    });
+};
+/** One sentence for a missing right, another company and no such company. */
+const NO_LEDGER_HERE = 'You cannot take this ledger along. You need the right to the reports of the books in that company. No file was made.';
+const NO_MONEY_HERE = 'You cannot book this here. You need the right to write and post journals in that company. Nothing was booked.';
+const BY_NAME = 'only a person named for it does it, with a reason of their own';
+/** What writes a journal, marks it ready and posts it, where a design has all of
+ * it: the operations an act that posts one rests on. */
+function writesJournal(index) {
+    const [post] = postsJournal(index);
+    const binding = post?.documentPosting;
+    if (!binding)
+        return null;
+    const entityId = String(binding.header.entity);
+    const state = binding.state;
+    const line = index
+        .part('relations')
+        .find(({ relationId }) => relationId === binding.lines.relation)
+        ?.sourceEntity;
+    const ready = index
+        .part('stateMachines')
+        .flatMap(({ entity, initialState, transitions }) => entity?.targetId === entityId
+        ? transitions.filter((move) => move.fromState.targetId ===
+            initialState.targetId &&
+            move.toState.targetId === state.from)
+        : [])
+        .map(({ transitionId }) => transitionId);
+    const move = index
+        .part('operations')
+        .find(({ lifecycle, effect }) => lifecycle !== 'retired' &&
+        ready.includes(effect?.transition
+            ?.targetId));
+    const all = [
+        index.operationsOf(entityId, 'createRecordEffect')[0],
+        index.operationsOf(String(line?.targetId), 'createRecordEffect')[0],
+        move,
+        post,
+    ];
+    return all.every((one) => one !== undefined)
+        ? all.map(({ operationId }) => String(operationId))
+        : null;
+}
+/** Every type of a design whose documents are journals of the ledger. */
+const postsJournal = ({ part }) => part('operations').filter(({ lifecycle, documentPosting }) => lifecycle !== 'retired' &&
+    documentPosting?.engine === JOURNAL_ENGINE);
+const ONLY_A_PERSON = 'a workflow asks a person, and only that person answers, one row at a time';
+/** On the pages of the types a row can stand for, and on a list of the rows
+ * themselves; the right is of what each row names. */
+const answersWorkflows = (sourceId, of) => ({ part }) => {
+    const workflows = part('workflows');
+    if (!workflows.length)
+        return [];
+    const types = flowTypes({
+        workflows,
+        operations: part('operations'),
+        queries: part('queries'),
+    })[of];
+    return types.length
+        ? [
+            { sourceId, operationIds: [], needs: 'any' },
+            ...types.map((entityId) => ({
+                entityId,
+                operationIds: [],
+                needs: 'any',
+            })),
+        ]
+        : [];
+};
+const WORKFLOW_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notFound: 'This is not here for you to answer.',
+    notAllowed: 'This is not here for you to answer.',
+    withheld: 'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
+    gone: 'A record it rests on is archived or gone. Nothing was done.',
+    refused: 'The act cannot be done now. Nothing was done.',
+    closed: 'Answering a workflow is not open in this company yet.',
+};
+/** MADE-COST-1: where a type's cost is gathered, by the operation of its act. */
+const gatheredCost = (act) => (index) => index.bound('gatheredCost').flatMap(({ operationId, gatheredCost }) => {
+    const binding = gatheredCost;
+    return binding.act === act
+        ? [
+            {
+                entityId: String(binding.entityId),
+                operationIds: [String(operationId)],
+            },
+        ]
+        : [];
+});
+/** Every record type that stands for a unit in stock: what hands it over moves
+ * that piece. With the actions that post a stock document. */
+const unitsInStock = (index) => {
+    const moves = makesMoves(index);
+    if (!moves)
+        return [];
+    const units = index.bound('documentPosting').flatMap((one) => {
+        const { effect, header } = one.documentPosting;
+        return effect === 'transfer'
+            ? [[String(header.entity), String(one.operationId)]]
+            : [];
+    });
+    return [...new Map(units)].map(([entityId, operationId]) => ({
+        entityId,
+        operationIds: [operationId, ...moves.operationIds],
+    }));
+};
+const EQUIPMENT_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notAllowed: 'You need the rights to move stock, to see what stock costs, and to set up or dispose of fixed assets. Nothing was changed.',
+    changed: 'Something changed since you looked. Look again, then confirm. Nothing was changed.',
+    refused: 'This cannot be done as it stands. Nothing was changed.',
+};
+const COST_DAY = {
+    id: 'day',
+    label: 'Up to and on which day',
+    type: 'day',
+    required: true,
+    starts: 'now',
+};
+const COST_REFUSALS = {
+    ...BUTTON_REFUSALS,
+    notAllowed: 'You need the rights to put into stock what this makes, and to add costs to stock. Nothing was posted.',
+    refused: 'The books refused it. Nothing was posted.',
+    notNow: 'This cannot be booked as it stands. Nothing was posted.',
+    nothing: 'There is nothing to book here now.',
+    changed: 'The cost of this record changed since you looked. Look again, then confirm. Nothing was posted.',
+};
+export const STEP_CATALOG = {
+    handOver: {
+        kind: 'handOver',
+        family: 'booking',
+        also: ['books'],
+        on: 'linked',
+        shows: ['record', 'unit', 'hours', 'person'],
+        right: 'operationInRecordCompany',
+        button: AS_TASK,
+        does: 'handOver',
+        already: 'alreadyOut',
+        refusals: [
+            ...CHANGED,
+            'noBooking',
+            'notConfirmed',
+            'notRecorded',
+            'notStarted',
+            'ended',
+        ],
+    },
+    return: {
+        kind: 'return',
+        family: 'booking',
+        also: ['books'],
+        on: 'linked',
+        shows: ['record', 'unit', 'person'],
+        right: 'operationInRecordCompany',
+        button: AS_TASK,
+        does: 'return',
+        already: 'alreadyReturned',
+        refusals: [...CHANGED, 'noBooking', 'notOut'],
+    },
+    move: {
+        kind: 'move',
+        family: 'move',
+        on: 'linked',
+        shows: ['record', 'state'],
+        right: 'operationInRecordCompany',
+        button: AS_TASK,
+        does: 'move',
+        already: 'alreadyMoved',
+        undone: 'notMoved',
+        onRow: { label: 'Move it', asks: [] },
+        proposable: true,
+        ticked: {
+            by: 'row',
+            together: ['all', 'each'],
+            says: 'Each ticked row takes this step, as by the button on its own page.',
+        },
+        workflowMayPrepare: true,
+        mayPass: ['wrongState', 'rule', 'needsApproval'],
+        refusals: [
+            ...CHANGED,
+            'wrongState',
+            'rule',
+            'needsApproval',
+            'notAsApproved',
+        ],
+    },
+    // Its button: Edit, for one field and the value the owner chose; never an
+    // amount or a quantity (`settableField`).
+    setField: {
+        ...action('setField', ['record', 'value']),
+        takesRevision: true,
+        first: true,
+        ticked: {
+            by: 'row',
+            together: ['all', 'each'],
+            says: 'It writes what you type into each ticked row.',
+        },
+        workflowMayPrepare: true,
+    },
+    // Its button: Take. The slip is Ready, never taken: a person confirms it.
+    makeSlip: action('makeSlip', ['record', 'draft']),
+    // Its button: the one that makes a record from this one.
+    makeRecord: {
+        ...action('makeRecord', ['record', 'draft']),
+        takesRevision: true,
+        // Only a button that makes its record once (`companyRuleProblem`), and so
+        // for a workflow (`proposalProblem`).
+        proposable: true,
+        workflowMayPrepare: true,
+    },
+    // Its button: Bill lines. The invoice stays a draft unless the list
+    // also issues it (`issueBill`).
+    billLines: {
+        ...action('billLines', ['record', 'draft']),
+        takesRevision: true,
+    },
+    // LOST-UNIT-1B. Its button: Generate charges, for every period that is due.
+    // Like `billLines` it drafts only.
+    billTime: {
+        ...action('billTime', ['record', 'draft']),
+        takesRevision: true,
+    },
+    // The booking of the record itself ends because the booked one is lost.
+    // Before the action itself, which may not leave the record with a booking.
+    endLost: {
+        ...action('endLost', ['record', 'unit', 'hours']),
+        also: ['books'],
+        on: 'own',
+        takesRevision: true,
+        first: true,
+    },
+    // RENT-STOPS-1. Its button: that what the record booked is collected and on
+    // its way back. Where that is recorded already it says so, and goes on.
+    collect: {
+        ...action('collect', ['record', 'unit', 'person']),
+        also: ['books'],
+        takesRevision: true,
+    },
+    // A move of the one the record has booked, by its own button.
+    moveBooked: {
+        ...action('moveBooked', ['record', 'state']),
+        on: 'booked',
+        takesRevision: true,
+    },
+    // Its button: Add line, with what the owner said each column is filled from.
+    addLine: { ...action('addLine', ['record', 'draft']), on: 'own' },
+    // The buttons that undo what an earlier press did, all of them or none.
+    takeBack: {
+        ...action('takeBack', ['record', 'figures']),
+        on: 'own',
+        also: ['posts', 'books', 'movesStock'],
+    },
+    // BILL-FIRST-1. A move of what an earlier step made, by its own button: with
+    // its rules, and what it counts on an order.
+    moveMade: {
+        ...action('moveMade', ['record', 'state']),
+        on: 'madeByStep',
+        takesRevision: true,
+    },
+    // A date of what an earlier step made, copied from a date of the record.
+    copyDay: {
+        ...action('copyDay', ['record', 'value']),
+        on: 'madeByStep',
+        takesRevision: true,
+    },
+    // Its button: the one of the document that brings goods in, sends them back
+    // or moves them.
+    moveGoods: { ...posting('moveGoods'), also: ['movesStock'] },
+    // Its button: Confirm on the slip.
+    takeStock: { ...posting('takeStock'), also: ['movesStock'] },
+    // Its button: Issue on the invoice, with its own separate right.
+    issueBill: {
+        ...posting('issueBill'),
+        onRow: { label: 'Issue it', asks: [] },
+        // Each is an entry in the books of its own, with a number of its own.
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            says: 'Each row is issued into the books and gets its number. Nothing is sent.',
+        },
+    },
+    // Its button is a page of rows: a document that was open when the books
+    // start comes in with its old number and what is left of it.
+    carryIn: {
+        ...posting('carryIn'),
+        family: 'engine',
+        on: 'own',
+        onlyByYes: 'posts',
+        notAStep: 'a person says the number and the amount left of each record',
+        button: 'A person says the number and the amount left of each: it comes with a row of a list.',
+        onRow: {
+            label: 'Bring in as open when the books start',
+            asks: [
+                {
+                    id: 'number',
+                    label: 'Number',
+                    type: 'text',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 120,
+                },
+                {
+                    id: 'outstanding',
+                    label: 'Amount left',
+                    type: 'amount',
+                    required: true,
+                    starts: 'empty',
+                },
+            ],
+        },
+    },
+    // BOOKS-IN-1. By itself a journal is posted by the button of its own Post; here
+    // it is posted in the transaction that makes it and its lines from a list.
+    postJournal: {
+        ...posting('postJournal'),
+        family: 'engine',
+        on: 'own',
+        onlyByYes: 'posts',
+        notAStep: 'a person reads what it posts and says yes',
+        button: 'It comes with the rows of a list. One journal is posted by the button of its own page.',
+        onRow: {
+            label: 'Post it with its lines',
+            asks: [
+                {
+                    id: 'entry',
+                    label: 'Entry number',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 120,
+                },
+            ],
+        },
+    },
+    // The balances of the day before the books start, whole, as one journal.
+    openBooks: {
+        ...posting('openBooks'),
+        family: 'engine',
+        on: 'own',
+        onlyByYes: 'posts',
+        notAStep: 'a person reads the whole list and says yes',
+        button: 'It comes with the rows of a list of balances.',
+        onRow: {
+            label: 'Bring in as the balances when the books start',
+            asks: [
+                {
+                    id: 'what',
+                    label: 'What it is',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 120,
+                },
+            ],
+        },
+    },
+    // What the old books said at the end of each month, a journal for each.
+    oldBooks: {
+        ...posting('oldBooks'),
+        family: 'engine',
+        on: 'own',
+        onlyByYes: 'posts',
+        notAStep: 'a person reads the whole list and says yes',
+        button: 'It comes with the rows of a list of old books by month.',
+        onRow: { label: 'Bring in as old books, month by month', asks: [] },
+    },
+    // By itself an account is put by the button of the company's page; here one for
+    // each row of a list. It makes no record: it acts on the company.
+    putAccount: {
+        ...action('putAccount', ['record']),
+        family: 'engine',
+        on: 'own',
+        notAStep: 'a person says the number, name and kind of each account',
+        button: 'It comes with the rows of a list. One account is put by the button of the company’s page.',
+        onRow: {
+            label: 'Add an account for each row',
+            asks: [
+                {
+                    id: 'code',
+                    label: 'Number of the account',
+                    type: 'text',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 32,
+                },
+                {
+                    id: 'name',
+                    label: 'Name of the account',
+                    type: 'text',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 200,
+                },
+                {
+                    id: 'kind',
+                    label: 'Kind of account',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                    options: ACCOUNT_KIND_CHOICES,
+                },
+            ],
+        },
+    },
+    // The pressing person's own clock, never another person's.
+    clockIn: action('clockIn', ['record', 'person']),
+    clockOut: action('clockOut', ['record', 'person', 'hours']),
+    // TICK-ACT-1. Of ticked rows only: one document for each party and currency,
+    // issued and used on the ticked ones.
+    settle: {
+        kind: 'settle',
+        family: 'engine',
+        on: 'own',
+        shows: ['record', 'figures'],
+        right: 'operationInRecordCompany',
+        does: 'engine',
+        posts: true,
+        onlyByYes: 'pays',
+        notAStep: 'it pays: a person reads which ones, and says yes to the sums',
+        button: 'It puts several records together: put it over the ticked rows of a list.',
+        ticked: {
+            by: 'link',
+            together: ['all'],
+            says: 'One document for each party and currency is made, issued into the books and used on the ticked rows. No money is moved at a bank, and nothing is sent.',
+        },
+        refusals: [...CHANGED, 'rule'],
+    },
+    // TICK-ACT-1: BUY-FROM-LIST-1 and MADE-PLAN-1 over ticked items.
+    orderItems: drafting('orderItems', 'Order the ticked items', [ORDER_SUPPLIER, ORDER_QUANTITY, ...ORDER_ASKS], 'One draft order is made for each supplier and currency, with a line for each item. They stay drafts: nothing is sent, received or posted.', (def) => {
+        const types = needTypes(def);
+        return types
+            ? [{ entityId: types.itemEntityId, operationIds: types.orderCreates }]
+            : [];
+    }),
+    draftNeeds: drafting('draftNeeds', 'Draft what the ticked items need: to make, and to buy', [
+        ORDER_QUANTITY,
+        ORDER_SUPPLIER,
+        ...ORDER_ASKS,
+        {
+            id: 'madeAt',
+            label: 'Make at',
+            type: 'choice',
+            required: false,
+            starts: 'now',
+        },
+    ], 'A draft is made for each item that is made here, with its parts, and one draft order for each supplier and currency for what is bought. They stay drafts: nothing is started, sent, received or posted.', (def) => {
+        const types = needTypes(def);
+        return types?.plan
+            ? [
+                {
+                    entityId: types.itemEntityId,
+                    operationIds: [...types.workCreates, ...types.orderCreates],
+                },
+            ]
+            : [];
+    }),
+    moveLine: engine('moveLine', ['record', 'value', 'figures'], {
+        notAStep: 'a person chooses for each line where it goes',
+        button: {
+            version: 1,
+            on: 'line',
+            label: 'Move a line',
+            does: 'It puts a saved line on another record its parts are for, of the same record both belong to, and its cost goes along from that day.',
+            asks: [
+                {
+                    id: 'to',
+                    label: 'To',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                },
+            ],
+            offered: {
+                byOperation: ({ lineStock }) => {
+                    const host = lineStock?.host;
+                    const setBy = host?.costFor?.setBy;
+                    return host && typeof setBy === 'string'
+                        ? { entityId: String(host.lineEntity), operationIds: [setBy] }
+                        : null;
+                },
+            },
+            reads: [
+                'from which record to which one the line goes',
+                'the day it counts from',
+                'the cost that goes along, where the person may see it',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                unavailable: 'Lines of this kind cannot be moved to another record.',
+                notFound: 'That line does not exist, or you cannot open its record.',
+                notAllowed: 'You need the right to edit this line to move it.',
+                archived: 'This line was removed, so it cannot be moved.',
+                otherRecord: 'That one does not belong to the same record, or you cannot open it. Nothing was changed.',
+                already: 'The line stands there already. Nothing was changed.',
+                state: 'This line cannot be changed at the stage its record is in. Nothing was changed.',
+                changed: 'Something changed since you looked. Nothing was moved.',
+            },
+            again: 'A second press finds the line there already and changes nothing.',
+            undo: { entry: 'moveLine' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    correctTime: engine('correctTime', ['record', 'person', 'hours'], {
+        notAStep: BY_NAME,
+        button: {
+            version: 1,
+            on: { row: TIME_ENTRIES_SOURCE },
+            label: 'Correct time',
+            does: 'It changes when one time entry began and ended, with a reason. The hours and the labour cost of the record follow at once.',
+            asks: [
+                {
+                    id: 'startedAt',
+                    label: 'From',
+                    type: 'minute',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'endedAt',
+                    label: 'To',
+                    type: 'minute',
+                    required: true,
+                    starts: 'now',
+                },
+                REASON,
+            ],
+            offered: { byOperation: correctsTime },
+            reads: [
+                'whose time it is',
+                'the times as recorded and what they become',
+                'what follows for hours, cost and invoices',
+            ],
+            refusals: TIME_REFUSALS,
+            again: 'A second press finds the entry changed already and changes nothing.',
+            undo: { entry: 'correctTime' },
+            compared: TIME_COMPARED,
+            keys: 'form',
+        },
+    }),
+    removeTime: engine('removeTime', ['record', 'person', 'hours'], {
+        notAStep: BY_NAME,
+        button: {
+            version: 1,
+            on: { row: TIME_ENTRIES_SOURCE },
+            label: 'Remove time',
+            does: 'It takes one time entry out of the hours and the labour cost of the record, with a reason. The entry stays readable.',
+            asks: [REASON],
+            offered: { byOperation: correctsTime },
+            reads: [
+                'whose time it is',
+                'the times as recorded',
+                'what follows for hours, cost and invoices',
+            ],
+            refusals: {
+                ...TIME_REFUSALS,
+                running: 'This clock is still running. Correct its times first, or let its person clock out.',
+            },
+            again: 'A second press finds the entry removed and changes nothing.',
+            undo: 'Add the time again. The removed entry stays readable.',
+            compared: TIME_COMPARED,
+            keys: 'form',
+        },
+    }),
+    fillInTime: engine('fillInTime', ['record', 'person', 'value'], {
+        notAStep: 'only the person whose time it is, or who may correct it, says it',
+        button: {
+            version: 1,
+            on: { row: TIME_ENTRIES_SOURCE },
+            label: 'Fill in',
+            does: 'It answers what is still to be filled in on one time entry: what was done, or a reason. The hours do not change.',
+            asks: [
+                {
+                    id: 'about',
+                    label: 'What is to be filled in',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'words',
+                    label: 'In words',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 500,
+                },
+                {
+                    id: 'picked',
+                    label: 'Or one of its choices',
+                    type: 'choice',
+                    required: false,
+                    starts: 'empty',
+                    after: 'about',
+                },
+            ],
+            offered: {
+                byDesign: whereAsked('clockOut', (asks) => Boolean(asks.atEnd ?? asks.late ?? asks.over)),
+            },
+            reads: ['whose time it is', 'the time', 'what is asked and the answer'],
+            refusals: TIME_REFUSALS,
+            again: 'A second press finds it filled in and changes nothing.',
+            undo: 'What was said stays. Say more in the note of the record.',
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    putBreakBack: engine('putBreakBack', ['record', 'person', 'hours'], {
+        notAStep: BY_NAME,
+        button: {
+            version: 1,
+            on: { row: TIME_ENTRIES_SOURCE },
+            label: 'Count the break',
+            does: 'It counts the break of one time entry as worked time again, with a reason. The hours, the labour cost and the next bill follow at once.',
+            asks: [REASON],
+            offered: {
+                byDesign: whereAsked('correct', (asks) => Boolean(asks.breaks)),
+            },
+            reads: [
+                'whose time it is',
+                'the hours without the break and what they become',
+                'what follows for hours, cost and invoices',
+            ],
+            refusals: {
+                ...TIME_REFUSALS,
+                running: 'This clock is still running. Its break is taken off once it ends.',
+                noBreak: 'No break is taken off this time.',
+            },
+            again: 'A second press finds the break counted and changes nothing.',
+            undo: 'Remove the time and add it again: then the break is taken off anew.',
+            compared: TIME_COMPARED,
+            keys: 'form',
+        },
+    }),
+    approveHours: engine('approveHours', ['record', 'person', 'hours'], {
+        notAStep: BY_NAME,
+        button: {
+            version: 1,
+            on: 'list',
+            label: 'Approve hours',
+            does: 'It approves the hours of one person or of several for one period. After that nobody can add, change or remove any of them until the approval is taken back.',
+            asks: [
+                {
+                    id: 'period',
+                    label: 'Period',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'people',
+                    label: 'Whose hours: everybody’s, or of these people',
+                    type: 'lines',
+                    most: 50,
+                    asks: [
+                        {
+                            id: 'person',
+                            label: 'Person',
+                            type: 'choice',
+                            required: true,
+                            starts: 'empty',
+                        },
+                    ],
+                },
+            ],
+            offered: {
+                byDesign: whereAsked('correct', (asks) => Boolean(asks.approve)),
+            },
+            reads: [
+                'the hours of each person in the period',
+                'what of them is still to be filled in',
+                'who is left out, and why',
+            ],
+            refusals: HOURS_REFUSALS,
+            again: 'A second press finds the hours approved and approves nothing twice.',
+            undo: { entry: 'takeHoursBack' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    takeHoursBack: engine('takeHoursBack', ['record', 'person', 'hours'], {
+        notAStep: BY_NAME,
+        button: {
+            version: 1,
+            on: 'list',
+            label: 'Take an approval of hours back',
+            does: 'It opens the approved hours of one person for one period again, with a reason. Who approved them and why it was taken back stays readable.',
+            asks: [
+                {
+                    id: 'period',
+                    label: 'Period',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'approval',
+                    label: 'Whose hours of that period',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                    after: 'period',
+                },
+                REASON,
+            ],
+            offered: {
+                byDesign: whereAsked('correct', (asks) => Boolean(asks.approve ?? asks.wasApproved)),
+            },
+            reads: ['whose hours and which period', 'who approved them and when'],
+            refusals: HOURS_REFUSALS,
+            again: 'A second press finds the approval taken back and changes nothing.',
+            undo: { entry: 'approveHours' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    changeLink: engine('changeLink', ['record', 'value', 'figures'], {
+        notAStep: 'a person reads what follows from it before it changes',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Change a link',
+            does: 'It makes a link of the saved record name another one, or none. What is filled in from that link follows in the same moment.',
+            asks: [
+                {
+                    id: 'link',
+                    label: 'Which link',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'to',
+                    label: 'Which one it should be',
+                    type: 'record',
+                    required: false,
+                    starts: 'empty',
+                    after: 'link',
+                },
+                {
+                    id: 'empty',
+                    label: 'Leave it empty',
+                    type: 'yesNo',
+                    required: false,
+                    starts: 'empty',
+                },
+                {
+                    id: 'others',
+                    label: 'Change what is suggested with it too',
+                    type: 'yesNo',
+                    required: false,
+                    starts: 'now',
+                },
+            ],
+            offered: { byDesign: linksThatChange },
+            reads: [
+                'which one the link names now and which one after',
+                'the values, lines and totals that follow, as far as the person may see them',
+                'customer links, papers and approvals that end with it',
+                'the other links, which stay',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                unavailable: 'This link cannot be changed on a saved record.',
+                notFound: 'That record does not exist, or you cannot open it.',
+                notAllowed: 'You cannot change this link. Ask somebody who may edit this record, or the owner.',
+                stage: 'This link cannot be changed at the stage the record is in.',
+                changed: 'Something changed since you looked. Nothing was changed.',
+                already: 'It points there already. Nothing was changed.',
+                rests: 'It cannot be changed now. Nothing was changed.',
+                said: 'It cannot be changed now. Nothing was changed.',
+            },
+            again: 'A second press finds the link there already and changes nothing.',
+            undo: { entry: 'changeLink' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    fillLines: engine('fillLines', ['record', 'value', 'figures'], {
+        notAStep: 'a person reads the lines before they are added',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Fill lines',
+            does: 'It adds lines to the record from the lines of a record it is linked with, as many of each as the record says.',
+            asks: [
+                {
+                    id: 'from',
+                    label: 'From',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+            ],
+            offered: { byDesign: fillsLines },
+            reads: [
+                'every line that will be added, and how much of each',
+                'amounts that stay empty, and why',
+                'the records that follow the new lines',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                stalePreview: 'The records changed. Review the lines again.',
+                claimMismatch: 'The records changed. Review the lines again.',
+                targetNotEmpty: 'This fill already has live lines on the record.',
+                sourceAlreadyFilled: 'These lines were already added from this source. Remove them first, or add again after the source changes.',
+                unknownSourceFilled: 'This record has lines from an earlier fill that did not record its source. Remove the lines that fill added first.',
+                stateRefused: 'The record is no longer in an editable state.',
+                roundsToZero: 'A nonzero quantity would round to zero.',
+                nonpositiveBatch: 'The template batch must be positive.',
+                missingOperand: 'A quantity needed for this fill is missing.',
+                sourceUnavailable: 'The lines are unavailable for this fill.',
+                unwritableTarget: 'The lines are unavailable for this fill.',
+                requiresReadCommitted: 'The lines are unavailable for this fill.',
+                follows: 'A record that follows these lines cannot be made.',
+            },
+            again: 'The same lines are never added twice from one state of their source.',
+            undo: 'Remove the lines that were added.',
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    clockInNamed: engine('clockInNamed', ['record', 'value'], {
+        notAStep: 'a person clocks in on what they do themselves',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Clock in on something else',
+            does: 'It writes down work on the record that nobody has written down yet, without a price, and starts the clock of the person who presses on it.',
+            asks: [
+                {
+                    id: 'type',
+                    label: 'Added to',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'text',
+                    label: 'What do you do?',
+                    type: 'text',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 200,
+                },
+            ],
+            offered: { byDesign: namesWork },
+            reads: ['whose clock starts, and on what', 'what charges it'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                stateRefused: 'No clock may start here at the stage this is in.',
+                said: 'Time could not be recorded. Try again.',
+            },
+            again: 'The same form makes one record and starts one clock, however often it is sent.',
+            undo: 'Clock out. The record that was made is archived like any other.',
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    customerAccess: engine('customerAccess', ['record', 'value'], {
+        notAStep: 'a person confirms it with their passkey',
+        also: ['givesAccess'],
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Customer access',
+            does: 'It leads to the page of the sign-in where a person enrolls the customer’s contact, sends a link, asks for a signature, or takes one back, with the record and the paper filled in. It does nothing before that person confirms it there with their passkey.',
+            asks: [
+                {
+                    id: 'act',
+                    label: 'What do you want to do?',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'on',
+                    label: 'For which one',
+                    type: 'choice',
+                    required: false,
+                    starts: 'empty',
+                    after: 'act',
+                },
+            ],
+            offered: { byDesign: opensToCustomers },
+            reads: ['what is offered on the record now, and for whom'],
+            refusals: BUTTON_REFUSALS,
+            again: 'Nothing is done here, so nothing is done twice.',
+            undo: 'An invitation is revoked and a signature voided the same way.',
+            compared: {
+                before: 'Nothing is written here; the page of the sign-in asks it all again.',
+            },
+            onward: true,
+            keys: 'form',
+        },
+    }),
+    markSent: engine('markSent', ['record', 'value'], {
+        notAStep: 'a person says what they did themselves',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Mark as sent',
+            does: 'It records that a person sent the document, on which day, how and to whom. It sends nothing itself. Who may issue the document may do it.',
+            asks: [
+                {
+                    id: 'sentOn',
+                    label: 'Sent on',
+                    type: 'day',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'way',
+                    label: 'How it was sent',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'sentTo',
+                    label: 'Sent to',
+                    type: 'text',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: DOCUMENT_SEND_TO_MAXIMUM,
+                },
+            ],
+            offered: { byDesign: documentsWeSend },
+            reads: ['the document', 'the day, how, and to whom'],
+            refusals: SENT_REFUSALS,
+            again: 'A document that is marked already is not marked a second time.',
+            undo: { entry: 'takeBackSent' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    takeBackSent: engine('takeBackSent', ['record', 'value'], {
+        notAStep: 'a person says what they know',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Not sent after all',
+            does: 'It records that the document was not sent after all, with a reason. What was recorded before stays in its history. Who may issue the document and may see to whom it went may do it.',
+            asks: [
+                {
+                    ...REASON,
+                    label: 'Why it was not sent',
+                    maximumLength: DOCUMENT_SEND_REASON_MAXIMUM,
+                },
+            ],
+            offered: { byDesign: documentsWeSend },
+            reads: ['the document', 'the day, how, to whom, and who recorded it'],
+            refusals: SENT_REFUSALS,
+            again: 'What was taken back is not taken back a second time.',
+            undo: { entry: 'markSent' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    dateLot: engine('dateLot', ['record', 'value'], {
+        notAStep: 'a person reads the day off the goods',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Date of a lot',
+            does: 'It says until which day a lot of the item is good, changes that day with a reason, or takes it off.',
+            asks: [
+                LOT_COMPANY,
+                LOT,
+                {
+                    id: 'expires',
+                    label: 'Good to',
+                    type: 'day',
+                    required: false,
+                    starts: 'now',
+                    after: 'lot',
+                },
+                {
+                    id: 'reason',
+                    label: 'Why it changes',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 300,
+                },
+            ],
+            offered: { byDesign: itemsInStock },
+            company: { ask: 'company' },
+            reads: [
+                'the lot, how much of it is on hand and where',
+                'its day now and after',
+            ],
+            refusals: {
+                ...LOT_REFUSALS,
+                denied: 'You may not do this in this company. Nothing was changed. A lot gets its date from a person who may bring stock in there.',
+                already: 'It has that day already. Nothing was changed.',
+            },
+            again: 'A second press finds the day there already and changes nothing.',
+            undo: { entry: 'dateLot' },
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    allowExpiredLot: engine('allowExpiredLot', ['record', 'value'], {
+        notAStep: 'a person looks at the goods and says why',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Take an expired lot',
+            does: 'It gives the yes of the person who presses to take so many of an expired lot, on one paper that they confirm themselves within a day. It takes nothing from stock by itself.',
+            asks: [
+                LOT_COMPANY,
+                LOT,
+                {
+                    id: 'quantity',
+                    label: 'How many',
+                    type: 'quantity',
+                    required: true,
+                    starts: 'empty',
+                },
+                { ...REASON, label: 'Why', maximumLength: 300 },
+            ],
+            offered: { byDesign: itemsInStock },
+            company: { ask: 'company' },
+            reads: [
+                'the lot, how much of it is on hand and where',
+                'the day it was good to',
+            ],
+            refusals: {
+                ...LOT_REFUSALS,
+                refusedHere: 'This company does not let an expired lot go out, so there is no yes to give. Nothing was changed.',
+            },
+            again: 'The same form gives one yes, however often it is sent.',
+            undo: 'A yes that is not used ends after a day by itself.',
+            compared: 'underLocks',
+            keys: 'form',
+        },
+    }),
+    mergeDuplicate: {
+        ...engine('mergeDuplicate', ['record', 'value', 'figures'], {
+            notAStep: 'a person looks at both records before one of them goes away',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Merge duplicate',
+                does: 'It puts away one of two records that were made for the same thing. It is archived and leads to the one that stays, and its stock moves there.',
+                asks: [
+                    {
+                        id: 'other',
+                        label: 'The other record',
+                        type: 'record',
+                        required: true,
+                        starts: 'empty',
+                    },
+                    {
+                        id: 'stays',
+                        label: 'Which one stays',
+                        type: 'choice',
+                        required: true,
+                        starts: 'now',
+                    },
+                ],
+                offered: { byDesign: mergesRecords },
+                reads: [
+                    'both records side by side, as far as the person may see them',
+                    'what is open on the one that goes away',
+                    'its stock and what that is worth',
+                    'every effect, one by one',
+                ],
+                refusals: {
+                    ...BUTTON_REFUSALS,
+                    unavailable: 'Records of this type cannot be merged.',
+                    notFound: 'That record does not exist, or you cannot open it.',
+                    sameRecord: 'Choose another record: this is the same one.',
+                    otherCompany: 'These records belong to different companies, so they cannot be merged.',
+                    archived: 'This record is archived. Restore it first if it still has to be merged.',
+                    keepArchived: 'The record that would stay is archived. Restore it or choose another one.',
+                    mergedElsewhere: 'This record was already merged into another record.',
+                    notAllowed: 'You need the right to edit and to archive records of this type to merge them.',
+                    changed: 'Something changed since you looked. Nothing was merged. Check the preview again.',
+                    stockPeriod: 'Today is in a closed stock period, so no stock can move. Nothing was merged.',
+                    stockReserved: 'Some of this stock is held for something else. Release it first. Nothing was merged.',
+                    stockBooks: "This company's books do not accept the stock move today. Check that the books are open and that every receipt of both items is posted. Nothing was merged.",
+                    stockApproval: 'This much stock may only be moved with an approval, which a merge cannot ask for. Nothing was merged.',
+                    stage: 'A record of this type cannot be archived at its present stage, so it cannot be merged. Nothing was merged.',
+                    stockRefused: 'The stock could not be moved. Nothing was merged.',
+                    open: 'It cannot be merged yet: something on it is not finished.',
+                },
+                again: 'A second press finds the record merged already and says so.',
+                undo: 'Restore the record that went away. Once its stock has moved it cannot be restored; the review says so before the yes.',
+                compared: {
+                    before: 'Both records, what is open on them and the stock are compared again under their locks. Credits that are still owed to the customer are compared before that only.',
+                },
+                keys: 'form',
+            },
+        }),
+        also: ['movesStock', 'posts'],
+    },
+    // CODE-FLOW-1: the answers to a company's own workflow. None of them is ever
+    // a step, a company rule's or a workflow's own: only a person's yes says yes.
+    sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {
+        notAStep: ONLY_A_PERSON,
+        // Whatever the act itself pays, posts or sends, its own review says it.
+        onlyByYes: 'posts',
+        button: {
+            version: 1,
+            on: { row: WORKFLOW_OPEN_SOURCE },
+            label: 'Say yes',
+            does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+            asks: [],
+            rightsByRow: true,
+            offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
+            keys: 'derived',
+            reads: [
+                'which workflow has prepared it, and what it says',
+                'what changed since then, where the person may read it',
+                'what the act does, worked out now',
+            ],
+            refusals: WORKFLOW_REFUSALS,
+            again: 'A second press, also of another person, finds it done and changes nothing.',
+            undo: 'It is undone as the act itself is, on its record.',
+            compared: 'underLocks',
+        },
+    }),
+    sayNo: engine('sayNo', ['record', 'state'], {
+        notAStep: ONLY_A_PERSON,
+        onlyByYes: 'posts',
+        button: {
+            version: 1,
+            on: { row: WORKFLOW_OPEN_SOURCE },
+            label: 'Say no',
+            does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+            asks: [
+                {
+                    id: 'reason',
+                    label: 'Reason',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 500,
+                },
+            ],
+            rightsByRow: true,
+            offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
+            keys: 'derived',
+            reads: ['which workflow has prepared it, and what it says'],
+            refusals: WORKFLOW_REFUSALS,
+            again: 'A second press finds it answered and changes nothing.',
+            undo: 'Do the act by hand on its record.',
+            compared: 'underLocks',
+        },
+    }),
+    stopRun: engine('stopRun', ['record', 'state'], {
+        notAStep: ONLY_A_PERSON,
+        onlyByYes: 'posts',
+        button: {
+            version: 1,
+            on: { row: WORKFLOW_RUNS_SOURCE },
+            label: 'Stop this run',
+            does: 'The run takes no further step, and nothing it still proposes can be answered. What was done stays.',
+            asks: [],
+            rightsByRow: true,
+            offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
+            keys: 'derived',
+            reads: ['which run it is, what it did and what it waits for'],
+            refusals: WORKFLOW_REFUSALS,
+            again: 'A second press finds it stopped and changes nothing.',
+            undo: 'A stopped run does not go on. What it did is undone on its records.',
+            compared: 'underLocks',
+        },
+    }),
+    tryAgain: engine('tryAgain', ['record', 'state'], {
+        notAStep: ONLY_A_PERSON,
+        onlyByYes: 'posts',
+        button: {
+            version: 1,
+            on: { row: WORKFLOW_RUNS_SOURCE },
+            label: 'Let it go on',
+            does: 'A run that stopped because the design changed goes on where it stood, once that design is live again. Nothing it did is done a second time.',
+            asks: [],
+            rightsByRow: true,
+            offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
+            keys: 'derived',
+            reads: ['which run it is, what it did and what it waits for'],
+            refusals: WORKFLOW_REFUSALS,
+            again: 'A second press finds it going on and changes nothing.',
+            undo: { entry: 'stopRun' },
+            compared: 'underLocks',
+        },
+    }),
+    giveNumbers: engine('giveNumbers', ['record', 'value'], {
+        notAStep: 'it goes over all records of the list, a part at a time',
+        button: {
+            version: 1,
+            on: 'list',
+            label: 'Give numbers',
+            does: 'It gives the records without a number the next ones, the oldest record first. Nothing else on them changes.',
+            asks: [],
+            offered: {
+                byField: ({ lifecycle, numbering, entity }, editOf) => {
+                    const entityId = String(entity?.targetId);
+                    const edit = editOf(entityId);
+                    return lifecycle !== 'retired' &&
+                        numbering?.earlier === 'inOrder' &&
+                        edit
+                        ? { entityId, operationIds: [edit] }
+                        : null;
+                },
+            },
+            reads: [
+                'how many records have no number',
+                'which numbers they get, where the person may see them',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                unavailable: 'Records of this kind are not numbered.',
+                notAllowed: 'You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.',
+                changed: 'Something changed since you looked, so nothing more was given. Read what comes now, and press again if you want it.',
+            },
+            again: 'A record that has a number is never asked again.',
+            undo: 'A number that was given stays: it is never given to another record.',
+            compared: {
+                before: 'The release and the button are compared. How many wait and the first number are only told: other people’s new records move them, and each record gets the number that is next when its turn comes.',
+            },
+            inParts: true,
+            keys: 'derived',
+        },
+    }),
+    moveToCompany: engine('moveToCompany', ['record', 'figures'], {
+        notAStep: 'a person chooses what goes where, and says yes to what is booked in both companies',
+        onlyByYes: 'posts',
+        also: ['movesStock'],
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Move to another company',
+            does: 'It takes goods out of one of your own companies and puts them into another at what they cost, with one stock document and one journal entry in each: both or neither. It is no sale.',
+            asks: [
+                {
+                    id: 'from',
+                    label: 'From company',
+                    type: 'company',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'fromPlace',
+                    label: 'From place',
+                    type: 'record',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'to',
+                    label: 'To company',
+                    type: 'company',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'toPlace',
+                    label: 'To place',
+                    type: 'record',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'goods',
+                    label: 'Goods',
+                    type: 'lines',
+                    most: 100,
+                    asks: [
+                        {
+                            id: 'item',
+                            label: 'Product',
+                            type: 'record',
+                            required: true,
+                            starts: 'now',
+                        },
+                        {
+                            id: 'quantity',
+                            label: 'Quantity',
+                            type: 'quantity',
+                            required: true,
+                            starts: 'empty',
+                        },
+                        {
+                            id: 'number',
+                            label: 'Lot or serial number',
+                            type: 'text',
+                            required: false,
+                            starts: 'empty',
+                            maximumLength: 80,
+                        },
+                    ],
+                },
+            ],
+            // From any record a company puts it on: the goods are always chosen.
+            anywhere: true,
+            offered: {
+                byDesign: (index) => {
+                    const { operationIds } = makesMoves(index) ?? {};
+                    return operationIds
+                        ? index
+                            .part('entities')
+                            .filter(({ lifecycle }) => lifecycle !== 'retired')
+                            .map(({ entityId }) => ({
+                            entityId: String(entityId),
+                            operationIds,
+                        }))
+                        : [];
+                },
+            },
+            company: { ask: 'from' },
+            reads: [
+                'which goods leave one company and come to the other',
+                'what they cost and the journal entry in each company, where the person may see costs in both',
+                'that a cost that comes later stays with the company the goods left',
+            ],
+            refusals: MOVE_REFUSALS,
+            again: 'A second press says what the first one moved and moves nothing.',
+            undo: { entry: 'takeMoveBack' },
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    takeMoveBack: engine('takeMoveBack', ['record', 'figures'], {
+        notAStep: 'a person says yes to what goes back in both companies',
+        onlyByYes: 'posts',
+        also: ['movesStock'],
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Take this move back',
+            does: 'It takes a whole move between two of your own companies back, from either of its stock documents, at exactly what it was booked at: in both companies or in neither.',
+            asks: [],
+            offered: {
+                byDesign: (index) => {
+                    const found = makesMoves(index);
+                    return found
+                        ? [
+                            {
+                                entityId: found.documentType,
+                                operationIds: found.operationIds,
+                            },
+                        ]
+                        : [];
+                },
+            },
+            reads: [
+                'which goods go back',
+                'the journal entry in each company, where the person may see costs in both',
+            ],
+            refusals: MOVE_REFUSALS,
+            again: 'A second press says what the first one did and does nothing.',
+            undo: 'Move the goods again. A move that took another one back is not taken back itself.',
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    makeBillThere: engine('makeBillThere', ['record', 'draft', 'figures'], {
+        notAStep: 'a person reads the bill that is made in the other company',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Make the bill at the other company',
+            does: 'It makes the bill for an issued invoice to one of your own companies, as a draft in that company, with the same lines, amounts and dates. It is made once. Nothing is posted or paid, and no stock moves.',
+            asks: [
+                {
+                    id: 'company',
+                    label: 'Company that gets the bill',
+                    type: 'company',
+                    required: true,
+                    starts: 'now',
+                },
+            ],
+            offered: {
+                byDesign: (index) => billsThere(index).map(({ invoice, operationIds }) => ({
+                    entityId: invoice,
+                    operationIds,
+                })),
+            },
+            company: { ask: 'company' },
+            reads: [
+                'the bill as it will stand in the other company, with what its own design fills in',
+                'what was credited of the invoice already',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: NO_BILL_THERE,
+                notFound: NO_BILL_THERE,
+                changed: 'Something changed since you read this. Read it again before you say yes. Nothing was made.',
+                billStands: 'This invoice has its bill in the other company already. It is made once.',
+                notIssued: 'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+                taxed: 'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+                otherCurrency: 'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+                noLines: 'This invoice has no lines to copy.',
+                tooManyLines: 'This invoice has more lines than one press copies.',
+                supplierMissing: 'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+            },
+            again: 'A second press finds the bill there already and makes none.',
+            undo: 'Remove the draft in the other company. Once it is issued, void it there.',
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    nameOwnCompany: engine('nameOwnCompany', ['record', 'value'], {
+        notAStep: 'a person says which record is which company; nothing guesses it',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'This is our own company',
+            does: 'It says that this customer or supplier is one of your own companies, in the books of the company you choose. An invoice to it can then become a bill there. Nothing else changes.',
+            asks: [
+                {
+                    id: 'books',
+                    label: 'In the books of',
+                    type: 'company',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'is',
+                    label: 'This record is',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                    after: 'books',
+                },
+                {
+                    id: 'as',
+                    label: 'As',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+            ],
+            offered: {
+                byDesign: (index) => billsThere(index)
+                    .flatMap(({ parties }) => parties)
+                    .flatMap(({ party, edit }) => edit ? [{ entityId: party, operationIds: [edit] }] : []),
+            },
+            company: { ask: 'books' },
+            reads: ['which record stood for that company, and which one will'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: NOT_NAMED_HERE,
+                notFound: NOT_NAMED_HERE,
+                changed: 'Somebody named another record since you read this. Read it again. Nothing was changed.',
+                taken: 'This record stands for another company in these books already, or it was removed. Nothing was changed.',
+                same: 'That is how it stands already. Nothing was changed.',
+            },
+            again: 'A second press finds it named already and changes nothing.',
+            undo: { entry: 'nameOwnCompany' },
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    // TICK-ACT-1: a reminder of an unpaid document, as SEND-MAIL-1 sends one.
+    emailPaper: {
+        ...engine('emailPaper', ['record', 'value'], {
+            notAStep: 'a person reads the email before it goes',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Send by email',
+                does: 'It sends the customer the PDF of the document by email. The person reads the address, the words and the PDF first, and may change the address and the words; a role that may send papers sends to the address on the customer’s record only.',
+                asks: EMAIL_ASKS,
+                offered: { byDesign: documentsWeEmail },
+                reads: [
+                    'the document, its customer and the customer’s address',
+                    'the emails it had before, and how it was sent otherwise',
+                    'its PDF, made when the email is read',
+                ],
+                refusals: {
+                    ...BUTTON_REFUSALS,
+                    unavailable: 'This document is not sent by email from here.',
+                    notAllowed: 'Only somebody who may issue this document, or whose role sends its papers, can send it.',
+                    changed: 'This document, its customer or its emails changed since you looked. Nothing was sent. Read it again.',
+                },
+                again: 'The same form sends one email. Another form of the same document says first that one went, and is refused where one went since it was read.',
+                undo: 'An email that went cannot be taken back.',
+                compared: 'underLocks',
+                keys: 'form',
+            },
+        }),
+        onlyByYes: 'sends',
+    },
+    sendReminder: {
+        ...engine('sendReminder', ['record', 'value'], {
+            notAStep: 'a person reads each email before it goes',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Send a reminder',
+                does: 'It sends the customer a reminder by email, with the PDF of the document, on one of the days your company chose. The person reads the address, the words and the PDF first.',
+                asks: EMAIL_ASKS,
+                offered: {
+                    // A design that sends no email is not walked for it.
+                    byDesign: ({ part }) => part('documentEmails').length
+                        ? reminderTypes(Object.fromEntries(REMINDER_PARTS.map((key) => [key, part(key)]))).map(({ entityId, operationId, email }) => ({
+                            entityId,
+                            // Its own, and the Issue whose right it is.
+                            operationIds: [operationId, email.operationId],
+                        }))
+                        : [],
+                },
+                reads: [
+                    'the document, what is still to pay and when it was due',
+                    'its customer and the customer’s address',
+                    'the emails it had before',
+                    'its PDF, made when the email is read',
+                ],
+                refusals: {
+                    ...BUTTON_REFUSALS,
+                    unavailable: 'Reminders of this document are not sent from here.',
+                    notAllowed: 'Only somebody who may issue this document can send it.',
+                    changed: 'This document, its customer or its emails changed since you looked. Nothing was sent. Read it again.',
+                    notDue: 'No reminder of this document is due. It is paid, a reminder for this day went already, or its day has not come.',
+                },
+                again: 'One document gets one reminder for each of the chosen days. The same form twice sends one.',
+                undo: 'An email that went cannot be taken back.',
+                compared: 'underLocks',
+                keys: 'form',
+            },
+        }),
+        onlyByYes: 'sends',
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
+        },
+    },
+    // SOURCES-MORE-1: an answer to a request, by the approval engine's own rule.
+    // A change of a record is made by the very yes that approves it, so every
+    // request is answered by itself, also where several are ticked.
+    approveRequest: {
+        ...engine('approveRequest', ['record', 'person', 'value', 'figures'], {
+            notAStep: 'a person reads what was asked and answers for it by name',
+            button: {
+                version: 1,
+                on: { row: APPROVALS_WAITING_SOURCE },
+                label: 'Approve',
+                does: 'It approves what was asked for on a record. A change of the record that waits for it is made at once; an action that waits for it can then be done.',
+                asks: [ANSWER_REASON],
+                offered: { byDesign: () => [answers(APPROVALS_WAITING_SOURCE)] },
+                whoMay: APPROVER,
+                reads: [
+                    'what was asked, on which record and by whom',
+                    'the values, the line and the amount, as far as they may see them',
+                    'what else the action does, with its figures',
+                    'what the business wants looked at first',
+                ],
+                refusals: ANSWER_REFUSALS,
+                again: 'A request that has its answer is not answered again.',
+                undo: 'An answer stays. What was changed by it is changed back as any other change.',
+                compared: { before: ANSWERED_BEFORE },
+                keys: 'derived',
+            },
+        }),
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'Each ticked request is approved by itself, with the reason you give. A change of a record is made at once by your yes.',
+        },
+    },
+    sendBackRequest: {
+        ...engine('sendBackRequest', ['record', 'person', 'value'], {
+            notAStep: 'a person reads what was asked and answers for it by name',
+            button: {
+                version: 1,
+                on: { row: APPROVALS_WAITING_SOURCE },
+                label: 'Send back',
+                does: 'It says no to what was asked for on a record, with a reason. Nothing on the record changes, and it can be asked for again.',
+                asks: [ANSWER_REASON],
+                offered: { byDesign: () => [answers(APPROVALS_WAITING_SOURCE)] },
+                whoMay: APPROVER,
+                reads: [
+                    'what was asked, on which record and by whom',
+                    'the values, the line and the amount, as far as they may see them',
+                ],
+                refusals: ANSWER_REFUSALS,
+                again: 'A request that has its answer is not answered again.',
+                undo: 'An answer stays. Whoever asked can ask again.',
+                compared: { before: ANSWERED_BEFORE },
+                keys: 'derived',
+            },
+        }),
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'Each ticked request is sent back by itself, with the reason you give. Nothing on the records changes.',
+        },
+    },
+    // SCAN-1: the codes of a record.
+    addCode: engine('addCode', ['record', 'value'], {
+        notAStep: A_PERSON_READS_IT,
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            named: 'northstar.codes:act.add_code',
+            says: `The code you scan or type beside each row goes on it. ${CODE_OF_PART}`,
+        },
+        onRow: {
+            label: 'Put its code on it',
+            asks: [
+                {
+                    id: 'code',
+                    label: 'Code',
+                    type: 'text',
+                    takes: 'code',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 120,
+                },
+            ],
+        },
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Add a code',
+            does: 'It puts a barcode, a QR code or a tag that a thing came with on this record. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+            asks: [
+                {
+                    id: 'code',
+                    label: 'Code (scan it, or type it)',
+                    type: 'text',
+                    takes: 'code',
+                    required: true,
+                    starts: 'empty',
+                    maximumLength: 120,
+                },
+            ],
+            offered: { byDesign: codedTypes(false, true) },
+            reads: [
+                'which code goes on which record',
+                'the record it was on before, where the person may open that one',
+            ],
+            refusals: {
+                ...CODE_REFUSALS,
+                ...CODE_IN_USE,
+                tooShort: 'A code has at least 3 letters or digits.',
+                tooLong: 'A code has at most 120 letters or digits.',
+            },
+            again: 'A second press finds the code there already and changes nothing.',
+            undo: { entry: 'takeOffCode' },
+            compared: CODE_COMPARED,
+            keys: 'derived',
+        },
+    }),
+    makeCode: engine('makeCode', ['record', 'value'], {
+        notAStep: 'its code is for a label a person puts on the thing',
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            named: 'northstar.codes:act.make_code',
+            says: `Each row gets a new code of its own. ${CODE_OF_PART}`,
+        },
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Make a code',
+            does: 'It makes a new code for this record, for a thing that came without one. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+            asks: [],
+            offered: { byDesign: codedTypes(true, true) },
+            reads: ['which record gets a code, and how many it has'],
+            refusals: {
+                ...CODE_REFUSALS,
+                notMadeHere: 'Codes are not made here for these records.',
+                has: 'This batch or unit has a code already. Print its label.',
+            },
+            again: 'The same form makes one code, however often it is sent. Another press of the button makes another code.',
+            undo: { entry: 'takeOffCode' },
+            compared: {
+                before: 'The record and the right are asked again when the code is made. How many codes it has is only told.',
+            },
+            keys: 'derived',
+        },
+    }),
+    takeOffCode: engine('takeOffCode', ['record', 'value'], {
+        notAStep: A_PERSON_READS_IT,
+        button: {
+            version: 1,
+            on: { row: LIVE_CODES_SOURCE },
+            onRemoved: true,
+            label: 'Take off',
+            does: 'It takes one code off its record. Scanning the code then finds nothing, and it can go on another record. That it was here stays readable.',
+            asks: [],
+            offered: { byDesign: codedTypes() },
+            reads: ['which code goes off which record'],
+            refusals: CODE_REFUSALS,
+            again: 'A second press finds the code off already and changes nothing.',
+            undo: { entry: 'addCode' },
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    moveCode: engine('moveCode', ['record', 'value'], {
+        notAStep: A_PERSON_READS_IT,
+        button: {
+            version: 1,
+            on: { row: LIVE_CODES_SOURCE },
+            onRemoved: true,
+            label: 'Move to another record',
+            does: 'It takes one code off this record and puts it on another one, both at once or neither. Scanning the code then finds the other record.',
+            asks: [
+                {
+                    id: 'to',
+                    label: 'To',
+                    type: 'record',
+                    required: true,
+                    starts: 'empty',
+                },
+            ],
+            offered: { byDesign: codedTypes() },
+            reads: ['which code goes from which record to which one'],
+            refusals: {
+                ...CODE_REFUSALS,
+                ...CODE_IN_USE,
+                notTo: 'That record cannot have codes, or you may not open it or change its codes. Nothing was changed.',
+                same: 'The code is on that record already. Nothing was changed.',
+                ofPart: 'This code names a batch or a unit of its record, so it cannot go to another one. Take it off and put it on again there.',
+            },
+            again: 'A second press finds the code on the other record and changes nothing.',
+            undo: { entry: 'moveCode' },
+            compared: CODE_COMPARED,
+            keys: 'derived',
+        },
+    }),
+    // SCAN-1: an act that only opens a paper.
+    openLabels: {
+        ...engine('openLabels', ['record'], {
+            notAStep: 'its answer is a paper, for the person who asks for it',
+            button: 'It opens the labels of several records together: put it over the ticked rows of a list. The page of one record has its labels under Files.',
+        }),
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            named: 'northstar.codes:act.open_labels',
+            opens: 'paper',
+            label: 'Print labels',
+            says: 'It opens one paper with a label for each ticked row. A row that names a batch or a unit of a thing gets the label of that batch or unit. Nothing is changed, kept or sent, so it asks for no yes.',
+            offered: labelledTypes,
+        },
+    },
+    // SCAN-1: from one record on to another, and one more on a line.
+    goTo: engine('goTo', ['record'], {
+        notAStep: 'it opens a page, for the person who asks for it',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Go to a linked record',
+            does: 'It looks through one saved view of a list for the record that links to this one, and opens it. Where there are several, it asks which; where there is none, it says so. Nothing is changed.',
+            asks: [
+                {
+                    id: 'where',
+                    label: 'Look in',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'which',
+                    label: 'Which one',
+                    type: 'choice',
+                    required: false,
+                    starts: 'empty',
+                    after: 'where',
+                },
+            ],
+            anywhere: true,
+            readsOnly: true,
+            opens: true,
+            offered: { byDesign: linkedLists },
+            reads: ['the records of that view that link to this one'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                none: 'No record of that view links to this one, or none you can open.',
+                tooMany: 'Many records of that view link to this one. Open the list and choose there.',
+            },
+            again: 'A second press looks again.',
+            undo: 'There is nothing to undo.',
+            compared: { before: 'Nothing is written, so nothing is compared.' },
+            keys: 'form',
+        },
+    }),
+    countLine: engine('countLine', ['record'], {
+        notAStep: 'a person reads the lines before they are saved',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Count one on the lines',
+            does: 'It opens this record to be filled in, with one more on the line that has what was scanned or chosen, or a new line with 1. Nothing is saved until the person presses Save there. What stands for one unit by its number is not counted twice. It takes nothing out of stock.',
+            asks: [
+                {
+                    id: 'what',
+                    label: 'What',
+                    type: 'record',
+                    required: true,
+                    starts: 'empty',
+                    scanned: true,
+                },
+                {
+                    id: 'where',
+                    label: 'Which box of the line',
+                    type: 'choice',
+                    required: false,
+                    starts: 'empty',
+                    after: 'what',
+                },
+            ],
+            anywhere: true,
+            opens: true,
+            offered: { byDesign: countedLines },
+            reads: ['what the lines of this record can have'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                noPlace: 'The lines of this record have no place for that.',
+            },
+            again: 'A second press counts one more, and that too is saved only there.',
+            undo: 'Nothing was saved. Leave the form, or press Undo there.',
+            compared: { before: 'Nothing is written, so nothing is compared.' },
+            keys: 'form',
+        },
+    }),
+    // SCAN-1: the window that reads codes with the camera of a phone.
+    openCamera: engine('openCamera', ['record'], {
+        notAStep: 'it opens a window, for the person who asks for it',
+        button: {
+            version: 1,
+            on: 'page',
+            label: 'Scan with the camera',
+            does: 'It opens a small window that reads codes with the camera of the phone. Each code it reads does on the page what a scanner does there. The pictures stay on the phone. Nothing is changed by opening it.',
+            asks: [],
+            anywhere: true,
+            readsOnly: true,
+            opens: true,
+            window: { address: '/scan-camera', there: cameraReads },
+            offered: { byDesign: cameraPages },
+            reads: ['nothing: it opens at once'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                unavailable: 'The camera reads no codes here.',
+            },
+            again: 'A second press opens it again.',
+            undo: 'There is nothing to undo.',
+            compared: { before: 'Nothing is written, so nothing is compared.' },
+            keys: 'form',
+        },
+    }),
+    // LEDGER-FILE-1: an act that answers with a file.
+    ledgerFile: engine('ledgerFile', ['record', 'figures'], {
+        notAStep: 'its answer is a file, for the person who asks for it',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Whole ledger as a file',
+            does: 'It makes one file of all accounts of a company between two days: what each stood at, every line and where it ended. Nothing in the books changes.',
+            asks: [
+                {
+                    id: 'company',
+                    label: 'Company',
+                    type: 'company',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'from',
+                    label: 'From',
+                    type: 'day',
+                    required: false,
+                    starts: 'empty',
+                },
+                {
+                    id: 'through',
+                    label: 'Through',
+                    type: 'day',
+                    required: false,
+                    starts: 'empty',
+                },
+            ],
+            // From any record: the company is always chosen.
+            anywhere: true,
+            readsOnly: true,
+            offered: {
+                byDesign: ({ part }) => {
+                    const books = part('queries').find(({ lifecycle, readModel }) => lifecycle !== 'retired' &&
+                        readModel?.binding ===
+                            JOURNAL_INQUIRY_BINDING &&
+                        'trialBalance' in
+                            (readModel.resultFields ?? {}));
+                    return books
+                        ? part('entities')
+                            .filter(({ lifecycle }) => lifecycle !== 'retired')
+                            .map(({ entityId }) => ({
+                            entityId: String(entityId),
+                            operationIds: [String(books.queryId)],
+                        }))
+                        : [];
+                },
+            },
+            company: { ask: 'company' },
+            reads: ['which company and days it is, and how many lines there are'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: NO_LEDGER_HERE,
+                notFound: NO_LEDGER_HERE,
+                changed: 'The days of the books changed since you read this. Read it again. No file was made.',
+                days: 'Choose a first day that is not after the last day, both in one financial year.',
+                tooMany: 'This period has more lines than one file holds.',
+                busy: 'Another ledger file is being made just now. Try again in a minute.',
+                slow: 'The file took too long to make. Choose a shorter period, or try again later.',
+                failed: 'The file could not be made just now. Try again; if it keeps happening, ask for help.',
+            },
+            again: 'A second press reads the books again and makes a new file.',
+            undo: 'There is nothing to undo.',
+            compared: {
+                before: 'The company and the days are compared. The lines are those of the moment of the press, and the file says how many they are and when they were read.',
+            },
+            keys: 'form',
+        },
+    }),
+    // BOOKS-GAPS-1: the opposite of a posted journal, on a day a person names.
+    turnBack: {
+        ...engine('turnBack', ['record', 'figures'], {
+            notAStep: 'a person reads the opposite entry and names its day',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Turn back this journal',
+                does: 'It posts the exact opposite of a posted journal, once, on a day the person names. Both entries stay in the books and name each other.',
+                asks: [
+                    {
+                        id: 'day',
+                        label: 'On which day',
+                        type: 'day',
+                        required: true,
+                        starts: 'now',
+                    },
+                ],
+                offered: {
+                    byDesign: (index) => postsJournal(index).map(({ operationId, documentPosting }) => ({
+                        entityId: String(documentPosting.header?.entity),
+                        operationIds: [String(operationId)],
+                    })),
+                },
+                reads: [
+                    'the posted entry, its day and every line of it',
+                    'today at the company and the day its books are closed through',
+                ],
+                refusals: {
+                    ...BUTTON_REFUSALS,
+                    notAllowed: 'You need the right to post journals here. Nothing was posted.',
+                    refused: 'The books refused it. Nothing was posted.',
+                    notPosted: 'This journal is not in the books yet. Change it or remove it instead.',
+                    already: 'This journal was turned back already. That happens once. Nothing was posted now.',
+                    named: 'This journal names a day of its own to be reversed on, and it is turned back on that day.',
+                    closed: 'The books are closed for that day. Nothing was posted.',
+                    day: 'Name a day from the day of the journal up to today.',
+                    changed: 'The journal changed since you read this. Read it again. Nothing was posted.',
+                },
+                again: 'A second press finds it turned back already and posts nothing.',
+                undo: 'Write the journal again: an entry is never taken out of the books.',
+                compared: 'underLocks',
+                keys: 'form',
+            },
+        }),
+        onlyByYes: 'posts',
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
+        },
+    },
+    // BOOKS-GAPS-1: money that went from one own account to another. It is an
+    // ordinary journal of two lines, so all that knows a journal knows it.
+    moveMoney: engine('moveMoney', ['record', 'figures'], {
+        notAStep: 'a person names both accounts, the amount and the day',
+        onlyByYes: 'posts',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Move money between own accounts',
+            does: 'It books that money went from one cash or bank account of a company to another, as one posted journal. No bank is told.',
+            asks: [
+                {
+                    id: 'company',
+                    label: 'Company',
+                    type: 'company',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'from',
+                    label: 'From account',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                    after: 'company',
+                },
+                {
+                    id: 'to',
+                    label: 'To account',
+                    type: 'choice',
+                    required: true,
+                    starts: 'empty',
+                    after: 'company',
+                },
+                {
+                    id: 'amount',
+                    label: 'Amount',
+                    type: 'amount',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'currency',
+                    label: 'Currency',
+                    type: 'text',
+                    required: true,
+                    starts: 'now',
+                    maximumLength: 3,
+                },
+                {
+                    id: 'day',
+                    label: 'Day',
+                    type: 'day',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'words',
+                    label: 'Words',
+                    type: 'text',
+                    required: false,
+                    starts: 'empty',
+                    maximumLength: 200,
+                },
+            ],
+            // From any record: the company is always chosen.
+            anywhere: true,
+            offered: {
+                byDesign: (index) => {
+                    const operationIds = writesJournal(index);
+                    return operationIds
+                        ? index
+                            .part('entities')
+                            .filter(({ lifecycle }) => lifecycle !== 'retired')
+                            .map(({ entityId }) => ({
+                            entityId: String(entityId),
+                            operationIds,
+                        }))
+                        : [];
+                },
+            },
+            company: { ask: 'company' },
+            reads: [
+                'the cash and bank accounts of the company and the currencies each one holds',
+                'today at the company and the day its books are closed through',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: NO_MONEY_HERE,
+                notFound: NO_MONEY_HERE,
+                changed: 'Something changed since you read this. Read it again. Nothing was booked.',
+                refused: 'The books refused it. Nothing was posted.',
+                same: 'Choose two different accounts.',
+                account: 'One of these is no cash or bank account in use here. Choose both from the list.',
+                currency: 'Both accounts have to hold the currency of the amount. Nothing was booked.',
+                amount: 'This is no amount in that currency.',
+                closed: 'The books are closed for that day. Nothing was booked.',
+                day: 'Name a day up to today, not before the books start.',
+            },
+            again: 'The same form sent twice books it once. A new form books it again.',
+            undo: 'Turn its journal back.',
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
+    // credit note its company made for that and the account it named.
+    writeOff: {
+        ...engine('writeOff', ['record', 'figures'], {
+            notAStep: 'a person reads what is left and gives the reason',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Write off what is left',
+                does: 'It makes one credit note for all that is left of an issued invoice, posts it to the account your company named for that, and uses it on the invoice. Nothing is owed on the invoice any more.',
+                asks: [
+                    REASON,
+                    {
+                        id: 'day',
+                        label: 'On which day',
+                        type: 'day',
+                        required: true,
+                        starts: 'now',
+                    },
+                    {
+                        id: 'account',
+                        label: 'Account it goes to',
+                        type: 'choice',
+                        required: true,
+                        starts: 'now',
+                    },
+                ],
+                offered: { byDesign: writeOffOffers },
+                reads: [
+                    'the invoice and what is left of it',
+                    'whether it bears sales tax',
+                    'the accounts of the kind your credit note goes to',
+                ],
+                refusals: {
+                    ...BUTTON_REFUSALS,
+                    notAllowed: 'You cannot write this off. You need the rights to make, issue and use such a credit note, and the right to post journals here. Nothing was written off.',
+                    refused: 'The books refused it. Nothing was posted.',
+                    notOpen: 'Nothing is left to pay of this invoice.',
+                    needsApproval: 'Your company asks for an approval before a credit note like this is issued, so one press cannot do it. Nothing was written off. Make the credit note on its own page, ask for its approval there, issue it once it is approved, and use it on this invoice.',
+                    taxed: 'There is sales tax on this invoice. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here. Nothing was written off.',
+                    account: 'Choose an account that is in use, of the kind your credit note goes to.',
+                    closed: 'The books are closed for that day. Nothing was written off.',
+                    day: 'Name a day from the day of the invoice up to today.',
+                    changed: 'The invoice changed since you read this. Read it again. Nothing was written off.',
+                },
+                again: 'A second press finds nothing left to pay and does nothing.',
+                undo: 'Take the credit note off the invoice and void it: then the invoice is owed again, and a payment that came after all is used on it. What stays unpaid is written off once more.',
+                compared: 'underLocks',
+                keys: 'derived',
+            },
+        }),
+        onlyByYes: 'posts',
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
+        },
+    },
+    // AI-BASE-1: what the AI of a company asks first, or never does.
+    addAiLimit: engine('addAiLimit', ['record', 'value'], {
+        notAStep: BY_AN_OWNER,
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Add an AI limit',
+            does: 'It adds one limit for the AI in this company: what it asks a person about first, or never does. A limit only takes away. It gives nobody a right.',
+            asks: [
+                {
+                    id: 'how',
+                    label: 'The AI',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'deeds',
+                    label: 'What',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'records',
+                    label: 'On',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'when',
+                    label: 'When',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'above',
+                    label: 'Only above this amount in one chat (empty: any amount)',
+                    type: 'amount',
+                    required: false,
+                    starts: 'empty',
+                },
+                {
+                    id: 'currency',
+                    label: 'Currency of that amount',
+                    type: 'choice',
+                    required: false,
+                    starts: 'now',
+                },
+            ],
+            ownerOnly: true,
+            offered: { byDesign: onCompany },
+            reads: ['the limit in words', 'from when it holds and for whom'],
+            refusals: { ...BUTTON_REFUSALS, notAllowed: NOT_BY_YOU },
+            again: 'The same form sent twice adds one limit.',
+            undo: { entry: 'liftAiLimit' },
+            compared: {
+                before: 'The company and the answers are compared. Nothing else that is there changes what this limit means.',
+            },
+            keys: 'form',
+        },
+    }),
+    liftAiLimit: engine('liftAiLimit', ['record', 'value'], {
+        notAStep: BY_AN_OWNER,
+        button: {
+            version: 1,
+            on: { row: AI_LIMITS_SOURCE },
+            label: 'Remove limit',
+            does: 'It ends one limit of the AI in this company. The AI may then do again what the person it works for may do. Who set it and who lifted it stays on record.',
+            asks: [],
+            ownerOnly: true,
+            offered: { byDesign: onCompany },
+            reads: ['the limit in words', 'what the AI may do afterwards'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: NOT_BY_YOU,
+                notFound: 'This limit does not hold any more, or it is not there.',
+            },
+            again: 'A second press finds the limit lifted and changes nothing.',
+            undo: { entry: 'addAiLimit' },
+            compared: {
+                before: 'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
+            },
+            keys: 'form',
+        },
+    }),
+    // BULK-1: an owner sees what runs in the company, and may stop it.
+    stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
+        notAStep: BY_AN_OWNER,
+        button: {
+            version: 1,
+            on: { row: BULK_JOBS_SOURCE },
+            label: 'Stop this change',
+            does: 'It stops one change to many records that somebody began in this company. What was done stays done, and that person can put it back. The rest is not done.',
+            asks: [],
+            ownerOnly: true,
+            offered: { byDesign: onCompany },
+            reads: ['whose it is and on what records', 'how far it is'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: 'Only an owner of the business stops what somebody else began. Nothing was changed.',
+                notFound: 'This change does not run any more, or it is not there.',
+            },
+            again: 'A second press finds it stopped and changes nothing.',
+            undo: 'Whoever began it can go on with the rest, after reading it again.',
+            compared: {
+                before: 'The change is compared. How far it is may have moved on since it was read.',
+            },
+            keys: 'form',
+        },
+    }),
+    // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
+    prepareDue: engine('prepareDue', ['record', 'draft'], {
+        notAStep: 'it goes over all records something is due on, a part at a time',
+        button: {
+            version: 1,
+            on: 'list',
+            label: 'Prepare what is due',
+            does: 'It makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.',
+            asks: [],
+            offered: {
+                byDesign: ({ part }) => {
+                    const design = Object.fromEntries(['billingPlans', 'relations', 'queries'].map((key) => [
+                        key,
+                        part(key),
+                    ]));
+                    const presses = preparedPresses(design);
+                    return [...Map.groupBy(presses, (one) => one.documentEntityId)].map(([entityId, own]) => ({
+                        entityId,
+                        operationIds: own.map((one) => one.generateOperationId),
+                    }));
+                },
+            },
+            reads: ['of which records it looks for something that is due'],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                unavailable: 'No invoices of this kind are prepared here.',
+                notAllowed: 'You may not generate these charges, so you cannot prepare them. Ask somebody who may.',
+                changed: 'Something changed since you looked, so nothing more was prepared. Press again if you want it.',
+            },
+            again: 'What is drafted or invoiced already is not drafted again: each record looks at its own charges under its lock.',
+            undo: 'A draft that is not wanted is removed as any other draft.',
+            compared: {
+                before: 'The release and the button are compared. What is due is worked out for each record when its turn comes.',
+            },
+            inParts: true,
+            keys: 'derived',
+        },
+    }),
+    // MADE-COST-1: what goes into the cost of what a record makes, company by
+    // company and from a day on. Nothing that is booked changes.
+    chooseCosts: engine('chooseCosts', ['record', 'value'], {
+        notAStep: 'a person names every account',
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'How cost is gathered',
+            does: 'It says for the company of this record which costs go into what this kind of record makes, from a day on: the account each one leaves, how much an hour or how many percent, and the account it waits on meanwhile. Entries before that day are not touched.',
+            asks: [
+                {
+                    id: 'from',
+                    label: 'From which day',
+                    type: 'day',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'lines',
+                    label: 'What goes into the cost',
+                    type: 'lines',
+                    most: 9,
+                    asks: [
+                        {
+                            id: 'line',
+                            label: 'Cost',
+                            type: 'choice',
+                            required: true,
+                            starts: 'now',
+                        },
+                        {
+                            id: 'account',
+                            label: 'It leaves this account (none for parts and bills)',
+                            type: 'choice',
+                            required: false,
+                            starts: 'now',
+                        },
+                        {
+                            id: 'value',
+                            label: 'How much an hour, or how many percent',
+                            type: 'amount',
+                            required: false,
+                            starts: 'now',
+                        },
+                        {
+                            id: 'currency',
+                            label: 'Currency of an amount',
+                            type: 'text',
+                            required: false,
+                            starts: 'now',
+                            maximumLength: 3,
+                        },
+                        {
+                            id: 'waits',
+                            label: 'While it is being made it waits on (empty: it does not)',
+                            type: 'choice',
+                            required: false,
+                            starts: 'now',
+                        },
+                    ],
+                },
+            ],
+            offered: { byDesign: gatheredCost('choose') },
+            reads: [
+                'what this company chose before, and from which day',
+                'its cost accounts and its other current assets',
+            ],
+            refusals: {
+                ...BUTTON_REFUSALS,
+                notAllowed: 'You need the right to set up the stock accounts of this company. Nothing was changed.',
+                refused: 'The books refused it. Nothing was changed.',
+                line: 'Name each cost once, with its account.',
+                value: 'This is no amount or percentage.',
+                day: 'Name a later day.',
+            },
+            again: 'The same choice from the same day is written again and says the same.',
+            undo: 'Choose again, from the same day or a later one.',
+            compared: {
+                before: 'The version of the record is compared, and each account is checked again as it is written.',
+            },
+            keys: 'form',
+        },
+    }),
+    costsWait: {
+        ...engine('costsWait', ['record', 'figures'], {
+            notAStep: 'a person reads the amount and names the day',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Put the cost so far on its account',
+                does: 'It posts what this record cost up to a day on the account where its cost waits while it is being made, so an unfinished one is an asset and no cost of the month. What was corrected since goes back the same way.',
+                asks: [COST_DAY],
+                offered: { byDesign: gatheredCost('wait') },
+                reads: [
+                    'the parts, bills, hours and other costs of the record up to that day',
+                    'what waits already and what finished goods took',
+                ],
+                refusals: COST_REFUSALS,
+                again: 'A second press finds nothing new and posts nothing.',
+                undo: { entry: 'costsBack' },
+                compared: 'underLocks',
+                keys: 'form',
+            },
+        }),
+        onlyByYes: 'posts',
+        ticked: {
+            by: 'row',
+            together: ['each'],
+            most: 20,
+            says: 'For each ticked record what it cost up to that day goes to its waiting account, one journal entry each. A record with nothing new is left as it is.',
+        },
+    },
+    costsBack: {
+        ...engine('costsBack', ['record', 'figures'], {
+            notAStep: 'a person reads the amount and names the day',
+            button: {
+                version: 1,
+                on: 'record',
+                label: 'Take waiting cost back',
+                does: 'It posts what waits of this record back to the accounts it came from, all of it or an amount. What finished goods took stays in them.',
+                asks: [
+                    COST_DAY,
+                    {
+                        id: 'much',
+                        label: 'How much (empty: all that waits)',
+                        type: 'amount',
+                        required: false,
+                        starts: 'empty',
+                    },
+                ],
+                offered: { byDesign: gatheredCost('wait') },
+                reads: ['what waits of the record now, and where it came from'],
+                refusals: COST_REFUSALS,
+                again: 'A second press finds nothing left to take back.',
+                undo: { entry: 'costsWait' },
+                compared: 'underLocks',
+                keys: 'form',
+            },
+        }),
+        onlyByYes: 'posts',
+    },
+    // MADE-COST-1: a piece you made or bought to sell stays with you.
+    becomeEquipment: engine('becomeEquipment', ['record', 'figures'], {
+        notAStep: 'a person reads the amount and says how long it will be used',
+        onlyByYes: 'posts',
+        also: ['movesStock'],
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Becomes own equipment',
+            does: 'It takes one piece out of stock at what the books hold for it and registers it as equipment of the company, in one journal entry: no profit and no cost of sales. From then on it goes out and comes back without moving stock.',
+            asks: [
+                {
+                    id: 'ready',
+                    label: 'Ready for use on',
+                    type: 'day',
+                    required: true,
+                    starts: 'now',
+                },
+                {
+                    id: 'months',
+                    label: 'How many months it will be used',
+                    type: 'quantity',
+                    required: true,
+                    starts: 'empty',
+                },
+                {
+                    id: 'residual',
+                    label: 'What it is worth at the end (empty: nothing)',
+                    type: 'amount',
+                    required: false,
+                    starts: 'empty',
+                },
+                {
+                    id: 'account',
+                    label: 'Account of this equipment',
+                    type: 'choice',
+                    required: true,
+                    starts: 'now',
+                },
+            ],
+            offered: { byDesign: unitsInStock },
+            reads: [
+                'what the books hold for one piece of its item',
+                'the fixed asset accounts of the company',
+            ],
+            refusals: EQUIPMENT_REFUSALS,
+            again: 'A second press finds that it is own equipment already.',
+            undo: { entry: 'backToStock' },
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+    backToStock: engine('backToStock', ['record', 'figures'], {
+        notAStep: 'a person reads at which amount it comes back',
+        onlyByYes: 'posts',
+        also: ['movesStock'],
+        button: {
+            version: 1,
+            on: 'record',
+            label: 'Back into stock',
+            does: 'It puts own equipment that came out of stock back into stock, at what it cost less its wear, and closes it in the asset register, in one journal entry: no profit and no loss.',
+            asks: [],
+            offered: { byDesign: unitsInStock },
+            reads: ['what it cost and what is worn of it'],
+            refusals: EQUIPMENT_REFUSALS,
+            again: 'A second press finds that it is no own equipment any more.',
+            undo: { entry: 'becomeEquipment' },
+            compared: 'underLocks',
+            keys: 'derived',
+        },
+    }),
+};
+function engine(kind, shows, more) {
+    return {
+        kind,
+        family: 'engine',
+        on: 'own',
+        shows,
+        right: 'operationInRecordCompany',
+        does: 'engine',
+        refusals: CHANGED,
+        ...more,
+    };
+}
+/** An act on a row of a source whose engine alone says who may. */
+const answers = (sourceId) => ({
+    sourceId,
+    operationIds: [],
+    needs: 'any',
+});
+/** An act that makes drafts out of several ticked rows. */
+function drafting(kind, label, asks, says, offered) {
+    return {
+        kind,
+        family: 'engine',
+        on: 'own',
+        shows: ['record', 'draft', 'figures'],
+        right: 'operationInRecordCompany',
+        does: 'engine',
+        notAStep: 'a person reads the drafts of several items together',
+        button: 'It puts several records together: put it over the ticked rows of a list.',
+        ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+        refusals: CHANGED,
+    };
+}
+function action(kind, shows) {
+    return {
+        kind,
+        family: 'action',
+        on: 'ownOrLinked',
+        shows,
+        right: 'operationInRecordCompany',
+        button: AS_TASK,
+        does: 'run',
+        refusals: [...CHANGED, 'rule'],
+    };
+}
+function posting(kind) {
+    return {
+        ...action(kind, ['record', 'figures']),
+        on: 'madeByStep',
+        posts: true,
+        button: IN_A_LIST,
+    };
+}
+/** LOST-UNIT-1B's kinds that act on the very record the step names, as every
+ * other action does, and not on what it has booked or on a line of it. */
+export const actsOnTarget = (kind) => kind === 'billTime' ||
+    kind === 'collect' ||
+    // BILL-FIRST-1: each of these stands on a record, made or there already.
+    kind === 'moveMade' ||
+    kind === 'copyDay' ||
+    kind === 'makeRecord' ||
+    stepPosts(kind);
+/** Whether an entry posts to the books or the stock. */
+export const stepPosts = (kind) => !!kind && STEP_CATALOG[kind].posts === true;
+/** The family of a stored or compiled step; absent means a booking step. */
+export function stepFamily(step) {
+    return step.operationKind ?? 'booking';
+}
+/** The entry whose promise a reviewed step carries, or null. */
+export function entryOfOutcome(outcome) {
+    return (Object.values(STEP_CATALOG).find((entry) => entry.does === outcome ||
+        entry.already === outcome ||
+        entry.undone === outcome) ?? null);
+}
+/** Whether a reviewed outcome writes, or records what was done before. */
+export const outcomeActs = (outcome) => entryOfOutcome(outcome)?.does === outcome;
+/** The entry a stored button names; null where there is none (any more). */
+export function buttonEntry(kind) {
+    const entry = Object.hasOwn(STEP_CATALOG, kind)
+        ? STEP_CATALOG[kind]
+        : undefined;
+    return entry && typeof entry.button !== 'string'
+        ? entry
+        : null;
+}
+/**
+ * Which entries each record type (or source) of a design has, in the order of
+ * the catalogue: one walk of the design for all entries and all types. Asked afresh
+ * for each design, because a change goes on changing it.
+ */
+export function buttonOffers(definition) {
+    /** Each part is read from the design once, whichever entries ask for it. */
+    const parts = new Map();
+    const rows = (key) => {
+        const known = parts.get(key);
+        if (known)
+            return known;
+        const found = definition?.[key];
+        const part = Array.isArray(found) ? found : [];
+        parts.set(key, part);
+        return part;
+    };
+    const entries = Object.keys(STEP_CATALOG).flatMap((kind) => buttonEntry(kind) ?? []);
+    const operations = new Map();
+    const byId = new Map();
+    const bindings = new Map();
+    const found = new Map(entries.map(({ kind }) => [kind, new Map()]));
+    const keep = (kind, offer) => {
+        const of = found.get(kind);
+        const on = offer && (offer.entityId ?? offer.sourceId);
+        if (offer && on && !of.has(on))
+            of.set(on, offer);
+    };
+    const add = (into, key, row) => {
+        const there = into.get(key);
+        if (there)
+            there.push(row);
+        else
+            into.set(key, [row]);
+    };
+    for (const operation of rows('operations')) {
+        if (operation.lifecycle === 'retired')
+            continue;
+        byId.set(String(operation.operationId), operation);
+        for (const key of Object.keys(operation))
+            if (operation[key] && typeof operation[key] === 'object')
+                add(bindings, key, operation);
+        const effect = operation.effect;
+        const of = effect?.entity?.targetId;
+        if (of)
+            add(operations, `${String(effect.kind)} ${String(of)}`, operation);
+        if (effect)
+            add(operations, String(effect.kind), operation);
+        for (const { kind, button } of entries)
+            if (button.offered.byOperation)
+                keep(kind, button.offered.byOperation(operation));
+    }
+    const operationsOf = (entityId, effect) => operations.get(`${effect} ${entityId}`) ?? [];
+    const editOf = (entityId) => {
+        const [edit] = operationsOf(entityId, 'updateRecordEffect');
+        return edit && String(edit.operationId);
+    };
+    const byDesign = entries.filter(({ button }) => button.offered.byDesign);
+    const byField = entries.filter(({ button }) => button.offered.byField);
+    const fields = new Map();
+    if (byField.length || byDesign.length)
+        for (const field of rows('fields')) {
+            if (byDesign.length && field.lifecycle !== 'retired')
+                add(fields, String(field.entity?.targetId), field);
+            for (const { kind, button } of byField)
+                keep(kind, button.offered.byField(field, editOf));
+        }
+    const index = {
+        operationsOf,
+        fieldsOf: (entityId) => fields.get(entityId) ?? [],
+        bound: (binding) => bindings.get(binding) ?? [],
+        operationsWith: (effect) => operations.get(effect) ?? [],
+        operation: (operationId) => byId.get(operationId),
+        part: rows,
+    };
+    for (const { kind, button } of byDesign)
+        for (const offer of button.offered.byDesign(index))
+            keep(kind, offer);
+    const offers = new Map();
+    for (const entry of entries)
+        for (const [on, offer] of found.get(entry.kind)) {
+            const of = offers.get(on) ?? [];
+            of.push({ entry, offer });
+            offers.set(on, of);
+        }
+    return offers;
+}

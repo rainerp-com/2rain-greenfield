@@ -1,0 +1,722 @@
+import { derivedStateFieldId, selectedFieldIds } from './board.js';
+import { BUSINESS_DATE_FIELD_ID, formulaFieldType, } from './formula-validation-bindings.js';
+import { sameValidationValue, } from './formula-validation.js';
+import { conditionReads, conditionTruth, operandKey, } from './condition.js';
+import { bindLineTotals } from './line-totals.js';
+import { CONTEXT_OPERANDS, RENDERED_SIZING, RENDERED_TONE_PLACEMENTS, MAX_TONE_RULES, } from './surface-presentation-schema.js';
+import { lineSource, pageParts } from './surface-page-look.js';
+const target = (ref) => ref?.targetId;
+const live = (row) => !!row && row.lifecycle !== 'retired';
+const fieldKind = (def, fieldId) => def.fields?.find((f) => f.fieldId === fieldId)?.fieldType?.kind;
+/** A refusal that names the affected ID (rule 10). */
+export class PresentationProblem extends Error {
+    subject;
+    constructor(subject, message) {
+        super(`${message} (${subject})`);
+        this.subject = subject;
+    }
+}
+/**
+ * The placements a surface exposes, derived from its compiled slots, list,
+ * layouts, line tables, board and launcher -- never hand-listed per module.
+ */
+export function surfacePlacements(def, surface) {
+    const v = 'v6';
+    const out = [];
+    const slots = surface.slots ?? [];
+    const list = surface.list;
+    if (surface.archetype === 'list' && list) {
+        if (slots.some((s) => s.slot === 'dataGrid' || s.slot === 'title'))
+            out.push({ schemaVersion: v, kind: 'listToolbar' });
+        out.push({ schemaVersion: v, kind: 'listRow' });
+        for (const column of list.columns)
+            out.push({ schemaVersion: v, kind: 'listCell', fieldId: column.field });
+    }
+    if (surface.archetype === 'board')
+        out.push({ schemaVersion: v, kind: 'boardCard' });
+    if (surface.surfaceRole === 'record') {
+        if (slots.some((s) => s.slot === 'commandBar'))
+            out.push({ schemaVersion: v, kind: 'formHeader' });
+        const parts = pageParts(def, surface);
+        for (const { id } of parts.sections)
+            out.push({ schemaVersion: v, kind: 'formSection', sectionId: id });
+        for (const { id } of parts.fields)
+            out.push({ schemaVersion: v, kind: 'field', fieldId: id });
+        for (const { id } of parts.buttons)
+            out.push({ schemaVersion: v, kind: 'button', buttonId: id });
+        for (const { id: tableId, columns } of parts.tables) {
+            out.push({ schemaVersion: v, kind: 'lineTableToolbar', tableId });
+            out.push({ schemaVersion: v, kind: 'lineTable', tableId });
+            out.push({ schemaVersion: v, kind: 'lineRow', tableId });
+            for (const { id } of columns)
+                out.push({ schemaVersion: v, kind: 'lineCell', tableId, fieldId: id });
+        }
+    }
+    const metrics = surface.launcher
+        ?.metrics ?? [];
+    for (const metric of metrics)
+        if (metric.metricId)
+            out.push({
+                schemaVersion: v,
+                kind: 'metricCard',
+                metricId: metric.metricId,
+            });
+    if (surface.archetype === 'home')
+        for (const slot of slots)
+            out.push({ schemaVersion: v, kind: 'homeSection', slotId: slot.slotId });
+    return out;
+}
+/**
+ * Every value a list row already reads: the fields its query selects, the
+ * calculated displays shown on it, and the totals that are columns of it. A tone rule reads nothing else (rule 2:
+ * no new read, so no new company or field boundary to cross).
+ */
+export function presentationOperands(def, surface, 
+/** What the engines of this design declare, for whoever offers a rule. A
+ * stored design is read without it (`typedByRule`). */
+engines) {
+    const over = surface.list?.source;
+    if (over)
+        return (engines?.().sources.get(over.sourceId)?.columns ?? []).flatMap(engineOperand);
+    const query = def.queries.find((q) => q.queryId === target(surface.dataSource));
+    if (!query)
+        return [];
+    const list = surface.list;
+    const label = (fieldId, fallback) => String(list?.columns?.find((c) => c.field === fieldId)?.label ??
+        fallback ??
+        fieldId);
+    const out = [];
+    for (const fieldId of selectedFieldIds(query)) {
+        const field = def.fields?.find((f) => f.fieldId === fieldId);
+        if (field) {
+            if (!live(field))
+                continue;
+            const fieldType = field.fieldType;
+            if (fieldType.kind === 'enumFieldType') {
+                out.push({
+                    fieldId,
+                    label: label(fieldId, field.label),
+                    type: { kind: 'text' },
+                    options: (fieldType.options ?? []).map((o) => ({
+                        id: o.optionId,
+                        label: String(o.label ?? o.optionId),
+                    })),
+                });
+                continue;
+            }
+            if (def.dateTimeFields?.some((d) => d.fieldId === fieldId))
+                continue;
+            const type = formulaFieldType(field, def);
+            if (!type || type.kind === 'address' || type.kind === 'dateTime')
+                continue;
+            out.push({
+                fieldId,
+                label: label(fieldId, field.label),
+                type: type,
+            });
+            continue;
+        }
+        const machine = (def.stateMachines ?? []).find((m) => live(m) &&
+            (m.stateField?.fieldId ??
+                derivedStateFieldId(String(m.machineId))) === fieldId);
+        if (machine)
+            out.push({
+                fieldId,
+                label: label(fieldId, 'Status'),
+                type: { kind: 'text' },
+                options: (machine.states ?? []).map((s) => ({ id: s.stateId, label: String(s.label ?? s.stateId) })),
+            });
+    }
+    for (const calculated of def.calculatedDisplayFields ?? []) {
+        const sinks = calculated.displaySinks ?? [];
+        const result = calculated.resultType;
+        if (!sinks.some((s) => s.kind === 'list' && s.surfaceId === surface.surfaceId) ||
+            result.precision > 38 ||
+            result.scale > 18)
+            continue;
+        out.push({
+            fieldId: String(calculated.fieldId),
+            label: String(calculated.label),
+            type: { kind: 'decimal', ...result },
+        });
+    }
+    for (const { field, figure, label: name } of list?.columns ?? []) {
+        const of = figure ? engines?.().figures.get(field) : undefined;
+        if (of)
+            out.push(...engineOperand({
+                columnId: of.figureId,
+                label: String(name ?? of.label),
+                value: of.value,
+            }));
+    }
+    // SMALL-GAPS-275: "hours run ahead of the plan" is a rule on a total.
+    const totals = (list?.columns ?? []).filter((column) => column.total);
+    if (totals.length) {
+        const bound = bindLineTotals(def);
+        for (const { field, label: name } of totals) {
+            const type = bound.status === 'bound'
+                ? bound.binding.totalTypes.get(field)
+                : undefined;
+            // Money whose currency each record stores has no one currency to compare.
+            if (type && type.scale <= 18 && !type.binding)
+                out.push({
+                    fieldId: field,
+                    label: String(name ?? field),
+                    type: {
+                        kind: 'decimal',
+                        precision: Math.min(38, type.precision),
+                        scale: type.scale,
+                        currency: type.currency,
+                        unit: type.unit,
+                    },
+                });
+        }
+    }
+    return out;
+}
+/**
+ * SMART-LIST-1: the values of an engine a stored rule reads, each of the type of
+ * the literal it is compared with: what the engine declares today is no part of
+ * a stored design. A value that is of another type by then shows no colour.
+ */
+export function typedByRule(surface, when) {
+    const list = surface.list;
+    const engine = (fieldId) => !!list?.source ||
+        !!list?.columns.some((column) => column.figure && column.field === fieldId);
+    const found = [];
+    const walk = (term) => {
+        if (term.kind === 'all' || term.kind === 'any')
+            term.terms.forEach(walk);
+        else if (term.kind === 'not')
+            walk(term.term);
+        else if (term.kind === 'comparison')
+            for (const [side, other] of [
+                [term.left, term.right],
+                [term.right, term.left],
+            ]) {
+                if (side.kind !== 'field' ||
+                    other.kind !== 'literal' ||
+                    other.scalar.kind === 'dateTime' ||
+                    !engine(side.fieldId))
+                    continue;
+                const { value, ...type } = other.scalar;
+                void value;
+                found.push({
+                    fieldId: side.fieldId,
+                    label: side.fieldId,
+                    type: type,
+                    engine: true,
+                });
+            }
+    };
+    walk(when);
+    return found;
+}
+/** SMART-LIST-1: a value of an engine as a colour rule reads it. A moment, a
+ * record and an amount whose currency each row stores have no one value to
+ * compare with. */
+function engineOperand({ columnId: fieldId, label, value, }) {
+    const number = (scale, currency = null) => [
+        {
+            fieldId,
+            label,
+            engine: true,
+            type: {
+                kind: 'decimal',
+                precision: 38,
+                scale,
+                currency,
+                unit: null,
+            },
+        },
+    ];
+    const text = (options) => [
+        {
+            fieldId,
+            label,
+            engine: true,
+            type: { kind: 'text' },
+            ...(options && { options }),
+        },
+    ];
+    switch (value.kind) {
+        case 'date':
+            return [{ fieldId, label, engine: true, type: { kind: 'date' } }];
+        case 'count':
+            return number(0);
+        case 'quantity':
+            return typeof value.unit === 'string' ? number(6) : [];
+        case 'money':
+            return typeof value.currency === 'string'
+                ? number(4, value.currency)
+                : [];
+        case 'choice':
+            return text(value.options.map(({ optionId, label: name }) => ({
+                id: optionId,
+                label: name,
+            })));
+        case 'yesNo':
+            return text([
+                { id: 'true', label: 'Yes' },
+                { id: 'false', label: 'No' },
+            ]);
+        case 'text':
+            return text();
+        default:
+            return [];
+    }
+}
+function sameType(left, right) {
+    return (left.kind === right.kind &&
+        (left.kind !== 'decimal' ||
+            (right.kind === 'decimal' &&
+                left.currency === right.currency &&
+                left.unit === right.unit)));
+}
+/** One place of one surface, for what is judged to be looked up by. */
+export const placementKey = (p) => [
+    p.kind,
+    ...('tableId' in p ? [p.tableId] : []),
+    ...('fieldId' in p ? [p.fieldId] : []),
+    ...('buttonId' in p ? [p.buttonId] : []),
+    ...('sectionId' in p ? [p.sectionId] : []),
+    ...('metricId' in p ? [p.metricId] : []),
+    ...('slotId' in p ? [p.slotId] : []),
+].join(':');
+/**
+ * Bind one rule's condition on this surface: every operand a value the row
+ * already reads, compared with a value of the same type, currency and unit.
+ * Returns the operand types the renderer needs to build exact scalars.
+ */
+export function bindToneCondition(operands, ruleId, when) {
+    const byId = new Map(operands.map((o) => [o.fieldId, o]));
+    const used = new Map();
+    const fail = (subject, message) => {
+        throw new PresentationProblem(subject, message);
+    };
+    const typeOf = (operand) => {
+        if (operand.kind === 'today')
+            return fail(ruleId, 'A look cannot go by today; name a fixed day');
+        if (operand.kind === 'engine')
+            return fail(operand.valueId, 'Name this value as a field of the page');
+        if (operand.kind === 'path' || operand.kind === 'link')
+            return fail(ruleId, 'A tone rule cannot read a linked record in this release');
+        if (operand.kind === 'literal') {
+            // A date-time is never an authored literal (X7).
+            if (operand.scalar.kind === 'dateTime')
+                return fail(ruleId, 'A tone rule cannot compare date-times');
+            return operand.scalar.kind === 'decimal'
+                ? {
+                    kind: 'decimal',
+                    precision: operand.scalar.precision,
+                    scale: operand.scalar.scale,
+                    currency: operand.scalar.currency,
+                    unit: operand.scalar.unit,
+                }
+                : { kind: operand.scalar.kind };
+        }
+        if (operand.fieldId === BUSINESS_DATE_FIELD_ID ||
+            CONTEXT_OPERANDS.has(operand.fieldId))
+            return fail(operand.fieldId, 'A tone rule cannot read a context value (today, this week, me) in this release');
+        const found = byId.get(operand.fieldId) ??
+            fail(operand.fieldId, 'The rule reads a value this page or list does not');
+        used.set(operand.fieldId, found.type);
+        if (operand.select === 'textLength') {
+            if (found.type.kind !== 'text')
+                fail(operand.fieldId, 'Only text has a length');
+            return { kind: 'integer' };
+        }
+        return found.type;
+    };
+    const walk = (term, depth) => {
+        if (depth > 4)
+            fail(ruleId, 'The condition is nested too deeply');
+        switch (term.kind) {
+            case 'required':
+                typeOf(term.operand);
+                return;
+            case 'not':
+                walk(term.term, depth + 1);
+                return;
+            case 'all':
+            case 'any':
+                for (const child of term.terms)
+                    walk(child, depth + 1);
+                return;
+            case 'comparison': {
+                const left = typeOf(term.left);
+                const right = typeOf(term.right);
+                if (!sameType(left, right))
+                    fail(ruleId, 'Compare values with the same type, currency and unit');
+                if (term.operator !== 'equal' &&
+                    term.operator !== 'notEqual' &&
+                    (left.kind === 'text' || left.kind === 'boolean'))
+                    fail(ruleId, 'Use a number or date for an ordered comparison');
+                for (const [side, other] of [
+                    [term.left, term.right],
+                    [term.right, term.left],
+                ]) {
+                    if (side.kind !== 'field' || side.select !== 'value')
+                        continue;
+                    const options = byId.get(side.fieldId)?.options;
+                    if (options &&
+                        other.kind === 'literal' &&
+                        other.scalar.kind === 'text' &&
+                        !options.some((o) => o.id === other.scalar.value))
+                        fail(side.fieldId, 'Choose one of the listed options');
+                }
+                return;
+            }
+        }
+    };
+    walk(when, 1);
+    return Object.fromEntries([...used].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+/**
+ * The compiled surface key. A retired revision is carried, never validated
+ * (rule 10). An active one binds every rule it can on this base.
+ *
+ * `authoring` (the authoring base only, as Board v2's eligibility gates):
+ * every rule and sized column must target what the surface exposes and this
+ * release renders, by stable ID, or the change is refused by name.
+ * `structural` (normalization, the compiler, admission, another base): a rule
+ * or sized column whose placement or value is gone is carried INERT with a
+ * diagnostic naming the affected ID. It stops applying and never mis-colours,
+ * so hiding a column or removing a field never blocks arranging the list.
+ */
+export function compilePresentation(def, surface, mode = 'structural') {
+    const revision = surface.presentation;
+    if (revision.surface !== surface.surfaceId)
+        throw new PresentationProblem(String(surface.surfaceId), 'The presentation names another surface');
+    if (revision.status === 'retired')
+        return { revision };
+    const subject = String(surface.surfaceId);
+    const list = surface.list;
+    const placements = new Set(surfacePlacements(def, surface).map((p) => placementKey(p)));
+    const states = revision.states ?? [];
+    const ruleIds = [...revision.toneRules, ...states].map((r) => r.ruleId);
+    if (new Set(ruleIds).size !== ruleIds.length)
+        throw new PresentationProblem(subject, 'Each tone rule needs its own ID');
+    if (revision.toneRules.length > MAX_TONE_RULES)
+        throw new PresentationProblem(subject, 'Too many tone rules');
+    const inert = [];
+    const check = (id, work) => {
+        try {
+            work();
+        }
+        catch (error) {
+            if (mode === 'authoring' || !(error instanceof PresentationProblem))
+                throw error;
+            inert.push({ id, subject: error.subject, reason: error.message });
+        }
+    };
+    const operands = presentationOperands(def, surface);
+    // A line is judged by its own values, the rest of a page by the record's.
+    const lineOperands = new Map();
+    const operandsFor = (place) => {
+        if (place.kind !== 'lineRow' && place.kind !== 'lineCell')
+            return operands;
+        const known = lineOperands.get(place.tableId);
+        if (known)
+            return known;
+        const source = lineSource(surface, place.tableId);
+        const read = source ? presentationOperands(def, source) : [];
+        lineOperands.set(place.tableId, read);
+        return read;
+    };
+    const bound = {};
+    for (const rule of revision.toneRules)
+        check(rule.ruleId, () => {
+            if (!RENDERED_TONE_PLACEMENTS.has(rule.target.kind))
+                throw new PresentationProblem(rule.ruleId, `This release does not render a tone on a ${rule.target.kind} placement`);
+            if (!placements.has(placementKey(rule.target)))
+                throw new PresentationProblem(rule.target.kind === 'listCell' ? rule.target.fieldId : rule.ruleId, 'The tone targets a placement this surface does not have');
+            bound[rule.ruleId] = bindToneCondition([...operandsFor(rule.target), ...typedByRule(surface, rule.when)], rule.ruleId, rule.when);
+        });
+    for (const rule of states)
+        check(rule.ruleId, () => {
+            if (!placements.has(placementKey(rule.target)))
+                throw new PresentationProblem(rule.ruleId, 'The rule names a part this page does not have');
+            if (rule.effect === 'disable' &&
+                rule.target.kind !== 'button' &&
+                rule.target.kind !== 'field')
+                throw new PresentationProblem(rule.ruleId, 'Only a button or a field is greyed out; hide this instead');
+            bound[rule.ruleId] = bindToneCondition(operands, rule.ruleId, rule.when);
+        });
+    const parts = pageParts(def, surface);
+    checkButtons(revision, placements, new Set(parts.buttons.flatMap((one) => (one.opens ? [one.id] : []))), subject, check);
+    const sized = new Set();
+    for (const entry of revision.sizing) {
+        const key = sizingKey(entry);
+        if (sized.has(key))
+            throw new PresentationProblem(key, 'Size each column once');
+        sized.add(key);
+        check(key, () => {
+            if (!RENDERED_SIZING.has(entry.kind))
+                throw new PresentationProblem(subject, `This release does not size a ${entry.kind}`);
+            if (entry.kind === 'listColumn' &&
+                !list?.columns.some((c) => c.field === entry.fieldId))
+                throw new PresentationProblem(entry.fieldId, 'The sized column is not on this list');
+            if (entry.kind === 'listColumn' &&
+                entry.bar !== undefined &&
+                !['integerFieldType', 'exactDecimalFieldType'].includes(String(fieldKind(def, entry.fieldId))))
+                throw new PresentationProblem(entry.fieldId, 'Only a whole or decimal number shows as a percent bar');
+            if (entry.kind === 'formField' &&
+                !parts.fields.some((field) => field.id === entry.fieldId))
+                throw new PresentationProblem(entry.fieldId, 'The sized field is not on this page');
+            if (entry.kind !== 'lineColumn' && entry.kind !== 'lineTable')
+                return;
+            const table = parts.tables.find((one) => one.id === entry.tableId);
+            if (!table)
+                throw new PresentationProblem(entry.tableId, 'The line table is not on this page');
+            const named = entry.kind === 'lineColumn'
+                ? [entry.fieldId]
+                : [...entry.order, ...entry.hidden];
+            const missing = named.find((id) => !table.columns.some((column) => column.id === id));
+            if (missing !== undefined && (mode === 'authoring' || named.length === 1))
+                throw new PresentationProblem(missing, 'The column is not in this line table');
+            if (entry.kind !== 'lineTable')
+                return;
+            if (new Set(entry.order).size !== entry.order.length ||
+                new Set(entry.hidden).size !== entry.hidden.length)
+                throw new PresentationProblem(entry.tableId, 'Name each column once');
+            const hidden = table.columns.filter((column) => entry.hidden.includes(column.id));
+            if (hidden.some((column) => column.names))
+                throw new PresentationProblem(hidden.find((column) => column.names).id, 'The column that names a line always shows');
+            if (hidden.length === table.columns.length)
+                throw new PresentationProblem(entry.tableId, 'Leave at least one column to see');
+        });
+    }
+    if ((revision.density !== null || revision.viewDensity.length) && !list)
+        throw new PresentationProblem(subject, 'Density applies to a list');
+    if (revision.labels && list)
+        throw new PresentationProblem(subject, 'Where names stand applies to a record page');
+    for (const view of revision.viewDensity)
+        check(view.viewId, () => {
+            if (!list?.views.some((v) => v.viewId === view.viewId))
+                throw new PresentationProblem(view.viewId, 'The view is not on this list');
+        });
+    return {
+        revision,
+        ...(Object.keys(bound).length ? { operands: bound } : {}),
+        ...(inert.length ? { inert } : {}),
+    };
+}
+/** What a size is of, by the one key it is dropped or replaced by. */
+export function sizingKey(entry) {
+    switch (entry.kind) {
+        case 'listColumn':
+        case 'formField':
+            return entry.fieldId;
+        case 'lineColumn':
+            return `${entry.tableId}/${entry.fieldId}`;
+        case 'lineTable':
+            return entry.tableId;
+        case 'card':
+            return entry.kind;
+    }
+}
+function checkButtons({ buttons = [], menus = [], }, placements, 
+/** The buttons that open a task, wherever they are pressed. */
+opening, subject, check) {
+    if (new Set(buttons.map((one) => one.buttonId)).size !== buttons.length)
+        throw new PresentationProblem(subject, 'State each button once');
+    if (buttons.filter((one) => one.purpose === 'main').length > 1)
+        throw new PresentationProblem(subject, 'One button of a page is the main one; make the others ordinary');
+    if (new Set(menus.map((one) => one.menuId)).size !== menus.length)
+        throw new PresentationProblem(subject, 'State each drop-down once');
+    const has = (place) => placements.has(placementKey(place));
+    const v = 'v6';
+    const stands = (place) => place?.at === 'section'
+        ? has({
+            schemaVersion: v,
+            kind: 'formSection',
+            sectionId: place.sectionId,
+        })
+        : place?.at !== 'field' ||
+            has({ schemaVersion: v, kind: 'field', fieldId: place.fieldId });
+    for (const menu of menus)
+        check(menu.menuId, () => {
+            if (!stands(menu.place))
+                throw new PresentationProblem(menu.menuId, 'The drop-down stands beside a part this page does not have');
+        });
+    const opened = new Set();
+    for (const look of buttons)
+        check(look.buttonId, () => {
+            if (!has({ schemaVersion: v, kind: 'button', buttonId: look.buttonId }))
+                throw new PresentationProblem(look.buttonId, 'The button is not on this page');
+            const place = look.place;
+            if (!stands(place))
+                throw new PresentationProblem(look.buttonId, 'The button stands beside a part this page does not have');
+            if (place?.at === 'menu' &&
+                place.menuId !== undefined &&
+                !menus.some((menu) => menu.menuId === place.menuId))
+                throw new PresentationProblem(look.buttonId, 'The button is in a drop-down this page does not have');
+            const opens = place?.at === 'field' && place.opens === true;
+            if ((opens || look.onForm) && !opening.has(look.buttonId))
+                throw new PresentationProblem(look.buttonId, 'Only a button that opens a pop-up can be behind a field or on the form');
+            if (opens) {
+                if (opened.has(place.fieldId))
+                    throw new PresentationProblem(look.buttonId, 'One field opens one pop-up; put the other button beside it');
+                opened.add(place.fieldId);
+            }
+            // Rows of a list open a task of the record or its form; a move of its
+            // stage is made on the record itself, or on a Board.
+            if (place?.at === 'rows' &&
+                look.buttonId !== 'edit' &&
+                !opening.has(look.buttonId))
+                throw new PresentationProblem(look.buttonId, 'This button stays on the record page; a Board moves stages in a list');
+        });
+}
+export function evaluableTones(compiled) {
+    if (compiled.revision.status !== 'active')
+        return [];
+    const inert = new Set((compiled.inert ?? []).map((entry) => entry.id));
+    return compiled.revision.toneRules
+        .flatMap((rule) => (inert.has(rule.ruleId) ? [] : [rule]))
+        .map((rule) => ({
+        ruleId: rule.ruleId,
+        target: rule.target,
+        when: rule.when,
+        tone: rule.tone,
+        reason: rule.reason.text,
+        operands: compiled.operands?.[rule.ruleId] ?? {},
+    }));
+}
+function readValue(values, fieldId, type) {
+    const unreadable = {
+        status: 'refused',
+        code: 'VALIDATION_OPERAND_UNREADABLE',
+    };
+    const malformed = {
+        status: 'refused',
+        code: 'VALIDATION_OPERAND_MALFORMED',
+    };
+    // A withheld value is unreadable: no tone, never a guess (rule 2).
+    if (!type || !Object.hasOwn(values, fieldId))
+        return unreadable;
+    const value = values[fieldId];
+    if (value === null || value === undefined)
+        return { status: 'absent' };
+    if (type.kind === 'boolean')
+        return typeof value === 'boolean'
+            ? { status: 'present', scalar: { kind: 'boolean', value } }
+            : malformed;
+    if (typeof value !== 'string')
+        return malformed;
+    const scalar = type.kind === 'decimal' ? { ...type, value } : { kind: type.kind, value };
+    return sameValidationValue(scalar, scalar)
+        ? { status: 'present', scalar }
+        : malformed;
+}
+/** What a condition says of these values; `unreadable` when it reads one that
+ * is withheld or malformed, so that nothing on the page tells what it is. */
+function judged(when, operands, values) {
+    const read = new Map();
+    for (const operand of conditionReads(when)) {
+        if (operand.kind !== 'field')
+            return 'unreadable';
+        const { fieldId } = operand;
+        const found = readValue(values, fieldId, operands[fieldId]);
+        if (found.status === 'refused')
+            return 'unreadable';
+        read.set(operandKey(operand), found.status === 'present' ? found.scalar : null);
+    }
+    return conditionTruth(when, (operand) => read.get(operandKey(operand)) ?? null, null);
+}
+/** What the rules of a page or list can be asked of, in the one language. */
+export const lookValues = (operands) => operands.map(({ fieldId, label, type, options }) => ({
+    operand: { schemaVersion: 'v6', kind: 'field', fieldId, select: 'value' },
+    label,
+    ...(options
+        ? {
+            kind: 'choice',
+            options: options.map((one) => ({
+                optionId: one.id,
+                label: one.label,
+            })),
+        }
+        : type.kind === 'decimal'
+            ? type.currency
+                ? { kind: 'money', currency: { kind: 'fixed', code: type.currency } }
+                : { kind: 'number' }
+            : {
+                kind: {
+                    boolean: 'yesNo',
+                    date: 'day',
+                    integer: 'number',
+                    text: 'text',
+                }[type.kind],
+            }),
+}));
+/**
+ * Judge a page's rules against the values its viewer read, as `presentRow`
+ * does: only a condition that is true changes anything. One that cannot be
+ * judged, a withheld value above all, leaves the part as it stands. A line
+ * table's own colour rules are judged on each line (`tableId`).
+ */
+export function judgePage(compiled, values, tableId) {
+    const tones = new Map();
+    const hidden = new Set();
+    const disabled = new Map();
+    if (compiled?.revision.status !== 'active')
+        return { tones, hidden, disabled };
+    const inert = new Set((compiled.inert ?? []).map((entry) => entry.id));
+    const applies = (rule) => {
+        if (inert.has(rule.ruleId))
+            return false;
+        return (judged(rule.when, compiled.operands?.[rule.ruleId] ?? {}, values) ===
+            'true');
+    };
+    for (const rule of compiled.revision.toneRules) {
+        const key = placementKey(rule.target);
+        const ofLines = 'tableId' in rule.target ? rule.target.tableId : undefined;
+        if (ofLines === tableId && !tones.has(key) && applies(rule))
+            tones.set(key, {
+                ruleId: rule.ruleId,
+                tone: rule.tone,
+                reason: rule.reason.text,
+            });
+    }
+    if (tableId === undefined)
+        for (const rule of compiled.revision.states ?? []) {
+            if (!applies(rule))
+                continue;
+            const key = placementKey(rule.target);
+            if (rule.effect === 'hide')
+                hidden.add(key);
+            else if (!disabled.has(key))
+                disabled.set(key, rule.reason.text);
+        }
+    return { tones, hidden, disabled };
+}
+/**
+ * Judge every rule against one row the viewer already read, three-valued:
+ * only a `true` condition shows its tone; `unknown` shows none; a withheld or
+ * malformed operand shows none and is reported as unavailable.
+ */
+export function presentRow(rules, values) {
+    const cells = new Map();
+    let row = null;
+    const unavailable = [];
+    for (const rule of rules) {
+        const result = judged(rule.when, rule.operands, values);
+        if (result === 'unreadable') {
+            unavailable.push(rule.ruleId);
+            continue;
+        }
+        if (result !== 'true')
+            continue;
+        const applied = {
+            ruleId: rule.ruleId,
+            tone: rule.tone,
+            reason: rule.reason,
+            ...(rule.mark ? { mark: rule.mark } : {}),
+        };
+        if (rule.target.kind === 'listRow')
+            row ??= applied;
+        else if (rule.target.kind === 'listCell' && !cells.has(rule.target.fieldId))
+            cells.set(rule.target.fieldId, applied);
+    }
+    return { cells, row, unavailable };
+}

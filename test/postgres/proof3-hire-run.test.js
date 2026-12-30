@@ -1,0 +1,16 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+// postgres-suite: postgres-861 (estimate 400 s)
+/**
+ * PROOF-3: the same shop hires out its pumps: the check a hire opens, a hire
+ * nobody signed, an exchange, the return and a pump put right to another yard.
+ * Set up from blank as `proof3-long-run` is, on a database of its own.
+ */
+const node_test_1 = __importDefault(require("node:test"));
+const proof3_company_js_1 = require("../helpers/proof3-company.js");
+const proof3_days_js_1 = require("../helpers/proof3-days.js");
+const proof3_world_js_1 = require("../helpers/proof3-world.js");
+(0, node_test_1.default)('one company that hires out, one run', { timeout: 1_200_000 }, (t) => (0, proof3_world_js_1.withCompany)('proof3-hire-run', proof3_company_js_1.HIRING_STEPS, (company) => (0, proof3_days_js_1.hiringDays)(t, company)));

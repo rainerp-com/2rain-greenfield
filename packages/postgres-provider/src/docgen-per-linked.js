@@ -1,0 +1,186 @@
+import { DOCGEN_PER_LINKED_CAP, DOCGEN_PER_LINKED_READ_CAP, } from '../../canonical-model/src/document-generation.js';
+import { cancelledStagesOf } from '../../runtime/src/bill-stages.js';
+import { sourceStateFieldId } from './docgen-bill.js';
+import { firstStageOf } from './first-stage.js';
+import { fulfillmentTable, quoteFulfillmentIdentifier as identifier, } from './fulfillment.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+export const LINKED_STALE = 'Something changed on one of the linked records. Look at them again and press once more; nothing was made.';
+const stateColumn = (view, entity) => {
+    const field = sourceStateFieldId(view.projections.operation.payload, entity.entityId);
+    const name = entity.columns.find((c) => c.canonicalFieldId === field)?.physicalName ??
+        entity.derivedStateFields.find((d) => d.fieldId === field)?.physicalName;
+    return name && identifier(name);
+};
+export const overStates = (view, entity) => ({
+    column: stateColumn(view, entity),
+    stateIds: cancelledStagesOf(view, entity.entityId, firstStageOf(entity, sourceStateFieldId(view.projections.operation.payload, entity.entityId))),
+});
+/** SQL: the record of `alias` still stands. `stateIds` go in as `param`. */
+export const standsSql = (over, alias, param) => `${alias}.archived_at IS NULL AND ${over.column ? `coalesce(${alias}.${over.column}::text, '')` : `''`} <> ALL(${param}::text[])`;
+/** LINES-MOVE-1: lines that left it stand on another live record. What it was
+ * made from has them still, so it makes no room for a second one. */
+const leftLinesSql = (alias, entity) => `EXISTS (SELECT FROM north_star_internal.lines_stand_elsewhere(${entity}::text, ARRAY[${alias}.record_id]))`;
+/** The tables and columns one such button reads; undefined for any other. */
+export function linkedMaking(storage, view, { target }, unbound) {
+    if (target.kind !== 'create' || !target.perLinked)
+        return undefined;
+    const { relationId, stateIds } = target.perLinked;
+    const relation = (id) => {
+        const found = storage.relations.find((r) => r.relationId === id);
+        if (!found)
+            throw unbound();
+        return found;
+    };
+    const entityOf = (entityId) => {
+        const found = storage.entities.find((e) => e.entityId === entityId);
+        if (!found?.legalEntity)
+            throw unbound();
+        return found;
+    };
+    const link = relation(relationId);
+    const entity = entityOf(link.sourceEntityId);
+    const state = stateColumn(view, entity);
+    if (!state)
+        throw unbound();
+    const created = entityOf(target.entityId);
+    return {
+        entity,
+        created,
+        over: overStates(view, created),
+        link: identifier(link.relationColumn.physicalName),
+        backLink: identifier(relation(target.backLinkRelationId).relationColumn.physicalName),
+        state,
+        stateIds,
+    };
+}
+/** Those of these raised records that still stand. */
+export async function standingOf(client, created, over, at, ids) {
+    if (!ids.length)
+        return new Set();
+    const { rows } = await withModuleRuntimeRole(client, () => client.query(`SELECT c.record_id::text AS id FROM ${fulfillmentTable(created)} c
+        WHERE c.tenant_id=$1 AND c.environment_id=$2
+          AND c.record_id = ANY($3::uuid[])
+          AND (${standsSql(over, 'c', '$4')} OR ${leftLinesSql('c', '$5')})`, [...at, [...ids], [...over.stateIds], created.entityId]));
+    return new Set(rows.map(({ id }) => id));
+}
+/** Kept under the linked record, for every button that makes this type. */
+export const linkedStoreRow = (company, { entity }, targetEntityId, { operationId }, recordId) => ({
+    legalEntityId: company,
+    sourceEntityId: entity.entityId,
+    sourceRecordId: recordId,
+    sourceLineId: null,
+    targetEntityId,
+    operationId,
+    sourceTable: '*',
+});
+/** Stands for the record a press is about to make. */
+const NOT_MADE_YET = '00000000-0000-0000-0000-000000000000';
+/**
+ * The raised records that would be repeated by raising from each of `asked`
+ * (`at`, its place there), by the store's own rule; archived ones too.
+ */
+export async function raisedAgainst(client, asked) {
+    return (await client.query(`SELECT (a.at - 1)::int AS at, s.target_record_id::text AS target
+         FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY a(raised, at)
+        CROSS JOIN LATERAL platform.docgen_raised_against(a.raised) s`, [
+        JSON.stringify(asked.map((row) => ({ ...row, targetRecordId: NOT_MADE_YET }))),
+    ])).rows;
+}
+/**
+ * The linked records in a chosen stage that no live record links back to, at
+ * most one more than a press looks through; `only`, these ones whatever their
+ * stage (a press sent again). Runs under the module role.
+ */
+export async function linkedRows(client, making, at, sourceId, company, cells, only) {
+    const { entity, created, link, backLink, state, stateIds, over } = making;
+    return (await client.query(`SELECT l.record_id::text AS id, l.revision::text AS revision,
+              l.${identifier(entity.legalEntity.column)} = $4::uuid AS own,
+              l.${state}::text AS state,
+              ARRAY[${cells.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
+         FROM ${fulfillmentTable(entity)} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2
+          AND ${only
+        ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[]) AND $6::text[] IS NOT NULL AND $7::text IS NOT NULL'
+        : `l.${link}=$3::uuid AND l.archived_at IS NULL AND l.${state}::text = ANY($5::text[])
+          AND NOT EXISTS (SELECT FROM ${fulfillmentTable(created)} c
+            WHERE (c.tenant_id, c.environment_id) = (l.tenant_id, l.environment_id)
+              AND c.${backLink} = l.record_id
+              AND (${standsSql(over, 'c', '$6')} OR ${leftLinesSql('c', '$7')}))`}
+        ORDER BY l.record_id LIMIT ${String(DOCGEN_PER_LINKED_READ_CAP + 1)}`, [
+        ...at,
+        sourceId,
+        company,
+        [...(only ?? stateIds)],
+        [...over.stateIds],
+        created.entityId,
+    ])).rows;
+}
+/** Holds the planned records as they were read; false when one moved on. */
+export async function holdLinkedRows(client, making, at, sourceId, company, planned) {
+    await client.query(`SELECT 1 FROM ${fulfillmentTable(making.entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+      ORDER BY record_id FOR SHARE`, [...at, planned.map(({ id }) => id)]);
+    // Read again under the locks: one that left its stage, was changed or was
+    // given its record by hand meanwhile is not there as it was.
+    const now = new Map((await linkedRows(client, making, at, sourceId, company, [])).map((row) => [row.id, row]));
+    return planned.every(({ id, revision }) => {
+        const row = now.get(id);
+        return row?.own === true && row.revision === revision;
+    });
+}
+/** What the person may see of them, by name; or why nothing is made. */
+export async function planLinked(queries, view, button, entityId, company, rows) {
+    if (!rows.length)
+        return {
+            refusal: `${button}: there is nothing to make. No linked record is in a chosen stage without one.`,
+        };
+    const own = rows.filter((row) => row.own);
+    // A name the person may not read is the same answer as no record at all.
+    const labels = await readRecordLabels(queries, view, entityId, own.map(({ id }) => id), company);
+    const seen = own
+        .map((row) => ({ ...row, label: labels.get(row.id) ?? UNOPENABLE_RECORD }))
+        .filter(({ label }) => label !== UNOPENABLE_RECORD)
+        .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
+    const planned = seen.filter((row) => row.leftOut === undefined);
+    const leftOut = seen.flatMap(({ label, leftOut: why }) => why === undefined ? [] : [{ label, why }]);
+    // Nothing would be made for an empty one, so nobody else sees more of it.
+    const ids = new Set(seen.map(({ id }) => id));
+    const unseen = rows.filter((row) => !ids.has(row.id) && !(row.own && row.leftOut !== undefined)).length;
+    if (!planned.length && !unseen)
+        return {
+            refusal: `${button}: there is nothing to make. ${leftOutWords(leftOut).join(' ')}`,
+        };
+    if (!planned.length)
+        return {
+            refusal: `${button}: nothing was made. ${unseen === 1 ? 'There is 1 linked record' : `There are ${String(unseen)} linked records`} without one that you may not see. Ask somebody who may.${leftOut.length ? ` ${leftOutWords(leftOut).join(' ')}` : ''}`,
+        };
+    return planned.length > DOCGEN_PER_LINKED_CAP
+        ? tooMany(button, String(planned.length))
+        : { planned, unseen, leftOut };
+}
+/** Asked of what was READ: a longer list would leave some out unsaid. */
+export const readTooMany = (button, rows) => rows.length > DOCGEN_PER_LINKED_READ_CAP
+    ? tooMany(button, `More than ${String(DOCGEN_PER_LINKED_READ_CAP)}`).refusal
+    : undefined;
+const tooMany = (button, count) => ({
+    refusal: `${button}: ${count} linked records have none yet, and one press makes at most ${String(DOCGEN_PER_LINKED_CAP)}. Nothing was made. Make some of them one by one first, or move some to another stage.`,
+});
+/** Beside the review and the result, whenever somebody else would see more. */
+export const unseenWords = (unseen) => unseen
+    ? [
+        `${String(unseen)} more you may not see: nothing is made for ${unseen === 1 ? 'it' : 'them'}.`,
+    ]
+    : [];
+const NAMED = 10;
+/** SECTIONS-ONE-BILL-1: beside the review and the result, by reason. */
+export const leftOutWords = (all) => [...new Set(all.map(({ why }) => why))].map((why) => {
+    const names = all.filter((one) => one.why === why).map((x) => x.label);
+    return `Nothing is made for ${names.slice(0, NAMED).join(', ')}${names.length > NAMED ? ` and ${String(names.length - NAMED)} more` : ''}: ${why}.`;
+});
+/** Own buttons whose lines go into another table than the first one's. */
+export const notCopiedWords = (buttons) => buttons.length
+    ? [
+        `This press does not copy what ${buttons.map((one) => `“${one}”`).join(' and ')} would.`,
+    ]
+    : [];

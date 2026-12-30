@@ -1,0 +1,5511 @@
+import { holdReviewClaim } from './review-claim.js';
+import { readOpenCustomerLinks } from './open-customer-links.js';
+import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
+import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { atZeroSentence, countedAtZero, emptiedBy, emptiedNote, } from './credit-limit-zero.js';
+import { issuedBeforeSentence } from './issued-before.js';
+import { leadWithVerificationSentence, ownLeftoverRecordIds, VERIFICATION_REFUSAL_SENTENCES, } from './verification-leftovers.js';
+import { previewReportIndexes } from './report-index-build.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
+import { projectionBinding } from './serving-gateways.js';
+import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
+import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
+import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
+import { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
+import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import { PostgresCurrentPolicyGateway, currentPolicyBindingsFromPermissions, } from './current-policy.js';
+import { checkRetainedWorkflowReplay, ReleaseVerificationIntegrityError, } from './release-verification-service.js';
+import { RemovedWorkflowAction } from './workflow-sdk-version.js';
+import { renderWorkflowReview, renderWorkflowTakenOff, workflowReviewDecision, } from './workflow-review.js';
+import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
+import { verifiedGenerationsSql } from './verified-release-generation.js';
+import { workerLogDetail } from './worker-log-detail.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { consumeStaffConfirmation } from './staff-refund-draft.js';
+import { everyKindOpened, readyFormMember, mayLoosenApproval, openedKinds, partWaits, reviewableWithoutStorage, staffReviewAdmits, } from './staff-review-kinds.js';
+import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
+import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
+import { CanonicalModelError, canonicalAuthoredProjection, canonicalize, normalizeApplicationPackage, openItemRoleChange, parseNormalizedApplicationPackageJson, } from '@north-star/canonical-model';
+import { authoredOfStored, compileInSandboxWithStepCache, createSandboxStepCache, SandboxFailure, finalFormulaConflict, UPGRADE_CODES_V1, unadmittedMembers, CUSTOMIZATION_PATCH_VERSION, parseCustomizationPatch, proposeRecordTypeReuse, resolveRecordTypeReuse, reuseReportText, matchesCustomerCreditRefund, matchesBookedRecord, matchesLinkedDocument, authoredFromStored, matchesMoveApproval, olderApprovalSpelling, recordedApprovals, storedAs, matchesPriceRule, recordsAsStored, savedRecordAdditions, draftedDrawing, recordedChange, withoutWritten, pinCompiledPostings, authoredBindingIdsProblem, authoredLineStockIdsProblem, authoredLineFillIdsProblem, authoredGenerationIdsProblem, parseSerializedRelease, replayOnStoredParents, serializeRelease, renderedDiffDigest, restingWorkflows, storageElements, engineButtonsProblem, applyCustomizationPatches, bringsEngineButtons, withEngineButtons, withoutEngineButtons, fileImportDraftProblem, readOffers, draftPatchFromRequest, AUTHORING_RULES, CHANGE_KINDS, repairableRefusalCodes, DRAFT_SHAPE_CAPABILITIES, signatureLineageRefusal, consentRevisionPlan, memberWhere, CONSENT_REVISION_UNREAD, draftConsentChange, draftSignatureSlot, draftSlotRetire, resolveSignatureSlot, staffLineReferenceTargets, draftedRoleMissingRead, addedNameIds, returnedAmountProblem, returnedNameProblem, returningNames, storedReturning, withReturning, withReturningSentence, draftStarterSteps, releaseAuthored as starterDesign, starterProgress, } from '@north-star/customization';
+import { changedNumberings, startProblem, countKey, withNotCounted, } from '../../customization/src/own-numbering.js';
+import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
+import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
+import { PROJECTION_FAMILY_IDS, SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS, workflowEngineFactTargets, workflowTransitionTargets, } from '@north-star/compiler';
+import { newShareProblem } from '../../canonical-model/src/billing.js';
+import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
+import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
+import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
+import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
+import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
+import { STRUCTURE_SENTENCES, structureBindings, } from '../../canonical-model/src/structure.js';
+import { storedStructureCycle } from './structure-read.js';
+import { numbersThere, withModuleRuntimeRole, } from './module-runtime-interpreter.js';
+import pg from 'pg';
+import { activateWithExactSwapTrigger, assertAgentOperationsPlannable, PersistedReleaseConflict, reconcileInventoryScopeToPointer, lockedConnectionAsPool, withReleaseScopeLock, approveModuleRelease, insertModuleReleasePreparation, insertReleasePreparationWithoutStorageTransition, approveReleaseWithoutStorageTransition, assertExactSwapTriggerEnabled, ensurePersistedRelease, ensureReleaseAdmitted, admitReleaseVerifiedHere, ensureScope, migrate, parseCompiledApplication, provisionLocalDemoReleaseAuthorization, readPointer, readVerifiedServing, unprovenLivePointer, releaseDiffBinding, rolePool, trustedContext, } from './composed-application-runtime.js';
+import { assertStoredComputationsOnEmptyTables, StoredComputationOnRowsRefusal, } from './derived-value-admission.js';
+import { CustomizationLineageError, readCustomizationLineage, } from './customization-lineage.js';
+import { approvedChange, designDigestOf, proveStoredRelease, } from './stored-release-proof.js';
+import { ModuleStorageMaterializationError, PostgresModuleStorageMaterializer, } from './module-storage-materializer.js';
+import { readGuideAudience } from './learn-guide-audience.js';
+import { PostgresReleaseActivationService } from './release-activation-service.js';
+import { authorizeReverseTransitionIfApplicable, ReleaseReverseTransitionRefusal, } from './release-reverse-transition-policy.js';
+import { assertStaffCustomizationAuthor, callStaffReviewFunction, withActivationVerifierTransaction, isStaffRequest, recordStaffCustomizationProposal, withReadSnapshot, withTrustedRequestRead, withTrustedRequestTransaction, } from './request-context.js';
+import { ACTIVE_STAFF_DEFINITION_SQL, readableLineReferences, readableRefundReferences, } from './staff-field-preview.js';
+import { withAssistantNote } from './release-diff-binding.js';
+import { trustedContextForRequestRuntimeView, } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { PostgresWorkflowGateway } from './workflow-gateway.js';
+import { generateWorkflowSdk, workflowDraftOperationIds, workflowDraftProposedIds, } from './workflow-sdk.js';
+import { catalogueReads, offeredReads, unreadWords, } from './workflow-engine-reads.js';
+import { workflowBesideRoleProblem } from '../../canonical-model/src/role-reads.js';
+import { WORKFLOW_EXAMPLES_FAIL, WORKFLOW_LOST_ITS_GROUND, workflowRestsBecause, workflowRestsLine, } from '../../canonical-model/src/workflow-rests.js';
+import { readName } from '../../canonical-model/src/company-query.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { workflowAuthoringRules } from './workflow-compile.js';
+import { logicBlockCheckIssues } from './logic-block.js';
+import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
+import { LogicBlockDefinitionSchema, SHARED_NAMES_PERMISSION_ID, } from '@north-star/canonical-model';
+import { changedLogicBlockIssues, companyQueryIssues, logicBlockUseIssues, verifyLogicBlockInSandbox, withCompiledLogicBlock, } from './logic-block-verification.js';
+import { readWorkflowBundle, WorkflowBundleUnreadable, storeWorkflowBundle, verifyWorkflowBundle, } from './workflow-bundle.js';
+export const AUTHORING_CHANNELS = [
+    'firstPartyAuthoring',
+    'visualBuilder',
+    'conversationalAi',
+    'importTemplate',
+    'declarativeEditor',
+];
+/**
+ * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
+ * that already loop is refused at activation, naming the loop. Lines entered
+ * before the member was active were never checked by the write guard. Read
+ * with the live storage: a table or link the candidate adds holds no rows.
+ */
+async function assertNoStoredStructureCycle(pool, context, live, candidate) {
+    const catalog = (release) => projectionBinding(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog)
+        .payload;
+    const before = new Set(structureBindings(catalog(live)).map(({ binding }) => JSON.stringify(binding)));
+    const changed = structureBindings(catalog(candidate)).filter(({ binding }) => !before.has(JSON.stringify(binding)));
+    if (!changed.length)
+        return;
+    const storage = projectionBinding(live.compiled, PROJECTION_FAMILY_IDS.storageTarget).payload;
+    for (const { binding } of changed) {
+        // The runtime login, then the module role, as the interpreter reads.
+        const loop = await withTrustedRequestTransaction(pool, context, (client) => withModuleRuntimeRole(client, () => storedStructureCycle(client, storage, binding)));
+        if (loop)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_STRUCTURE_CYCLE_STORED', STRUCTURE_SENTENCES.readCycle(loop));
+    }
+}
+/**
+ * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
+ * numbers count per company and series in a table no release owns, so no
+ * activation or rollback drops the role or changes its series.
+ */
+function assertOpenItemRolesKept(live, target) {
+    const change = openItemRoleChange(parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(target.normalizedDefinitionBytes));
+    if (change)
+        throw new CustomizationServiceRefusal('CUSTOMIZE_OPEN_ITEM_ROLE_KEPT', `${change.subjectId}: ${change.message}`);
+}
+/**
+ * SIGN-SLOT-CUSTOMIZE S1 (design note 4.1): the same lineage function as the
+ * publish edge. A guarded edge never deletes a signature slot, changes its
+ * consent ID, lowers its consent revision or rewords a published revision, so
+ * a consent number can never come back with new words. The revert after a
+ * failed activation and the boot-time rollback stay unguarded on purpose (a
+ * failed activation must stay recoverable); the stored floor, C12 and the
+ * record section fence them.
+ */
+function assertSignatureLineageKept(live, target, edge) {
+    const refusal = signatureLineageRefusal(parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(target.normalizedDefinitionBytes));
+    if (refusal)
+        throw new CustomizationServiceRefusal('CUSTOMIZE_SIGNATURE_SLOT_KEPT', refusal[edge]);
+}
+/**
+ * The two one-way checks every forward activation runs, live release to
+ * target: Customize's `activate` and the staff decision verifier
+ * (apps/api/src/staff-decisions.ts, design note 4.1 edge 5) call this one
+ * function, so neither can move the pointer around them.
+ */
+export function assertActivationLineageKept(live, target) {
+    assertOpenItemRolesKept(live, target);
+    assertSignatureLineageKept(live, target, 'publish');
+}
+/** WRITE-FENCE-1 ruling A8: the same activation attempt, retried. */
+const SWAP_RETRY_BACKOFF_MILLISECONDS = Object.freeze([250, 500, 1000, 2000]);
+export class CustomizationServiceRefusal extends Error {
+    code;
+    replayDiagnostics;
+    name = 'CustomizationServiceRefusal';
+    constructor(code, message, replayDiagnostics) {
+        super(message);
+        this.code = code;
+        this.replayDiagnostics = replayDiagnostics;
+    }
+}
+/** A live workflow's code; a damaged one is said to be, and stays listed. */
+function shownWorkflowBody(bundle) {
+    try {
+        const { body } = JSON.parse(bundle.toString('utf8'));
+        if (typeof body === 'string')
+            return body;
+    }
+    catch (error) {
+        if (!(error instanceof SyntaxError))
+            throw error;
+    }
+    return 'The stored code of this workflow cannot be read.';
+}
+/** STARTER-2: how many drafts on the live design are looked at. */
+const STARTER_DRAFTS_READ = 20;
+/** STAFF-DRAFTS-1: the closed set of reasons the staff worker refuses a review. */
+export const STAFF_REVIEW_REFUSAL_CODES = Object.freeze([
+    'STALE',
+    'GRANT_LOST',
+    'SESSION_ENDED',
+    'ACCOUNT_INACTIVE',
+    'NOT_REPRODUCIBLE',
+    'KIND_NOT_ADMITTED',
+    'STORAGE_REFUSED',
+    'REPORT_INDEX_UNAVAILABLE',
+    'ANOTHER_REVIEW_PENDING',
+    'ROLE_NOT_DELEGABLE',
+    'POSTING_CONFLICT',
+    'OWNER_SEAT_REQUIRED',
+    'INTERNAL',
+]);
+/**
+ * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): what the author reads when
+ * a change that adds storage is not sent for review from this screen.
+ */
+export const STAFF_STORAGE_REVIEWS_OFF = 'This change adds storage (a new field or record type), and this installation is set not to send those for review from this screen. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on).';
+/** STAFF-DRAFTS-1 (ruling 4): mirrors of the migration's named limits. */
+export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;
+export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
+/** Requests one worker pass prepares at most (review R5). */
+export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
+export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
+const STAFF_REVIEW_REFUSAL_SENTENCES = Object.freeze({
+    STALE: 'the application changed after you saved it, so it no longer applies as saved; preview it again',
+    GRANT_LOST: 'you no longer hold Customize author permission',
+    SESSION_ENDED: 'you signed out before it was prepared',
+    ACCOUNT_INACTIVE: 'your staff account is not active',
+    NOT_REPRODUCIBLE: 'the staff worker could not rebuild and verify it exactly as saved',
+    KIND_NOT_ADMITTED: 'this kind of change cannot be reviewed this way yet',
+    // STORAGE-RETIRE-2 (review F8): the plain next step; the worker log keeps
+    // the materializer's reason, which this screen never shows.
+    STORAGE_REFUSED: 'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
+    REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
+    ANOTHER_REVIEW_PENDING: "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
+    ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
+    POSTING_CONFLICT: 'its postings no longer match the application',
+    OWNER_SEAT_REQUIRED: 'it could get round an approval that is in use now, so only a person in the owner seat may send it; ask the owner to make this change',
+    INTERNAL: 'an internal check stopped it three times; the details are in the staff worker log',
+});
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M3): a refusal no closed code names, shown
+ * as what it is, by its own code.
+ */
+const STAFF_REVIEW_DETAIL_SENTENCES = Object.freeze({
+    CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: 'a calculation is used where the application no longer allows it',
+    // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
+    CUSTOMIZE_STOCK_UNITS_OUT: 'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
+});
+/** The status line's sentence for one request (ruling 4). */
+/**
+ * FIELD-ID-CHOICE-1 (review F4): a field or record type whose label was used
+ * before with another type needs a new internal name, and the other parts of
+ * the same change still name it by its label. One plain sentence, shown
+ * before any part's own.
+ */
+export function labelKeyTwoStepsSentence(label) {
+    return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
+}
+/** ROLLBACK-DRIFT-2: the same for lines. Another name would not help them. */
+export function linesTwoStepsSentence(label) {
+    return `Other lines were here before "${label}", so "${label}" is saved under a new internal name that the other parts of this change cannot use yet. Make the change in two steps: add the lines "${label}" first, then the rest.`;
+}
+/** BATCH-267: the author's line of a change whose kind was closed again. */
+export const STAFF_CHANGE_CLOSED_AGAIN = 'This kind of change was closed again while it waited, so nobody can approve it and it does not go live. Ask whoever set this system up to open it, or withdraw it.';
+export function staffReviewRequestSentence(status) {
+    const again = ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
+    switch (status.status) {
+        case 'REQUESTED':
+            return 'Sent. The staff worker prepares the review in a moment.';
+        case 'PREPARING':
+            return 'Being prepared for review by the staff worker.';
+        case 'PREPARED':
+            return status.reviewerAvailable
+                ? status.recoverySentence
+                    ? 'Ready for a reviewer on Decisions. ' + status.recoverySentence
+                    : 'Ready for a reviewer on Decisions.'
+                : status.selfApprovable
+                    ? 'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.'
+                    : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
+        case 'APPROVED':
+            // HARDEN-1 r2 M1: the default composition starts no worker.
+            return status.ownApproved
+                ? 'Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.'
+                : 'Approved. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.';
+        case 'WITHDRAWN':
+            return 'Withdrawn.' + again;
+        case 'EXPIRED':
+            return 'Lapsed: nobody prepared or decided it in time.' + again;
+        case 'UNATTENDED':
+            return ('Lapsed: the staff worker did not pick it up within 15 minutes, so it is probably not running. It no longer counts against your limit. Ask whoever runs the staff worker to start it.' +
+                again);
+        case 'REFUSED':
+            if (status.refusalCode === 'INTERNAL' && status.refusalDetail)
+                return ('Refused: the staff worker refused it three times with ' +
+                    status.refusalDetail +
+                    ' (' +
+                    (STAFF_REVIEW_DETAIL_SENTENCES[status.refusalDetail] ??
+                        'a check this screen has no sentence for yet; the details are in the staff worker log') +
+                    ').' +
+                    again);
+            return ('Refused: ' +
+                STAFF_REVIEW_REFUSAL_SENTENCES[status.refusalCode ?? 'INTERNAL'] +
+                '.' +
+                again);
+    }
+}
+/**
+ * What one saved change is, in a few words, from its stored payload
+ * (OWNER-JOURNEYS-5 ruling 4: the record type and what changes, the same
+ * words Decisions shows).
+ */
+function staffReviewLabel(_kind, payload) {
+    return customizeChangeTitleFromPayload(payload);
+}
+/** The SQL refusals of the session-bound request functions, for people. */
+const STAFF_REVIEW_SQL_REFUSALS = Object.freeze({
+    STAFF_REVIEW_SESSION_REQUIRED: [
+        'CUSTOMIZE_CHANGE_NOT_FOUND',
+        'Sign in again, then send the change for review.',
+    ],
+    STAFF_REVIEW_AUTHOR_REQUIRED: [
+        'CUSTOMIZE_CHANGE_NOT_FOUND',
+        'You need Customize author permission to send a change for review.',
+    ],
+    STAFF_REVIEW_UNAVAILABLE: [
+        'CUSTOMIZE_CHANGE_NOT_FOUND',
+        'This saved change is unavailable.',
+    ],
+    STAFF_REVIEW_STALE: [
+        'CUSTOMIZE_DRAFT_STALE',
+        'The application changed. Preview this change again.',
+    ],
+    STAFF_REVIEW_ALREADY_SUBMITTED: [
+        'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
+        'This change has already been sent for review.',
+    ],
+    STAFF_REVIEW_AUTHOR_LIMIT: [
+        'CUSTOMIZE_REVIEW_LIMIT',
+        `You already have ${STAFF_REVIEW_REQUESTS_PER_AUTHOR} changes waiting for review. Withdraw one under Your review requests, or wait for a decision.`,
+    ],
+    STAFF_REVIEW_TENANT_LIMIT: [
+        'CUSTOMIZE_REVIEW_LIMIT',
+        `${STAFF_REVIEW_REQUESTS_PER_TENANT} changes are already waiting for review in this company. Wait for a decision first.`,
+    ],
+});
+function staffReviewSqlRefusal(error) {
+    const message = error instanceof Error ? error.message : '';
+    const known = STAFF_REVIEW_SQL_REFUSALS[message];
+    if (known)
+        return new CustomizationServiceRefusal(known[0], known[1]);
+    throw error;
+}
+// A reference choice depends on live query grants. The signed-in page
+// finishes its read snapshot before compilation. Recheck the observed epoch
+// under the grant lock in the transaction that reuses or records the draft
+// and in the transaction that makes the review visible.
+async function checkStaffAuthor(client, actor, epoch) {
+    const live = await assertStaffCustomizationAuthor(client, actor);
+    if (epoch !== undefined && live !== epoch)
+        throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'Access changed. Preview the change again.');
+}
+/**
+ * ROLE-PUBLISH-SIGNED-1: an author may delegate only what they hold. Every
+ * permission of a composed role must be granted to the author now, through an
+ * active membership, role and grant of their own (read under their context,
+ * so the membership-scoped policies apply). Composing a role grants nothing.
+ * Ruling D3 (same-company rule, orchestrator round 2): the whole selection
+ * must be held within ONE scope: environment-wide memberships, plus the
+ * memberships of at most one company. An author who is a member of one
+ * company only may compose from what they hold there (the company assignment
+ * ceiling of 0118 keeps their delegation to that company); permissions held
+ * in two different companies never combine into one role. Returns the first
+ * permission missing from the environment-wide scope when no scope holds the
+ * whole selection, else null.
+ */
+async function undelegablePermission(client, actor, permissionIds, 
+/** SHARED-NAMES-1: the role sees shared names (0240's author rule). */
+sharedNames = false) {
+    const { rows } = await client.query(`WITH held AS (
+       SELECT DISTINCT m.legal_entity_id, g.permission_id
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+         JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+        WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND (NOT $5::boolean OR m.legal_entity_id IS NULL OR EXISTS (
+            SELECT FROM platform.current_policy_permission_grants mark
+             WHERE (mark.tenant_id, mark.environment_id, mark.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+               AND mark.permission_id = $6 AND mark.revoked_at IS NULL))),
+     scope AS (
+       SELECT NULL::uuid AS company
+       UNION SELECT legal_entity_id FROM held WHERE legal_entity_id IS NOT NULL),
+     missing AS (
+       SELECT scope.company, selected.permission_id
+         FROM scope CROSS JOIN unnest($4::text[]) AS selected(permission_id)
+        WHERE NOT EXISTS (SELECT FROM held h
+          WHERE h.permission_id = selected.permission_id
+            AND (h.legal_entity_id IS NULL OR h.legal_entity_id = scope.company)))
+     SELECT CASE WHEN EXISTS (SELECT FROM scope WHERE NOT EXISTS (
+              SELECT FROM missing WHERE missing.company IS NOT DISTINCT FROM scope.company))
+       THEN NULL
+       ELSE (SELECT min(permission_id COLLATE "C") FROM missing WHERE company IS NULL) END AS permission_id`, [
+        actor.tenantId,
+        actor.environmentId,
+        actor.principalId,
+        permissionIds,
+        sharedNames,
+        SHARED_NAMES_PERMISSION_ID,
+    ]);
+    return rows[0]?.permission_id ?? null;
+}
+/**
+ * LABOUR-COST-1 (owner ruling 3): the permissions a change stops giving by
+ * name only: given by name only in the live release, active and held by
+ * every full role in the candidate.
+ */
+function openedByName(live, candidate) {
+    const was = new Set(live.permissions
+        .filter((entry) => entry.byNameOnly === true)
+        .map((entry) => entry.permissionId));
+    return candidate.permissions
+        .filter((entry) => entry.lifecycle === 'active' &&
+        entry.byNameOnly !== true &&
+        was.has(entry.permissionId))
+        .map((entry) => ({
+        permissionId: entry.permissionId,
+        label: entry.label ?? entry.permissionId,
+    }));
+}
+function unmarkNotHeld(permission) {
+    return new CustomizationServiceRefusal('CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD', `Only a person who holds a permission may let every full role have it again. You do not hold “${permission.label}” (${permission.permissionId}); ask someone who holds it, such as the owner, to make this change.`);
+}
+function rollbackNotHeld(permission) {
+    return new CustomizationServiceRefusal('CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD', `Rolling back this change lets every full role have “${permission.label}” (${permission.permissionId}) again. Only a person who holds it may do that, and you do not; ask someone who holds it, such as the owner, to roll it back.`);
+}
+function roleNotDelegable(permissionId) {
+    return new CustomizationServiceRefusal('CUSTOMIZE_ROLE_NOT_DELEGABLE', `You can only give a role permissions you hold yourself, all in one company or in every company; you do not hold ${permissionId} with the rest.`);
+}
+function publishedReports(candidate, patch) {
+    const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+    const ids = new Set(members.flatMap((member) => member.kind === 'addReportRevision' && member.status === 'active'
+        ? [member.reportId]
+        : member.kind === 'addMeasureRevision' && member.status !== 'retired'
+            ? [member.measureId]
+            : []));
+    if (!ids.size)
+        return [];
+    const catalog = projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.queryCatalog).payload;
+    return (catalog.groupedReports ?? []).filter((report) => ids.has(report.revision.reportId));
+}
+/** STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M1): the staging back-off. */
+export const UPGRADE_STAGING_RETRY_MS = Object.freeze({
+    first: 30_000,
+    most: 30 * 60_000,
+    afterStorage: 30 * 60_000,
+});
+const TRANSIENT_STAGING_LIMIT = 3;
+/**
+ * M1: how long a refused staging waits before the worker tries it again by
+ * itself, after its `tries`-th refusal in a row at one live state.
+ */
+export function upgradeStagingRetryDelay(tries, storagePrepared) {
+    return storagePrepared
+        ? UPGRADE_STAGING_RETRY_MS.afterStorage
+        : Math.min(UPGRADE_STAGING_RETRY_MS.first * 2 ** Math.max(tries - 1, 0), UPGRADE_STAGING_RETRY_MS.most);
+}
+/**
+ * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M2): platform package versions
+ * compared segment by segment, numerically where both are numbers.
+ */
+export function comparePackageVersions(left, right) {
+    // STAFF-APPROVAL-MERGE-1 (review L3): build metadata never orders, and a
+    // pre-release (1.0.0-rc1) comes before its release (1.0.0).
+    const [leftCore = '', leftPre] = left.split('+')[0].split(/-(.*)/su);
+    const [rightCore = '', rightPre] = right.split('+')[0].split(/-(.*)/su);
+    const core = compareVersionSegments(leftCore, rightCore);
+    if (core || leftPre === rightPre)
+        return core;
+    if (leftPre === undefined)
+        return 1;
+    if (rightPre === undefined)
+        return -1;
+    return compareVersionSegments(leftPre, rightPre);
+}
+function compareVersionSegments(left, right) {
+    const a = left.split('.');
+    const b = right.split('.');
+    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+        const x = a[i] ?? '0';
+        const y = b[i] ?? '0';
+        const numeric = /^\d+$/u.test(x) && /^\d+$/u.test(y);
+        const order = numeric
+            ? Math.sign(Number(x) - Number(y))
+            : x < y
+                ? -1
+                : x > y
+                    ? 1
+                    : 0;
+        if (order)
+            return order;
+    }
+    return 0;
+}
+const TRANSIENT_STAGING_CODES = new Set([
+    '40001',
+    '40P01',
+    '55P03',
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'EPIPE',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'EHOSTUNREACH',
+    'ENETUNREACH',
+]);
+/** A condition that clears by itself: not remembered as a refusal. */
+function transientStagingError(error) {
+    const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+    return (TRANSIENT_STAGING_CODES.has(code) ||
+        /^(08|28|53|57)[0-9A-Z]{3}$/u.test(code) ||
+        /Connection terminated|connection timeout/iu.test(String(error)));
+}
+/** Both sides of a finding, its serialized issue and the summary have the
+ * same disclosure boundary. An unreadable historical definition hides all. */
+export function discloseUpgradeReport(report, message, code, fields) {
+    const terms = fields &&
+        new Set(fields
+            .filter((f) => f.classification !== 'public' && f.classification !== 'internal')
+            .flatMap((f) => [f.fieldId, f.label]));
+    const restricted = (value) => {
+        if (!terms)
+            return true;
+        const text = JSON.stringify(value);
+        for (const term of terms)
+            if (text.includes(term))
+                return true;
+        return false;
+    };
+    const findings = report.findings.map((finding) => restricted(finding)
+        ? {
+            ...finding,
+            subject: 'Restricted field',
+            expected: 'Restricted',
+            observed: 'Restricted',
+        }
+        : finding);
+    return {
+        report: { ...report, findings },
+        message: restricted(message) ? UPGRADE_CODES_V1[code] : message,
+        issues: [...findings, ...report.blocked].map((issue) => JSON.stringify(issue)),
+    };
+}
+/** Log only classifier metadata. Database details, worker messages and thrown
+ * values can all contain tenant data. */
+function preparationErrorFields(error) {
+    if (error instanceof SandboxFailure)
+        return { errorClass: 'SandboxFailure', errorCode: error.code };
+    if (error instanceof pg.DatabaseError)
+        return {
+            errorClass: 'DatabaseError',
+            errorCode: /^[0-9A-Z]{5}$/u.test(error.code ?? '')
+                ? error.code
+                : 'UNKNOWN',
+        };
+    const systemCode = error instanceof Error &&
+        'errno' in error &&
+        typeof error.errno === 'number'
+        ? getSystemErrorMap().get(error.errno)?.[0]
+        : undefined;
+    return {
+        errorClass: error instanceof Error ? error.constructor.name : 'Unknown',
+        errorCode: systemCode ?? 'UNKNOWN',
+    };
+}
+/** Only opaque release and change identities leave the tenant review channel. */
+export function upgradeLogFields(upgrade) {
+    if (upgrade.status === 'drafted')
+        return {
+            status: upgrade.status,
+            upgradeId: upgrade.upgradeId,
+            releaseRoot: upgrade.releaseRoot,
+        };
+    if (upgrade.status === 'current')
+        return { status: upgrade.status };
+    return {
+        status: upgrade.status,
+        code: upgrade.code,
+        ...('sourceReleaseId' in upgrade
+            ? { sourceReleaseId: upgrade.sourceReleaseId }
+            : {}),
+        ...('baseReleaseRoot' in upgrade
+            ? { baseReleaseRoot: upgrade.baseReleaseRoot }
+            : {}),
+    };
+}
+export async function recordUpgradeRefusal(pool, context, diagnostic) {
+    await withTrustedRequestTransaction(pool, context, (client) => client.query(`INSERT INTO platform.customization_upgrade_refusals
+          (tenant_id, environment_id, source_release_id, base_root, diagnostic) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT (tenant_id, environment_id, source_release_id, base_root)
+          DO UPDATE SET diagnostic = EXCLUDED.diagnostic, recorded_at = clock_timestamp(), resolved = false
+          WHERE customization_upgrade_refusals.diagnostic IS DISTINCT FROM EXCLUDED.diagnostic OR customization_upgrade_refusals.resolved`, [
+        context.tenantId,
+        context.environmentId,
+        diagnostic.sourceReleaseId,
+        diagnostic.baseReleaseRoot,
+        diagnostic,
+    ]));
+    return diagnostic;
+}
+function matchesStaffPreview(active, preview) {
+    return (preview.pointerId === active.pointer.pointerId &&
+        preview.releaseId === active.releaseId &&
+        preview.fence === active.pointer.fence);
+}
+const LOGIC_CHECK_BUSY = 'A calculation check is already running. Wait for it to finish.';
+/**
+ * STAFF-DRAFTS-1: a preparation row as the JSON `staff_insert_review_preparation`
+ * populates its record from: bytes in PostgreSQL's hex form, the rest as is.
+ */
+function preparationRowJson(values) {
+    return Object.fromEntries(Object.entries(values).map(([column, value]) => [
+        column,
+        Buffer.isBuffer(value) || value instanceof Uint8Array
+            ? '\\x' + Buffer.from(value).toString('hex')
+            : value,
+    ]));
+}
+/**
+ * STAFF-APPROVAL-MERGE-1: the upgrade inserter's (and its pre-check's)
+ * refusals as the Customize refusals the staging step records; null for
+ * anything else.
+ */
+function upgradeInsertRefusal(message) {
+    if (/STAFF_UPGRADE_(STALE|ALREADY_STAGED)/u.test(message))
+        return new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'the live application changed while this upgrade was being staged');
+    if (/STAFF_UPGRADE_UNAVAILABLE/u.test(message))
+        return new CustomizationServiceRefusal('CUSTOMIZE_CHANGE_NOT_FOUND', 'there is no drafted upgrade to stage');
+    if (/STAFF_UPGRADE_ANOTHER_REVIEW_PENDING/u.test(message))
+        return new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', "another change's storage is waiting for a decision; this upgrade is staged once that one is decided or lapses");
+    return null;
+}
+/** A refusal a worker pass records as a closed code; null means retry. */
+function staffReviewRefusalFor(error) {
+    if (error instanceof CustomizationServiceRefusal) {
+        if (error.code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE')
+            return 'NOT_REPRODUCIBLE';
+        if (error.code === 'CUSTOMIZE_DRAFT_STALE' ||
+            error.code === 'CUSTOMIZE_BASE_MOVED' ||
+            error.code === 'CUSTOMIZE_BASE_STALE' ||
+            error.code === 'CUSTOMIZE_CHANGE_NOT_FOUND')
+            return 'STALE';
+        if (error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE')
+            return 'ROLE_NOT_DELEGABLE';
+        if (error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS')
+            return 'STORAGE_REFUSED';
+        // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own
+        // examples is a candidate that does not verify.
+        if (error.code === 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED')
+            return 'NOT_REPRODUCIBLE';
+        // Unverified pointer, waiting swap: the next pass tries again.
+        return null;
+    }
+    if (error instanceof ModuleStorageMaterializationError)
+        return storageLockBusy(error) ? null : 'STORAGE_REFUSED';
+    return null;
+}
+/**
+ * BATCH-250C (review J2): the one storage lock was held by another company's
+ * preparation. That clears by itself, so the worker gives the claim back
+ * (WAIT, no attempt spent) instead of refusing with a sentence that tells the
+ * author to rename a field.
+ */
+function storageLockBusy(error) {
+    return (error instanceof ModuleStorageMaterializationError &&
+        error.code === 'MIGRATION_LOCK_TIMEOUT');
+}
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N4): a condition that clears
+ * by itself (an unverified pointer, a waiting swap, a held release lock) gives
+ * the claim back without spending one of the three attempts. Review M3: only
+ * these named conditions wait; any other refusal spends an attempt and, the
+ * third time, is refused with its own code shown to the author.
+ */
+const STAFF_REVIEW_WAITING_REFUSALS = new Set([
+    'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+    'CUSTOMIZE_ACTIVATION_WAITING',
+    'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+]);
+function staffReviewWaits(error) {
+    if (error instanceof CustomizationServiceRefusal)
+        return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
+    if (storageLockBusy(error))
+        return true;
+    return (error instanceof Error && 'code' in error && String(error.code) === '55P03');
+}
+/** STAFF-DRAFTS-1: the ERP waits this long for the release-scope lock. */
+const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+/** GO-LIVE-WAIT-1: what a person reads when that wait ends without the lock. */
+export const STAFF_RELEASE_BUSY = 'Another change is being checked or made live, so this one could not be saved yet. Try again in a minute.';
+/** Who may read the workflows of a design, and their code. */
+const mayReadWorkflows = (principal) => `(
+                EXISTS (SELECT 1 FROM platform.customization_permission_roles())
+                OR COALESCE((
+                  SELECT eligible FROM platform.release_approver_eligibility_events
+                   WHERE tenant_id = $1 AND principal_id = ${principal}
+                   ORDER BY policy_version DESC LIMIT 1
+                ), false)
+              )`;
+export class PostgresCustomizationService {
+    connection;
+    options;
+    /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
+    #logicChecks = new Set();
+    #tip;
+    /**
+     * G18: compiled steps by the digest of their inputs, so reproducing a
+     * recorded chain compiles only the links this service has not compiled.
+     * Per instance (one workspace); every returned step is still checked
+     * against its record by the caller.
+     */
+    #steps;
+    #runtimeContext;
+    /** STAFF-DRAFTS-1: the installer-level pools; a drafting-only service has none. */
+    #full() {
+        if ('draftingOnly' in this.connection)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFTING_ONLY', 'This step runs in the staff worker, not in the ERP process.');
+        return this.connection;
+    }
+    constructor(connection, options) {
+        this.connection = connection;
+        this.options = options;
+        this.#tip = parseCompiledApplication(options.compiledApplication).application;
+        this.#steps = options.stepCache ?? createSandboxStepCache();
+    }
+    /** Boot stages a replay against the new base, under the same scope lock as
+     * approval and activation. Serving continues on the recorded live pointer. */
+    async prepareUpgrade() {
+        try {
+            return await this.#prepareUpgrade();
+        }
+        catch (error) {
+            if (error instanceof CustomizationServiceRefusal)
+                throw error;
+            console.error('UPGRADE_PREPARATION_FAILED', preparationErrorFields(error));
+            return {
+                status: 'refused',
+                code: 'UPGRADE_PREPARATION_FAILED',
+                message: 'The upgrade could not be prepared. Try again.',
+            };
+        }
+    }
+    async #prepareUpgrade() {
+        const context = await this.#context();
+        return withReleaseScopeLock(this.#full().adminPool, this.connection.identities.runtime, async (admin) => {
+            const pointer = await readPointer(this.connection.runtimePool, context);
+            if (!pointer.releaseId)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_STARTED', 'there is no live release');
+            const serving = await readVerifiedServing(this.connection.runtimePool, context);
+            if (!serving ||
+                serving.releaseId !== pointer.releaseId ||
+                serving.fence !== pointer.fence)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'The current swap requires verification or recovery.');
+            const sourceReleaseId = serving.releaseId;
+            let result;
+            try {
+                await this.#repair(admin, context);
+                const state = await this.#state(context, sourceReleaseId);
+                result = await this.#prepareReplay(admin, context, state);
+            }
+            catch (error) {
+                const known = error instanceof CustomizationServiceRefusal ||
+                    error instanceof CustomizationLineageError ||
+                    error instanceof PersistedReleaseConflict;
+                if (!known)
+                    throw error;
+                result = {
+                    status: 'refused',
+                    code: Object.hasOwn(UPGRADE_CODES_V1, error.code)
+                        ? error.code
+                        : 'WHOLE_PACKAGE_FAILURE',
+                    ...(error instanceof CustomizationServiceRefusal &&
+                        error.replayDiagnostics && {
+                        replayDiagnostics: error.replayDiagnostics,
+                    }),
+                    message: error.message,
+                };
+            }
+            const baseReleaseRoot = this.#tip.compiled.releaseRoot;
+            const target = parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes).package;
+            const reportIdentity = {
+                version: 'northstar.upgrade-report/v1',
+                tenantId: context.tenantId,
+                environmentId: context.environmentId,
+                sourceReleaseId,
+                sourceFence: String(pointer.fence),
+                targetPackageId: target.packageId,
+                targetVersion: target.version,
+                targetRoot: baseReleaseRoot,
+                approvalMode: 'Manual',
+            };
+            if (result.status === 'current' || result.status === 'drafted') {
+                await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`UPDATE platform.customization_upgrade_refusals SET resolved = true WHERE tenant_id = $1 AND environment_id = $2 AND source_release_id = $3 AND base_root = $4 AND NOT resolved`, [
+                    context.tenantId,
+                    context.environmentId,
+                    sourceReleaseId,
+                    baseReleaseRoot,
+                ]));
+                return result.status === 'drafted'
+                    ? {
+                        ...result,
+                        report: {
+                            ...reportIdentity,
+                            upgradeId: result.upgradeId,
+                            findings: [],
+                            blocked: [],
+                        },
+                    }
+                    : result;
+            }
+            const code = result.code && Object.hasOwn(UPGRADE_CODES_V1, result.code)
+                ? result.code
+                : 'WHOLE_PACKAGE_FAILURE';
+            const { replayDiagnostics, ...outcome } = result;
+            const report = {
+                ...reportIdentity,
+                upgradeId: createHash('sha256')
+                    .update(canonicalize(reportIdentity))
+                    .digest('hex'),
+                ...(replayDiagnostics ?? {
+                    findings: [
+                        {
+                            code,
+                            subject: target.packageId,
+                            expected: baseReleaseRoot,
+                            observed: result.message,
+                        },
+                    ],
+                    blocked: [],
+                }),
+            };
+            const fields = await this.#upgradeDisclosureFields(context, sourceReleaseId);
+            const diagnostic = {
+                ...outcome,
+                code,
+                ...discloseUpgradeReport(report, outcome.message, code, fields),
+                sourceReleaseId,
+                baseReleaseRoot,
+            };
+            return recordUpgradeRefusal(this.connection.runtimePool, context, diagnostic);
+        });
+    }
+    /** A reader that cannot interpret one side can still return a scoped, redacted refusal. */
+    async #upgradeDisclosureFields(context, sourceReleaseId) {
+        try {
+            const source = await this.#identity(context, sourceReleaseId);
+            const old = parseNormalizedApplicationPackageJson(await this.#desiredState(context, source.revisionId));
+            const next = parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes);
+            return [...old.fields, ...next.fields];
+        }
+        catch (error) {
+            if (error instanceof CanonicalModelError)
+                return null;
+            throw error;
+        }
+    }
+    async #prepareReplay(admin, context, active) {
+        const baseReleaseId = await this.#releaseIdForRoot(context, this.#tip.compiled.releaseRoot);
+        if (active.baseReleaseId === baseReleaseId)
+            return { status: 'current' };
+        if (!baseReleaseId || !active.chain.length)
+            throw new CustomizationServiceRefusal('WHOLE_PACKAGE_FAILURE', 'The platform upgrade has no recorded base or patch chain.');
+        this.#assertAuthoredBase();
+        const sourceBase = parseNormalizedApplicationPackageJson((await this.#loadRelease(context, active.baseReleaseId))
+            .normalizedDefinitionBytes);
+        const targetBase = parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes);
+        if (sourceBase.package.packageId !== targetBase.package.packageId ||
+            sourceBase.languageVersion !== targetBase.languageVersion ||
+            sourceBase.normalizationProfileVersion !==
+                targetBase.normalizationProfileVersion) {
+            throw new CustomizationServiceRefusal('WHOLE_PACKAGE_FAILURE', 'the upgrade changes the package or language identity');
+        }
+        const patches = await this.#readPatches(context, active.chain, true);
+        // WRITTEN-AT-APPLY-1: what is live is loaded, never made again: an upgrade
+        // is where a design meets today's code, and a person reads the result.
+        const source = await this.#live(context, active);
+        const sourceDefinition = parseNormalizedApplicationPackageJson(source.normalizedDefinitionBytes);
+        const activeRoles = await admin.query('SELECT role_key FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND revoked_at IS NULL', [context.tenantId, context.environmentId]);
+        const replay = await this.#replayUpgrade(context, active.chain, patches, this.#tip, source, { activeRoleKeys: activeRoles.rows.map((r) => r.role_key) });
+        if (replay.status !== 'compiled')
+            return replay;
+        const step = replay.steps[0];
+        const candidate = parseSerializedRelease(step.release);
+        const candidateDefinition = parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes);
+        const finding = finalFormulaConflict(sourceDefinition, targetBase, sourceBase, patches, active.chain) ??
+            finalFormulaConflict(sourceDefinition, candidateDefinition, undefined, patches, active.chain);
+        if (finding)
+            throw new CustomizationServiceRefusal(finding.code, UPGRADE_CODES_V1[finding.code], { findings: [finding], blocked: [] });
+        await this.#assertActiveRestrictionRoles(admin, context, candidate.normalizedDefinitionBytes);
+        const identity = await ensurePersistedRelease(this.connection.runtimePool, context, candidate, active.revisionId, 'tenantAuthored');
+        // Prepared before by code that made another release of it: that one can
+        // no longer be approved, and this is another upgrade (0380).
+        const existing = (await this.#upgrades(context)).find((record) => record.sourceReleaseId === active.releaseId &&
+            record.baseReleaseId === baseReleaseId &&
+            record.candidateReleaseId === identity.releaseId);
+        // CODE-FLOW-1: one that rests in the new version has nothing to replay.
+        const resting = restingWorkflows(candidate.compiled);
+        const upgradeText = [step.rendered.text];
+        if ('workflows' in candidateDefinition &&
+            candidateDefinition.workflows?.length) {
+            for (const workflow of candidateDefinition.workflows)
+                if (!resting.includes(workflow.workflowId) &&
+                    (await checkRetainedWorkflowReplay(this.connection.runtimePool, context, candidate.compiled, identity.releaseId, [workflow])))
+                    upgradeText.push(workflowRestsLine(workflow.workflowId, WORKFLOW_EXAMPLES_FAIL));
+        }
+        if (existing) {
+            return {
+                status: 'drafted',
+                upgradeId: existing.upgradeId,
+                renderedDiff: upgradeText.join('\n'),
+                releaseRoot: candidate.compiled.releaseRoot,
+            };
+        }
+        const upgradeId = randomUUID();
+        const payload = Buffer.from(canonicalize({
+            version: 'northstar.customization-upgrade/v1',
+            sourceReleaseId: active.releaseId,
+            baseReleaseId,
+            candidateReleaseId: identity.releaseId,
+            candidateRevisionId: identity.revisionId,
+            patchIds: active.chain.map((record) => record.patchId),
+            ...('surfaces' in candidateDefinition && {
+                layoutEvidence: candidateDefinition.surfaces.flatMap((surface) => 'layouts' in surface && surface.layouts
+                    ? surface.layouts
+                        .filter((layout) => layout.placementRuleVersion)
+                        .map((layout) => ({
+                        surfaceId: surface.surfaceId,
+                        mode: layout.body.mode,
+                        revisionId: layout.revisionId,
+                        placementRuleVersion: layout.placementRuleVersion,
+                        resultLayoutDigest: layout.resultLayoutDigest,
+                    }))
+                    : []),
+            }),
+        }));
+        await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            await client.query(`INSERT INTO platform.customization_upgrades (
+            tenant_id, environment_id, upgrade_id, source_release_id, base_release_id,
+            candidate_release_id, candidate_revision_id, payload, payload_digest, authored_by, compiler_acknowledgement
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [
+                context.tenantId,
+                context.environmentId,
+                upgradeId,
+                active.releaseId,
+                baseReleaseId,
+                identity.releaseId,
+                identity.revisionId,
+                payload,
+                createHash('sha256').update(payload).digest('hex'),
+                context.principalId,
+                this.options.acknowledgement,
+            ]);
+        });
+        return {
+            status: 'drafted',
+            upgradeId,
+            renderedDiff: upgradeText.join('\n'),
+            releaseRoot: candidate.compiled.releaseRoot,
+        };
+    }
+    async #upgrades(context) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query('SELECT * FROM platform.customization_upgrades WHERE tenant_id = $1 AND environment_id = $2 ORDER BY created_at, upgrade_id', [context.tenantId, context.environmentId]);
+            if (!result.rowCount)
+                return [];
+            const patches = await client.query('SELECT patch_id FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2', [context.tenantId, context.environmentId]);
+            const scoped = new Set(patches.rows.map((patch) => patch.patch_id));
+            return result.rows.flatMap((row) => {
+                const record = parseUpgradeRecord(row);
+                return record?.patchIds.every((id) => scoped.has(id)) ? [record] : [];
+            });
+        });
+    }
+    async #currentSwap(context) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT swap.activation_attempt_id, swap.activated_release_id, swap.previous_release_id, swap.pointer_id, swap.fence,
+                approval.canonical_diff_digest, approval.target_manifest_root,
+                EXISTS (SELECT 1 FROM platform.release_activation_verification_receipts AS v
+                    WHERE (v.tenant_id, v.environment_id, v.activation_attempt_id, v.pointer_id, v.activated_release_id, v.fence)
+                        = (swap.tenant_id, swap.environment_id, swap.activation_attempt_id, swap.pointer_id, swap.activated_release_id, swap.fence)
+                      AND v.status = 'SWAPPED_VERIFICATION_FAILED')
+                AND NOT EXISTS (SELECT 1 FROM ${verifiedGenerationsSql} AS generation
+                    WHERE generation.tenant_id=swap.tenant_id AND generation.environment_id=swap.environment_id
+                      AND generation.activation_attempt_id=swap.activation_attempt_id) AS failed
+           FROM platform.active_release_pointers AS physical
+           JOIN platform.release_activation_swap_receipts AS swap USING (tenant_id, environment_id, pointer_id, fence)
+           JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, approval_id, activation_attempt_id)
+          WHERE physical.tenant_id=$1 AND physical.environment_id=$2 AND physical.release_id=swap.activated_release_id`, [context.tenantId, context.environmentId]);
+            return result.rows[0];
+        });
+    }
+    /** Recover the selected physical generation. A stale form cannot select another attempt. */
+    async recover(mode = 'reverify', expected) {
+        const context = await this.#context();
+        return withReleaseScopeLock(this.#full().adminPool, this.connection.identities.runtime, async (admin) => {
+            const swap = await this.#currentSwap(context);
+            if (!swap)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'no swap receipt matches the live pointer and fence');
+            if (expected &&
+                (!swap.failed ||
+                    expected.attemptId !== swap.activation_attempt_id ||
+                    expected.fence !== swap.fence))
+                throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'The activation changed. Open Customize again before recovering.');
+            const pointer = {
+                pointerId: swap.pointer_id,
+                releaseId: swap.activated_release_id,
+                fence: Number(swap.fence),
+            };
+            if (mode === 'revert') {
+                const targetReleaseId = swap.previous_release_id;
+                if (!swap.failed || !targetReleaseId)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'reverting requires a failed activation with a verified predecessor');
+                const reverse = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => authorizeReverseTransitionIfApplicable(client, context, {
+                    recoveryOfAttemptId: swap.activation_attempt_id,
+                    expectedFence: pointer.fence,
+                    expectedPointerId: pointer.pointerId,
+                    sourceReleaseId: pointer.releaseId,
+                    targetReleaseId,
+                }));
+                if (!reverse)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE', 'the recovery transition is unavailable');
+                // B's manifest may be the unavailable artifact. Its original approval
+                // already binds the canonical diff and root of this exact swap.
+                const target = await this.#loadRelease(context, targetReleaseId);
+                const renderedText = `Restore release ${target.compiled.releaseRoot} after failed activation ${swap.activation_attempt_id} at fence ${swap.fence}.`;
+                await assertExactSwapTriggerEnabled(admin);
+                const attemptId = await approveReleaseWithoutStorageTransition(this.connection.runtimePool, context, await trustedContext(this.connection.identities.approver), pointer, swap.target_manifest_root.toString('hex'), await this.#identity(context, targetReleaseId), target.compiled, {
+                    canonicalDiffDigest: swap.canonical_diff_digest.toString('hex'),
+                    renderedText,
+                    renderedDigest: renderedDiffDigest(renderedText),
+                    transitionPlanDigest: null,
+                }, reverse);
+                const restored = await this.#swap(admin, context, attemptId, targetReleaseId, 'rolledBack');
+                return {
+                    ...restored,
+                    status: 'recovered',
+                    activationAttemptId: attemptId,
+                };
+            }
+            const verified = await new PostgresReleaseActivationService(this.connection.runtimePool).verifyActivation(await trustedContext(this.connection.identities.system), { activationAttemptId: swap.activation_attempt_id }, pointer);
+            if (verified.status !== 'SWAPPED_VERIFIED')
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', `the live activation ended ${verified.status}`);
+            const releaseRoot = await reconcileInventoryScopeToPointer(admin, this.connection.identities.runtime, pointer);
+            if (!releaseRoot)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'the verified pointer changed during reconciliation');
+            return {
+                status: 'recovered',
+                activationAttemptId: swap.activation_attempt_id,
+                releaseId: pointer.releaseId,
+                releaseRoot,
+            };
+        });
+    }
+    /**
+     * SIGN-SLOT-CUSTOMIZE S2 (note section 4.3): the next consent revision of a
+     * slot, from its current revision (0 on add) and the highest revision this
+     * tenant and environment have stored for the consent, read by
+     * platform.consent_revision_floor, which takes no tenant argument. Null when
+     * the stored maximum cannot be read (no identity, K10, or the read fails),
+     * the step-up does not fit one change set, or the next revision passes the
+     * schema's 1,000,000; the S3 form and the assistant then show C10.
+     */
+    async nextConsentRevision(consentId, currentRevision, actor) {
+        const context = await this.#context(actor);
+        // Fix round 1 P10: a read that fails is a floor that cannot be read, so
+        // the form and the assistant show C10's sentence, never a database error.
+        const floor = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query('SELECT platform.consent_revision_floor($1) AS floor', [consentId])).rows[0]?.floor ?? null).catch(() => null);
+        return consentRevisionPlan(currentRevision, floor);
+    }
+    /**
+     * SIGN-SLOT-CUSTOMIZE S3 (note section 5.1): New signature slot. The slot
+     * and its sign link are drafted as one change set from choices over the
+     * listed signature targets; the consent revision is the server's (stored
+     * maximum + 1, never the form's). C10 when the stored maximum cannot be read.
+     */
+    async draftSignatureSlot(value, signal, actor) {
+        const { targets, definition } = await this.#targetsAndDefinition(actor);
+        const signatureTargets = targets.signatureTargets ?? [];
+        const { ids } = resolveSignatureSlot(definition, signatureTargets, value);
+        const plan = await this.nextConsentRevision(ids.consentId, 0, actor);
+        if (!plan)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_CONSENT_REVISION_UNREAD', CONSENT_REVISION_UNREAD);
+        return this.draft(draftSignatureSlot(definition, signatureTargets, targets.customerLinkTargets ?? [], value, plan.next), 'visualBuilder', signal, actor);
+    }
+    /**
+     * SIGN-SLOT-CUSTOMIZE S3 (note section 5.2): Change consent wording. The
+     * next revision is the server's (stored maximum and the slot's revision,
+     * plus one, stepping up by at most 1,000 per member, K11); C10 when the
+     * stored maximum cannot be read.
+     */
+    async draftConsentChange(value, signal, actor) {
+        const { targets } = await this.#targetsAndDefinition(actor);
+        const slots = targets.signatureSlots ?? [];
+        const fieldId = value?.fieldId;
+        const slot = slots.find((s) => s.fieldId === fieldId);
+        const plan = slot
+            ? await this.nextConsentRevision(slot.consentId, slot.revision, actor)
+            : null;
+        if (slot && !plan)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_CONSENT_REVISION_UNREAD', CONSENT_REVISION_UNREAD);
+        return this.draft(draftConsentChange(slots, value, plan ?? { next: 1, steps: [1] }), 'visualBuilder', signal, actor);
+    }
+    /** SIGN-SLOT-CUSTOMIZE S3 (note section 5.3): Retire a signature slot. */
+    async draftSlotRetire(fieldId, signal, actor) {
+        const { targets, definition } = await this.#targetsAndDefinition(actor);
+        return this.draft(draftSlotRetire(definition, targets.signatureSlots ?? [], fieldId), 'visualBuilder', signal, actor);
+    }
+    /**
+     * S2 (note section 5.4, A5): sign invitations still waiting for a contact in
+     * this tenant and environment. Every publish and Roll back ends them. Null
+     * when it cannot be read; the page then warns without a number.
+     */
+    async liveSignInvitationCount(actor) {
+        const context = await this.#context(actor);
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query('SELECT platform.live_sign_invitation_count() AS count')).rows[0]?.count ?? null);
+    }
+    /**
+     * LINK-DAYS-1: the other open customer links of this tenant and environment.
+     * Every publish and Roll back ends them too. Null when it cannot be read.
+     */
+    async openCustomerLinks(actor) {
+        const context = await this.#context(actor);
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, readOpenCustomerLinks);
+    }
+    /**
+     * LEARN-1 S1: the role guide's inputs for the release a request pinned --
+     * that release, its predecessor in the lineage (null for the first), and
+     * what the requester holds. The audience is read under the requester's own
+     * trusted context, never the service's.
+     */
+    async guideInputs(actor, releaseId) {
+        const context = await this.#context(actor);
+        const audience = await withTrustedRequestTransaction(this.connection.runtimePool, actor, (client) => readGuideAudience(client, actor));
+        const release = await this.#loadRelease(context, releaseId);
+        const parsed = this.#checkedIn();
+        const index = parsed.applications.findIndex((entry) => entry.compiled.releaseRoot === release.compiled.releaseRoot);
+        if (index >= 0)
+            return {
+                release,
+                predecessor: index > 0 ? parsed.applications[index - 1] : null,
+                audience,
+            };
+        const lineage = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => readCustomizationLineage(client, { ...context, releaseId })).catch((error) => {
+            if (error instanceof CustomizationLineageError)
+                return [];
+            throw error;
+        });
+        const previous = lineage[1]?.release_id;
+        return {
+            release,
+            predecessor: previous ? await this.#loadRelease(context, previous) : null,
+            audience,
+        };
+    }
+    /** COST-HOME-1: the costs nobody is told once the latest change is out. */
+    async #costsHiddenBy(context, liveReleaseId, targetReleaseId) {
+        // Read from the stored designs, and only where the built-in receipts are not
+        // there to say what goods cost: this page is opened often.
+        const designs = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query(`SELECT release.release_id::text AS id, revision.desired_state AS design
+               FROM platform.tenant_releases AS release
+               JOIN platform.app_package_revisions AS revision
+                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+                AND position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0`, [
+            context.tenantId,
+            context.environmentId,
+            [liveReleaseId, targetReleaseId],
+        ])).rows);
+        const [live, target] = [liveReleaseId, targetReleaseId].map((id) => designs.find((one) => one.id === id));
+        return live && target
+            ? costSourceRollbackSentence(parseNormalizedApplicationPackageJson(live.design), parseNormalizedApplicationPackageJson(target.design))
+            : null;
+    }
+    async status(actor) {
+        const context = await this.#context(actor);
+        const pointer = await this.#livePointer(context);
+        const swap = await this.#currentSwap(context);
+        const recovery = swap?.failed
+            ? {
+                failedActivation: {
+                    attemptId: swap.activation_attempt_id,
+                    fence: swap.fence,
+                },
+            }
+            : {};
+        const reverse = await this.#rollbackEdge(context, pointer).catch((error) => {
+            if (error instanceof ReleaseReverseTransitionRefusal ||
+                error instanceof CustomizationServiceRefusal)
+                return null;
+            throw error;
+        });
+        const refused = reverse && !('draftingOnly' in this.connection)
+            ? await this.#partReturnsUnread(this.#full().adminPool, context, pointer.releaseId, reverse.targetReleaseId)
+            : null;
+        const hides = reverse && !refused
+            ? await this.#costsHiddenBy(context, pointer.releaseId, reverse.targetReleaseId)
+            : null;
+        const rollback = {
+            rollbackAvailable: !!reverse && !refused,
+            ...(hides && { rollbackHides: hides }),
+            ...(refused && { rollbackRefused: refused.message }),
+        };
+        const disclose = !actor || (await this.#permissionRoles(context)).length > 0;
+        const refusal = disclose
+            ? await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(
+            // OWNER-SEAT-3 review fix 3: an upgrade the staff worker could
+            // not stage is shown whichever release this server runs.
+            `SELECT diagnostic FROM platform.customization_upgrade_refusals
+        WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
+          AND (base_root=$4 OR diagnostic->>'staging' = 'true') AND NOT resolved
+        ORDER BY recorded_at DESC LIMIT 1`, [
+                context.tenantId,
+                context.environmentId,
+                pointer.releaseId,
+                this.#tip.compiled.releaseRoot,
+            ]))
+            : { rows: [] };
+        const observed = await this.#state(context, pointer.releaseId, String(pointer.fence + 1)).catch((error) => {
+            if ((error instanceof CustomizationLineageError &&
+                error.active?.provenance === 'tenantAuthored') ||
+                (error instanceof CustomizationServiceRefusal &&
+                    error.code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'))
+                return error;
+            throw error;
+        });
+        if (observed instanceof Error)
+            return {
+                ...recovery,
+                historyUnavailable: true,
+                ...rollback,
+                activeFence: pointer.fence,
+                activeChain: [],
+                patches: [],
+                upgrades: [],
+                activeReleaseId: pointer.releaseId,
+                activeReleaseRoot: await this.#root(context, pointer.releaseId),
+                upgradeRefusal: !disclose
+                    ? null
+                    : (refusal.rows[0]?.diagnostic ?? {
+                        status: 'refused',
+                        code: observed.code,
+                        message: observed.message,
+                        sourceReleaseId: pointer.releaseId,
+                        baseReleaseRoot: this.#tip.compiled.releaseRoot,
+                    }),
+            };
+        const active = { ...observed, pointer };
+        const approved = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT DISTINCT a.target_release_id, a.customization_upgrade_id, prep.staff_review_patch_id
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND a.expected_pointer_id = $3
+              AND a.expected_release_id IS NOT DISTINCT FROM $4
+              AND a.expected_fence = $5
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()`, [
+                context.tenantId,
+                context.environmentId,
+                active.pointer.pointerId,
+                active.pointer.releaseId,
+                active.pointer.fence,
+            ]);
+            return result.rows;
+        });
+        // Ruling 5: everybody who may open Customize sees which changes were
+        // approved by their own author (the record is immutable on the row).
+        const ownApproved = new Set((await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT DISTINCT prep.staff_review_patch_id::text AS patch_id
+                 FROM platform.release_approvals a
+                 JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+                WHERE a.tenant_id = $1 AND a.environment_id = $2
+                  AND a.staff_own_approval IS NOT NULL AND prep.staff_review_patch_id IS NOT NULL`, [context.tenantId, context.environmentId]))).rows.map((row) => row.patch_id));
+        const ambiguous = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT approval_id FROM platform.release_approvals
+        WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3 AND expected_fence=$4
+          AND expected_release_id=$5 AND customization_reconciliation_required ORDER BY approval_id LIMIT 1`, [
+            context.tenantId,
+            context.environmentId,
+            pointer.pointerId,
+            pointer.fence,
+            pointer.releaseId,
+        ]));
+        const state = (record) => active.chain.some((applied) => applied.patchId === record.patchId)
+            ? 'live'
+            : record.parentRevisionId !== active.revisionId
+                ? 'stale'
+                : approved.some((a) => !a.customization_upgrade_id &&
+                    (!a.staff_review_patch_id ||
+                        a.staff_review_patch_id === record.patchId) &&
+                    a.target_release_id === record.resultingReleaseId)
+                    ? 'approved'
+                    : 'drafted';
+        return Object.freeze({
+            ...recovery,
+            activeFence: pointer.fence,
+            ...rollback,
+            upgradeRefusal: !disclose
+                ? null
+                : (refusal.rows[0]?.diagnostic ??
+                    (ambiguous.rows[0]
+                        ? {
+                            status: 'refused',
+                            code: 'CUSTOMIZE_APPROVAL_RECONCILIATION_REQUIRED',
+                            message: `The original action for approval ${ambiguous.rows[0].approval_id} must be reconciled.`,
+                            sourceReleaseId: pointer.releaseId,
+                            baseReleaseRoot: this.#tip.compiled.releaseRoot,
+                        }
+                        : null)),
+            upgrades: Object.freeze((await this.#upgrades(context)).map((upgrade) => ({
+                ...upgrade,
+                state: active.upgrade?.upgradeId === upgrade.upgradeId
+                    ? 'live'
+                    : active.releaseId !== upgrade.sourceReleaseId
+                        ? 'stale'
+                        : approved.some((a) => a.customization_upgrade_id === upgrade.upgradeId)
+                            ? 'approved'
+                            : 'drafted',
+            }))),
+            activeChain: active.chain,
+            activeReleaseId: active.releaseId,
+            activeReleaseRoot: active.releaseRoot,
+            patches: Object.freeze(await Promise.all((await this.#patches(context)).map(async (record) => {
+                const recordState = state(record);
+                // SHARED-RECORD-TYPE-1: a drafted sharing change carries its
+                // stored report wherever Approve is offered.
+                const reuse = recordState === 'drafted' && record.kind === 'changeSet'
+                    ? await this.#readPatches(context, [record]).then(([patch]) => patch?.kind === 'changeSet'
+                        ? patch.reuseReport
+                        : undefined, () => undefined)
+                    : undefined;
+                return Object.freeze({
+                    ...record,
+                    state: recordState,
+                    ...(reuse && { reuse }),
+                    ...(ownApproved.has(record.patchId)
+                        ? { ownApproval: true }
+                        : {}),
+                });
+            }))),
+        });
+    }
+    /**
+     * Plain English to one typed change through the drafting model, then the
+     * same draft as every other channel. The model never sees records, only the
+     * live release's customizable targets; it cannot record or activate.
+     */
+    async draftFromRequest(request, signal, actor, 
+    /** BUILDER-REFUND-CHOICE-LIVE-1: a signed-in staff request only. */
+    guided, 
+    /** SIGNIN-PAGE-1: the signed-in page's narrower request. */
+    scope) {
+        const draftingModel = scope?.model ?? this.options.draftingModel;
+        if (!draftingModel) {
+            return Object.freeze({
+                code: 'CUSTOMIZE_AI_NOT_CONFIGURED',
+                message: 'Drafting from plain English needs a model key; describe the change with the forms instead.',
+                status: 'refused',
+            });
+        }
+        let model;
+        try {
+            model = await draftingModel();
+        }
+        catch (error) {
+            return Object.freeze({
+                code: 'CUSTOMIZE_AI_NOT_CONFIGURED',
+                message: error instanceof Error ? error.message : String(error),
+                status: 'refused',
+            });
+        }
+        const context = await this.#context(actor);
+        const view = await new PostgresWorkflowGateway(this.connection.runtimePool, this.options.writeInvariants).loadView(context);
+        const operationCatalog = parsePinnedOperationCatalog(view.projections.operation.payload);
+        // CODE-FLOW-1: a run makes records by itself and does nothing else, so
+        // every other act is offered as one to propose, never as one to run.
+        const operations = workflowDraftOperationIds(operationCatalog.filter(({ effect }) => effect.kind === 'createRecordEffect'));
+        const proposes = workflowDraftProposedIds(operationCatalog);
+        const queryCatalog = view.projections.query.payload;
+        const queries = queryCatalog.queries
+            .filter((query) => query.lifecycle === 'active' &&
+            query.legalEntityScope &&
+            !query.readModel)
+            .map(({ queryId }) => queryId);
+        const { targets: listed, definition } = await this.#targetsAndDefinition(actor);
+        const targets = scope ? scope.targets(listed) : listed;
+        // CODE-FLOW-1: rows and figures of engines a body may read.
+        const catalogue = engineCatalogue(definition);
+        const engineReads = catalogueReads(catalogue);
+        const { offered: reads, left: unread } = offeredReads(engineReads, request);
+        const refund = await this.#guidedRefund(actor, guided, definition);
+        // The draft, its compile and its verification are one loop: a draft the
+        // compiler or the workflow verifier refuses goes back to the model with
+        // the diagnostics for at most two repair turns (AI-BUILD-1 slice 2,
+        // subsuming WORKFLOW-2 item 2). Authority, staleness and `unsupported`
+        // outcomes are never repaired.
+        const check = async (drafted) => {
+            signal?.throwIfAborted();
+            let outcome;
+            if (scope) {
+                outcome =
+                    drafted.status === 'parsed'
+                        ? await scope.draft(drafted.patch)
+                        : {
+                            status: 'unsupported',
+                            missingCapability: 'workflows',
+                            message: 'Workflows cannot be described here.',
+                        };
+            }
+            else if (drafted.status === 'workflowDraft') {
+                const { workflow, body, fixtures } = drafted.draft;
+                const bundle = {
+                    body,
+                    fixtures,
+                    authoredBy: context.principalId,
+                };
+                let digest;
+                try {
+                    const { executable } = await verifyWorkflowBundle(view, workflow.grants, bundle, undefined, workflow.trigger, engineReads);
+                    digest = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => storeWorkflowBundle(client, context, { ...bundle, executable }));
+                }
+                catch (error) {
+                    // A removed SDK action is a platform limit, never repaired.
+                    if (error instanceof RemovedWorkflowAction)
+                        return {
+                            status: 'final',
+                            value: {
+                                status: 'unsupported',
+                                missingCapability: 'durable external-event waits',
+                                message: error.message,
+                            },
+                        };
+                    const issues = [
+                        error instanceof Error ? error.message : String(error),
+                    ];
+                    return {
+                        status: 'repair',
+                        diagnostics: issues.map((issue) => `workflow verification: ${issue}`),
+                        value: {
+                            status: 'invalid',
+                            message: 'The workflow draft did not pass verification.',
+                            issues,
+                        },
+                    };
+                }
+                outcome = await this.draft({
+                    kind: 'saveWorkflow',
+                    workflow: { ...workflow, bodyDigest: digest },
+                }, 'conversationalAi', signal, actor);
+                if (outcome.status === 'drafted' && unread.length)
+                    outcome = { ...outcome, assumed: [unreadWords(unread)] };
+            }
+            else if (drafted.guided) {
+                // A patch rebuilt from listed refund choices is saved only against
+                // the generation they were offered from: the same release, pointer
+                // and fence, and the same author policy epoch, rechecked under the
+                // release lock. A grant or release change during the model turn
+                // refuses it as stale; nothing is saved.
+                outcome = {
+                    status: 'refused',
+                    code: 'CUSTOMIZE_DRAFT_STALE',
+                    message: 'Ask again: these choices are no longer offered.',
+                };
+                if (refund)
+                    try {
+                        outcome = await this.#draft(drafted.patch, 'conversationalAi', signal, actor, refund.base);
+                    }
+                    catch (error) {
+                        // As draftStaffPreview: a stale generation is a refusal.
+                        if (!(error instanceof CustomizationServiceRefusal) ||
+                            error.code !== 'CUSTOMIZE_DRAFT_STALE')
+                            throw error;
+                        outcome = {
+                            status: 'refused',
+                            code: error.code,
+                            message: error.message,
+                        };
+                    }
+            }
+            else {
+                outcome = await this.draft(drafted.patch, 'conversationalAi', signal, actor);
+                if (outcome.status === 'drafted' && drafted.assumed)
+                    outcome = { ...outcome, assumed: drafted.assumed };
+            }
+            const result = classifyDraftOutcome(outcome);
+            // SIGNIN-PAGE-1 (review N4): a refusal's own words may name a role or a
+            // permission; a scoped model reads only its code.
+            return scope && result.status === 'repair'
+                ? {
+                    ...result,
+                    diagnostics: [
+                        ('code' in outcome && outcome.code) ||
+                            'the change was refused as written',
+                    ],
+                }
+                : result;
+        };
+        const drafted = await draftPatchFromRequest(model, request, {
+            ...targets,
+            ...(operations.length && !scope
+                ? {
+                    workflowSdk: generateWorkflowSdk(view, {
+                        queries,
+                        operations,
+                        proposes,
+                        ...(reads.length && { reads }),
+                    }, undefined, undefined, undefined, engineReads).declarations.concat(unread.length ? `\n// ${unreadWords(unread)}` : ''),
+                    workflowIds: (definition
+                        .workflows ?? []).map(({ workflowId }) => workflowId),
+                    // The same create-operation rule the compiler admits by.
+                    workflowRecordTypeIds: parsePinnedOperationCatalog(view.projections.operation.payload)
+                        .filter((operation) => operation.lifecycle === 'active' &&
+                        operation.effect.kind === 'createRecordEffect')
+                        .map((operation) => 'entity' in operation.effect
+                        ? operation.effect.entity.targetId
+                        : ''),
+                    // The compiler's own recordTransitioned admission rule.
+                    workflowTransitionTargets: [
+                        ...workflowTransitionTargets(definition, engineTransitionMoves(view.projections.operation.payload)),
+                    ].map(([recordTypeId, { states, engineMoved }]) => ({
+                        engineMoved,
+                        recordTypeId,
+                        states: [...states].map(([stateId, state]) => ({
+                            stateId,
+                            label: state.label,
+                            fromStateIds: state.fromStateIds,
+                        })),
+                    })),
+                    // The compiler's own engineFactChanged admission rule.
+                    workflowEngineFactTargets: [
+                        ...workflowEngineFactTargets(definition).values(),
+                    ].map(({ factId, recordTypeId, values }) => ({
+                        factId,
+                        recordTypeId,
+                        values: [...values].map(([valueId, value]) => ({
+                            valueId,
+                            label: value.label,
+                            fromValueIds: value.fromValueIds,
+                        })),
+                    })),
+                    // The compiler's own scheduledOnField field rule.
+                    workflowScheduleFieldTargets: workflowScheduleFieldTargets(definition),
+                    // The compiler's own conditionOnRecord binder.
+                    workflowConditionFieldTargets: workflowConditionFieldTargets(definition),
+                    workflowOldStart: givesOldStart(definition),
+                }
+                : {}),
+        }, {
+            check,
+            definition,
+            ...(scope && { kinds: scope.kinds }),
+            ...(refund && {
+                refundReadable: refund.readable,
+                supplierReadable: refund.suppliers,
+                receiptReadable: refund.receiptReadable,
+                supplierMoney: refund.supplierMoney,
+            }),
+            workflowRules: workflowAuthoringRules(givesOldStart(definition)),
+            // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
+            consentRevisionFloor: async (consentId) => {
+                const plan = await this.nextConsentRevision(consentId, 0, actor);
+                return plan ? plan.next - 1 : null;
+            },
+            ...(signal ? { signal } : {}),
+        });
+        if (drafted.status === 'checked')
+            return drafted.value;
+        if (drafted.status === 'unsupported') {
+            return Object.freeze({
+                message: drafted.message,
+                missingCapability: drafted.missingCapability,
+                status: 'unsupported',
+            });
+        }
+        if (drafted.status === 'invalid')
+            return Object.freeze({
+                issues: drafted.issues,
+                message: 'the model did not produce a well-formed change',
+                status: 'invalid',
+            });
+        // Unreachable: with a check every well-formed draft is checked.
+        throw new Error('a well-formed draft was not checked');
+    }
+    /**
+     * BUILDER-REFUND-CHOICE-LIVE-1: the credit and customer types this signed-in
+     * staff author may refund, for the drafter to list, and the generation a
+     * guided result must save against. Offered only when the issued view is
+     * this actor's, it pins the active verified release under the author
+     * predicate, that release is exactly the definition the model drafts
+     * against, and the live pointer and fence still match. Reads are judged by
+     * the same live picker check as the staff refund preview. Otherwise no
+     * refund choice is offered.
+     */
+    async #guidedRefund(actor, guided, definition) {
+        if (!guided || !actor || !isStaffRequest(actor))
+            return undefined;
+        const { view, queries } = guided;
+        const issued = trustedContextForRequestRuntimeView(view);
+        if (!isStaffRequest(issued) ||
+            issued.tenantId !== actor.tenantId ||
+            issued.environmentId !== actor.environmentId ||
+            issued.principalId !== actor.principalId)
+            return undefined;
+        // BILL-CONTROL-1: a supplier's money only where it was opened by name. Asked
+        // before the snapshot: the session check notes the time, so it writes.
+        const supplierMoney = (await this.staffOpenedKinds(actor)).has('supplierMoney');
+        // Keep the picker in this private read scope too. A gateway backed by
+        // another pool must not reuse the caller's older eligibility snapshot.
+        return withReadSnapshot(this.connection.runtimePool, async () => {
+            const source = await withTrustedRequestRead(this.connection.runtimePool, issued, async (client, snapshot) => {
+                if (!snapshot)
+                    return null;
+                const { rows } = await client.query(ACTIVE_STAFF_DEFINITION_SQL, [
+                    issued.tenantId,
+                    issued.environmentId,
+                    view.pointer.pointerId,
+                    view.pointer.fence,
+                    view.release.releaseId,
+                    view.release.contentHash,
+                ]);
+                return rows.length === 1
+                    ? {
+                        definition: rows[0].desired_state,
+                        policyEpoch: snapshot.policyVersion,
+                    }
+                    : null;
+            });
+            if (!source)
+                return undefined;
+            const released = parseNormalizedApplicationPackageJson(source.definition);
+            const base = {
+                pointerId: view.pointer.pointerId,
+                releaseId: view.release.releaseId,
+                fence: view.pointer.fence,
+                policyEpoch: source.policyEpoch,
+            };
+            if (!isDeepStrictEqual(released, definition) ||
+                !matchesStaffPreview(await this.#active(actor), base))
+                return undefined;
+            const readable = await readableRefundReferences(queries, view, canonicalAuthoredProjection(released));
+            // BUILDER-SUPPLIER-CONFIRM-1: the reference types the Builder offers
+            // as suppliers, kept only when every picker query is readable now.
+            const authored = canonicalAuthoredProjection(released);
+            const suppliers = await readableRefundReferences(queries, view, authored, staffLineReferenceTargets(authored));
+            // BANK-RECONCILIATION-1: the customer receipt selection's list, by the
+            // Customize receipt form's rule; saved against `base` too.
+            const receiptReadable = await readableLineReferences(queries, view, authored);
+            return { readable, suppliers, receiptReadable, supplierMoney, base };
+        });
+    }
+    async workflows(actor) {
+        const context = await this.#context(actor);
+        const pointer = await this.#livePointer(context);
+        const workflows = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query(`SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
+                  d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
+                  d.field_id AS "fieldId", d.schedule, d.condition,
+                  b.bundle, d.grants
+             FROM platform.release_activation_verification_receipts AS v
+             JOIN platform.release_activation_swap_receipts AS s
+               USING (tenant_id, environment_id, activation_attempt_id)
+             JOIN platform.release_approvals AS a
+               ON (a.tenant_id, a.environment_id, a.approval_id) =
+                  (s.tenant_id, s.environment_id, s.approval_id)
+             JOIN platform.workflow_definitions AS d
+               ON (d.tenant_id, d.environment_id, d.release_id) =
+                  (v.tenant_id, v.environment_id, v.activated_release_id)
+              AND a.workflow_definition_bindings ? d.workflow_id
+             JOIN platform.workflow_body_blobs AS b
+               ON (b.tenant_id, b.environment_id, b.body_digest) =
+                  (d.tenant_id, d.environment_id, d.body_digest)
+            WHERE v.tenant_id = $1 AND v.environment_id = $2 AND v.activated_release_id = $3
+              AND v.pointer_id = $4 AND v.fence = $5 AND v.status = 'SWAPPED_VERIFIED'
+              AND ${mayReadWorkflows('$6')}
+            ORDER BY d.workflow_id`, [
+            context.tenantId,
+            context.environmentId,
+            pointer.releaseId,
+            pointer.pointerId,
+            pointer.fence,
+            context.principalId,
+        ])).rows);
+        // One whose start nothing here gives any more stands idle, and says so.
+        const receiptsGone = workflows.some(({ eventType }) => eventType === RECEIPT_POSTED_EVENT.eventType) && !givesOldStart((await this.#targetsAndDefinition(actor)).definition);
+        const live = workflows.map(({ eventType, recordType, toState, fromState, factId, fieldId, schedule, condition, bundle, ...workflow }) => ({
+            ...workflow,
+            ...(receiptsGone &&
+                eventType === RECEIPT_POSTED_EVENT.eventType && { idle: true }),
+            body: shownWorkflowBody(bundle),
+            trigger: eventType === RECEIPT_POSTED_EVENT.eventType
+                ? RECEIPT_POSTED_EVENT.label
+                : recordType && condition
+                    ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                    : recordType && fieldId && schedule
+                        ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                        : recordType && factId && toState
+                            ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                            : recordType && toState
+                                ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                                : recordType
+                                    ? `Record created: ${recordType}`
+                                    : eventType,
+        }));
+        return [
+            ...live,
+            ...(await this.#restingWorkflows(context, pointer.releaseId, new Set(live.map(({ workflowId }) => workflowId)))),
+        ];
+    }
+    /** CODE-FLOW-1: those the live design holds and nothing starts, and why. */
+    async #restingWorkflows(context, releaseId, live) {
+        const declared = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query(`SELECT w->>'workflowId' AS "workflowId", b.bundle
+               FROM platform.tenant_releases AS r
+               JOIN platform.app_package_revisions AS p
+                 ON (p.tenant_id, p.revision_id) =
+                    (r.tenant_id, r.app_package_revision_id)
+               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+                 convert_from(p.desired_state, 'UTF8')::jsonb->'workflows', '[]')) AS w
+               LEFT JOIN platform.workflow_body_blobs AS b
+                 ON (b.tenant_id, b.environment_id, b.body_digest) =
+                    (r.tenant_id, r.environment_id, w->>'bodyDigest')
+              WHERE (r.tenant_id, r.environment_id, r.release_id) =
+                    ($1, $2, $3)
+                AND ${mayReadWorkflows('$4')}
+              ORDER BY 1`, [
+            context.tenantId,
+            context.environmentId,
+            releaseId,
+            context.principalId,
+        ])).rows);
+        const left = declared.filter(({ workflowId }) => !live.has(workflowId));
+        if (!left.length)
+            return [];
+        const release = await this.#loadRelease(context, releaseId);
+        const design = parseNormalizedApplicationPackageJson(release.normalizedDefinitionBytes);
+        const lost = restingWorkflows(release.compiled);
+        const catalogue = engineCatalogue(design);
+        return left.flatMap(({ workflowId, bundle }) => {
+            const workflow = design.workflows?.find((one) => one.workflowId === workflowId);
+            return workflow
+                ? [
+                    {
+                        workflowId,
+                        grants: workflow.grants,
+                        body: bundle ? shownWorkflowBody(bundle) : '',
+                        trigger: workflowStartWords(workflow.trigger, design),
+                        rests: workflowRestsBecause(design, workflow, catalogue) ??
+                            (lost.includes(workflowId)
+                                ? WORKFLOW_LOST_ITS_GROUND
+                                : WORKFLOW_EXAMPLES_FAIL),
+                    },
+                ]
+                : [];
+        });
+    }
+    /** What a change may target on the live release (plan §10.6 rules). */
+    async targets(actor) {
+        return (await this.#targetsAndDefinition(actor)).targets;
+    }
+    /**
+     * STARTER-2: the ready-made companies and how far each is: from the live
+     * design and the changes recorded on it. Nobody without the right to
+     * customize reads them, and it writes nothing. Where those changes cannot be
+     * read it says that: the page must still open, with its way back.
+     */
+    async #startersNow(actor) {
+        const starters = this.options.starters ?? [];
+        if (!starters.length)
+            return null;
+        const context = await this.#context(actor);
+        if (!(await this.#permissionRoles(context)).length)
+            return null;
+        try {
+            return await this.#startersRead(context, starters);
+        }
+        catch (error) {
+            if (error instanceof CustomizationLineageError ||
+                error instanceof WorkflowBundleUnreadable ||
+                (error instanceof CustomizationServiceRefusal &&
+                    error.code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'))
+                return 'unreadable';
+            throw error;
+        }
+    }
+    async #startersRead(context, starters) {
+        const active = await this.#active(context);
+        const definition = parseNormalizedApplicationPackageJson(await this.#desiredState(context, active.revisionId));
+        const applied = new Set(active.chain.map(({ patchId }) => patchId));
+        const drafts = (await this.#patches(context))
+            .filter((one) => one.parentRevisionId === active.revisionId &&
+            !applied.has(one.patchId))
+            .slice(-STARTER_DRAFTS_READ);
+        const read = async (records, live) => {
+            const changes = [];
+            for (const [index, change] of (await this.#readPatches(context, records)).entries())
+                changes.push({ patchId: records[index].patchId, change, live });
+            return changes.reverse();
+        };
+        const design = starterDesign(definition);
+        const namespace = definition.package.namespace;
+        const entities = definition.entities.map(({ entityId, label, lifecycle }) => ({
+            id: entityId,
+            label,
+            active: lifecycle === 'active',
+        }));
+        const shown = new Map(entities.flatMap((one) => one.active ? [[one.id, one.label]] : []));
+        const changes = [
+            ...(await read(drafts, false)),
+            ...(await read(active.chain, true)),
+        ];
+        return {
+            namespace,
+            design,
+            // A retired record type still holds its identity and its records.
+            taken: new Set(entities.map(({ id }) => id)),
+            each: starters.map((starter) => ({
+                starter,
+                progress: starterProgress(namespace, starter, shown, changes, design),
+            })),
+        };
+    }
+    /** Every ready-made company, each with its own steps and how far they are. */
+    async starters(actor) {
+        const now = await this.#startersNow(actor);
+        return now === null || now === 'unreadable'
+            ? now
+            : now.each.map(({ starter, progress }) => ({
+                id: starter.id,
+                label: starter.label,
+                description: starter.description,
+                steps: progress.steps,
+            }));
+    }
+    /** The ticked steps as one change, drafted as every other change is. */
+    async draftStarter(id, requests, signal, actor) {
+        const refused = (message) => ({
+            outcome: Object.freeze({
+                status: 'refused',
+                code: 'CUSTOMIZE_STARTER_STEP_REFUSED',
+                message,
+            }),
+            steps: [],
+        });
+        const now = await this.#startersNow(actor);
+        if (now === 'unreadable')
+            return refused('The changes recorded here cannot be read now, so no step of a starter app can be taken.');
+        const asked = now?.each.find(({ starter }) => starter.id === id);
+        if (!now || !asked)
+            return refused('There is no starter app here for you.');
+        const { starter, progress } = asked;
+        const set = draftStarterSteps(now.namespace, starter, now.design, progress, now.taken, requests.map((one) => {
+            const step = starter.steps.find(({ id }) => id === one.step);
+            return { ...(step ? { name: step.name } : { name: '' }), ...one };
+        }));
+        if ('refusal' in set)
+            return refused(set.refusal);
+        return {
+            outcome: await this.draft(set.change, 'visualBuilder', signal, actor),
+            steps: set.steps,
+        };
+    }
+    /**
+     * APP-SIZE-1: the design that is live and what it offers, worked out once.
+     * A stored revision never changes, and which one is live is read from the
+     * pointer at every opening, so a go-live or a rollback is seen at once. One
+     * design is held, whatever other designs are parsed in between.
+     */
+    #offers;
+    async #liveOffers(context, revisionId) {
+        const key = `${context.tenantId}/${context.environmentId}/${revisionId}`;
+        const held = this.#offers;
+        if (held?.key === key)
+            return held;
+        const definition = parseNormalizedApplicationPackageJson(await this.#desiredState(context, revisionId));
+        const { targets, whole } = readOffers(definition);
+        const live = Object.freeze({ key, definition, targets });
+        if (whole)
+            this.#offers = live;
+        return live;
+    }
+    async #targetsAndDefinition(actor) {
+        const context = await this.#context(actor);
+        const pointer = await this.#livePointer(context);
+        const active = await this.#identity(context, pointer.releaseId);
+        const { definition, targets } = await this.#liveOffers(context, active.revisionId);
+        const roles = await this.#permissionRoles(context);
+        const options = targets.popupActions ?? [];
+        const lists = targets.tickedButtons ?? [];
+        const permitted = (options.length || lists.length) && roles.length
+            ? await this.#popupGrants(context, active.releaseId, [
+                ...new Set([
+                    ...options.flatMap(({ target }) => target.kind === 'engineAction' ? [] : [target.operationId]),
+                    ...lists.flatMap((o) => o.type.entries.flatMap(({ operationId }) => isNamedAct(operationId) ? [] : [operationId])),
+                ]),
+            ])
+            : new Set();
+        const available = {
+            ...targets,
+            // BUTTON-ACTS-1: a button of an engine's action gives nobody a right, and
+            // who designs may not hold it (Correct time is held by name only): the
+            // press asks for it.
+            popupActions: options.filter(({ target }) => target.kind === 'engineAction' || permitted.has(target.operationId)),
+            // TICK-ACT-1: a button there now can be changed or taken off by anybody
+            // who may change the application. An act of an engine that has a name of
+            // its own is no operation: as above, its right is asked at the press.
+            tickedButtons: lists.flatMap((o) => {
+                const entries = o.type.entries.filter(({ operationId }) => isNamedAct(operationId) || permitted.has(operationId));
+                return entries.length || o.existing.length
+                    ? [{ ...o, type: { ...o.type, entries } }]
+                    : [];
+            }),
+        };
+        const base = definition;
+        if (!roles.length)
+            return {
+                definition: base,
+                targets: {
+                    ...available,
+                    permissionActions: [],
+                    permissionRestrictions: [],
+                    validationTargets: [],
+                },
+            };
+        return {
+            definition: base,
+            targets: {
+                ...available,
+                permissionRoleKeys: roles.map(({ role_key }) => role_key),
+                permissionRoleLabels: Object.fromEntries(roles.map(({ role_key, label }) => [role_key, label])),
+            },
+        };
+    }
+    async #popupGrants(context, releaseId, ids) {
+        const loader = new PostgresRequestRuntimeViewService(this.connection.runtimePool);
+        const live = await loader.load(context);
+        if (live.release.releaseId !== releaseId)
+            return new Set();
+        const definition = parseNormalizedApplicationPackageJson(await this.#desiredState(context, (await this.#identity(context, releaseId)).revisionId));
+        const policy = new PostgresCurrentPolicyGateway(this.connection.runtimePool, currentPolicyBindingsFromPermissions(definition.permissions), parsePinnedOperationCatalog(live.projections.operation.payload));
+        const entry = new AuthenticatedRequestRuntimeEntryAdapter(new AuthenticatedRequestEntryAdapter(async () => context), loader, policy);
+        const gateway = new SemanticOperationGateway(policy);
+        return entry.run({}, async (view) => {
+            const allowed = new Set();
+            if (view.release.releaseId !== releaseId)
+                return allowed;
+            for (const id of ids)
+                if ((await gateway.previewTaskEligibility(view, [id], null)) ===
+                    'eligible')
+                    allowed.add(id);
+            return allowed;
+        });
+    }
+    async #permissionRoles(context) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query('SELECT role_key, label FROM platform.customization_permission_roles()')).rows);
+    }
+    async #assertActiveRestrictionRoles(admin, context, desiredState) {
+        const definition = parseNormalizedApplicationPackageJson(desiredState);
+        if (definition.languageVersion !== 'v6' ||
+            !definition.operationRoleNarrowings)
+            return;
+        // CLOCK-FIX-1: "Correct time" leaves the owner's seat out whether or not
+        // this workspace has one; nobody chose that role, so it needs no holder.
+        const byItself = new Set(definition.operations.flatMap((operation) => 'timeClock' in operation && operation.timeClock?.operation === 'correct'
+            ? [operation.operationId]
+            : []));
+        const roleKeys = [
+            ...new Set(definition.operationRoleNarrowings.flatMap(({ operationId, roleKey }) => roleKey === OWNER_SEAT_ROLE && byItself.has(operationId)
+                ? []
+                : [roleKey])),
+        ];
+        const active = await admin.query(`SELECT role_key
+         FROM platform.current_policy_roles
+        WHERE tenant_id = $1 AND environment_id = $2
+          AND role_key = ANY($3::text[]) AND revoked_at IS NULL`, [context.tenantId, context.environmentId, roleKeys]);
+        if (active.rows.length !== roleKeys.length)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_TARGET_NOT_FOUND', 'An action restriction names a role that is inactive in this workspace.');
+    }
+    /**
+     * Drafts one change on the active release. Refused, unsupported and
+     * compiler-rejected requests leave nothing behind; a drafted one leaves its
+     * patch record, its child revision and its staged release.
+     */
+    async draft(input, channel, signal, actor) {
+        try {
+            return await this.#draft(input, channel, signal, actor);
+        }
+        catch (error) {
+            // ROLE-PUBLISH-SIGNED-1: the delegation check runs once, under the
+            // release lock; its refusal is an ordinary refused draft.
+            if (error instanceof CustomizationServiceRefusal &&
+                (error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE' ||
+                    error.code === 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'))
+                return { status: 'refused', code: error.code, message: error.message };
+            throw error;
+        }
+    }
+    /**
+     * SANDBOXED-LOGIC-1: compile a calculation and run its examples in the
+     * sandbox for the Customize form's "Run examples". Nothing is recorded;
+     * drafting and approval run the same check again.
+     */
+    async checkLogicBlock(input, actor) {
+        const context = await this.#context(actor);
+        const parsed = LogicBlockDefinitionSchema.safeParse(input);
+        if (!parsed.success)
+            return {
+                status: 'refused',
+                code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+                message: parsed.error.issues
+                    .slice(0, 3)
+                    .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+                    .join(' '),
+            };
+        try {
+            return await this.#checkLogicBlockOnce(context, parsed.data);
+        }
+        catch (error) {
+            if (error instanceof SandboxFailure)
+                return {
+                    status: 'refused',
+                    code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+                    message: error.message,
+                };
+            throw error;
+        }
+    }
+    /**
+     * CODE-READ-1: the query of a change that is drafted or approved, as it is
+     * recorded, for whoever may open Customize to try with their own rows. Null:
+     * there is no such change, or it holds no query.
+     */
+    async recordedQuery(patchId, actor) {
+        const context = await this.#context(actor);
+        if (!/^[0-9a-f-]{36}$/u.test(patchId))
+            return null;
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const { rows } = await client.query('SELECT payload FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3', [context.tenantId, context.environmentId, patchId]);
+            if (!rows[0])
+                return null;
+            const parsed = LogicBlockDefinitionSchema.safeParse(JSON.parse(rows[0].payload.toString('utf8'))
+                .block);
+            return parsed.success && parsed.data.looksUp ? parsed.data : null;
+        });
+    }
+    /**
+     * SANDBOXED-LOGIC-2: one calculation check in flight per person and
+     * environment (each forks a 512 MB, 60 s child); a second press while one
+     * runs is refused, not queued.
+     */
+    async #checkLogicBlockOnce(context, block) {
+        const key = `${context.tenantId}/${context.environmentId}/${context.principalId}`;
+        if (this.#logicChecks.has(key))
+            throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
+        this.#logicChecks.add(key);
+        try {
+            return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+        }
+        finally {
+            this.#logicChecks.delete(key);
+        }
+    }
+    /**
+     * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove the live
+     * release. WRITTEN-AT-APPLY-1: its changes are no longer made again, so
+     * nothing is left to compile ahead of a save. It writes nothing.
+     */
+    async readyToDraft(actor, releaseId) {
+        if (!isStaffRequest(actor))
+            return;
+        const context = await this.#context(actor);
+        const active = await this.#active(context);
+        if (active.releaseId !== releaseId)
+            return;
+        await this.#assertCurrentBase(context, active);
+        await this.#live(context, active);
+    }
+    /** The host supplies the generation from the reviewed, signed-in view.
+     * This is a staleness check, never an authorization credential. */
+    async draftStaffPreview(input, actor, preview, signal) {
+        if (!isStaffRequest(actor) || !preview)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_DRAFT_STALE',
+                message: 'Reopen the Builder and preview this change again.',
+            };
+        const { pointerId, releaseId, fence, policyEpoch, assistantHelped } = preview;
+        try {
+            return await this.#draft(input, 'visualBuilder', signal, actor, {
+                pointerId,
+                releaseId,
+                fence,
+                ...(policyEpoch !== undefined && { policyEpoch }),
+                ...(assistantHelped && { assistantHelped }),
+            });
+        }
+        catch (error) {
+            if (error instanceof CustomizationServiceRefusal &&
+                (error.code === 'CUSTOMIZE_DRAFT_STALE' ||
+                    error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE'))
+                return { status: 'refused', code: error.code, message: error.message };
+            throw error;
+        }
+    }
+    async #draft(input, channel, signal, actor, preview) {
+        let parsed = parseCustomizationPatch(input);
+        if (parsed.status === 'invalid') {
+            return Object.freeze({
+                issues: parsed.issues,
+                ...memberNamed(parsed),
+                message: 'the change is not well formed',
+                status: 'invalid',
+            });
+        }
+        if (parsed.status === 'unsupported') {
+            return Object.freeze({
+                message: parsed.message,
+                missingCapability: parsed.missingCapability,
+                ...memberNamed(parsed),
+                status: 'unsupported',
+            });
+        }
+        // COMPANY-RULES-1: until slice 3 only code of the platform team runs as a
+        // rule, so neither the assistant nor a signed-in person drafts one, or
+        // takes one off (slice 4). Their review lists stay closed as well.
+        if (touchesCompanyRule(parsed.patch) &&
+            (channel === 'conversationalAi' || (actor && isStaffRequest(actor))))
+            return Object.freeze({
+                status: 'unsupported',
+                missingCapability: 'company rules here',
+                message: 'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+            });
+        // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
+        parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
+        // NUMBER-OWN-1: a count is made below, never taken from a change.
+        // SMART-LIST-1, BUTTON-ACTS-1: nor what it takes over of an engine, nor the
+        // buttons an engine brings.
+        parsed = {
+            ...parsed,
+            patch: withoutEngineButtons(withoutWritten(withNotCounted(parsed.patch, new Map()))),
+        };
+        const context = await this.#context(actor);
+        const active = await this.#active(context);
+        if (preview && !matchesStaffPreview(active, preview))
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_DRAFT_STALE',
+                message: 'The application changed. Preview this change again.',
+            };
+        // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
+        parsed = {
+            ...parsed,
+            patch: await this.#countedAtZero(context, active, parsed.patch),
+        };
+        // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
+        // choice is resolved against the active chain into ordinary members
+        // before anything else sees the change; the draft records only those,
+        // with the resolution's report (owner ruling 3). A report is made here
+        // and nowhere else: one sent with a change is refused. (BATCH-248A: here,
+        // never in #admitChange, which the worker runs again on a stored change
+        // that legitimately carries its report.)
+        let reuse;
+        if (parsed.patch.kind === 'changeSet' && parsed.patch.reuseReport)
+            return Object.freeze({
+                status: 'refused',
+                code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED',
+                message: 'A sharing report is made by the sharing check, never sent with a change: send the reuse choice instead.',
+            });
+        if (parsed.patch.kind === 'changeSet' && parsed.patch.reuse) {
+            const resolved = resolveRecordTypeReuse({
+                namespace: parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes).package.namespace,
+                chain: await this.#readPatches(context, active.chain),
+                change: parsed.patch,
+                // BATCH-247A (review F2): the report says who chose.
+                chosenBy: channel === 'conversationalAi' ? 'assistant' : 'person',
+            });
+            if (resolved.status === 'refused')
+                return Object.freeze({
+                    status: 'refused',
+                    code: resolved.code,
+                    message: resolved.message,
+                    issues: resolved.questions.map((q) => `${q.incoming} / ${q.part} ${q.name}: ${q.reasons.join('; ')}`),
+                });
+            const again = parseCustomizationPatch(resolved.change);
+            if (again.status !== 'parsed')
+                return Object.freeze({
+                    status: 'invalid',
+                    issues: again.status === 'invalid' ? again.issues : [again.message],
+                    message: 'the resolved change is not well formed',
+                });
+            parsed = again;
+            reuse = resolved.report;
+        }
+        // FIELD-ID-CHOICE-1: admitted and compiled as sent; when an added
+        // field's or record type's label identity is taken by storage of another
+        // shape no live item holds, once more with the key chosen here (stored in
+        // the change, never chosen again).
+        const prepare = async (input) => {
+            const admitted = await this.#admitChange(context, active, input);
+            if (admitted.status !== 'admitted')
+                return admitted;
+            await this.#assertCurrentBase(context, active);
+            const live = await this.#live(context, active);
+            const design = parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes);
+            // CODE-SCREEN-1: whether a drawing goes with its list is asked here and
+            // never again; the columns of a list nobody arranged go into the change.
+            const drawing = draftedDrawing(canonicalAuthoredProjection(design), admitted.change);
+            if (drawing.status !== 'drafted')
+                return drawing;
+            // BUTTON-ACTS-2: the buttons the change brings go in before the one
+            // compile, read off the design it makes; the compiled design is asked
+            // the same below, and only another answer is compiled again.
+            const authored = canonicalAuthoredProjection(design);
+            const made = bringsEngineButtons(drawing.change)
+                ? applyCustomizationPatches(authored, [recordedChange(drawing.change, design)], undefined, true)
+                : null;
+            const change = made?.status === 'applied'
+                ? withEngineButtons(drawing.change, authored, made.authored)
+                : drawing.change;
+            const provisional = recordedChange(change, design);
+            // PUBLISH-SET-1: a set too large to record is refused before compiling.
+            const tooLarge = oversizedChange(provisional);
+            if (tooLarge)
+                return tooLarge;
+            const compiled = await this.#compileNext(context, active, live, provisional, { changeSetPreview: true });
+            if (compiled.status !== 'compiled')
+                return compiled;
+            const step = compiled.steps.at(-1);
+            const candidate = parseSerializedRelease(step.release);
+            return {
+                status: 'prepared',
+                workflowReview: admitted.workflowReview,
+                change,
+                provisional,
+                step,
+                candidate,
+                normalized: parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes),
+                live,
+            };
+        };
+        // Review F2: a change compiled once is not compiled again (the record
+        // type compiled under a number to compare is the one then stored).
+        let last = null;
+        const prepareOnce = async (input) => {
+            const bytes = JSON.stringify(input);
+            if (last?.bytes !== bytes)
+                last = { bytes, outcome: await prepare(input) };
+            return last.outcome;
+        };
+        let prepared = await prepareOnce(parsed.patch);
+        if (prepared.status !== 'prepared')
+            return prepared;
+        const keys = await chooseLabelKeysFromCatalog(this.connection.runtimePool, parsed.patch, prepared.normalized, prepared.candidate, prepared.live, async (keyed) => {
+            const under = await prepareOnce(keyed);
+            return under.status === 'prepared'
+                ? under.candidate
+                : { refusal: under };
+        }, (entityIds) => this.#earlierNames(context, entityIds));
+        if (keys.status === 'notCompiled')
+            return keys.refusal;
+        // Review F4: the one plain sentence, before any member's own.
+        if (keys.status === 'twoSteps')
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+                message: labelKeyTwoStepsSentence(keys.label),
+            };
+        if (keys.status === 'linesTwoSteps')
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+                message: linesTwoStepsSentence(keys.label),
+            };
+        if (keys.status === 'exhausted')
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_DUPLICATE_LABEL',
+                message: `"${keys.label}" has been used too many times with other types; choose another name.`,
+            };
+        if (keys.status === 'keyed') {
+            prepared = await prepareOnce(keys.change);
+            if (prepared.status !== 'prepared')
+                return prepared;
+        }
+        // NUMBER-OWN-1: what stands in the field, counted once the change is
+        // known to compile and written into it for whoever approves it.
+        const inUse = await this.#numbersInUse(context, prepared.live, prepared.candidate);
+        if (inUse.problem)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_NUMBERING_INVALID',
+                message: inUse.problem,
+            };
+        // BUTTON-ACTS-1: the buttons an engine brings are written into the change
+        // here and copied ever after, so that a later catalogue changes no design.
+        const written = withEngineButtons(inUse.notCounted.size > 0
+            ? withNotCounted(prepared.change, inUse.notCounted)
+            : prepared.change, parseNormalizedApplicationPackageJson(prepared.live.normalizedDefinitionBytes), prepared.normalized);
+        if (JSON.stringify(written) !== JSON.stringify(prepared.change)) {
+            prepared = await prepareOnce(written);
+            if (prepared.status !== 'prepared')
+                return prepared;
+        }
+        const { workflowReview, change, provisional, step, candidate, normalized } = prepared;
+        // EXT-FIELDS-1: asked after the label keys are chosen, of the identity
+        // that is recorded.
+        const { problem: returned, names: returning } = await this.#returned(context, prepared.live, candidate);
+        if (returned)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_DUPLICATE_LABEL',
+                message: returned,
+            };
+        // LABOUR-COST-1: compared with the live release after the label keys are
+        // chosen, so it reads the change that is recorded.
+        const opened = openedByName(parseNormalizedApplicationPackageJson(prepared.live.normalizedDefinitionBytes), normalized);
+        // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
+        // that cannot meet its fields, or targets a field the platform writes,
+        // is refused while it is drafted, with the field's label.
+        const useIssues = logicBlockUseIssues(normalized, projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.operationCatalog).payload);
+        if (useIssues.length)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+                message: useIssues.join(' '),
+            };
+        // IMPORT-BOOKS-1: applying never judges a page of rows by its step, so that
+        // no later entry of the catalogue stops a company; a new one is judged here.
+        const pageOfRows = fileImportDraftProblem(normalized, provisional.kind === 'changeSet' ? provisional.patches : [provisional]);
+        if (pageOfRows !== null)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
+                message: pageOfRows,
+            };
+        const queryIssues = companyQueryIssues(normalized, parseNormalizedApplicationPackageJson(prepared.live.normalizedDefinitionBytes));
+        if (queryIssues.length)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+                message: queryIssues.join(' '),
+            };
+        // BATCH-250A fix (review F1, ruling): a role written by this change, and
+        // only by this change, must also view what it may change. Roles recorded
+        // earlier replay as they were (apply/staff-role.ts).
+        const unreadRole = draftedRoleMissingRead(provisional, normalized);
+        if (unreadRole !== null)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+                message: unreadRole.message,
+            };
+        // READ-RIGHT-1 (review round 2): a named approver who may not read what
+        // they approve is refused here, of the change being saved. Recorded
+        // changes compile as they did (`moveApprovalProblem`), or the company
+        // could never save another one.
+        const unableApprover = newNamedApproverProblem(parseNormalizedApplicationPackageJson(prepared.live.normalizedDefinitionBytes), normalized);
+        if (unableApprover)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+                message: unableApprover.rule,
+            };
+        // PRICE-DAYS-1: a new rate plan counts a share of a price as the owner
+        // decided; one recorded earlier compiles and bills as it did.
+        const share = newShareProblem(parseNormalizedApplicationPackageJson(prepared.live.normalizedDefinitionBytes), normalized);
+        if (share !== null)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+                message: share,
+            };
+        // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
+        // does, so that later changes and upgrades go on; a new one is refused here,
+        // on the design it leads to.
+        const buttonProblem = (change) => newTickedButtonProblem(normalized, (change.kind === 'changeSet' ? change.patches : [change]).flatMap((one) => (one.kind === 'addPopupActionRevision' ? [one] : []))) ?? engineButtonsProblem(change, normalized);
+        const buttonRefused = buttonProblem(provisional);
+        if (buttonRefused)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_POPUP_CONFLICT',
+                message: buttonRefused,
+                ...memberWhere(provisional, (m) => buttonProblem(m) !== null),
+            };
+        const patch = pinCompiledPostings(provisional, normalized);
+        if (!patch)
+            return {
+                ...memberWhere(provisional, (m) => pinCompiledPostings(m, normalized) === null),
+                status: 'refused',
+                code: 'CUSTOMIZE_POSTING_CONFLICT',
+                message: 'The posting target is missing or changed. Review the document and its posting together.',
+            };
+        // STAFF-DRAFTS-1: the ERP has no materializer login; the worker checks
+        // report indexes before it prepares the review (REPORT_INDEX_UNAVAILABLE).
+        const reports = 'draftingOnly' in this.connection
+            ? []
+            : publishedReports(candidate, patch);
+        if (reports.length) {
+            const transition = projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.storageTransition).payload;
+            const client = await this.#full().materializerPool.connect();
+            try {
+                const problem = await previewReportIndexes(client, reports, transition.elements);
+                if (problem)
+                    return {
+                        status: 'refused',
+                        code: 'REPORT_INDEX_UNAVAILABLE',
+                        message: problem,
+                    };
+            }
+            finally {
+                client.release();
+            }
+        }
+        // ROLLBACK-DRIFT-2: what comes back is stored with the change, once.
+        const payload = new TextEncoder().encode(canonicalize(withReturning(patch, returning)));
+        const pinnedTooLarge = oversizedChange(patch, payload.length);
+        if (pinnedTooLarge)
+            return pinnedTooLarge;
+        const payloadDigest = createHash('sha256').update(payload).digest('hex');
+        // The same change drafted before it was ever taken back keeps its bytes.
+        const plainDigest = createHash('sha256')
+            .update(canonicalize(patch))
+            .digest('hex');
+        // APPROVAL-FORM-2 (S2): a draft stored with the default written out is
+        // this same change, so it is found again and no second one is made.
+        const older = olderApprovalSpelling(patch);
+        const olderDigest = older && createHash('sha256').update(canonicalize(older)).digest('hex');
+        const firstParty = parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes);
+        const baseRevisionId = (await this.#identity(context, active.baseReleaseId))
+            .revisionId;
+        // Recording runs under the release-scope lock (review R4): two identical
+        // drafts are serialized, so the second finds the first's patch and
+        // returns the release and revision that patch recorded.
+        const recorded = await this.#locked(async (_admin, stager, locked) => {
+            // A rollback can restore the same revision at a newer fence.
+            if (locked.revisionId !== active.revisionId ||
+                (preview && !matchesStaffPreview(locked, preview))) {
+                return Object.freeze({
+                    code: 'CUSTOMIZE_DRAFT_STALE',
+                    message: 'the live application changed while this change was drafted; draft it again',
+                    status: 'refused',
+                });
+            }
+            const existing = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+                await checkStaffAuthor(client, context, preview?.policyEpoch);
+                // ROLE-PUBLISH-SIGNED-1: the one draft-time delegation check, read
+                // in the transaction that reuses or records the patch.
+                if (change.kind === 'saveStaffRole') {
+                    const missing = await undelegablePermission(client, context, change.role.applicationPermissions, change.role.sharedNames === true);
+                    if (missing !== null)
+                        throw roleNotDelegable(missing);
+                    // ROLE-CHOICES-1: nor give by a tick what the author does not hold.
+                    if (change.role.choices &&
+                        !(await client.query('SELECT platform.staff_role_choices_held($1,$2,$3,$4::jsonb) AS held', [
+                            context.tenantId,
+                            context.environmentId,
+                            context.principalId,
+                            JSON.stringify(change.role),
+                        ])).rows[0]?.held)
+                        throw roleNotDelegable(change.role.choices.join(', '));
+                }
+                // LABOUR-COST-1 (owner ruling 3): only a person who holds the
+                // permissions an unmark opens may author it (the signed terms
+                // check the same in 0217); the approver needs none of them.
+                if (opened.length) {
+                    const missing = await undelegablePermission(client, context, opened.map(({ permissionId }) => permissionId));
+                    if (missing !== null)
+                        throw unmarkNotHeld(opened.find(({ permissionId }) => permissionId === missing));
+                }
+                return client.query(
+                // The table's append-only rules rule out ON CONFLICT, so a
+                // re-draft is found first.
+                `SELECT authored_by, patch_id, resulting_release_id, resulting_revision_id
+               FROM platform.customization_patches
+              WHERE tenant_id = $1 AND environment_id = $2
+                AND parent_revision_id = $3 AND payload_digest IN ($4, $5, $7)
+                -- WRITTEN-AT-APPLY-1: only one that gives this same release.
+                AND resulting_release_id IN (
+                  SELECT release_id FROM platform.tenant_releases
+                   WHERE tenant_id = $1 AND environment_id = $2 AND content_hash = $6)
+              ORDER BY payload_digest = $4 DESC`, [
+                    context.tenantId,
+                    context.environmentId,
+                    active.revisionId,
+                    payloadDigest,
+                    olderDigest ?? payloadDigest,
+                    candidate.compiled.releaseRoot,
+                    plainDigest,
+                ]);
+            });
+            const reusedRow = existing.rows[0];
+            // STAFF-DRAFTS-1 (review P2): the same bytes saved first by someone else
+            // are their change; this author cannot send it for review.
+            if (reusedRow &&
+                isStaffRequest(context) &&
+                reusedRow.authored_by !== context.principalId)
+                return Object.freeze({
+                    code: 'CUSTOMIZE_DRAFTED_BY_ANOTHER',
+                    message: 'Someone else already drafted this change. They can send it for review.',
+                    status: 'refused',
+                });
+            if (reusedRow) {
+                return {
+                    patchId: reusedRow.patch_id,
+                    releaseId: reusedRow.resulting_release_id,
+                    reused: true,
+                    revisionId: reusedRow.resulting_revision_id,
+                    status: 'recorded',
+                };
+            }
+            let identity;
+            try {
+                signal?.throwIfAborted();
+                // Staging and later registration share the release service identity.
+                // The patch below separately records the authenticated author's identity.
+                identity = await ensurePersistedRelease(this.connection.runtimePool, stager, candidate, active.revisionId, 'tenantAuthored');
+            }
+            catch (error) {
+                if (error instanceof PersistedReleaseConflict) {
+                    return Object.freeze({
+                        code: error.code,
+                        message: error.message,
+                        status: 'refused',
+                    });
+                }
+                throw error;
+            }
+            const patchId = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+                signal?.throwIfAborted();
+                // Staff decision terms aggregate patches by candidate release.
+                // A second spelling of the same compiled change must not add an
+                // author to a decision after its review has been prepared. Exact
+                // replays already returned above, under the same release lock.
+                const submitted = await client.query(`SELECT 1 FROM platform.release_activation_preparations
+              WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3
+                AND reviewed_diff IS NOT NULL LIMIT 1`, [context.tenantId, context.environmentId, identity.releaseId]);
+                if (submitted.rowCount)
+                    return null;
+                const proposal = {
+                    patch_version: CUSTOMIZATION_PATCH_VERSION,
+                    patch_kind: parsed.patch.kind,
+                    payload: '\\x' + Buffer.from(payload).toString('hex'),
+                    payload_digest: payloadDigest,
+                    channel,
+                    base_package_id: firstParty.package.packageId,
+                    base_package_version: firstParty.package.version,
+                    base_revision_id: baseRevisionId,
+                    base_release_root: this.#tip.compiled.releaseRoot,
+                    parent_revision_id: active.revisionId,
+                    resulting_revision_id: identity.revisionId,
+                    resulting_release_id: identity.releaseId,
+                    language_version: normalized.languageVersion,
+                    normalization_profile_version: normalized.normalizationProfileVersion,
+                    display_label: patchDisplayLabel(patch),
+                    compiler_acknowledgement: this.options.acknowledgement,
+                    // SIGNIN-KEY-1: the form it filled in, or a change it wrote for a
+                    // signed-in person ("Describe a change"): the reviewer reads so.
+                    ...((preview?.assistantHelped ||
+                        (channel === 'conversationalAi' && isStaffRequest(context))) && {
+                        assistant_helped: true,
+                    }),
+                };
+                if (preview?.policyEpoch !== undefined)
+                    await checkStaffAuthor(client, context, preview.policyEpoch);
+                const staffPatch = await recordStaffCustomizationProposal(client, context, proposal);
+                if (staffPatch) {
+                    signal?.throwIfAborted();
+                    return staffPatch;
+                }
+                const demoPatch = randomUUID();
+                await client.query(`INSERT INTO platform.customization_patches (
+               tenant_id, environment_id, patch_id, patch_version, patch_kind,
+               payload, payload_digest, channel, authored_by, base_package_id,
+               base_package_version, base_revision_id, base_release_root, parent_revision_id,
+               resulting_revision_id, resulting_release_id, language_version,
+               normalization_profile_version, display_label, compiler_acknowledgement
+             )
+             SELECT tenant_id, environment_id, patch_id, patch_version, patch_kind,
+                    payload, payload_digest, channel, authored_by, base_package_id,
+                    base_package_version, base_revision_id, base_release_root, parent_revision_id,
+                    resulting_revision_id, resulting_release_id, language_version,
+                    normalization_profile_version, display_label, compiler_acknowledgement
+             FROM jsonb_populate_record(NULL::platform.customization_patches, $1::jsonb)`, [
+                    {
+                        ...proposal,
+                        tenant_id: context.tenantId,
+                        environment_id: context.environmentId,
+                        authored_by: context.principalId,
+                        patch_id: demoPatch,
+                    },
+                ]);
+                signal?.throwIfAborted();
+                return demoPatch;
+            });
+            if (patchId === null)
+                return Object.freeze({
+                    status: 'refused',
+                    code: 'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
+                    message: 'This release has already been submitted for review.',
+                });
+            return {
+                patchId,
+                releaseId: identity.releaseId,
+                reused: false,
+                revisionId: identity.revisionId,
+                status: 'recorded',
+            };
+        });
+        if (recorded.status === 'refused')
+            return recorded;
+        const before = await this.#issuedBefore(context, active, patch);
+        const rendered = withWhatReturns(withReuseReport(withZeroLimits(withWorkflowReview(step.rendered.text, workflowReview).renderedText, patch), reuse), recorded.reused
+            ? await this.#returningOf(context, recorded, prepared.live, candidate)
+            : returning);
+        return Object.freeze({
+            canonicalDiffDigest: step.diff.canonicalDiffDigest,
+            patchId: recorded.patchId,
+            releaseId: recorded.releaseId,
+            releaseRoot: candidate.compiled.releaseRoot,
+            renderedDigest: rendered.renderedDigest,
+            renderedDiff: rendered.renderedText,
+            ...(before && { issuedBefore: before }),
+            ...(workflowReview && {
+                workflowReviewDigest: workflowReviewDecision(recorded.patchId, rendered.renderedDigest, active.pointer),
+            }),
+            revisionId: recorded.revisionId,
+            reused: recorded.reused,
+            ...(step.changeSet && { changeSet: step.changeSet }),
+            ...(reuse && { reuse }),
+            status: 'drafted',
+        });
+    }
+    /**
+     * SHARED-RECORD-TYPE-1: what "use the existing record type" would do for
+     * each record type an incoming set adds that already exists, before the
+     * owner chooses: the parts that map or are added and the questions only
+     * the owner can answer. Nothing is recorded.
+     */
+    async proposeRecordTypeReuse(input, actor) {
+        const parsed = parseCustomizationPatch(input);
+        if (parsed.status !== 'parsed')
+            return [];
+        const context = await this.#context(actor);
+        const active = await this.#active(context);
+        return proposeRecordTypeReuse({
+            namespace: parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes).package.namespace,
+            chain: await this.#readPatches(context, active.chain),
+            change: parsed.patch,
+        });
+    }
+    /**
+     * STAFF-DRAFTS-1 (review R2): every draft-time refusal of one change, run
+     * on a fresh draft and again by the staff worker on the stored patch, read
+     * as its author. A kind is reviewable only while its draft-time checks are
+     * all here.
+     */
+    async #admitChange(context, active, drafted) {
+        let change = drafted;
+        if ((change.kind === 'changeSet' ? change.patches : [change]).some((m) => m.kind === 'declareOpenItemPosting' && m.shape))
+            return {
+                status: 'invalid',
+                message: 'The server binds the posting target.',
+                issues: ['shape is a recorded choice.'],
+                ...memberWhere(change, (m) => m.kind === 'declareOpenItemPosting' &&
+                    m.shape !== undefined),
+            };
+        // BILLING-BINDINGS 1a (R16): binding IDs are the server's to assign.
+        const billingIds = authoredBindingIdsProblem(change);
+        if (billingIds)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+                message: billingIds,
+                ...memberWhere(change, (m) => authoredBindingIdsProblem(m) !== null),
+            };
+        // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
+        const stockIds = authoredLineStockIdsProblem(change);
+        if (stockIds)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LINE_STOCK_INVALID',
+                message: stockIds,
+                ...memberWhere(change, (m) => authoredLineStockIdsProblem(m) !== null),
+            };
+        // BOM-1: a fill's ID is the server's to assign.
+        const fillIds = authoredLineFillIdsProblem(change);
+        if (fillIds)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_LINE_FILL_INVALID',
+                message: fillIds,
+                ...memberWhere(change, (m) => authoredLineFillIdsProblem(m) !== null),
+            };
+        // X5-DOCGEN: a button's IDs are the server's to assign.
+        const generationIds = authoredGenerationIdsProblem(change);
+        if (generationIds)
+            return {
+                status: 'refused',
+                code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
+                message: generationIds,
+                ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
+            };
+        const bound = (change.kind === 'changeSet' ? change.patches : [change]).flatMap((member) => member.kind === 'addPopupActionRevision' &&
+            member.target.kind !== 'workflowStart' &&
+            !(member.target.kind === 'tickedRows' && member.status === 'retired') &&
+            member.target.kind !== 'engineAction' &&
+            !isNamedAct(member.target.operationId)
+            ? [member.target.operationId]
+            : []);
+        if (bound.length) {
+            const granted = await this.#popupGrants(context, active.releaseId, bound);
+            // An action that comes with this very set has no right to hold yet.
+            const made = change.kind === 'changeSet'
+                ? new Set(((await this.#liveOffers(context, active.revisionId)).definition
+                    .operations ?? []).map((one) => String(one.operationId)))
+                : null;
+            if (bound.some((operationId) => !granted.has(operationId) && (made?.has(operationId) ?? true)))
+                return {
+                    status: 'refused',
+                    code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
+                    message: 'Your role cannot bind this operation.',
+                };
+        }
+        let workflowReview;
+        if (change.kind === 'saveWorkflow') {
+            try {
+                workflowReview = await this.#workflowReview(context, active.releaseId, change.workflow);
+            }
+            catch (error) {
+                if (error instanceof RemovedWorkflowAction)
+                    return {
+                        status: 'unsupported',
+                        missingCapability: 'durable external-event waits',
+                        message: error.message,
+                    };
+                return {
+                    status: 'invalid',
+                    message: 'The workflow draft did not pass verification.',
+                    issues: [error instanceof Error ? error.message : String(error)],
+                };
+            }
+        }
+        // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
+        // and every example returns exactly its expected output, twice.
+        // SANDBOXED-LOGIC-2: the recorded block carries the executable its body
+        // compiled to in the sandbox (never one the author sent), and a check
+        // that ran out of time is an invalid draft, not a thrown failure.
+        if (change.kind === 'saveLogicBlock') {
+            let check;
+            try {
+                check = await this.#checkLogicBlockOnce(context, change.block);
+            }
+            catch (error) {
+                if (error instanceof SandboxFailure)
+                    return {
+                        status: 'invalid',
+                        message: 'The calculation did not pass its examples.',
+                        issues: [error.message],
+                    };
+                throw error;
+            }
+            const issues = logicBlockCheckIssues(check);
+            if (issues.length || check.status !== 'passed')
+                return {
+                    status: 'invalid',
+                    message: 'The calculation did not pass its examples.',
+                    issues: issues.length ? issues : ['The calculation did not compile.'],
+                };
+            change = {
+                ...change,
+                block: withCompiledLogicBlock(change.block, check),
+            };
+        }
+        if (change.kind === 'narrowPermission' ||
+            change.kind === 'unNarrowPermission') {
+            const roles = await this.#permissionRoles(context);
+            if (!roles.length)
+                return Object.freeze({
+                    code: 'CUSTOMIZE_AUTHOR_REQUIRED',
+                    message: 'You need Customize author permission to edit action restrictions.',
+                    status: 'refused',
+                });
+            if (change.kind === 'narrowPermission' &&
+                !roles.some(({ role_key }) => role_key === change.roleKey))
+                return Object.freeze({
+                    status: 'invalid',
+                    issues: ['roleKey must name an active role in this workspace'],
+                    message: 'Choose an active role to restrict.',
+                });
+        }
+        return { status: 'admitted', workflowReview, change };
+    }
+    async #workflowReview(context, releaseId, workflow) {
+        if ('takenOff' in workflow)
+            return renderWorkflowTakenOff(workflow);
+        const base = await this.#loadRelease(context, releaseId);
+        const view = await new PostgresWorkflowGateway(this.connection.runtimePool, this.options.writeInvariants).loadView(context);
+        if (view.release.releaseId !== releaseId ||
+            view.release.contentHash !== base.compiled.releaseRoot)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'The release changed. Review this workflow again.');
+        const definition = parseNormalizedApplicationPackageJson(base.normalizedDefinitionBytes);
+        // The release pins only what is read already; this one's may be new.
+        const catalogue = engineCatalogue(definition);
+        // Asked with force here alone: later it rests, and stops no other change.
+        // What a role is kept from first: nothing rests yet, so nothing goes on.
+        const problem = workflowBesideRoleProblem({ ...definition, workflows: [workflow] }, { workflowIds: [workflow.workflowId], roles: [] }, new Set())?.rule ?? workflowRestsBecause(definition, workflow, catalogue);
+        if (problem)
+            throw new Error(problem);
+        const bundle = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => readWorkflowBundle(client, context, workflow.bodyDigest));
+        const verified = await verifyWorkflowBundle(view, workflow.grants, bundle, undefined, workflow.trigger, catalogueReads(catalogue));
+        if (verified.executable !== bundle.executable)
+            throw new Error('Workflow executable does not match the pinned bundle');
+        const labels = new Map(definition.fields.map((f) => [f.fieldId, f.label]));
+        for (const operation of parsePinnedOperationCatalog(view.projections.operation.payload))
+            if (operation.label)
+                labels.set(operation.operationId, operation.label);
+        for (const { entityId, label } of definition.entities)
+            labels.set(entityId, label);
+        for (const id of workflow.grants.reads ?? [])
+            labels.set(id, readName(definition, id, (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id));
+        for (const query of definition.queries) {
+            const entity = definition.entities.find((e) => e.entityId === query.sourceEntity.targetId);
+            if (entity)
+                labels.set(query.queryId, entity.label + ' (' + query.queryType + ')');
+        }
+        const unattended = compileWorkflowUnattendedOperations({
+            release: { contentHash: base.compiled.releaseRoot },
+            artifacts: base.compiled.bundle.artifacts,
+        }, workflow.grants);
+        return renderWorkflowReview(workflow, bundle.body, verified, labels, new Set(Object.keys(unattended)), await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []));
+    }
+    /** CODE-FLOW-1: of these acts, the ones no person holds the right to. */
+    async #actsOfNobody(context, view, acts) {
+        if (!acts.length)
+            return [];
+        const needs = new Map(parsePinnedOperationCatalog(view.projections.operation.payload).map(({ operationId, permissionId }) => [operationId, permissionId]));
+        const { rows } = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query('SELECT * FROM platform.workflow_held_by_nobody($1) AS "right"', [acts.map((act) => needs.get(act))]));
+        const nobody = new Set(rows.map((row) => row.right));
+        return acts.filter((act) => nobody.has(needs.get(act) ?? ''));
+    }
+    /**
+     * A drafted change set shown again (after a reload, from the status list,
+     * to a second approver): every effect and member section, the stored
+     * sharing report if it has one (SHARED-RECORD-TYPE-1, owner rulings 1 and
+     * 3), and the same reviewed text the approval is bound to.
+     */
+    async reviewChange(patchId, actor) {
+        const context = await this.#context(actor);
+        const active = await this.#active(context);
+        const record = await this.#patch(context, patchId);
+        if (record.parentRevisionId !== active.revisionId)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'This draft is out of date.');
+        const [patch] = await this.#readPatches(context, [record]);
+        // BATCH-247A: the member sections too (PUBLISH-SET-1), so this route
+        // shows what the draft page showed; the bound text is unchanged.
+        const { parent, candidate, changeSet } = await this.#reproduce(context, active, record, patch?.kind === 'changeSet');
+        const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
+        const binding = withWhatReturns(withStoredSharingReport(releaseDiffBinding(parent, candidate), patch && (await this.#countedAtZero(context, active, patch)), patch), await this.#returningOf(context, { patchId: record.patchId, releaseId: record.resultingReleaseId }, parent, candidate));
+        const before = patch && (await this.#issuedBefore(context, active, patch));
+        return {
+            status: 'drafted',
+            patchId,
+            renderedDiff: binding.renderedText,
+            // Beside the text the approval is bound to, never in it.
+            ...(before && { issuedBefore: before }),
+            ...(changeSet && { changeSet }),
+            ...(reuse && { reuse }),
+        };
+    }
+    async reviewWorkflow(patchId, actor) {
+        const context = await this.#context(actor);
+        const active = await this.#active(context);
+        const record = await this.#patch(context, patchId);
+        if (record.parentRevisionId !== active.revisionId)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'The workflow draft is out of date.');
+        const [patch] = await this.#readPatches(context, [record]);
+        if (patch?.kind !== 'saveWorkflow')
+            throw new Error('This change is not a workflow draft');
+        const { parent, candidate } = await this.#reproduce(context, active, record);
+        const review = await this.#workflowReview(context, active.releaseId, patch.workflow);
+        const binding = withWorkflowReview(releaseDiffBinding(parent, candidate).renderedText, review);
+        return {
+            status: 'drafted',
+            patchId,
+            renderedDiff: binding.renderedText,
+            workflowReviewDigest: workflowReviewDecision(patchId, binding.renderedDigest, active.pointer),
+        };
+    }
+    async #prepareStorage(context, identity, preparationId = randomUUID(), generationId = randomUUID()) {
+        const prepared = await this.#materializer().prepare({
+            context,
+            // Inside the approval's own default window (24 hours).
+            expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
+            generationId,
+            initiatedBy: context.principalId,
+            preparationId,
+            targetReleaseId: identity.releaseId,
+        });
+        return { prepared, preparationId };
+    }
+    /** ROLE-CHOICES-1: who holds an older version of a role that has more now. */
+    async staffRoleWaiting(actor) {
+        if (!isStaffRequest(actor))
+            return [];
+        const rows = await withTrustedRequestRead(this.connection.runtimePool, actor, (client) => callStaffReviewFunction(client, actor, 'staff_role_waiting', [])).catch((error) => {
+            throw staffReviewSqlRefusal(error);
+        });
+        const waiting = new Map();
+        for (const { role, person } of rows ?? [])
+            waiting.set(role, (waiting.get(role) ?? new Set()).add(person));
+        // The database names 200 at most, sorted by role; say that there are more.
+        const last = [...waiting.values()].at(-1);
+        if (last && rows.length >= 200)
+            last.add('and more people');
+        return [...waiting].map(([roleLabel, people]) => ({
+            roleLabel,
+            people: [...people],
+        }));
+    }
+    /**
+     * Submit an author's saved field to the existing staff decision inbox.
+     * The service verifies and stages storage. Only a separate decision can
+     * create an approval. Neither the candidate nor the diff comes from the host.
+     */
+    /**
+     * ROLE-PUBLISH-SIGNED-1 (narrowing ruling): what the people who hold a
+     * version of a role now would lose if `permissionIds` became its selection,
+     * for the role composer's preview: how many people, and per permission how
+     * many lose it. Counts only. The narrowing itself happens when the change
+     * goes live (migration 0195), with an audit row per holder.
+     */
+    async staffRoleHolderLosses(actor, roleKey, permissionIds) {
+        // Review fix S1: no count is not a counted zero.
+        if (!isStaffRequest(actor))
+            return null;
+        // STAFF-DRAFTS-1 (review P1): counted by a session-bound function for an
+        // environment-wide Customize author, not by an installer read.
+        const rows = await withTrustedRequestTransaction(this.connection.runtimePool, actor, (client) => callStaffReviewFunction(client, actor, 'staff_role_holder_losses', [
+            roleKey,
+            [...permissionIds],
+        ])).catch((error) => {
+            throw staffReviewSqlRefusal(error);
+        });
+        if (!rows)
+            return null;
+        return {
+            people: rows.find((row) => row.permission_id === null)?.people ?? 0,
+            lost: rows
+                .filter((row) => row.permission_id !== null)
+                .map((row) => ({
+                permissionId: row.permission_id,
+                people: row.people,
+            })),
+        };
+    }
+    /**
+     * STAFF-DRAFTS-1 (design option B, step 2): the author asks for an
+     * independent review of their own saved change. The ERP checks a screen's
+     * confirmation in process, then a session-bound database function records
+     * the request; the staff worker prepares it. Nothing here stages storage or
+     * makes anything visible to reviewers.
+     */
+    async requestStaffReview(patchId, actor, preview, 
+    /** BUILDER-SHARED-REVIEW-1: only a signed-in screen's fresh rebuild. */
+    confirmed) {
+        const unavailable = () => new CustomizationServiceRefusal('CUSTOMIZE_CHANGE_NOT_FOUND', 'This saved change is unavailable.');
+        if (!preview || !isStaffRequest(actor))
+            throw unavailable();
+        if (confirmed) {
+            if (!consumeStaffConfirmation(confirmed, actor, preview))
+                throw unavailable();
+            if (confirmed.patchId !== patchId)
+                throw unavailable();
+        }
+        await this.#context(actor);
+        const record = await this.#patch(actor, patchId).catch(() => {
+            throw unavailable();
+        });
+        // The kinds vertical A admits; a patch saved through another channel (a
+        // guided AI draft) is requested only with a screen's fresh confirmation.
+        // SIGNIN-KINDS-1: any other kind only once it is opened in the database.
+        if (!(staffReviewAdmits(record, openedKinds(null)) ||
+            staffReviewAdmits(record, await this.staffOpenedKinds(actor))) ||
+            (record.channel !== 'visualBuilder' && !confirmed))
+            throw unavailable();
+        if (await this.#storageReviewWithheld(actor, record))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_STORAGE_REVIEWS_OFF', STAFF_STORAGE_REVIEWS_OFF);
+        if (confirmed) {
+            // The confirmed change, recorded and pinned exactly as a draft would
+            // against the saved parent and candidate, must be the stored bytes. An
+            // honest ERP's check (review R2: a compromised ERP is a stated residual).
+            const parsed = parseCustomizationPatch(confirmed.change);
+            if (parsed.status !== 'parsed')
+                throw unavailable();
+            const parent = await this.#loadRelease(actor, preview.releaseId);
+            const candidate = await this.#loadRelease(actor, record.resultingReleaseId);
+            const [from, to] = [parent, candidate].map((release) => parseNormalizedApplicationPackageJson(release.normalizedDefinitionBytes));
+            const recorded = pinCompiledPostings(recordedChange(withoutWritten(parsed.patch), from), to);
+            const pinned = recorded && withEngineButtons(recorded, from, to);
+            const [stored] = await this.#readPatches(actor, [record]);
+            if (!pinned ||
+                !storedAs(pinned, stored) ||
+                createHash('sha256')
+                    .update(canonicalize(stored))
+                    .digest('hex') !== record.payloadDigest)
+                throw unavailable();
+        }
+        const rows = await withTrustedRequestTransaction(this.connection.runtimePool, actor, async (client) => {
+            await checkStaffAuthor(client, actor, preview.policyEpoch);
+            return callStaffReviewFunction(client, actor, 'staff_request_customize_review', [
+                patchId,
+                preview.pointerId,
+                preview.releaseId,
+                preview.fence,
+            ]);
+        }).catch((error) => {
+            if (error instanceof CustomizationServiceRefusal)
+                throw error;
+            throw staffReviewSqlRefusal(error);
+        });
+        const requestId = rows?.[0]?.staff_request_customize_review;
+        if (!requestId)
+            throw unavailable();
+        return { status: 'requested', requestId };
+    }
+    /**
+     * STAFF-APPROVAL-MERGE-1 (review r2 R4): with storage reviews off, a saved
+     * change that adds storage is not offered for review; the screen shows this
+     * sentence in place of "Send for review". Null when it may be sent (the
+     * press is still checked by `requestStaffReview`).
+     */
+    async staffReviewWithheld(patchId, actor) {
+        if (!this.options.storageReviewsOff || !isStaffRequest(actor))
+            return null;
+        await this.#context(actor);
+        const record = await this.#patch(actor, patchId).catch(() => null);
+        if (!record)
+            return null;
+        return (await this.#storageReviewWithheld(actor, record))
+            ? STAFF_STORAGE_REVIEWS_OFF
+            : null;
+    }
+    /** SIGNIN-KINDS-1: the kinds opened for this customer beside what the ready
+     * forms send, through SQL; the Customize page (SIGNIN-PAGE-1) reads it too,
+     * in the page's own read snapshot when one is held. */
+    async staffOpenedKinds(actor) {
+        const rows = await withTrustedRequestRead(this.connection.runtimePool, actor, (client) => callStaffReviewFunction(client, actor, 'staff_review_open_kinds', [])).catch((error) => {
+            throw staffReviewSqlRefusal(error);
+        });
+        return openedKinds(rows?.[0]?.staff_review_open_kinds);
+    }
+    /** Ruling 4: the one test of "storage reviews are off for this change". */
+    async #storageReviewWithheld(actor, record) {
+        return (this.options.storageReviewsOff === true &&
+            storageElements((await this.#loadRelease(actor, record.resultingReleaseId)).compiled).length > 0);
+    }
+    /** STAFF-DRAFTS-1 (review R4): the author's own request, read through SQL. */
+    async staffReviewRequestStatus(patchId, actor) {
+        if (!isStaffRequest(actor))
+            return null;
+        const rows = await withTrustedRequestTransaction(this.connection.runtimePool, actor, (client) => callStaffReviewFunction(client, actor, 'staff_review_request_status', [patchId])).catch(() => null);
+        const row = rows?.[0];
+        return row
+            ? {
+                status: row.status,
+                refusalCode: row.refusal_code,
+                reviewerAvailable: row.reviewer_available,
+                selfApprovable: row.self_approvable === true,
+                ownApproved: row.own_approved === true,
+                refusalDetail: row.refusal_detail,
+                recoverySentence: row.recovery_sentence,
+            }
+            : null;
+    }
+    /**
+     * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): the author's own most
+     * recent review requests (at most five), each read through the
+     * session-bound status function, for the drafting screens' status line.
+     * Nothing about anyone else's requests is read. Null: the read failed.
+     */
+    async staffReviewRequestLines(actor) {
+        if (!isStaffRequest(actor))
+            return [];
+        return withTrustedRequestTransaction(this.connection.runtimePool, actor, async (client) => {
+            const { rows } = await client.query(`SELECT patch_id, patch_kind, channel, payload FROM platform.customization_patches
+            WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
+              AND channel IN ('visualBuilder','conversationalAi')
+            ORDER BY created_at DESC, patch_id LIMIT 12`, [actor.tenantId, actor.environmentId, actor.principalId]);
+            const lines = [];
+            let opened;
+            for (const row of rows) {
+                const [found] = (await callStaffReviewFunction(client, actor, 'staff_review_request_status', [row.patch_id])) ??
+                    [];
+                if (!found)
+                    continue;
+                const status = {
+                    status: found.status,
+                    refusalCode: found.refusal_code,
+                    reviewerAvailable: found.reviewer_available,
+                    selfApprovable: found.self_approvable === true,
+                    ownApproved: found.own_approved === true,
+                    refusalDetail: found.refusal_detail,
+                    recoverySentence: found.recovery_sentence,
+                };
+                // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
+                // live (its activation verified after the switch), so waiting ends
+                // on this line too.
+                const live = status.status === 'APPROVED' &&
+                    (await client.query(`SELECT EXISTS (
+                   SELECT FROM platform.release_activation_preparations AS prep
+                   JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                   JOIN platform.release_activation_verification_receipts AS receipt
+                     ON receipt.activation_attempt_id = approval.activation_attempt_id
+                    AND receipt.status = 'SWAPPED_VERIFIED'
+                  WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                    AND prep.staff_review_patch_id = $3) AS live`, [actor.tenantId, actor.environmentId, row.patch_id])).rows[0]?.live === true;
+                // BATCH-250C (round 2, D2): an approved request the worker closed
+                // or gave up never goes live, so its line stops saying it will.
+                const notLive = status.status === 'APPROVED' && !live
+                    ? (await client.query(`SELECT given.reason
+                       FROM platform.release_activation_preparations AS prep
+                       JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                       JOIN platform.staff_activation_give_ups AS given USING (tenant_id, environment_id, activation_attempt_id)
+                      WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                        AND prep.staff_review_patch_id = $3
+                      ORDER BY given.recorded_at DESC LIMIT 1`, [actor.tenantId, actor.environmentId, row.patch_id])).rows[0]?.reason
+                    : undefined;
+                // BATCH-267: closed again while it waited: nobody is shown it, and
+                // it does not go live; the line gives that reason.
+                let closed = false;
+                if (!live &&
+                    notLive === undefined &&
+                    ['PREPARED', 'APPROVED'].includes(status.status)) {
+                    opened ??= openedKinds((await callStaffReviewFunction(client, actor, 'staff_review_open_kinds', []))?.[0]?.staff_review_open_kinds);
+                    const record = { channel: row.channel, kind: row.patch_kind };
+                    closed =
+                        !staffReviewAdmits(record, opened) ||
+                            partWaits(JSON.parse(row.payload.toString('utf8')), opened);
+                }
+                lines.push({
+                    patchId: row.patch_id,
+                    label: staffReviewLabel(row.patch_kind, row.payload),
+                    status: live
+                        ? 'LIVE'
+                        : notLive !== undefined
+                            ? 'NOT_LIVE'
+                            : status.status,
+                    refusalCode: status.refusalCode,
+                    // BATCH-250B: once live, an own approval still says so in the
+                    // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
+                    sentence: live
+                        ? status.ownApproved
+                            ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
+                            : 'Live: approved and made live by the staff worker.'
+                        : notLive !== undefined
+                            ? `Approved, but it did not go live: ${notLive}`
+                            : closed
+                                ? STAFF_CHANGE_CLOSED_AGAIN
+                                : staffReviewRequestSentence(status),
+                });
+                if (lines.length === 5)
+                    break;
+            }
+            return lines;
+        }).catch((error) => {
+            // GO-LIVE-WAIT-1: a failed read is not an empty list. Null says so, the
+            // page keeps the lines it last showed, and the log keeps the reason.
+            console.error('STAFF_REVIEW_REQUEST_LINES_UNREAD', {
+                error: workerLogDetail(error),
+            });
+            return null;
+        });
+    }
+    /** STAFF-DRAFTS-1 (review R7): withdraw one's own undecided request. */
+    async withdrawStaffReview(patchId, actor) {
+        if (!isStaffRequest(actor))
+            return false;
+        const rows = await withTrustedRequestTransaction(this.connection.runtimePool, actor, (client) => callStaffReviewFunction(client, actor, 'staff_withdraw_review_request', [patchId])).catch((error) => {
+            throw staffReviewSqlRefusal(error);
+        });
+        return rows?.[0]?.staff_withdraw_review_request === true;
+    }
+    /**
+     * STAFF-DRAFTS-1 (design option B, step 3; review R1, R3, R5, R6): one pass
+     * of the staff worker over requested reviews. It first retires storage that
+     * an interrupted or withdrawn request staged, then claims a few requests
+     * and prepares each in its own try/catch: a failure marks that request
+     * (after three attempts `REFUSED(INTERNAL)`) and never ends the pass. The
+     * preparation becomes visible to reviewers only through
+     * `platform.staff_insert_review_preparation` on the verifier login, which
+     * re-checks the request, the author and the live pointer itself.
+     */
+    async prepareRequestedReviews(verifier) {
+        const full = this.#full();
+        const system = await trustedContext(full.identities.system);
+        const { tenantId, environmentId } = system;
+        const call = (sql, values) => withActivationVerifierTransaction(verifier, system, async (client) => (await client.query(sql, [tenantId, environmentId, ...values]))
+            .rows);
+        // STAFF-APPROVAL-MERGE-1 (review N3): each orphan in its own try/catch;
+        // the SQL marks it released only once its generation is gone or terminal.
+        // STORAGE-RETIRE-2 (review F2): the same SQL expires the generation, under
+        // the request rows' lock and only while no approval holds them.
+        for (const orphan of await call('SELECT * FROM platform.staff_review_generations_to_release($1,$2)', []))
+            try {
+                await call('SELECT platform.staff_review_generation_released($1,$2,$3,$4)', [orphan.request_id, orphan.generation_id]);
+            }
+            catch (error) {
+                console.error('STAFF_REVIEW_ORPHAN_NOT_RETIRED', {
+                    request: orphan.request_id,
+                    error: workerLogDetail(error),
+                });
+            }
+        const seen = new Set();
+        /**
+         * APP-SIZE-1: claimed one at a time. Two claimed together were prepared
+         * one after the other, and the second one's five minutes ran meanwhile.
+         * One this pass has had already and gave back is set aside until the next
+         * one is found, and handed back without spending an attempt.
+         */
+        const claimNext = async () => {
+            const aside = [];
+            for (;;) {
+                const [next] = await call('SELECT * FROM platform.staff_claim_review_requests($1,$2,$3)', [1]);
+                if (next && seen.has(next.request_id)) {
+                    aside.push(next);
+                    continue;
+                }
+                for (const one of aside)
+                    await call("SELECT platform.staff_mark_review_request($1,$2,$3,$4,'WAIT')", [one.request_id, one.claim_token]);
+                return next;
+            }
+        };
+        const outcomes = [];
+        while (seen.size < STAFF_REVIEW_REQUESTS_PER_PASS) {
+            const request = await claimNext();
+            if (!request)
+                break;
+            seen.add(request.request_id);
+            const claim = holdReviewClaim(async () => {
+                const [row] = await call('SELECT platform.staff_renew_review_claim($1,$2,$3,$4) AS renewed', [request.request_id, request.claim_token]);
+                return row?.renewed === true;
+            });
+            const mark = async (outcome, detail = null) => {
+                await claim.release();
+                const [row] = await call('SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5,$6) AS marked', [request.request_id, request.claim_token, outcome, detail]);
+                return row?.marked ?? null;
+            };
+            try {
+                const result = await this.#prepareRequest(request, call, claim);
+                // A refusal decided before the inserting function is recorded here;
+                // one the function decided is already recorded (this is then a no-op).
+                if (result !== 'PREPARED' &&
+                    result !== 'EXPIRED' &&
+                    result !== 'UNCLAIMED')
+                    await mark(result);
+                outcomes.push(result === 'PREPARED' ||
+                    result === 'EXPIRED' ||
+                    result === 'UNCLAIMED'
+                    ? { request: request.request_id, status: result }
+                    : {
+                        request: request.request_id,
+                        status: 'REFUSED',
+                        code: result,
+                    });
+            }
+            catch (error) {
+                const code = staffReviewRefusalFor(error);
+                try {
+                    const marked = await mark(code ?? (staffReviewWaits(error) ? 'WAIT' : 'RETRY'), 
+                    // Review M3: the refusal no closed code names, by its own code.
+                    !code &&
+                        error instanceof CustomizationServiceRefusal &&
+                        /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.code)
+                        ? error.code
+                        : null);
+                    outcomes.push({
+                        request: request.request_id,
+                        status: marked === 'REQUESTED'
+                            ? 'RETRY'
+                            : marked
+                                ? 'REFUSED'
+                                : 'UNCLAIMED',
+                        ...(marked && marked !== 'REQUESTED' && { code: marked }),
+                    });
+                }
+                catch {
+                    // The claim lapses on its own after five minutes.
+                    outcomes.push({ request: request.request_id, status: 'RETRY' });
+                }
+                if (!code)
+                    console.error('STAFF_REVIEW_REQUEST_FAILED', {
+                        request: request.request_id,
+                        error: workerLogDetail(error),
+                    });
+            }
+            finally {
+                await claim.release();
+            }
+        }
+        return outcomes;
+    }
+    /** Storage staged for a request that will never use it is expired. */
+    async #retireGeneration(generationId) {
+        const full = this.#full();
+        const context = await this.#context();
+        await full.materializerPool.query(`UPDATE north_star_internal.module_storage_generations SET state='EXPIRED'
+        WHERE tenant_id=$1 AND environment_id=$2 AND generation_id=$3 AND state='PREPARED'`, [context.tenantId, context.environmentId, generationId]);
+    }
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): the worker's record of
+     * the evidence digest it produced for a candidate, on the verifier login
+     * (`call` prepends the tenant and environment).
+     */
+    #evidenceWitness(call, releaseId) {
+        return {
+            read: async () => (await call('SELECT platform.staff_evidence_witness($1,$2,$3) AS digest', [releaseId]))[0]?.digest ?? null,
+            record: async (digest) => {
+                await call('SELECT platform.staff_record_evidence_witness($1,$2,$3,$4)', [releaseId, digest]);
+            },
+        };
+    }
+    /**
+     * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M3): prepared storage for one
+     * upgrade's candidate on the live release that no preparation names (a
+     * staging that failed or was cut after storage) is retired. The caller holds
+     * the release-scope lock, so no staging of it is in flight. A requested
+     * review never targets an upgrade's candidate (the request refuses one).
+     */
+    async #retireOrphanUpgradeStorage(admin, context, sourceReleaseId, candidateReleaseId) {
+        const orphans = await admin.query(`SELECT g.generation_id FROM north_star_internal.module_storage_generations g
+        WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
+          AND g.target_release_id=$4 AND g.state='PREPARED'
+          AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
+            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id))`, [
+            context.tenantId,
+            context.environmentId,
+            sourceReleaseId,
+            candidateReleaseId,
+        ]);
+        for (const stale of orphans.rows)
+            await this.#retireGeneration(stale.generation_id);
+    }
+    async #prepareRequest(request, call, claim) {
+        const full = this.#full();
+        const pool = this.connection.runtimePool;
+        // Reads run as the author; every authority check is the database's,
+        // inside the transaction that inserts the preparation (review R3).
+        const author = await trustedContext({
+            tenantId: (await this.#context()).tenantId,
+            environmentId: (await this.#context()).environmentId,
+            principalId: request.principal_id,
+        });
+        const base = {
+            pointerId: request.expected_pointer_id,
+            releaseId: request.expected_release_id,
+            fence: Number(request.expected_fence),
+        };
+        return this.#locked(async (admin, context, active) => {
+            if (!matchesStaffPreview(active, base))
+                return 'STALE';
+            const record = await this.#patch(author, request.patch_id);
+            // SIGNIN-KINDS-1: read now, on the worker's own login.
+            const [listed] = await call('SELECT platform.staff_worker_open_kinds($1,$2) AS kinds', []);
+            const opened = openedKinds(listed?.kinds);
+            if (!staffReviewAdmits(record, opened))
+                return 'KIND_NOT_ADMITTED';
+            if (record.parentRevisionId !== active.revisionId ||
+                record.resultingReleaseId === active.releaseId)
+                return 'STALE';
+            const { parent, candidate } = await this.#reproduce(context, active, record);
+            // EXT-FIELDS-1: drafted again, the author reads the sentence.
+            if (await this.#returnedAmounts(context, parent, candidate))
+                return 'STALE';
+            if ((await this.#numbersInUse(context, parent, candidate)).problem)
+                return 'STALE';
+            // Review R2: the stored bytes re-admitted as the author would have
+            // drafted them: the stored kind is the parsed kind, the bytes are the
+            // canonical form, recording and pinning them again changes nothing,
+            // and every draft-time check that applies to stored form passes.
+            const [stored] = await this.#readPatches(context, [record]);
+            if (!stored || stored.kind !== record.kind)
+                return 'NOT_REPRODUCIBLE';
+            const returning = await this.#storedReturning(context, record.patchId);
+            const parentDefinition = parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes);
+            const repinned = pinCompiledPostings(recordedChange(stored, parentDefinition), parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes));
+            if (!repinned || canonicalize(repinned) !== canonicalize(stored))
+                return 'POSTING_CONFLICT';
+            if (createHash('sha256')
+                .update(canonicalize(withReturning(stored, returning)))
+                .digest('hex') !== record.payloadDigest)
+                return 'NOT_REPRODUCIBLE';
+            // BATCH-267: a stock part, on whichever form it stands.
+            if (partWaits(stored, opened))
+                return 'KIND_NOT_ADMITTED';
+            const authored = canonicalAuthoredProjection(parentDefinition);
+            const candidateDefinition = parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes);
+            // PAIRS-FIX-1: an approval with the stages where Take works. The
+            // database asks the owner seat where the type has an approval already.
+            const approvalWithStock = stored.kind === 'changeSet' &&
+                matchesMoveApproval(parentDefinition, authored, stored);
+            // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
+            // every other change set keeps the linked-document replay. Their
+            // members carry server-assigned IDs, so the replay is their check.
+            // BUTTON-ACTS-2: a form knows nothing of the buttons its change brings.
+            // It is compared without them, and they are the ones written here, or no
+            // form wrote this change.
+            const form = withoutEngineButtons(stored);
+            const readyForm = stored.kind === 'changeSet' &&
+                // PAIRS-FIX-1: its stages of Take are no form's member; the database
+                // admits the pair by its own shape, once `approvalStock` is open.
+                form.kind === 'changeSet' &&
+                (approvalWithStock ||
+                    // BATCH-268: what the database refuses in such a set is refused here.
+                    (stored.patches.every(readyFormMember) &&
+                        canonicalize(withEngineButtons(form, parentDefinition, candidateDefinition)) === canonicalize(stored) &&
+                        (matchesCustomerCreditRefund(authored, form) ||
+                            // RENTAL-FORMS-1: the booked record and price rule forms.
+                            matchesBookedRecord(authored, form) ||
+                            matchesPriceRule(authored, form) ||
+                            // BUILDER-EXISTING-1: boxes added to a type that already exists.
+                            savedRecordAdditions(authored, form) !== undefined ||
+                            matchesLinkedDocument(authored, form))));
+            if (!readyForm) {
+                // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
+                // list by itself, only when every kind in it is open for this
+                // customer, and a named approver may read what they approve, as the
+                // draft asked.
+                if ((stored.kind === 'changeSet' ||
+                    !staffReviewAdmits(record, openedKinds(null))) &&
+                    (!everyKindOpened(stored, opened) ||
+                        newNamedApproverProblem(parentDefinition, candidateDefinition)))
+                    return 'KIND_NOT_ADMITTED';
+                // SIGNIN-KINDS-1: what may loosen a live approval is the owner's.
+                if (mayLoosenApproval(stored, parentDefinition) &&
+                    !(await admin.query(`SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS held`, [context.tenantId, context.environmentId, author.principalId])).rows[0]?.held)
+                    return 'OWNER_SEAT_REQUIRED';
+                // APPROVAL-FORM-2: an approval is exactly what the form would build
+                // from the live design now: a move it offers, no entered values.
+                if (stored.kind === 'requireApproval' &&
+                    !matchesMoveApproval(parentDefinition, authored, stored))
+                    return 'KIND_NOT_ADMITTED';
+                // SIGNIN-KINDS-1 (S2): drafted once more without the IDs the server
+                // derives, then recorded and pinned as a draft is.
+                const again = authoredFromStored(stored);
+                if (!again)
+                    return 'KIND_NOT_ADMITTED';
+                const admitted = await this.#admitChange(author, active, again);
+                if (admitted.status !== 'admitted')
+                    return 'KIND_NOT_ADMITTED';
+                // STAFF-APPROVAL-MERGE-1: admission may rebuild a change (a
+                // calculation carries its sandbox build); the stored bytes must be
+                // exactly what admission would record.
+                if (!recordsAsStored(admitted.change, stored, parentDefinition, candidateDefinition))
+                    return 'NOT_REPRODUCIBLE';
+            }
+            // A composed role's delegation is checked by the inserting SQL
+            // function, for the author, in the transaction that makes it visible.
+            // The report-index check moved here from the ERP (design step 1).
+            const reports = publishedReports(candidate, stored);
+            if (reports.length) {
+                const transition = projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.storageTransition).payload;
+                const client = await full.materializerPool.connect();
+                try {
+                    if (await previewReportIndexes(client, reports, transition.elements))
+                        return 'REPORT_INDEX_UNAVAILABLE';
+                }
+                finally {
+                    client.release();
+                }
+            }
+            // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
+            // change that happens to need no storage".
+            const withoutStorage = storageElements(candidate.compiled).length === 0;
+            if (withoutStorage &&
+                !approvalWithStock &&
+                !reviewableWithoutStorage(stored, opened))
+                return 'KIND_NOT_ADMITTED';
+            const identity = await this.#identity(context, record.resultingReleaseId);
+            // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
+            // inserting function would return that is known now is asked now,
+            // before any storage is staged: storage staged and then refused stays
+            // in its table and blocks every other storage change. Another storage
+            // plan in flight, or an orphan nobody owns, is the SQL clause's
+            // ANOTHER_REVIEW_PENDING (review r2 R2: the TypeScript duplicate that
+            // asked it here first is gone; this is the only place it is asked
+            // before staging, and it is asked where that check stood).
+            const [asked] = await call('SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal', [request.request_id, request.claim_token, !withoutStorage]);
+            if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
+                return asked.refusal;
+            if (asked?.refusal) {
+                if (!STAFF_REVIEW_REFUSAL_CODES.includes(asked.refusal))
+                    throw new Error('the review pre-check returned ' + asked.refusal);
+                return asked.refusal;
+            }
+            try {
+                await assertStoredComputationsOnEmptyTables(admin, context, parent, candidate, 
+                // PUBLISH-RETRY-1: this release's own probe leftovers (a killed
+                // check of it) are not rows a stored rule would leave stale; the
+                // worker's check below archives them before its scenarios.
+                await this.#ownLeftovers(context, record.resultingReleaseId));
+            }
+            catch (error) {
+                if (error instanceof StoredComputationOnRowsRefusal)
+                    return 'STORAGE_REFUSED';
+                throw error;
+            }
+            // Before any storage is staged. No staff design removes a link today.
+            await this.#refuseStrandedUnits(admin, context, active.releaseId, record.resultingReleaseId);
+            await assertExactSwapTriggerEnabled(admin);
+            // The reviewers' text, bound exactly as an approval binds it.
+            const binding = withAssistantNote(withWhatReturns(withStoredSharingReport(releaseDiffBinding(parent, candidate), stored && (await this.#countedAtZero(context, active, stored)), stored), await this.#returningOf(context, { patchId: record.patchId, releaseId: record.resultingReleaseId }, parent, candidate)), record.assistantHelped === true);
+            const rows = {};
+            const collect = async (row, values) => {
+                rows[row] = values;
+            };
+            const preparationId = randomUUID();
+            let prepared;
+            if (!withoutStorage) {
+                // APP-SIZE-1: withdrawn or taken over meanwhile: nothing is staged.
+                if (!(await claim.held()))
+                    return 'UNCLAIMED';
+                const generationId = randomUUID();
+                // Recorded before staging, so a cut here is retired next pass.
+                const [recorded] = await call('SELECT platform.staff_record_review_generation($1,$2,$3,$4,$5) AS recorded', [request.request_id, request.claim_token, generationId]);
+                if (!recorded?.recorded)
+                    return 'UNCLAIMED';
+                try {
+                    prepared = (await this.#prepareStorage(context, identity, preparationId, generationId)).prepared;
+                }
+                catch (error) {
+                    if (error instanceof ModuleStorageMaterializationError &&
+                        !storageLockBusy(error)) {
+                        // The author reads the closed code; the worker log keeps why.
+                        console.error('STAFF_REVIEW_STORAGE_REFUSED', {
+                            request: request.request_id,
+                            code: error.code,
+                            error: error.message,
+                        });
+                        return 'STORAGE_REFUSED';
+                    }
+                    throw error;
+                }
+                await this.options.afterReviewStorageStaged?.();
+            }
+            if (!(await claim.held()))
+                return 'UNCLAIMED';
+            // Review R6, closed by STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review
+            // B2): until a worker has recorded that it admitted this candidate, the
+            // worker admits it itself in this pass, whatever admission or evidence
+            // rows exist (the ERP's runtime login can write both, also while this
+            // pass runs): stored evidence is accepted only when it carries the
+            // digest this worker recorded before persisting it, so the worker's own
+            // evidence from a pass cut before it recorded the flag is accepted.
+            try {
+                await (request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere)(pool, context, identity, candidate, this.options.providerErrorMappings ?? [], this.options.writeInvariants, this.options.capabilityOperationExecutorFactories ?? [], lockedConnectionAsPool(admin), this.#evidenceWitness(call, identity.releaseId));
+            }
+            catch (error) {
+                // Stored evidence that does not reproduce, or that is not even
+                // readable as this candidate's evidence, is refused the same way.
+                // Leftover probe records are not this candidate's fault: that refusal
+                // keeps its own code and sentence and spends an attempt (BATCH-248A).
+                if (staffReviewNotReproducible(error)) {
+                    console.error('STAFF_REVIEW_NOT_REPRODUCIBLE', {
+                        request: request.request_id,
+                        code: error.code,
+                        error: workerLogDetail(error),
+                    });
+                    return 'NOT_REPRODUCIBLE';
+                }
+                if (error instanceof LogicBlockReleaseRefusal)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED', error.message);
+                // PUBLISH-RETRY-1: a leftover or cleanup refusal leads with the
+                // sentence that says what to do, its code kept.
+                throw leadWithVerificationSentence(error);
+            }
+            await this.options.afterReviewCandidateAdmitted?.();
+            const [admittedNow] = await call('SELECT platform.staff_record_review_admission($1,$2,$3,$4) AS recorded', [request.request_id, request.claim_token]);
+            if (!admittedNow?.recorded)
+                return 'UNCLAIMED';
+            // Build the two rows exactly as the in-process insert would; only the
+            // reads run here, on the runtime login.
+            await withTrustedRequestTransaction(pool, author, async (client) => prepared
+                ? insertModuleReleasePreparation(client, author, active.pointer, identity, candidate.compiled, prepared, preparationId, binding, undefined, record.patchId, collect)
+                : insertReleasePreparationWithoutStorageTransition(client, author, active.pointer, parent.compiled.releaseRoot, identity, candidate.compiled, binding, preparationId, undefined, undefined, record.patchId, collect));
+            // No renewal runs beside the transaction that locks the request.
+            await claim.release();
+            const [inserted] = await call('SELECT platform.staff_insert_review_preparation($1,$2,$3,$4,$5,$6) AS outcome', [
+                request.request_id,
+                request.claim_token,
+                preparationRowJson(rows.receipt),
+                preparationRowJson(rows.preparation),
+            ]);
+            const outcome = inserted?.outcome;
+            if (outcome === 'PREPARED' ||
+                outcome === 'EXPIRED' ||
+                outcome === 'UNCLAIMED')
+                return outcome;
+            if (STAFF_REVIEW_REFUSAL_CODES.includes(outcome ?? ''))
+                return outcome;
+            throw new Error('the review preparation returned no outcome');
+        });
+    }
+    /**
+     * The human approval of one drafted change on the release it was drafted
+     * on. The approval binds the canonical diff digest and the digest of the
+     * plain-language text returned here (the approver's view); for a storage
+     * change the prepared plan must be the plan that diff names.
+     */
+    async approve(patchId, reviewedDigest) {
+        return this.#approveOrStage(patchId, reviewedDigest, false);
+    }
+    /**
+     * OWNER-SEAT-2: stages a drafted platform upgrade for an independent staff
+     * decision. Every check `approve` runs for an upgrade runs (reproduction,
+     * base, stored computations, calculation examples, admission), and the
+     * same preparation is written, but no approval: a full approver other than
+     * any author of a replayed patch decides it (`customize` decision kind) and
+     * the activation worker makes it live. OWNER-SEAT-3: the staff worker calls
+     * it through `stageDraftedUpgrades`; it returns the existing preparation of
+     * the same upgrade at the same live pointer and fence instead of a second.
+     */
+    async prepareUpgradeReview(upgradeId, 
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): the preparation is
+     * inserted only through `platform.staff_insert_upgrade_preparation` on
+     * this verifier login; the runtime login writes nothing.
+     */
+    verifier, progress) {
+        return this.#approveOrStage(upgradeId, undefined, true, {
+            ...(verifier && { verifier }),
+            ...(progress && { progress }),
+        });
+    }
+    /**
+     * OWNER-SEAT-3: the staff worker's staging step. Every drafted platform
+     * upgrade of the live release onto this service's own first-party release
+     * (the release the worker was deployed with) is staged for an independent
+     * staff decision through `prepareUpgradeReview`, so it appears on the
+     * decisions screen with no service call. A worker of another release
+     * stages nothing, and a worker whose release was recorded before the live
+     * base (an older release starting after an upgrade) never stages the
+     * downgrade (review fix 6). Review fix 7: `checkStorageLogin` (the staff
+     * publisher's full materializer-login check) runs before anything is staged.
+     * Review fixes 2 and 3: an upgrade that is refused or fails is remembered in
+     * `memory` with the live pointer, fence and release, and not staged again
+     * until they change; it is recorded for the owner, in a plain sentence, on
+     * Customize where the platform upgrade is shown. A condition that clears by
+     * itself (a lost connection, a deadlock) is neither remembered nor shown.
+     */
+    async stageDraftedUpgrades(options = {}) {
+        const now = options.now ?? (() => performance.now());
+        const context = await this.#context();
+        const live = await readPointer(this.connection.runtimePool, context);
+        const base = await this.#releaseIdForRoot(context, this.#tip.compiled.releaseRoot);
+        if (!live.releaseId || !base)
+            return [];
+        // WRITTEN-AT-APPLY-1: an older version of ours may have prepared this very
+        // upgrade with another result. The newest is tried first; the first that
+        // this worker makes again is the one, and only if none is, the owner reads
+        // why.
+        const upgrades = (await this.#upgrades(context))
+            .toReversed()
+            .filter((upgrade) => upgrade.sourceReleaseId === live.releaseId &&
+            upgrade.baseReleaseId === base &&
+            upgrade.candidateReleaseId !== live.releaseId);
+        if (!upgrades.length)
+            return [];
+        const at = `${live.pointerId}:${String(live.fence)}:${live.releaseId}`;
+        const older = await this.#olderThanLiveBase(context, live.releaseId, base);
+        const results = [];
+        const releaseId = live.releaseId;
+        let unsaid;
+        const refuse = async (refused, notice) => {
+            if (upgrades.length > 1)
+                unsaid ??= [refused, notice];
+            else
+                await this.#recordStagingRefusal(context, releaseId, refused, notice);
+        };
+        for (const upgrade of upgrades) {
+            const held = options.memory?.get(upgrade.upgradeId);
+            if (older) {
+                const result = {
+                    upgradeId: upgrade.upgradeId,
+                    status: 'refused',
+                    code: 'CUSTOMIZE_UPGRADE_DOWNGRADE',
+                    message: 'this staff worker runs an older platform release than the live one; it never stages a downgrade',
+                };
+                // M2: shown on Customize too, written once per live state.
+                if (held?.at !== at) {
+                    options.memory?.set(upgrade.upgradeId, {
+                        at,
+                        result,
+                        notice: 'never',
+                    });
+                    await refuse(result, 'never');
+                }
+                results.push(result);
+                continue;
+            }
+            if (held?.at === at &&
+                (held.retryAt === undefined || now() < held.retryAt) &&
+                held.result.status !== 'prepared') {
+                // Still shown to the owner (a no-op unless something cleared it).
+                await refuse(held.result, held.notice);
+                results.push({ ...held.result, held: true });
+                continue;
+            }
+            let result;
+            try {
+                await options.checkStorageLogin?.();
+            }
+            catch (error) {
+                // Nothing was prepared: shown, and checked again on the next pass.
+                // Review L2: the cause goes to the worker's log.
+                console.error('STAFF_UPGRADE_STORAGE_LOGIN', {
+                    upgrade: upgrade.upgradeId,
+                    error: workerLogDetail(error),
+                });
+                result = {
+                    upgradeId: upgrade.upgradeId,
+                    status: 'refused',
+                    code: 'CUSTOMIZE_UPGRADE_STORAGE_LOGIN',
+                    message: "the staff worker's storage login could not log in or did not pass its check, so nothing was prepared; an operator must correct the worker's storage login (STAFF_MATERIALIZER_DATABASE_URL)",
+                };
+                await refuse(result, 'next');
+                results.push(result);
+                continue;
+            }
+            const progress = { storagePrepared: false };
+            try {
+                const staged = await this.prepareUpgradeReview(upgrade.upgradeId, options.verifier, progress);
+                options.memory?.delete(upgrade.upgradeId);
+                await this.#resolveStagingRefusal(context, live.releaseId);
+                results.push({ upgradeId: upgrade.upgradeId, ...staged });
+                return results;
+            }
+            catch (error) {
+                const same = held?.at === at ? held : undefined;
+                if (transientStagingError(error)) {
+                    // M3: a condition that clears by itself is retried on the next
+                    // pass, up to three in a row; then it is remembered like a refusal.
+                    const transient = (same?.transient ?? 0) + 1;
+                    if (transient < TRANSIENT_STAGING_LIMIT) {
+                        options.memory?.set(upgrade.upgradeId, {
+                            at,
+                            result: same?.result ?? {
+                                upgradeId: upgrade.upgradeId,
+                                status: 'prepared',
+                                preparationId: upgrade.upgradeId,
+                            },
+                            transient,
+                            ...(same?.tries !== undefined && { tries: same.tries }),
+                            retryAt: now(),
+                        });
+                        throw error;
+                    }
+                }
+                result =
+                    error instanceof CustomizationServiceRefusal ||
+                        error instanceof ModuleStorageMaterializationError
+                        ? {
+                            upgradeId: upgrade.upgradeId,
+                            status: 'refused',
+                            code: String(error.code),
+                            message: error.message,
+                        }
+                        : {
+                            upgradeId: upgrade.upgradeId,
+                            status: 'failed',
+                            code: 'CUSTOMIZE_UPGRADE_STAGING_FAILED',
+                            message: 'an internal check stopped it; the details are in the staff worker log',
+                            // HARDEN-1 r2 (BATCH-248A port): logged, so redacted.
+                            reason: workerLogDetail(error),
+                        };
+                const tries = (same?.tries ?? 0) + 1;
+                const notice = progress.storagePrepared ? 'later' : 'soon';
+                options.memory?.set(upgrade.upgradeId, {
+                    at,
+                    result,
+                    tries,
+                    notice,
+                    retryAt: now() + upgradeStagingRetryDelay(tries, progress.storagePrepared),
+                });
+                await refuse(result, notice);
+                results.push(result);
+            }
+        }
+        if (unsaid)
+            await this.#recordStagingRefusal(context, releaseId, ...unsaid);
+        return results;
+    }
+    /** Review fix 3: the owner reads why, on Customize, in a plain sentence. */
+    async #recordStagingRefusal(context, sourceReleaseId, result, retry = 'soon') {
+        if (result.status === 'prepared')
+            return;
+        await recordUpgradeRefusal(this.connection.runtimePool, context, {
+            status: 'refused',
+            code: result.code,
+            message: 'This platform upgrade could not be put up for a decision, because ' +
+                result.message.replace(/\.$/u, '') +
+                '. Your current release stays live. ' +
+                {
+                    soon: 'The staff worker tries again by itself, waiting a little longer each time (at most 30 minutes).',
+                    later: 'The staff worker prepared storage for it, so it tries again by itself in 30 minutes.',
+                    next: 'The staff worker tries again on its next pass.',
+                    never: 'The staff worker never stages a downgrade; deploy the live platform release or a newer one.',
+                }[retry],
+            sourceReleaseId,
+            baseReleaseRoot: this.#tip.compiled.releaseRoot,
+            staging: true,
+        });
+    }
+    /**
+     * Review fix 6, judged by version since STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3
+     * review M2): this service's platform package version is lower than the
+     * live base's. Equal versions are not a downgrade (an approver still decides
+     * the staged change). A live base whose version cannot be read is treated as
+     * newer: nothing is staged.
+     */
+    async #olderThanLiveBase(context, liveReleaseId, base) {
+        const liveBase = (await this.#state(context, liveReleaseId)).baseReleaseId;
+        if (!liveBase || liveBase === base)
+            return false;
+        const mine = parseNormalizedApplicationPackageJson(this.#tip.normalizedDefinitionBytes).package.version;
+        const stored = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => (await client.query(`SELECT revision.desired_state
+               FROM platform.tenant_releases release
+               JOIN platform.app_package_revisions revision
+                 ON (revision.tenant_id,revision.revision_id)=(release.tenant_id,release.app_package_revision_id)
+              WHERE (release.tenant_id,release.environment_id,release.release_id)=($1,$2,$3)`, [context.tenantId, context.environmentId, liveBase])).rows[0]?.desired_state);
+        let theirs;
+        try {
+            theirs = stored
+                ? JSON.parse(stored.toString('utf8')).package?.version
+                : undefined;
+        }
+        catch {
+            theirs = undefined;
+        }
+        if (typeof theirs !== 'string')
+            return true;
+        return comparePackageVersions(mine, theirs) < 0;
+    }
+    /** A staging refusal shown to the owner clears once the upgrade is staged. */
+    async #resolveStagingRefusal(context, sourceReleaseId) {
+        await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`UPDATE platform.customization_upgrade_refusals SET resolved = true
+            WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
+              AND base_root=$4 AND NOT resolved AND diagnostic->>'staging' = 'true'`, [
+            context.tenantId,
+            context.environmentId,
+            sourceReleaseId,
+            this.#tip.compiled.releaseRoot,
+        ]));
+    }
+    async #approveOrStage(patchId, reviewedDigest, stage, staging = {}) {
+        return this.#locked(async (admin, context, active) => {
+            const upgrade = (await this.#upgrades(context)).find((entry) => entry.upgradeId === patchId);
+            if (stage && !upgrade)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_CHANGE_NOT_FOUND', 'there is no drafted upgrade to stage');
+            const record = upgrade
+                ? {
+                    resultingReleaseId: upgrade.candidateReleaseId,
+                    resultingRevisionId: upgrade.candidateRevisionId,
+                    parentRevisionId: (await this.#identity(context, upgrade.sourceReleaseId)).revisionId,
+                }
+                : await this.#patch(context, patchId);
+            if (active.releaseId === record.resultingReleaseId) {
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ALREADY_ACTIVE', 'this change is already live');
+            }
+            if (record.parentRevisionId !== active.revisionId ||
+                (upgrade && upgrade.sourceReleaseId !== active.releaseId)) {
+                throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'the live application changed after this change was drafted; draft it again');
+            }
+            if (stage && upgrade) {
+                // OWNER-SEAT-3: one staged decision per upgrade, pointer and fence.
+                const existing = await admin.query(`SELECT preparation_id FROM platform.release_activation_preparations
+            WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3
+              AND expected_fence=$4 AND expected_release_id=$5
+              AND target_release_id=$6 AND reviewed_diff IS NOT NULL
+            ORDER BY created_at, preparation_id LIMIT 1`, [
+                    context.tenantId,
+                    context.environmentId,
+                    active.pointer.pointerId,
+                    active.pointer.fence,
+                    upgrade.sourceReleaseId,
+                    upgrade.candidateReleaseId,
+                ]);
+                if (existing.rows[0])
+                    return {
+                        status: 'prepared',
+                        preparationId: existing.rows[0].preparation_id,
+                    };
+            }
+            const { parent, candidate } = upgrade
+                ? await this.#reproduceUpgrade(context, active, upgrade)
+                : await this.#reproduce(context, active, await this.#patch(context, patchId));
+            await this.#assertUpgradeBase(context, upgrade);
+            // EXT-FIELDS-1: asked again: the name may have been live, in another
+            // currency, and rolled back since this change was drafted.
+            const returned = upgrade
+                ? null
+                : await this.#returnedAmounts(context, parent, candidate);
+            if (returned)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_DUPLICATE_LABEL', returned);
+            // NUMBER-OWN-1: somebody may have typed a higher number meanwhile.
+            const inUse = upgrade
+                ? null
+                : (await this.#numbersInUse(context, parent, candidate)).problem;
+            if (inUse)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_NUMBERING_INVALID', inUse);
+            // ADR-0094 gaps b and c (X12): a stored computation never lands on a
+            // record type that already holds rows. PUBLISH-RETRY-1: this release's
+            // own probe leftovers (a killed check of it) are not such rows; its
+            // check archives them before its scenarios.
+            await assertStoredComputationsOnEmptyTables(admin, context, parent, candidate, await this.#ownLeftovers(context, record.resultingReleaseId)).catch(refuseOnLiveRows);
+            await this.#refuseStrandedUnits(admin, context, active.releaseId, record.resultingReleaseId);
+            const identity = await this.#identity(context, record.resultingReleaseId);
+            // Review announce item: a release whose calculation fails its own
+            // examples is refused with that sentence, as a Customize refusal, not
+            // as a generic failure. Admission runs under this scope lock: at most
+            // 32 calculations, each example through two fresh workers in turn.
+            const admit = () => ensureReleaseAdmitted(this.connection.runtimePool, context, identity, candidate, this.options.providerErrorMappings ?? [], this.options.writeInvariants, this.options.capabilityOperationExecutorFactories ?? [], lockedConnectionAsPool(admin)).catch((error) => {
+                if (error instanceof LogicBlockReleaseRefusal)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED', error.message);
+                // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
+                // as a sentence that says what to do, its code kept.
+                throw leadWithVerificationSentence(error);
+            });
+            // SANDBOXED-LOGIC-1: each added or changed calculation passes every
+            // example again at approval, or nothing is approved.
+            const logicIssues = await changedLogicBlockIssues(parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), this.options.sandbox);
+            if (logicIssues.length)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED', `A calculation did not pass its examples: ${logicIssues.join(' ')}`);
+            // SANDBOXED-LOGIC-2 (owner ruling 2): approval re-checks every use
+            // against the candidate it would make live.
+            const useIssues = logicBlockUseIssues(parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.operationCatalog).payload);
+            if (useIssues.length)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', useIssues.join(' '));
+            const queryIssues = companyQueryIssues(parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes));
+            if (queryIssues.length)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED', queryIssues.join(' '));
+            let binding = releaseDiffBinding(parent, candidate);
+            // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
+            // part of the reviewed text this approval is bound to.
+            if ('kind' in record &&
+                (record.kind === 'changeSet' || record.kind === 'guardMove')) {
+                const [patch] = await this.#readPatches(context, [record]);
+                // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
+                binding = withStoredSharingReport(binding, patch && (await this.#countedAtZero(context, active, patch)), patch);
+            }
+            if ('kind' in record)
+                binding = withWhatReturns(binding, await this.#returningOf(context, { patchId: record.patchId, releaseId: record.resultingReleaseId }, parent, candidate));
+            if ('kind' in record && record.kind === 'saveWorkflow') {
+                const [patch] = await this.#readPatches(context, [record]);
+                if (patch?.kind !== 'saveWorkflow')
+                    throw new Error('Workflow patch is missing');
+                const review = await this.#workflowReview(context, active.releaseId, patch.workflow);
+                binding = {
+                    ...binding,
+                    ...withWorkflowReview(binding.renderedText, review),
+                };
+                if (workflowReviewDecision(patchId, binding.renderedDigest, active.pointer) !== reviewedDigest)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'Review the workflow source and sample runs before approving this change.');
+            }
+            await assertExactSwapTriggerEnabled(admin);
+            if (stage) {
+                // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1 and B2): the
+                // worker verifies the candidate itself (an admission row the ERP
+                // wrote proves nothing), builds the rows on the runtime login's reads
+                // only, and inserts them through the verifier-only definer function,
+                // which re-checks the upgrade, the live base and the staged storage.
+                const verifier = staging.verifier;
+                if (!verifier)
+                    throw new Error('staging an upgrade needs the staff worker verifier login');
+                const onVerifier = (sql, values) => withActivationVerifierTransaction(verifier, context, async (client) => (await client.query(sql, [
+                    context.tenantId,
+                    context.environmentId,
+                    ...values,
+                ])).rows);
+                const admitHere = () => admitReleaseVerifiedHere(this.connection.runtimePool, context, identity, candidate, this.options.providerErrorMappings ?? [], this.options.writeInvariants, this.options.capabilityOperationExecutorFactories ?? [], lockedConnectionAsPool(admin), this.#evidenceWitness(onVerifier, identity.releaseId)).catch((error) => {
+                    if (error instanceof LogicBlockReleaseRefusal)
+                        throw new CustomizationServiceRefusal('CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED', error.message);
+                    if (error instanceof ReleaseVerificationIntegrityError &&
+                        error.code === 'VERIFICATION_EVIDENCE_NOT_REPRODUCED')
+                        throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'its stored verification evidence is not the evidence the staff worker produced');
+                    // PUBLISH-RETRY-1: as at every other admission call.
+                    throw leadWithVerificationSentence(error);
+                });
+                const rows = {};
+                const collect = async (row, values) => {
+                    rows[row] = values;
+                };
+                const preparationId = randomUUID();
+                let generationId;
+                try {
+                    let prepared;
+                    // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): the upgrade
+                    // inserter's refusals known now (another plan waiting for a
+                    // decision included) are asked before anything is staged.
+                    const preCheck = async (storage) => {
+                        const [asked] = await onVerifier('SELECT platform.staff_preparation_refusal($1,$2,NULL,NULL,$3,$4) AS refusal', [upgrade.upgradeId, storage]);
+                        if (asked?.refusal)
+                            throw (upgradeInsertRefusal(asked.refusal) ??
+                                new Error('the upgrade pre-check returned ' + asked.refusal));
+                    };
+                    if (storageElements(candidate.compiled).length === 0) {
+                        await preCheck(false);
+                        await admitHere();
+                    }
+                    else {
+                        // OWNER-SEAT-3 review M3: storage an earlier staging of this
+                        // upgrade prepared and never named in a preparation is retired
+                        // first (under this release-scope lock no other staging runs).
+                        await this.#retireOrphanUpgradeStorage(admin, context, active.releaseId, upgrade.candidateReleaseId);
+                        await preCheck(true);
+                        generationId = randomUUID();
+                        if (staging.progress)
+                            staging.progress.storagePrepared = true;
+                        prepared = (await this.#prepareStorage(context, identity, preparationId, generationId)).prepared;
+                        await this.options.afterStagedStorage?.();
+                        await admitHere();
+                    }
+                    await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => prepared
+                        ? insertModuleReleasePreparation(client, context, active.pointer, identity, candidate.compiled, prepared, preparationId, binding, undefined, undefined, collect)
+                        : insertReleasePreparationWithoutStorageTransition(client, context, active.pointer, parent.compiled.releaseRoot, identity, candidate.compiled, binding, preparationId, undefined, undefined, undefined, collect));
+                    await withActivationVerifierTransaction(verifier, context, (client) => client.query('SELECT platform.staff_insert_upgrade_preparation($1,$2,$3,$4,$5)', [
+                        context.tenantId,
+                        context.environmentId,
+                        upgrade.upgradeId,
+                        preparationRowJson(rows.receipt),
+                        preparationRowJson(rows.preparation),
+                    ])).catch((error) => {
+                        throw (upgradeInsertRefusal(error instanceof Error ? error.message : '') ?? error);
+                    });
+                    await this.options.afterUpgradePreparationInserted?.();
+                }
+                catch (error) {
+                    // M3: storage this attempt prepared and no preparation names is
+                    // retired now, not left to grow one generation per pass. Review
+                    // M4: an insert that committed and whose reply was lost names it,
+                    // and that staged decision keeps its storage.
+                    if (generationId) {
+                        // An unreadable answer counts as named: the next attempt
+                        // retires it then if no preparation names it after all.
+                        const namedByPreparation = await admin
+                            .query(`SELECT 1 FROM platform.release_activation_preparations
+                  WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`, [context.tenantId, context.environmentId, preparationId])
+                            .then((found) => (found.rowCount ?? 0) > 0, () => true);
+                        if (!namedByPreparation)
+                            await this.#retireGeneration(generationId).catch(() => undefined);
+                    }
+                    throw error;
+                }
+                return { status: 'prepared', preparationId };
+            }
+            const approver = await trustedContext(this.connection.identities.approver);
+            let activationAttemptId;
+            if (storageElements(candidate.compiled).length === 0) {
+                await admit();
+                activationAttemptId = await approveReleaseWithoutStorageTransition(this.connection.runtimePool, context, approver, active.pointer, parent.compiled.releaseRoot, identity, candidate.compiled, binding, undefined, undefined, upgrade?.upgradeId);
+            }
+            else {
+                // As at boot: the inert part of the plan (a new table) is prepared
+                // first, so the candidate's verification scenarios run against it.
+                const { prepared, preparationId } = await this.#prepareStorage(context, identity);
+                await admit();
+                activationAttemptId = await approveModuleRelease(this.connection.runtimePool, context, approver, active.pointer, identity, candidate.compiled, prepared, preparationId, binding, undefined, upgrade?.upgradeId);
+            }
+            const impact = await admin.query(`SELECT count(*)::integer AS count FROM platform.workflow_deferred_starts
+          WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND fence=$4
+            AND disposition IN ('deferred','rate-limit-overflow')`, [
+                context.tenantId,
+                context.environmentId,
+                active.pointer.pointerId,
+                active.pointer.fence,
+            ]);
+            return Object.freeze({
+                activationAttemptId,
+                deferredStartsToDiscard: impact.rows[0].count,
+                renderedDiff: binding.renderedText,
+                status: 'approved',
+            });
+        });
+    }
+    /**
+     * Activates an approved change through the activation kernel's CAS, fence
+     * and verification. A running server serves it from its next request.
+     */
+    async activate(patchId) {
+        // CREDIT-LIMIT-2: how many customers this going live touched in the end;
+        // a later one, of the same release too, touches none.
+        const context = await this.#context();
+        const record = (await this.#patches(context)).find((one) => one.patchId === patchId && one.kind === 'guardMove');
+        const [patch] = record ? await this.#readPatches(context, [record]) : [];
+        const emptied = () => withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => emptiedBy(client, patch));
+        const before = patch ? await emptied() : null;
+        const outcome = await this.#activate(patchId, null);
+        // It is live by now: a count that cannot be read is left out, no error.
+        const many = patch && before === null ? await emptied().catch(() => null) : null;
+        return many === null ? outcome : { ...outcome, notes: [emptiedNote(many)] };
+    }
+    /**
+     * OWNER-ACTIVATION-1: the activation worker's entry. It resolves the change
+     * an independently approved staff attempt reviewed and runs `activate` for
+     * it with the approval pinned to that attempt, so every go-live check above
+     * runs and a different or newer approval of the same change refuses.
+     */
+    async activateApprovedAttempt(activationAttemptId) {
+        const context = await this.#context();
+        const found = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => client.query(`SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
+                  (a.approving_human_id = a.initiating_human_id
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved,
+                  (a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL
+                   AND prep.staff_review_patch_id IS NOT NULL) AS sole_owner
+             FROM platform.release_approvals a
+             JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+             LEFT JOIN platform.customization_patches patch
+               ON patch.tenant_id = a.tenant_id AND patch.environment_id = a.environment_id
+              AND patch.patch_id = prep.staff_review_patch_id
+             LEFT JOIN platform.customization_upgrades upgrade
+               ON upgrade.tenant_id = a.tenant_id AND upgrade.environment_id = a.environment_id
+              AND upgrade.upgrade_id = a.customization_upgrade_id
+            WHERE a.tenant_id = $1 AND a.environment_id = $2
+              AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`, [context.tenantId, context.environmentId, activationAttemptId]));
+        const patch = found.rows[0]?.patch;
+        if (!patch)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_APPROVED', 'this attempt has no staff-approved change');
+        // OWNER-ACTIVATION-2 (L7): the approver is neither the release's maker nor
+        // the change's author, here as well as in the worker's discovery.
+        // HARDEN-1: nor an upgrade's own author, which can differ from the
+        // candidate release's maker (an upgrade reuses a release already staged
+        // for its root, whoever staged it).
+        // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
+        // owner's own approval of their design (self_approved stays true).
+        if (found.rows[0].self_approved !== false &&
+            found.rows[0].sole_owner !== true)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_APPROVED', 'this change was approved by its own author');
+        return this.#activate(patch, activationAttemptId);
+    }
+    /**
+     * OWNER-ACTIVATION-2: the staff worker's repair pass. Entering the lock runs
+     * the one repair every state change runs first: it proves the live pointer's
+     * activation verified and sets every inventory scope to it, so a go-live cut
+     * after verification but before the scope move is finished without waiting
+     * for the next activation. It changes nothing else.
+     */
+    async reconcileServing() {
+        await this.#locked(async () => undefined);
+    }
+    async #activate(patchId, pinnedAttemptId) {
+        return this.#locked(async (admin, context, active) => {
+            const upgrade = (await this.#upgrades(context)).find((entry) => entry.upgradeId === patchId);
+            const record = upgrade
+                ? {
+                    resultingReleaseId: upgrade.candidateReleaseId,
+                    resultingRevisionId: upgrade.candidateRevisionId,
+                }
+                : await this.#patch(context, patchId);
+            if ((upgrade &&
+                active.releaseId === record.resultingReleaseId &&
+                active.upgrade?.upgradeId === upgrade.upgradeId) ||
+                (!upgrade &&
+                    active.chain.some((applied) => applied.patchId === patchId))) {
+                // Already live, and `#locked` has proved its activation verified and
+                // set the scopes to it (review R2): a cut-off activation is finished.
+                return Object.freeze({
+                    releaseId: record.resultingReleaseId,
+                    releaseRoot: 'resultingReleaseRoot' in record
+                        ? record.resultingReleaseRoot
+                        : active.releaseRoot,
+                    status: 'activated',
+                });
+            }
+            const approval = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => client.query(`SELECT a.activation_attempt_id, a.preparation_id, a.transition_plan_digest
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND a.target_release_id = $3
+              AND a.expected_pointer_id = $4
+              AND a.expected_release_id IS NOT DISTINCT FROM $5
+              AND a.expected_fence = $6
+              AND a.customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
+              AND (prep.staff_review_patch_id IS NULL OR prep.staff_review_patch_id = $8::uuid)
+              AND ($9::uuid IS NULL OR a.activation_attempt_id = $9::uuid)
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()
+            ORDER BY a.decided_at DESC
+            LIMIT 1`, [
+                context.tenantId,
+                context.environmentId,
+                record.resultingReleaseId,
+                active.pointer.pointerId,
+                active.pointer.releaseId,
+                active.pointer.fence,
+                upgrade?.upgradeId ?? null,
+                patchId,
+                pinnedAttemptId,
+            ]));
+            const approved = approval.rows[0];
+            if (!approved) {
+                throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_APPROVED', 'this change has no current approval; approve it first');
+            }
+            // SIGNIN-KINDS-1: a kind closed after it was approved does not go live.
+            if (!upgrade) {
+                const { rows } = await admin.query(`SELECT NOT north_star_internal.staff_change_admitted(k.tenant_id,k.environment_id,k.channel,
+                    convert_from(k.payload,'UTF8')::jsonb) AS closed
+             FROM platform.release_activation_preparations p
+             JOIN platform.customization_patches k ON (k.tenant_id,k.environment_id,k.patch_id)
+               =(p.tenant_id,p.environment_id,p.staff_review_patch_id)
+            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`, [context.tenantId, context.environmentId, approved.preparation_id]);
+                if (rows[0]?.closed)
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_APPROVED', 'this kind of change was closed for staff review after it was approved');
+            }
+            await this.#assertUpgradeBase(context, upgrade);
+            // The persisted candidate may have been approved by a previous host.
+            const candidate = await this.#loadRelease(context, record.resultingReleaseId);
+            assertAgentOperationsPlannable(candidate);
+            const live = await this.#loadRelease(context, active.releaseId);
+            assertActivationLineageKept(live, candidate);
+            await assertNoStoredStructureCycle(this.connection.runtimePool, context, live, candidate);
+            if (approved.transition_plan_digest !== null) {
+                const generation = await admin.query(`SELECT generation_id
+           FROM north_star_internal.module_storage_generations
+          WHERE tenant_id = $1 AND environment_id = $2 AND preparation_id = $3`, [context.tenantId, context.environmentId, approved.preparation_id]);
+                const generationId = generation.rows[0]?.generation_id;
+                if (!generationId) {
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_APPROVED', 'the approved storage change has no prepared plan; approve it again');
+                }
+                const executed = await this.#materializer()
+                    .executeApprovedAttempt({
+                    activationAttemptId: approved.activation_attempt_id,
+                    context,
+                    coordinatorId: randomUUID(),
+                    generationId,
+                })
+                    .catch((error) => {
+                    if (error instanceof ModuleStorageMaterializationError &&
+                        error.reportIndex) {
+                        const catalog = projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.queryCatalog).payload;
+                        const labels = catalog.groupedReports
+                            ?.filter((report) => report.accessPath.index === error.reportIndex)
+                            .map((report) => report.label);
+                        if (labels?.length)
+                            throw new ModuleStorageMaterializationError(error.code, labels.join(', ') + ': ' + error.message, error.reportIndex);
+                    }
+                    throw error;
+                });
+                if (executed.disposition !== 'READY_TO_SWAP') {
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_DATABASE_BUSY', 'Waiting for the database: a table this change needs is busy. Nothing was switched, and the approval stays. Make this change live again in a moment.');
+                }
+            }
+            // A report may reuse an index without any DDL in this attempt. Verify its
+            // actual keys and readiness again after approval, before switching releases.
+            if ('kind' in record &&
+                (record.kind === 'addReportRevision' ||
+                    record.kind === 'addMeasureRevision' ||
+                    record.kind === 'changeSet')) {
+                const [patch] = await this.#readPatches(context, [record]);
+                const problem = await previewReportIndexes(admin, publishedReports(candidate, patch), []);
+                if (problem)
+                    throw new CustomizationServiceRefusal('REPORT_INDEX_UNAVAILABLE', problem);
+            }
+            const desiredState = await this.#desiredState(context, record.resultingRevisionId);
+            await this.#assertActiveRestrictionRoles(admin, context, desiredState);
+            if (this.options.localDemoIdentity) {
+                await provisionLocalDemoReleaseAuthorization(admin, this.connection.identities, desiredState, this.options.capabilityOperationExecutorFactories ?? []);
+            }
+            return this.#swap(admin, context, approved.activation_attempt_id, record.resultingReleaseId, 'activated');
+        });
+    }
+    /**
+     * One click: the active change is reversed to the release its activation
+     * came from, through the reverse-transition policy. Storage stays: the rows
+     * entered under the change are kept and return if it is activated again.
+     */
+    async rollback(expectedReleaseId, expectedFence, actor) {
+        const context = await this.#context();
+        // BATCH-250A (review M1): the person rolling back, for the holder check.
+        const operator = await this.#context(actor);
+        return withReleaseScopeLock(this.#full().adminPool, this.connection.identities.runtime, async (admin) => {
+            const pointer = await this.#repair(admin, context);
+            if ((expectedReleaseId !== undefined &&
+                expectedReleaseId !== pointer.releaseId) ||
+                (expectedFence !== undefined &&
+                    expectedFence !== String(pointer.fence)))
+                throw new CustomizationServiceRefusal('CUSTOMIZE_DRAFT_STALE', 'The live release changed. Open Customize again before rolling back.');
+            const reverse = await this.#rollbackEdge(context, pointer);
+            if (!reverse)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_NOTHING_TO_ROLL_BACK', 'the live application has no customization to roll back');
+            const targetReleaseId = reverse.targetReleaseId;
+            const parent = await this.#loadRelease(context, targetReleaseId);
+            assertAgentOperationsPlannable(parent);
+            const candidate = await this.#loadRelease(context, pointer.releaseId);
+            assertOpenItemRolesKept(candidate, parent);
+            assertSignatureLineageKept(candidate, parent, 'rollback');
+            // BATCH-250A (review M1): a rollback that stops giving permissions by
+            // name only is an unmark, so the operator must hold them, as the
+            // author of an unmark must (owner ruling 3).
+            const opened = openedByName(parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes));
+            if (opened.length) {
+                const missing = await withTrustedRequestTransaction(this.connection.runtimePool, operator, (client) => undelegablePermission(client, operator, opened.map(({ permissionId }) => permissionId)));
+                if (missing !== null)
+                    throw rollbackNotHeld(opened.find(({ permissionId }) => permissionId === missing));
+            }
+            // RETURN-PART-2, PART-FOR-JOB-1: said here; the pointer write asks
+            // again (0247, 0260).
+            const unread = await this.#partReturnsUnread(admin, context, pointer.releaseId, targetReleaseId);
+            if (unread)
+                throw unread;
+            const target = await this.#identity(context, targetReleaseId);
+            await assertExactSwapTriggerEnabled(admin);
+            const attemptId = await approveReleaseWithoutStorageTransition(this.connection.runtimePool, context, await trustedContext(this.connection.identities.approver), pointer, candidate.compiled.releaseRoot, target, parent.compiled, releaseDiffBinding(candidate, parent, 'reverse'), reverse);
+            return this.#swap(admin, context, attemptId, targetReleaseId, 'rolledBack');
+        });
+    }
+    async #rollbackEdge(context, pointer) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT swap.previous_release_id FROM ${verifiedGenerationsSql} AS swap
+           JOIN platform.active_release_pointers AS physical
+             ON physical.tenant_id=swap.tenant_id AND physical.environment_id=swap.environment_id
+            AND physical.pointer_id=swap.pointer_id AND physical.release_id=swap.activated_release_id AND physical.fence=swap.fence
+           JOIN platform.tenant_releases AS release ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id AND release.release_id=swap.activated_release_id
+           JOIN platform.app_package_revisions AS revision ON revision.tenant_id=release.tenant_id AND revision.revision_id=release.app_package_revision_id
+          WHERE swap.tenant_id=$1 AND swap.environment_id=$2 AND swap.pointer_id=$3 AND swap.activated_release_id=$4 AND swap.fence=$5
+            AND revision.provenance='tenantAuthored' AND swap.previous_release_id IS NOT NULL`, [
+                context.tenantId,
+                context.environmentId,
+                pointer.pointerId,
+                pointer.releaseId,
+                pointer.fence,
+            ]);
+            const predecessor = result.rows[0];
+            if (!predecessor)
+                return null;
+            const edge = await authorizeReverseTransitionIfApplicable(client, context, {
+                expectedPointerId: pointer.pointerId,
+                expectedFence: pointer.fence,
+                sourceReleaseId: pointer.releaseId,
+                targetReleaseId: predecessor.previous_release_id,
+            });
+            if (!edge)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE', 'this release was restored by a rollback; rolling back past it is not supported');
+            return edge;
+        });
+    }
+    /**
+     * The one shape every customization state change takes (review R1-R3): on
+     * one admin connection holding the release-scope lock, first prove the live
+     * release's activation verified and set the inventory scopes to it, then
+     * read the live state and decide. Inside, admin work goes through the held
+     * connection only; the admin pool may be exhausted by callers queued on the
+     * same lock.
+     */
+    async #locked(run) {
+        const context = await this.#context();
+        // STAFF-DRAFTS-1: the ERP takes the same lock on its runtime login, only
+        // around recording, and never repairs scopes (the worker does, each pass);
+        // it refuses while the live pointer is unproven. Both sides wait for the
+        // lock a bounded time (review R5), so a held lock never hangs them.
+        if ('draftingOnly' in this.connection) {
+            let entered = false;
+            return withReleaseScopeLock(this.connection.runtimePool, this.connection.identities.runtime, async (client) => {
+                entered = true;
+                const pointer = await this.#provenPointer(context);
+                const state = await this.#state(context, pointer.releaseId, String(pointer.fence + 1));
+                return run(client, context, { ...state, pointer });
+            }, { lockTimeoutMilliseconds: STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS }).catch((error) => {
+                // GO-LIVE-WAIT-1: only the wait for this lock is named so; a lock
+                // timeout inside the work keeps its own error.
+                if (!entered &&
+                    error instanceof Error &&
+                    'code' in error &&
+                    error.code === '55P03')
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_RELEASE_BUSY', STAFF_RELEASE_BUSY);
+                throw error;
+            });
+        }
+        return withReleaseScopeLock(this.#full().adminPool, this.connection.identities.runtime, async (admin) => {
+            const pointer = await this.#repair(admin, context);
+            const state = await this.#state(context, pointer.releaseId, String(pointer.fence + 1));
+            return run(admin, context, { ...state, pointer });
+        }, this.options.releaseLockTimeoutMilliseconds === undefined
+            ? {}
+            : {
+                lockTimeoutMilliseconds: this.options.releaseLockTimeoutMilliseconds,
+            });
+    }
+    /** STAFF-DRAFTS-1: the drafting-only read of #repair, without its write. */
+    async #provenPointer(context) {
+        const observed = await readPointer(this.connection.runtimePool, context);
+        if (!observed.releaseId)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_STARTED', 'there is no live release');
+        if (await unprovenLivePointer(this.connection.runtimePool, context))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'A change is still going live. Try again in a minute.');
+        return { ...observed, releaseId: observed.releaseId };
+    }
+    /**
+     * Refuses unless the activation that put the live pointer where it is
+     * verified (the kernel commits the swap before it verifies, so a cut
+     * between them leaves an unverified pointer); then sets every inventory
+     * scope to the live release. A retry after any cut lands here first.
+     */
+    async #repair(admin, context) {
+        const observed = await readPointer(this.connection.runtimePool, context);
+        if (!observed.releaseId)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_STARTED', 'there is no live release');
+        const pointer = { ...observed, releaseId: observed.releaseId };
+        if (!(await reconcileInventoryScopeToPointer(admin, this.connection.identities.runtime, pointer)))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'the verified pointer changed during reconciliation');
+        return pointer;
+    }
+    /** RETURN-PART-2: returns of a part the release `next` would read as whole
+     * slips, returns to a supplier whose credit it would no longer show
+     * (BATCH-258) and holds of what arrived that it could not let go
+     * (PART-FOR-JOB-1); the refusal to go there, or null. Under the
+     * release-scope lock it reads through the held connection: callers waiting
+     * for that lock may have the whole pool. */
+    async #partReturnsUnread(admin, context, live, next) {
+        const { rows } = await admin.query(`SELECT p.confirmed::text, p.waiting::text, p.entering,
+              north_star_internal.supplier_credits_stranded($1,$2,$4)::text AS credits,
+              a.holds::text, a.records::text
+         FROM north_star_internal.part_returns_unread($1,$2,$3,$4) p,
+              north_star_internal.arrival_holds_stranded($1,$2,$3,$4) a`, [context.tenantId, context.environmentId, live, next]);
+        const { confirmed, waiting, entering, credits, holds, records } = rows[0];
+        return (partReturnsRefusal(Number(confirmed), Number(waiting), entering) ??
+            creditsWaitingRefusal(Number(credits)) ??
+            arrivalsHeldRefusal(Number(holds), Number(records)));
+    }
+    /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
+     * for every activation and rollback (0224). */
+    async #refuseStrandedUnits(admin, context, live, next) {
+        const { rows } = await admin.query('SELECT north_star_internal.booking_stock_stranded($1,$2,$3,$4)::text AS units', [context.tenantId, context.environmentId, live, next]);
+        if (Number(rows[0].units) > 0)
+            throw stockUnitsOutRefusal(rows[0].units);
+    }
+    /**
+     * Swap, re-read the pointer and reconcile the inventory scopes to it, inside
+     * `#locked` and through its connection: a concurrent swap waits, so a scope
+     * is never set to a root another swap has already replaced (review F1).
+     */
+    async #swap(admin, context, activationAttemptId, expectedReleaseId, status) {
+        // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
+        // transaction for every caller (X12 fix round 2); an approval or a
+        // rollback past a changed stored computation over live rows refuses here.
+        const kernel = this.options.activationKernel?.(this.connection.runtimePool) ??
+            new PostgresReleaseActivationService(this.connection.runtimePool);
+        const system = await trustedContext(this.connection.identities.system);
+        // WRITE-FENCE-1 ruling A8: a swap that waited past its lock timeout for
+        // in-flight changes comes back RECONCILING (retryable, nothing swapped).
+        // Retry the SAME attempt with backoff; the kernel's durable age alarm
+        // stays the operator's signal if it never settles.
+        const activate = () => activateWithExactSwapTrigger(admin, kernel, system, activationAttemptId).catch(refuseOnLiveRows);
+        let activated = await activate();
+        const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
+        while (activated.status === 'RECONCILING' && activated.retryable) {
+            // The lost reply may belong to either commit. Only resubmit the swap
+            // after its attempt lock and receipts prove that it did not commit.
+            const evidence = await kernel
+                .readSwapEvidence(system, { activationAttemptId })
+                .catch(() => 'UNREADABLE');
+            if (typeof evidence !== 'string') {
+                if (evidence.status !== 'SWAPPED_VERIFIED')
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'The current swap requires verification or recovery.');
+                activated = evidence;
+                break;
+            }
+            const delay = backoff.next();
+            if (delay.done) {
+                if (evidence === 'NOT_SWAPPED')
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_WAITING', 'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.');
+                throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNCONFIRMED', 'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.');
+            }
+            await new Promise((resolve) => setTimeout(resolve, delay.value));
+            if (evidence === 'NOT_SWAPPED')
+                activated = await activate();
+        }
+        if (activated.status !== 'SWAPPED_VERIFIED') {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_FAILED', `activation did not verify: ${activated.status}`);
+        }
+        const pointer = await readPointer(this.connection.runtimePool, context);
+        if (pointer.releaseId !== expectedReleaseId ||
+            activated.releaseId !== expectedReleaseId ||
+            pointer.pointerId !== activated.pointerId ||
+            pointer.fence !== activated.fence) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_FAILED', 'the verified activation no longer names the current generation');
+        }
+        await this.options.afterSwapBeforeScope?.();
+        const releaseRoot = await reconcileInventoryScopeToPointer(admin, this.connection.identities.runtime, pointer);
+        if (!releaseRoot)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_ACTIVATION_UNVERIFIED', 'the verified pointer changed during reconciliation');
+        return Object.freeze({
+            releaseId: expectedReleaseId,
+            releaseRoot,
+            status,
+        });
+    }
+    async #releaseIdForRoot(context, releaseRoot) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT release_id FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2 AND content_hash = $3
+            ORDER BY created_at LIMIT 1`, [context.tenantId, context.environmentId, releaseRoot]);
+            return result.rows[0]?.release_id ?? null;
+        });
+    }
+    /**
+     * WRITTEN-AT-APPLY-1: the live release, where every next change starts. Its
+     * changes were proved when each was approved and are not made again, or a
+     * word we changed since would lock the company out. `#state` found that its
+     * root and its changes are the approved ones; `#loadRelease` that every
+     * stored byte is what that root names.
+     */
+    async #live(context, state) {
+        const live = await this.#loadRelease(context, state.releaseId);
+        if (live.compiled.releaseRoot !== state.releaseRoot)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the live release changed while it was read');
+        return live;
+    }
+    /**
+     * A recorded draft made once more on the live release, in the isolated
+     * worker, and compared with the release recorded for it (ADR-0013). Only
+     * this draft is refused when our code gives another result by now.
+     */
+    async #reproduce(context, state, record, 
+    /**
+     * BATCH-247A (PUBLISH-SET-1 x SHARED-RECORD-TYPE-1): also build the
+     * change set's member sections, so a reloaded draft shows what the
+     * draft page showed.
+     */
+    changeSetPreview = false) {
+        const parent = await this.#live(context, state);
+        const [change] = await this.#readPatches(context, [record]);
+        const made = await this.#compileNext(context, state, parent, change, {
+            changeSetPreview,
+            recorded: {
+                record,
+                // ADR-0047 §5: at the profile its own release was compiled at.
+                profile: (await this.#recordedProfiles(context, [record.resultingReleaseId]))[0],
+            },
+        });
+        if (made.status !== 'compiled')
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', made.message);
+        const step = made.steps.at(-1);
+        if (step?.release.releaseRoot !== record.resultingReleaseRoot)
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', `This change no longer gives the result it was saved with (${record.patchId}). Draft it again.`);
+        return {
+            candidate: parseSerializedRelease(step.release),
+            parent,
+            ...(step.changeSet && { changeSet: step.changeSet }),
+        };
+    }
+    /** A prepared platform upgrade made once more: the live design's changes on
+     * the new base, compared with the release that was prepared. */
+    async #reproduceUpgrade(context, state, upgrade) {
+        if (canonicalize(state.chain.map((record) => record.patchId)) !==
+            canonicalize(upgrade.patchIds))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the upgrade patch chain differs from its source release');
+        const parent = await this.#live(context, state);
+        const base = await this.#loadRelease(context, upgrade.baseReleaseId);
+        const replay = await this.#replayUpgrade(context, state.chain, await this.#readPatches(context, state.chain), base, parent, {
+            recorded: {
+                acknowledgement: upgrade.compilerAcknowledgement,
+                profile: (await this.#recordedProfiles(context, [upgrade.candidateReleaseId]))[0],
+            },
+        });
+        if (replay.status !== 'compiled')
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', replay.message);
+        const candidate = parseSerializedRelease(replay.steps[0].release);
+        if (candidate.compiled.releaseRoot !==
+            (await this.#root(context, upgrade.candidateReleaseId)))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the platform upgrade no longer gives the result that was prepared; it is prepared again when the application starts');
+        return { parent, candidate };
+    }
+    /** Read the immutable package and artifacts for an exact, scoped release. */
+    /**
+     * The checked-in lineage, parsed once per service (LEARN-1 S2 review item
+     * 8): the same release objects every request, so the guide's definition
+     * cache (keyed by the definition bytes) hits instead of re-parsing.
+     */
+    #checkedInLineage;
+    #checkedIn() {
+        this.#checkedInLineage ??= parseCompiledApplication(this.options.compiledApplication);
+        return this.#checkedInLineage;
+    }
+    async #loadRelease(context, releaseId) {
+        const root = await this.#root(context, releaseId);
+        const parsed = this.#checkedIn();
+        const checkedIn = [parsed.bootstrap, ...parsed.applications].find((release) => release.compiled.releaseRoot === root);
+        if (checkedIn)
+            return checkedIn;
+        const stored = await withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const metadata = await client.query(`SELECT release.tenant_id, release.environment_id, revision.desired_state,
+                  revision.content_hash AS design_digest, release.compiler_attestation_digest
+           FROM platform.tenant_releases AS release
+           JOIN platform.app_package_revisions AS revision
+             ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+          WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = $3`, [context.tenantId, context.environmentId, releaseId]);
+            const artifacts = await client.query('SELECT * FROM platform.read_tenant_release_artifacts($1)', [
+                releaseId,
+            ]);
+            return { metadata: metadata.rows[0], artifacts: artifacts.rows };
+        });
+        if (!stored.metadata) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the recorded release is missing');
+        }
+        const artifacts = stored.artifacts.map((artifact) => ({
+            artifactKind: artifact.artifact_kind,
+            contentHash: artifact.content_hash,
+            domainTag: artifact.domain_tag,
+            mediaType: artifact.media_type,
+            canonicalBytes: artifact.canonical_bytes,
+            kind: 'contentAddressedArtifact',
+        }));
+        // WRITTEN-AT-APPLY-1: the next change starts from this very release, so
+        // each load proves that it is still the one that was stored.
+        const proof = proveStoredRelease(context, {
+            tenantId: stored.metadata.tenant_id,
+            environmentId: stored.metadata.environment_id,
+            root,
+            attestationDigest: stored.metadata.compiler_attestation_digest,
+            design: stored.metadata.desired_state,
+            designDigest: stored.metadata.design_digest,
+            artifacts,
+        });
+        if (proof.status === 'altered')
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', proof.message);
+        const { attestation, manifest: releaseManifest } = proof;
+        return {
+            normalizedDefinitionBytes: stored.metadata.desired_state,
+            compiled: {
+                attestation,
+                bundle: {
+                    artifacts,
+                    releaseManifest,
+                    releaseManifestBytes: proof.manifestBytes,
+                    outputProtocolVersion: releaseManifest.outputProtocolVersion,
+                    nodeContracts: [],
+                    kind: 'compiledReleaseBundle',
+                },
+                stagedArtifacts: artifacts,
+                status: 'compiled',
+                diagnostics: [],
+                releaseRoot: root,
+            },
+        };
+    }
+    async #patch(context, patchId) {
+        const record = (await this.#patches(context)).find((candidate) => candidate.patchId === patchId);
+        if (!record) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_CHANGE_NOT_FOUND', `no recorded change ${patchId}`);
+        }
+        return record;
+    }
+    /**
+     * PUBLISH-RETRY-1: the probe records a killed check of `releaseId` left
+     * live, proven by change documents (`ownLeftoverRecordIds`); the check runs
+     * as this context, as `ensureReleaseAdmitted` does.
+     */
+    #ownLeftovers(context, releaseId) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => ownLeftoverRecordIds(client, context, releaseId));
+    }
+    async #identity(context, releaseId) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT app_package_revision_id, verification_evidence_id
+             FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2 AND release_id = $3`, [context.tenantId, context.environmentId, releaseId]);
+            const row = result.rows[0];
+            if (!row) {
+                throw new CustomizationServiceRefusal('CUSTOMIZE_CHANGE_NOT_FOUND', `release ${releaseId} is not visible`);
+            }
+            return Object.freeze({
+                evidenceId: row.verification_evidence_id,
+                releaseId,
+                revisionId: row.app_package_revision_id,
+            });
+        });
+    }
+    /** The compiler-semantic profile each recorded release was compiled at, in order. */
+    async #recordedProfiles(context, releaseIds) {
+        if (releaseIds.length === 0)
+            return [];
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT release_id::text AS release_id,
+                  compiler_semantic_profile_version AS profile
+             FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND release_id = ANY($3::uuid[])`, [context.tenantId, context.environmentId, [...releaseIds]]);
+            const byId = new Map(result.rows.map((row) => [row.release_id, row.profile]));
+            return releaseIds.map((releaseId) => {
+                const profile = byId.get(String(releaseId));
+                if (!profile ||
+                    !SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS.includes(profile))
+                    throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', `the recorded release ${String(releaseId)} names no readable compiler-semantic profile`);
+                return profile;
+            });
+        });
+    }
+    async #root(context, releaseId) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT content_hash FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2 AND release_id = $3`, [context.tenantId, context.environmentId, releaseId]);
+            return result.rows[0]?.content_hash ?? '';
+        });
+    }
+    async #desiredState(context, revisionId) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`SELECT desired_state, content_hash FROM platform.app_package_revisions
+            WHERE tenant_id = $1 AND revision_id = $2`, [context.tenantId, revisionId]);
+            const { desired_state, content_hash } = result.rows[0];
+            if (designDigestOf(desired_state) !== content_hash)
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', `the stored design ${String(revisionId)} was altered`);
+            return new Uint8Array(desired_state);
+        });
+    }
+    /**
+     * NUMBER-OWN-1: what stands in the fields a change starts to number. The
+     * first number the approver reads is the next one, so a start at or below a
+     * number that is there already is refused in words; values in another form
+     * are counted, for the approver to read. The column may stand from a release
+     * that was rolled back, so the table is asked, not the live design; numbers
+     * typed later only move the next one up.
+     */
+    async #numbersInUse(context, live, candidate) {
+        const added = changedNumberings(parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes));
+        const notCounted = new Map();
+        if (added.length === 0)
+            return { problem: null, notCounted };
+        const storage = projectionBinding(candidate.compiled, PROJECTION_FAMILY_IDS.storageTarget).payload;
+        for (const { entityId, fieldId, label, numbering } of added) {
+            const there = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => numbersThere(client, storage, entityId, fieldId, numbering.prefix));
+            const problem = startProblem(label, numbering, there.highest, there.severalCompanies, there.writtenOver);
+            if (problem)
+                return { problem, notCounted };
+            if (there.notCounted > 0)
+                notCounted.set(countKey(entityId, numbering.onMoves), there.notCounted);
+        }
+        return { problem: null, notCounted };
+    }
+    /**
+     * EXT-FIELDS-1: whether a decimal or money field the change adds was live
+     * before with another currency (`returnedAmountProblem`); ROLLBACK-DRIFT-2:
+     * or a field or choice under another name (`returnedNameProblem`). Of the
+     * releases of
+     * this company whose activation was verified, and only those that name the
+     * field. Asked of the database only when the change adds a
+     * field or a choice.
+     */
+    async #returnedAmounts(context, live, candidate) {
+        return (await this.#returned(context, live, candidate)).problem;
+    }
+    /** The names record types and lines had, by ID, in this company's releases
+     * that were live. */
+    async #earlierNames(context, entityIds) {
+        const { rows } = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT entity->>'entityId' AS id, array_agg(DISTINCT entity->>'label') AS names
+             FROM (SELECT DISTINCT release.app_package_revision_id AS revision_id
+                     FROM ${verifiedGenerationsSql} AS swap
+                     JOIN platform.tenant_releases AS release
+                       ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id
+                      AND release.release_id=swap.activated_release_id
+                    WHERE swap.tenant_id=$1 AND swap.environment_id=$2) AS live
+             JOIN platform.app_package_revisions AS revision
+               ON revision.tenant_id=$1 AND revision.revision_id=live.revision_id
+              AND EXISTS (
+                SELECT 1 FROM unnest($3::text[]) AS asked(id)
+                 WHERE position(convert_to('"' || asked.id || '"', 'UTF8') IN revision.desired_state) > 0)
+            CROSS JOIN LATERAL jsonb_array_elements(
+              convert_from(revision.desired_state, 'UTF8')::jsonb->'entities') AS entity
+            WHERE entity->>'entityId' = ANY($3::text[])
+            GROUP BY 1`, [context.tenantId, context.environmentId, entityIds]));
+        return new Map(rows.map((row) => [row.id, row.names]));
+    }
+    /** That question, and the names of what comes back with what was typed. */
+    async #returned(context, live, candidate) {
+        const from = parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes);
+        const to = parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes);
+        // A field added is there by its name already, whatever it holds.
+        const added = addedNameIds(from, to);
+        if (added.length === 0)
+            return { problem: null, names: [] };
+        const { rows } = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT revision.desired_state
+             FROM platform.app_package_revisions AS revision
+            WHERE revision.tenant_id=$1
+              AND EXISTS (
+                SELECT 1 FROM ${verifiedGenerationsSql} AS swap
+                  JOIN platform.tenant_releases AS release
+                    ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id
+                   AND release.release_id=swap.activated_release_id
+                 WHERE swap.tenant_id=$1 AND swap.environment_id=$2
+                   AND release.app_package_revision_id=revision.revision_id)
+              AND EXISTS (
+                SELECT 1 FROM unnest($3::text[]) AS added(field_id)
+                 WHERE position(convert_to('"' || added.field_id || '"', 'UTF8') IN revision.desired_state) > 0)`, [context.tenantId, context.environmentId, added]));
+        const earlier = rows.map((row) => parseNormalizedApplicationPackageJson(new Uint8Array(row.desired_state)));
+        return {
+            problem: returnedAmountProblem(from, to, earlier) ??
+                returnedNameProblem(from, to, earlier),
+            names: returningNames(from, to, earlier),
+        };
+    }
+    /**
+     * What a saved change brings back, for its review: what was found when it was
+     * drafted, or everything it adds when this very change was live before and
+     * was taken back (drafted again, it is that same stored change).
+     */
+    async #returningOf(context, saved, parent, candidate) {
+        const { rows } = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT EXISTS (
+             SELECT 1 FROM ${verifiedGenerationsSql} AS swap
+              WHERE swap.tenant_id = $1 AND swap.environment_id = $2
+                AND swap.activated_release_id = $3) AS live`, [context.tenantId, context.environmentId, saved.releaseId]));
+        if (!rows[0].live)
+            return this.#storedReturning(context, saved.patchId);
+        const to = parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes);
+        return returningNames(parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes), to, [to]);
+    }
+    /** What was found to come back when this change was drafted. */
+    async #storedReturning(context, patchId) {
+        const { rows } = await withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => client.query(`SELECT payload FROM platform.customization_patches
+            WHERE tenant_id = $1 AND environment_id = $2 AND patch_id = $3`, [context.tenantId, context.environmentId, patchId]));
+        return rows[0]
+            ? storedReturning(JSON.parse(rows[0].payload.toString('utf8')))
+            : [];
+    }
+    #materializer() {
+        // ADR-0087 A4: the window-index row ceiling is deploy policy. A
+        // deployment may lower it; the materializer refuses a higher value.
+        const ceiling = process.env.NORTH_STAR_DATE_TIME_WINDOW_ROW_CEILING;
+        return new PostgresModuleStorageMaterializer(this.#full().materializerPool, this.#full().modulePool, {}, ceiling === undefined
+            ? {}
+            : { dateTimeWindowRowCeiling: Number(ceiling) });
+    }
+    /** For a platform upgrade: the stored design a change was drafted on, where
+     * the chain cannot say it. */
+    async #origins(context, chain, targetRoot) {
+        const origins = [];
+        for (const [index, row] of chain.entries()) {
+            const differentBase = row.baseReleaseRoot !== targetRoot;
+            const needsParent = chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
+                (differentBase && row.kind === 'addLayoutRevision');
+            origins.push({
+                patchId: row.patchId,
+                differentBase,
+                ...(needsParent && { parent: await this.#authoredOn(context, row) }),
+            });
+        }
+        return origins;
+    }
+    /** The stored design a recorded change was drafted on. */
+    async #authoredOn(context, row) {
+        return authoredOfStored(await this.#desiredState(context, row.parentRevisionId));
+    }
+    /**
+     * The live design's changes on a new base (`replayOnStoredParents`).
+     */
+    async #replayUpgrade(context, chain, patches, base, source, options) {
+        return replayOnStoredParents(await this.#origins(context, chain, base.compiled.releaseRoot), (origins) => this.#compileUpgrade(patches, base, source, origins, options), (index) => this.#authoredOn(context, chain[index]));
+    }
+    /**
+     * One change on the live release, in the isolated worker. The changes live
+     * before it go along as history: a later one may ask about them, none is
+     * applied again. A company without changes starts from the shipped design
+     * as it is written.
+     */
+    async #compileNext(context, state, live, change, options) {
+        const history = await this.#readPatches(context, state.chain);
+        const baseRoot = await this.#root(context, state.baseReleaseId);
+        const origins = [
+            ...state.chain,
+            ...(options.recorded ? [options.recorded.record] : []),
+        ].map((row) => ({
+            patchId: row.patchId,
+            differentBase: row.baseReleaseRoot !== baseRoot,
+        }));
+        return this.#compile({
+            acknowledgement: this.options.acknowledgement,
+            ...(options.recorded && {
+                recorded: true,
+                stepAcknowledgements: [
+                    recordedAcknowledgement(options.recorded.record.compilerAcknowledgement),
+                ],
+                stepProfiles: [options.recorded.profile],
+            }),
+            base: history.length === 0 &&
+                live.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+                ? this.options.firstPartyAuthored
+                : 'tip',
+            chain: [...history, change],
+            origins,
+            tip: serializeRelease(live),
+            startAt: history.length,
+            ...(options.changeSetPreview && { changeSetPreview: true }),
+        });
+    }
+    /** The live design's changes on a new first-party base, in one compile. */
+    async #compileUpgrade(chain, base, source, origins, options) {
+        return this.#compile({
+            acknowledgement: this.options.acknowledgement,
+            ...(options.activeRoleKeys && { activeRoleKeys: options.activeRoleKeys }),
+            ...(options.recorded && {
+                stepAcknowledgements: [
+                    recordedAcknowledgement(options.recorded.acknowledgement),
+                ],
+                stepProfiles: [options.recorded.profile],
+            }),
+            base: base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+                ? this.options.firstPartyAuthored
+                : canonicalAuthoredProjection(parseNormalizedApplicationPackageJson(base.normalizedDefinitionBytes)),
+            chain,
+            origins,
+            tip: serializeRelease(source),
+            startAt: 0,
+            upgradeBaseRoot: base.compiled.releaseRoot,
+        });
+    }
+    async #compile(request) {
+        const response = await compileInSandboxWithStepCache(request, this.#steps, this.options.sandbox);
+        if (response.status === 'compiled')
+            return response;
+        return Object.freeze({
+            ...(response.code ? { code: response.code } : {}),
+            ...(response.replayDiagnostics && {
+                replayDiagnostics: response.replayDiagnostics,
+            }),
+            ...(response.missingCapability
+                ? { missingCapability: response.missingCapability }
+                : {}),
+            ...memberNamed(response),
+            ...(response.diagnostics
+                ? {
+                    issues: response.diagnostics.map((diagnostic) => JSON.stringify(diagnostic)),
+                }
+                : {}),
+            message: response.message,
+            status: response.status,
+        });
+    }
+    async #context(actor) {
+        this.#runtimeContext ??= await trustedContext(this.connection.identities.runtime);
+        if (actor &&
+            (actor.tenantId !== this.#runtimeContext.tenantId ||
+                actor.environmentId !== this.#runtimeContext.environmentId)) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_STARTED', 'Customize is unavailable in this workspace.');
+        }
+        return actor ?? this.#runtimeContext;
+    }
+    /**
+     * The active release and the patch chain that produced it. The first-party
+     * base must be the checked-in lineage tip, and the checked-in authored file
+     * must still normalize to it, or no patch can be applied honestly.
+     */
+    async #livePointer(context) {
+        const pointer = await readVerifiedServing(this.connection.runtimePool, context);
+        if (!pointer) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_NOT_STARTED', 'the application has never started in this database; run corepack pnpm dev once');
+        }
+        return { ...pointer, releaseId: pointer.releaseId };
+    }
+    async #active(context) {
+        const pointer = await this.#livePointer(context);
+        return {
+            ...(await this.#state(context, pointer.releaseId, String(pointer.fence + 1))),
+            pointer,
+        };
+    }
+    /** BILL-CONTROL-1: told beside the change, never part of what is signed. */
+    async #issuedBefore(context, active, patch) {
+        if (!(patch.kind === 'changeSet' ? patch.patches : [patch]).some(({ kind }) => kind === 'requireApproval'))
+            return null;
+        const live = parseNormalizedApplicationPackageJson((await this.#live(context, active)).normalizedDefinitionBytes);
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => issuedBeforeSentence(client, context, live, patch));
+    }
+    async #countedAtZero(context, active, patch) {
+        if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
+            return patch;
+        const live = parseNormalizedApplicationPackageJson((await this.#live(context, active)).normalizedDefinitionBytes);
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, (client) => countedAtZero(client, context, live, patch));
+    }
+    #assertAuthoredBase() {
+        if (!Buffer.from(canonicalize(normalizeApplicationPackage(this.options.firstPartyAuthored))).equals(Buffer.from(this.#tip.normalizedDefinitionBytes))) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_BASE_STALE', 'app.authored.json no longer compiles to the checked-in release; run corepack pnpm --filter @north-star/web build:app-release');
+        }
+    }
+    async #assertUpgradeBase(context, upgrade) {
+        if (upgrade &&
+            upgrade.baseReleaseId !==
+                (await this.#releaseIdForRoot(context, this.#tip.compiled.releaseRoot)))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_BASE_MOVED', 'the upgrade targets a different first-party base');
+    }
+    async #assertCurrentBase(context, state) {
+        this.#assertAuthoredBase();
+        if ((await this.#root(context, state.baseReleaseId)) !==
+            this.#tip.compiled.releaseRoot) {
+            throw new CustomizationServiceRefusal('CUSTOMIZE_BASE_MOVED', 'approve and activate the pending platform upgrade before drafting another change');
+        }
+    }
+    async #state(context, releaseId, beforeFence) {
+        const state = await this.#recordedState(context, releaseId, beforeFence);
+        const { upgrade } = state;
+        if (!upgrade)
+            return state;
+        // WRITTEN-AT-APPLY-1 (tamper review): an approval copies its list from the
+        // upgrade's own row, and the ERP's login may write such rows. So the list
+        // is held against the changes the company really had when it was upgraded.
+        const source = await this.#state(context, upgrade.sourceReleaseId, state.upgradeFence);
+        if (canonicalize(source.chain.map((record) => record.patchId)) !==
+            canonicalize(upgrade.patchIds))
+            throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the live upgrade does not carry the changes of the design it came from');
+        return state;
+    }
+    async #recordedState(context, releaseId, beforeFence) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const lineage = await readCustomizationLineage(client, {
+                ...context,
+                releaseId,
+                beforeFence: beforeFence ?? null,
+            });
+            const base = lineage.at(-1);
+            const selected = base.via_upgrade
+                ? await client.query('SELECT * FROM platform.customization_upgrades WHERE tenant_id=$1 AND environment_id=$2 AND upgrade_id=$3', [context.tenantId, context.environmentId, base.via_upgrade])
+                : null;
+            const upgrade = selected?.rows[0]
+                ? upgradeRecord(selected.rows[0])
+                : null;
+            const patchReleases = lineage.slice(0, upgrade ? -2 : -1).reverse();
+            const records = await client.query(`${PATCH_SELECT} WHERE patch.tenant_id=$1 AND patch.environment_id=$2
+           AND (patch.patch_id = ANY($3::uuid[]) OR patch.resulting_release_id = ANY($4::uuid[]))
+         ORDER BY patch.created_at, patch.patch_id`, [
+                context.tenantId,
+                context.environmentId,
+                upgrade?.patchIds ?? [],
+                patchReleases.map((step) => step.release_id),
+            ]);
+            // WRITTEN-AT-APPLY-1: nothing recorded is made again to prove it, so
+            // each live release and each change behind it is compared with what
+            // its own approval names.
+            const refuse = (message) => {
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', message);
+            };
+            const approved = (step, rows) => {
+                const change = approvedChange(rows.map(patchRecord), step.approved_changes ?? []);
+                return 'problem' in change ? refuse(change.problem) : change;
+            };
+            for (const step of lineage.slice(0, -1))
+                if (step.approved_root !== step.content_hash)
+                    refuse(`release ${step.release_id} is not the one approved`);
+            const replayed = upgrade ? lineage.at(-2) : null;
+            if (upgrade &&
+                canonicalize(upgrade.patchIds) !==
+                    canonicalize((replayed.approved_changes ?? []).map(({ patch }) => patch)))
+                refuse('the changes of the platform upgrade are not those approved');
+            const chain = [
+                ...(upgrade?.patchIds ?? []).map((id) => approved(replayed, records.rows.filter((p) => p.patch_id === id))),
+                ...patchReleases.map((step) => approved(step, records.rows.filter((p) => (!step.staff_review_patch_id ||
+                    p.patch_id === step.staff_review_patch_id) &&
+                    p.resulting_release_id === step.release_id &&
+                    p.resulting_revision_id === step.revision_id))),
+            ];
+            return {
+                releaseId,
+                releaseRoot: lineage[0].content_hash,
+                revisionId: lineage[0].revision_id,
+                baseReleaseId: base.release_id,
+                chain,
+                upgrade,
+                upgradeFence: base.fence_limit,
+                parentReleaseId: upgrade?.candidateReleaseId === releaseId
+                    ? upgrade.sourceReleaseId
+                    : (lineage[1]?.release_id ?? null),
+            };
+        });
+    }
+    async #readPatches(context, records, upgrade = false) {
+        if (!records.length)
+            return [];
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query('SELECT patch_id, payload FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=ANY($3::uuid[])', [
+                context.tenantId,
+                context.environmentId,
+                records.map((record) => record.patchId),
+            ]);
+            const bytes = new Map(result.rows.map((row) => [row.patch_id, row.payload]));
+            const missingKinds = [];
+            const chain = records.flatMap((record, patchIndex) => {
+                const payload = bytes.get(record.patchId);
+                if (payload &&
+                    createHash('sha256').update(payload).digest('hex') ===
+                        record.payloadDigest) {
+                    try {
+                        const raw = JSON.parse(payload.toString('utf8'));
+                        if (upgrade &&
+                            raw &&
+                            typeof raw === 'object' &&
+                            'kind' in raw &&
+                            raw.kind === record.kind) {
+                            const missing = unadmittedMembers(raw);
+                            if (missing.length) {
+                                missingKinds.push(...missing.map(({ kind, memberIndex }) => ({
+                                    code: 'KIND_NOT_ADMITTED',
+                                    subject: kind,
+                                    expected: 'admitted',
+                                    observed: null,
+                                    patchIndex,
+                                    patchId: record.patchId,
+                                    patchKind: kind,
+                                    memberIndex,
+                                    editIndex: 0,
+                                })));
+                                return [];
+                            }
+                        }
+                        const parsed = parseCustomizationPatch(raw);
+                        if (parsed.status === 'parsed' &&
+                            parsed.patch.kind === record.kind)
+                            return [
+                                parsed.patch.kind === 'addField' && !parsed.patch.screens
+                                    ? { ...parsed.patch, legacy: true }
+                                    : parsed.patch,
+                            ];
+                    }
+                    catch (error) {
+                        if (!(error instanceof SyntaxError))
+                            throw error;
+                    }
+                }
+                throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', `patch ${record.patchId} (${record.kind}) cannot be read with its recorded kind and digest`);
+            });
+            if (missingKinds.length)
+                throw new CustomizationServiceRefusal('KIND_NOT_ADMITTED', UPGRADE_CODES_V1.KIND_NOT_ADMITTED, { findings: missingKinds, blocked: [] });
+            for (const patch of chain) {
+                if (patch.kind === 'saveWorkflow' && !('takenOff' in patch.workflow))
+                    await readWorkflowBundle(client, context, patch.workflow.bodyDigest);
+            }
+            return chain;
+        });
+    }
+    async #patches(context) {
+        return withTrustedRequestTransaction(this.connection.runtimePool, context, async (client) => {
+            const result = await client.query(`${PATCH_SELECT}
+            WHERE patch.tenant_id = $1 AND patch.environment_id = $2
+            ORDER BY patch.created_at, patch.patch_id`, [context.tenantId, context.environmentId]);
+            return Object.freeze(result.rows.map(patchRecord));
+        });
+    }
+}
+/** Opens the service against a database the composed application has started. */
+export async function openCustomizationService(options) {
+    const adminPool = new pg.Pool({
+        connectionString: options.databaseUrl,
+        max: 2,
+    });
+    adminPool.on('error', () => undefined);
+    let runtimePool;
+    let materializerPool;
+    let modulePool;
+    try {
+        await migrate(adminPool, options.migrationsDirectory);
+        const identities = await ensureScope(adminPool, options.tenantSlug, options.environmentSlug ?? 'production');
+        runtimePool = rolePool(options.databaseUrl, 'north_star_runtime', 4);
+        materializerPool = rolePool(options.databaseUrl, 'north_star_module_materializer', 2);
+        modulePool = rolePool(options.databaseUrl, 'north_star_module_runtime', 2);
+        const service = new PostgresCustomizationService({ adminPool, identities, materializerPool, modulePool, runtimePool }, options);
+        const pools = [adminPool, runtimePool, materializerPool, modulePool];
+        return Object.freeze({
+            async close() {
+                await Promise.all(pools.map((pool) => pool.end()));
+            },
+            service,
+        });
+    }
+    catch (error) {
+        await Promise.all([adminPool, runtimePool, materializerPool, modulePool]
+            .filter((pool) => pool !== undefined)
+            .map((pool) => pool.end().catch(() => undefined)));
+        throw error;
+    }
+}
+const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgement, patch.base_release_root, patch.patch_id, patch.patch_kind, patch.display_label,
+       patch.payload_digest, patch.channel, patch.parent_revision_id,
+       patch.resulting_revision_id, patch.resulting_release_id,
+       release.content_hash AS resulting_release_root, patch.created_at
+  FROM platform.customization_patches AS patch
+  JOIN platform.tenant_releases AS release
+    ON release.tenant_id = patch.tenant_id
+   AND release.environment_id = patch.environment_id
+   AND release.release_id = patch.resulting_release_id`;
+function recordedAcknowledgement(acknowledgement) {
+    if (acknowledgement)
+        return acknowledgement;
+    throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'The historical compile has no recorded permission acknowledgement.');
+}
+/** The 64 KiB row limit on a recorded patch (migration 0121). */
+const MAX_RECORDED_PATCH_BYTES = 65_536;
+/**
+ * PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
+ * 64 KiB (migration 0121). Refused in words, never by the row check.
+ */
+function oversizedChange(patch, bytes = new TextEncoder().encode(canonicalize(patch)).length) {
+    if (bytes <= MAX_RECORDED_PATCH_BYTES)
+        return null;
+    // BATCH-247A (SHARED-RECORD-TYPE-1 x PUBLISH-SET-1): a resolved sharing
+    // change records its report inside the same payload; say so.
+    const sharing = patch.kind === 'changeSet' && patch.reuseReport !== undefined;
+    return {
+        status: 'refused',
+        code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
+        message: sharing
+            ? `This sharing change, with its sharing report, is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Share fewer record types at once, or split the set in two and publish them one after the other.`
+            : `This change is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
+    };
+}
+/** PUBLISH-SET-1: the member of a set a refusal names, when it names one. */
+function memberNamed(outcome) {
+    return outcome.memberIndex === undefined
+        ? {}
+        : {
+            memberIndex: outcome.memberIndex,
+            ...(outcome.memberTitle !== undefined && {
+                memberTitle: outcome.memberTitle,
+            }),
+        };
+}
+/** COMPANY-RULES-1: a change that writes a company rule or takes one off. */
+const touchesCompanyRule = (patch) => patch.kind === 'removeCompanyRule' ||
+    (patch.kind === 'saveLogicBlock' && isCompanyRule(patch.block));
+function patchDisplayLabel(patch) {
+    if (patch.kind === 'addPopupActionRevision')
+        return patch.label.text;
+    if (patch.kind === 'addRatePlanVersion')
+        return `${patch.ratePlan.id} (${patch.ratePlan.version})`;
+    if (patch.kind === 'addPresentationRevision')
+        return patch.toneRules.map((rule) => rule.reason.text).join(', ') || null;
+    switch (patch.kind) {
+        case 'addField':
+            return patch.field.label;
+        case 'addChoice':
+            return patch.option;
+        case 'addCalculatedDisplayField':
+            return patch.field.label;
+        case 'addValidation':
+            return patch.rule.message;
+        case 'saveWorkflow':
+            return 'takenOff' in patch.workflow
+                ? `${patch.workflow.workflowId}: taken off`
+                : patch.workflow.workflowId;
+        case 'removeCompanyRule':
+            return patch.logicBlockId;
+        case 'addRecordType':
+        case 'declareDocumentGeneration':
+        case 'addLink':
+        case 'addLineTable':
+        case 'addDocumentField':
+        case 'addUploadCategory':
+        case 'declareCustomerLink':
+        case 'addDocumentTemplateRevision':
+        case 'saveListView':
+        case 'addMetricCard':
+            return patch.label;
+        case 'changeSet':
+            return patch.reuseReport
+                ? `Shares ${patch.reuseReport.map((r) => `${r.incoming} as ${r.label}`).join(', ')}: ${String(patch.patches.length)} changes`
+                : `${patch.patches.length} changes together`;
+        case 'narrowPermission':
+        case 'unNarrowPermission':
+            return patch.roleKey;
+        case 'saveStaffRole':
+            return patch.role.label;
+        case 'arrangeLayout':
+            return 'upFront' in patch ? 'form' : 'list';
+        default:
+            return null;
+    }
+}
+function patchRecord(row) {
+    return Object.freeze({
+        compilerAcknowledgement: row.compiler_acknowledgement,
+        ...(row.assistant_helped && { assistantHelped: true }),
+        baseReleaseRoot: row.base_release_root,
+        channel: row.channel,
+        createdAt: new Date(row.created_at).toISOString(),
+        kind: row.patch_kind,
+        displayLabel: row.display_label,
+        payloadDigest: row.payload_digest,
+        parentRevisionId: row.parent_revision_id,
+        patchId: row.patch_id,
+        resultingReleaseId: row.resulting_release_id,
+        resultingReleaseRoot: row.resulting_release_root,
+        resultingRevisionId: row.resulting_revision_id,
+    });
+}
+function upgradeRecord(row) {
+    const record = parseUpgradeRecord(row);
+    if (!record)
+        throw new CustomizationServiceRefusal('CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE', 'the upgrade does not match its recorded binding');
+    return record;
+}
+function parseUpgradeRecord(row) {
+    const bytes = Buffer.from(row.payload);
+    let payload;
+    try {
+        payload = JSON.parse(bytes.toString('utf8'));
+    }
+    catch {
+        return null;
+    }
+    if (!payload || typeof payload !== 'object')
+        return null;
+    const patchIds = payload.patchIds;
+    if (createHash('sha256').update(bytes).digest('hex') !== row.payload_digest ||
+        payload.version !== 'northstar.customization-upgrade/v1' ||
+        payload.sourceReleaseId !== row.source_release_id ||
+        payload.baseReleaseId !== row.base_release_id ||
+        payload.candidateReleaseId !== row.candidate_release_id ||
+        payload.candidateRevisionId !== row.candidate_revision_id ||
+        !Array.isArray(patchIds) ||
+        patchIds.length === 0 ||
+        patchIds.some((id) => typeof id !== 'string' ||
+            !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id)) ||
+        new Set(patchIds).size !== patchIds.length)
+        return null;
+    return {
+        compilerAcknowledgement: row.compiler_acknowledgement,
+        upgradeId: row.upgrade_id,
+        sourceReleaseId: row.source_release_id,
+        baseReleaseId: row.base_release_id,
+        candidateReleaseId: row.candidate_release_id,
+        candidateRevisionId: row.candidate_revision_id,
+        patchIds: patchIds,
+    };
+}
+/**
+ * Which draft outcomes go back to the model (AI-BUILD-1 slice 2). Only the
+ * draft's own mistakes are repaired: a schema issue, a compiler rejection, a
+ * patch-application refusal, and a draft-shape `unsupported`. Authority,
+ * staleness, lineage and every other `unsupported` are final, so a correct
+ * refusal is never argued away.
+ */
+export const REPAIRABLE_REFUSAL_CODES = new Set([
+    'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
+    'CUSTOMIZE_POSTING_CONFLICT',
+    'CUSTOMIZE_DUPLICATE_LABEL',
+    'CUSTOMIZE_RECORD_TYPE_EXISTS',
+    'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
+    'CUSTOMIZE_TARGET_NOT_CHOICE',
+    'CUSTOMIZE_TARGET_NOT_FOUND',
+    'CUSTOMIZE_LIST_VIEW_INVALID',
+    'CUSTOMIZE_FIELD_NOT_ON_LIST',
+    // CHANGE-KIND-SCAFFOLD-1: each descriptor kind states whether its refusal
+    // is repairable (board, calendar, resource-row calendar, timeline and
+    // booking set: a choice not offered).
+    ...repairableRefusalCodes(CHANGE_KINDS),
+    'CUSTOMIZE_LAYOUT_CONFLICT',
+    // TEMPLATE-1: a binding naming a collection, context or column not offered.
+    'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',
+    // UI-CUSTOM-1: a colour rule naming a value or column the list lacks.
+    'CUSTOMIZE_PRESENTATION_CONFLICT',
+    // OPEN-ITEM-1 s3: a role naming a field, state or action the type lacks.
+    'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+    'CUSTOMIZE_BOOKING_RULE_CONFLICT',
+    'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
+    // BOOKING-SLOT-1: a resource or role naming an ID that is not offered.
+    'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT',
+    'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
+    // CROSS-RECORD-RULES S1: a guardMove naming an action, link or stage not offered.
+    'CUSTOMIZE_GUARD_MOVE_INVALID',
+    // BOOKING-SLOT-UI slice 3: a state limit naming a role or state not offered.
+    'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+    // BOM-1: a fill naming a field, link or state its offer lacks.
+    'CUSTOMIZE_LINE_FILL_INVALID',
+    // BOM-3a: a structure naming a link or field the record type lacks.
+    'CUSTOMIZE_STRUCTURE_INVALID',
+    // SANDBOXED-LOGIC-2: a calculation use whose port does not meet its field,
+    // or that targets a field the platform writes.
+    'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+]);
+export function classifyDraftOutcome(outcome) {
+    if (outcome.status === 'drafted')
+        return { status: 'accepted', value: outcome };
+    const repairableRefusal = outcome.status === 'refused' &&
+        !!outcome.code &&
+        REPAIRABLE_REFUSAL_CODES.has(outcome.code);
+    const diagnostics = [
+        ...(outcome.code
+            ? [`${outcome.code}: ${outcome.message}`]
+            : [outcome.message]),
+        // PUBLISH-SET-1 review M4: the member to repair, by number and title.
+        ...(outcome.memberIndex === undefined
+            ? []
+            : [
+                `member: change ${String(outcome.memberIndex + 1)} of the set (patches[${String(outcome.memberIndex)}]${outcome.memberTitle ? `, ${outcome.memberTitle}` : ''}) was refused`,
+            ]),
+        // What to change (AI-RELY-1 slice 1, the W02/T08 lesson): a repairable
+        // refusal carries the platform rule it broke, not only its code.
+        ...(repairableRefusal
+            ? AUTHORING_RULES[outcome.code].map((rule) => `rule: ${rule}`)
+            : []),
+        ...(outcome.issues ?? []),
+    ];
+    const repairable = outcome.status === 'invalid' ||
+        (outcome.status === 'rejected' && !outcome.replayDiagnostics) ||
+        repairableRefusal ||
+        (outcome.status === 'unsupported' &&
+            DRAFT_SHAPE_CAPABILITIES.includes(outcome.missingCapability ?? ''));
+    return repairable
+        ? { status: 'repair', diagnostics, value: outcome }
+        : { status: 'final', value: outcome };
+}
+/**
+ * BATCH-248A (STAFF-APPROVAL-MERGE-1 r2, port 4 of PUBLISH-RETRY-1's
+ * meaning): a verification integrity error at the staff worker reads "not
+ * reproducible", except the leftover probe-record and cleanup refusals of
+ * PUBLISH-SPEED-3-CLEANUP and PUBLISH-RETRY-1: those say what an earlier run
+ * left behind or what the cleanup could not do, and calling them "not
+ * reproducible" would be false and hide their sentence. Built from the
+ * sentence map itself, so a code added there is never reported otherwise.
+ */
+export const VERIFICATION_PROBE_LEFTOVER_CODES = new Set(Object.keys(VERIFICATION_REFUSAL_SENTENCES));
+export function staffReviewNotReproducible(error) {
+    return (error instanceof ReleaseVerificationIntegrityError &&
+        !VERIFICATION_PROBE_LEFTOVER_CODES.has(error.code));
+}
+/**
+ * BATCH-248A (STAFF-APPROVAL-MERGE-1 r2, port 4): the stored sharing report
+ * (SHARED-RECORD-TYPE-1, owner ruling 3) is part of every reviewed text a
+ * change set is bound to or shown with: the approval, the review page and the
+ * staff worker's preparation all bind it through this one helper, so a second
+ * approver never reads a text that lacks the report the author saw.
+ */
+export function withStoredSharingReport(binding, patch, drafted = patch) {
+    // CREDIT-LIMIT-2: the customers at 0 are part of the reviewed text too.
+    const atZero = atZeroSentence(patch, drafted);
+    if (atZero !== null)
+        return {
+            ...binding,
+            ...withReuseReport([binding.renderedText, atZero].join('\n\n')),
+        };
+    return patch?.kind === 'changeSet' && patch.reuseReport?.length
+        ? {
+            ...binding,
+            ...withReuseReport(binding.renderedText, patch.reuseReport),
+        }
+        : binding;
+}
+/** The reviewed text, its digest over the sentence about what comes back too. */
+function withWhatReturns(binding, names) {
+    if (names.length === 0)
+        return binding;
+    const renderedText = withReturningSentence(binding.renderedText, names);
+    return {
+        ...binding,
+        renderedText,
+        renderedDigest: renderedDiffDigest(renderedText),
+    };
+}
+const withZeroLimits = (text, patch) => [text, atZeroSentence(patch)].filter(Boolean).join('\n\n');
+function withReuseReport(diff, report) {
+    const renderedText = report?.length
+        ? [diff, reuseReportText(report)].join('\n\n')
+        : diff;
+    return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+function withWorkflowReview(diff, review) {
+    const renderedText = review
+        ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
+        : diff;
+    return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+/** "3 civil days before", "at", "2 hours after": the schedule's offset in words. */
+function scheduleOffsetText(offset) {
+    if (offset.direction === 'at')
+        return 'On';
+    const unit = offset.unit === 'civilDays'
+        ? 'day'
+        : offset.unit === 'hours'
+            ? 'hour'
+            : 'minute';
+    return `${String(offset.amount)} ${unit}${offset.amount === 1 ? '' : 's'} ${offset.direction}`;
+}
+/** UNIT-STOCK-2: removing or changing a role's stock link while units of it
+ * are out would leave them no way back into stock. */
+function stockUnitsOutRefusal(units, then = 'publish this change again.') {
+    const one = Number(units) === 1;
+    return new CustomizationServiceRefusal('CUSTOMIZE_STOCK_UNITS_OUT', `${units} ${one ? 'record is' : 'records are'} handed over now, and this change removes or changes the stock ${one ? 'it moves' : 'they move'} when returned, so ${one ? 'it' : 'they'} could not come back into stock. Press Return on ${one ? 'its booking' : 'each booking'}, then ${then}`);
+}
+/**
+ * RETURN-PART-2: the design before part returns reads every return as the whole
+ * slip. Going back to it is refused once a return of a part was confirmed, and
+ * while one waits: confirmed under that design it would bring back everything.
+ */
+function partReturnsRefusal(confirmed, waiting, 
+/** The change brings the return back, after it was rolled back whole. */
+entering = false) {
+    if (confirmed + waiting <= 0)
+        return null;
+    const count = (n) => `${String(n)} ${n === 1 ? 'return' : 'returns'}`;
+    if (entering)
+        return new CustomizationServiceRefusal('CUSTOMIZE_PART_RETURNS_USED', `This change cannot go live as it is. ${count(confirmed + waiting)} from before put goods back line by line, and this design would read each as the whole slip: the record would owe goods the customer still has. Make the change again with “Part of a slip can come back” ticked.`);
+    return new CustomizationServiceRefusal('CUSTOMIZE_PART_RETURNS_USED', confirmed > 0
+        ? `This change can no longer be rolled back. ${count(confirmed)} used it to put goods back line by line, and the design before it would read each as the whole slip: the record would owe goods the customer still has, and the rest could not come back. You can keep the change and still put a slip back whole: leave its quantities as they are filled in. A later change can still be made, and rolled back.`
+        : `This change cannot be rolled back yet. ${count(waiting)} with its own quantities ${waiting === 1 ? 'waits' : 'wait'} to be confirmed, and under the design before it ${waiting === 1 ? 'it' : 'each'} would bring back the whole slip. Discard ${waiting === 1 ? 'it' : 'them'}, then roll back. Once one is confirmed, this change stays.`);
+}
+/** PART-FOR-JOB-1: a design without ordering for these lines would let go
+ * nothing that arrived for them. */
+function arrivalsHeldRefusal(holds, records) {
+    if (holds <= 0)
+        return null;
+    const one = holds === 1;
+    return new CustomizationServiceRefusal('CUSTOMIZE_ARRIVALS_HELD', `The design without “Order what its lines are short of” cannot be live yet. ${String(holds)} ${one ? 'reservation holds' : 'reservations hold'} what arrived for the lines of ${String(records)} ${records === 1 ? 'record' : 'records'}, and no page of that design would let ${one ? 'it' : 'them'} go. Reservations lists ${one ? 'it' : 'them'} with the record ${one ? 'it is' : 'each is'} held for; that record’s page says “here and held for this record”. Take the goods there, let them go, or end the record, then try again.`);
+}
+/** BATCH-258: a design without the return to a supplier would show nowhere that
+ * his credit is still expected, and offer no way to enter it. */
+function creditsWaitingRefusal(returns) {
+    if (returns <= 0)
+        return null;
+    const one = returns === 1;
+    return new CustomizationServiceRefusal('CUSTOMIZE_SUPPLIER_CREDITS_WAITING', `The design without “Goods can go back to the supplier” cannot be live yet. ${String(returns)} ${one ? 'return waits' : 'returns wait'} for the supplier’s credit, and no page of that design would show ${one ? 'it' : 'them'}. Enter the credit for the goods sent back, or take the goods in again, then try again.`);
+}
+/** The refusal the database raised inside the pointer write, in words with
+ * what to do after the return; null for any other error. */
+export function stockUnitsOut(error, then) {
+    if (!(error instanceof Error))
+        return null;
+    const detail = String(error.detail);
+    if (error.message === 'stock.partReturnsUsed') {
+        const [confirmed, waiting, entering] = detail.split(' ');
+        return partReturnsRefusal(Number(confirmed), Number(waiting), entering === 'entering');
+    }
+    if (error.message === 'stock.arrivalsHeld') {
+        const [holds, records] = detail.split(' ');
+        return arrivalsHeldRefusal(Number(holds), Number(records));
+    }
+    if (error.message === 'stock.creditsWaiting')
+        return creditsWaitingRefusal(Number(detail));
+    return error.message === 'booking.stockUnitsOut'
+        ? stockUnitsOutRefusal(detail, then)
+        : null;
+}
+/** ADR-0094 gaps b and c: the named refusal, from any of its three sites; and
+ * UNIT-STOCK-2's, raised by the database inside the pointer write. */
+function refuseOnLiveRows(error) {
+    if (error instanceof StoredComputationOnRowsRefusal)
+        throw new CustomizationServiceRefusal('CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS', error.message);
+    throw stockUnitsOut(error) ?? error;
+}

@@ -1,6 +1,6 @@
 # BOOKS-IN-1: entries with lines from a file, and moving over from other books
 
-Status: BUILDING (part 1 is ACCEPTED at e6c8505bd5; part 2, moving over, is under way)
+Status: CODE FINAL (part 1 is ACCEPTED at e6c8505bd5; part 2, moving over, is built whole and waits for its read)
 CI tier: pull request
 Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d5630f7b merged. Critical: money. Provisional migration 0433.
 
@@ -18,7 +18,14 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 6. A list whose rows name their sales tax: `books-in-tax`.
 7. A later day is said to be for a month that "was closed when it was last tried", and the page says that each goes on its own day where that month is open again.
 
-**Part 2, step by step:** see "Part 2" for what is built and what is not.
+**Part 2 is built whole: accounts, open papers, balances, old books by month.** What stands where:
+| Step | Tests (`test/postgres/`, or named) |
+|---|---|
+| 1 accounts, 2 open papers with unused credits, 3 balances of day C, all three taken back in order | `moving-over` (the figures below) |
+| 3 at its edges: one account on several rows; accounts only payments write; the stock question; an account switched off; 620 rows; the row that takes the rest; typed beside a list; rights; another company; two people at once; a bank statement; a closed day | `moving-over-edges` |
+| by clicking: two pages set up in Customize, used, taken back, one taken off | `moving-over-clicks` |
+| 4 twelve months both ways, day C and every day after the same, back and in again, a refused month, an entry that would stand alone | `moving-over-months`; unit `old-books-turn` |
+| 4 who reads old books: seventeen readers asked with the months and without | `moving-over-read` |
 
 ### What part 1 rests on (from its first read, all cured)
 | Point | What is so now | Test (`test/postgres/`, or named) | Control |
@@ -49,14 +56,22 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 | `bulk_job_undo` (slice 1, one argument more) | north_star_runtime, as today | writes, as today | as today | A person may name a later day for entries whose month was closed since, and for no others. All else that stayed may be tried again on its own day |
 | `bulk_job_mark`, `bulk_job_rows`, `bulk_job_kept` (slice 1, said anew) | as today | as today | as today | They keep and tell one more word about a record that stayed: that its month was closed (new column `bulk_job_records.stays`) |
 | `record_file_import` (slice 1, said anew) | north_star_runtime, as today | writes, as today | as today, and that what was done with each record is what the file was checked with | An import remembers how its records are undone |
-| `ledger_moving_in` (part 2, NEW, migration 0413) | north_star_runtime | reads | the journal's own Post, the ledger's `journal_post` AND `journal_read`, in that company, on the live release | Says what moving over rests on: the day before the books start, whether it is still open, the accounts with their kinds, whether stock is kept in the books, which balances and months of old books stand, and what the accounts hold on days that are asked for |
+| `ledger_moving_in` (part 2, NEW, migration 0413) | north_star_runtime | reads | the journal's own Post, the ledger's `journal_post` AND `journal_read`, in that company, on the live release | Says what moving over rests on: the day before the books start, whether it is still open, the first day of that year, the accounts with their kinds, whether stock is kept in the books, which balances and months of old books stand, and, where a currency is named, where each account stood that day |
 | `ledger_opening_review` (part 2, NEW) | north_star_runtime | reads | the same | Says what a list of balances, or a month of old books, would post, what it is only compared with, what does not agree, and what holds it when it is taken back |
 | `ledger_apply_opening` (part 2, NEW) | north_star_runtime | writes entries | the single-use yes of the journal's own Post, then the same rights again under the locks, and the digest of all that was read | Posts the balances of the day before the books start, once for each currency; or one month of old books together with its exact opposite on that day; or takes either back by the exact opposite |
 | `ledger_account_rests` (part 2, NEW) | north_star_runtime | reads | the right to put accounts of that company | Says of accounts whether anything rests on them, so that taking a list of accounts back switches off only those that nobody used |
-| `ledger_write_entry`, `ledger_manual_plan` (part 2, said anew) | none, inside only | as today | as today | **The ledger will take entries dated before the books start, and lines on accounts that only papers or stock may write, for old books by month alone, never without the exact opposite on the day before the books start, and only from `ledger_apply_opening`.** A journal of the kind Opening is still refused at the ordinary Post |
-| `fixed_asset_entry_stands` (part 2, said anew) | none, inside only | reads | as today | A line of balances that were brought in is not offered as the cost of a machine, because the register cannot take what is worn already; it would be written off twice |
+| `ledger_write_entry` (part 2, said anew) | none, inside only | as today | as today | **The ledger takes entries dated before the books start, and lines on accounts that only papers or stock may write, for old books by month alone, never without the exact opposite on the day before the books start, and only from `ledger_apply_opening`.** A journal of the kind Opening is still refused at the ordinary Post (`ledger_manual_plan` is as it was) |
+| `ledger_history_paired` (part 2, NEW, a trigger on the ledger's entries) | none, inside only | checks at commit | nothing | Whatever opening entry is not dated the day before the books start has exactly one opposite there, line for line, of the same press; else nothing of the press stands |
+| `opening_bills_read` (part 2, said anew) | north_star_runtime, as today | reads | as today; the amount only with the ledger's `journal_read` | The page of open papers also says whether balances were held against them, and what is left on opening balances since |
+| `fixed_asset_entry_stands` (part 2, said anew) | none, inside only | reads | as today | A line of balances that were brought in is refused as the cost of a machine, in words, because the register cannot take what is worn already; it would be written off twice |
+| `ledger_report_page`, `ledger_result_entries`, `ledger_file_lines` (part 2, one phrase each) | as today | read | as today | Entries of old months are called "Old books", and their opposites "Old books, taken out again" |
+| `record_file_import` (part 2, one phrase) | north_star_runtime, as today | writes, as today | as today | An import remembers where up to 1,500 lines of one record came from; until now 1,200 |
+| `bank_open_lines` (part 2, one phrase) | none, inside only | reads | as today | A bank statement is not offered old books |
+| `ledger_cash_parts`, `ledger_cash_steps` (part 2, one phrase each) | none, inside only | read | as today | What was paid when: a month of old books, and the balances, are one line "Money that is not sorted", never income that came in; and their sum of what customers owed is not held against papers |
 
-**No new role, right, login or table in either part; one new column.** Whoever may post a journal today may post one from a file, and nobody else. Migration `0412_books_in.sql`: the brief says 0433, but the program refuses a gap in the numbers, so it stands next in line; whoever joins this numbers it.
+**One check is widened:** an entry of the kind opening may name the entry it undoes (`ledger_entries_reversal_shape`), for the three opposites above and no other; so the guards that look for an undone entry see them. Inside helpers that nobody can call: `ledger_may_move_in`, `ledger_opening_holder`, `ledger_holds`, `ledger_opening_stands`, `ledger_opening_left`, `ledger_history_stands`, `ledger_stood`, `ledger_stood_mark`, `ledger_year_of`, `ledger_amount_text`, `ledger_opening_plan`, `ledger_opening_back_plan`, `ledger_entry_called`.
+
+**No new role, right, login or table in either part; one new column.** Whoever may post a journal today may post one from a file, and nobody else. Migration `0412_books_in.sql`: the brief says 0433, but the program refuses a gap in the numbers, so it stands next in line; whoever joins this numbers it, and `0413_moving_over.sql` with it. CURRENCY-1 says `ledger_write_entry` anew too: at the join both changes go into one text.
 
 ## Slice 1, BUILT: entries with lines from a file
 | Done when | Test |
@@ -84,7 +99,7 @@ Four saved pages of the one block, each callable by itself (BOOKS-START-1 calls 
 
 ### The words that bind (settled before building)
 - **A balance that is typed AND in the file counts once: the file wins.** With a file every amount comes from the file; what was typed is only compared, and each difference, and each typed account the file does not have, is named before the yes. Nothing typed is posted beside a file.
-- **Without a file** BOOKS-START-1 hands over the typed accounts, the sums of the papers and stock of the same proposal, **and the rest on "Opening balance equity" as a row the person sees**. Step 3 takes them as rows, `{account, debit, credit}`, and `{account, rest: true}` for the last one; it works the rest out, and it stands in the review under its own name. This form stands word for word in both designs.
+- **Without a file** BOOKS-START-1 hands over the typed accounts, the sums of the papers and stock of the same proposal, **and the rest on "Opening balance equity" as a row the person sees**. Step 3 takes them as rows, `{account, debit, credit}`, and `{account, rest: true}` for the last one; it works the rest out, and it stands in the review under its own name. This form stands word for word in both designs. **As built:** the rows are pasted or brought like any other; the one whose Debit or Credit says `rest` takes what makes both sides the same, said in the review ("3900 takes the rest, 5600.25 credit"). Beside a file the typed ones go along as `FileImportFile.told`, `{of: account, sides: [debit, credit]}`, and are only compared.
 - **What the file does not name is a row the person sees:** an account that holds something here on day C from papers or stock, and is not in the file, is named with its amount, and nothing is posted until it is answered by the file or by the papers.
 - **The same account twice in a balance list is asked about by name, never added up silently:** "1500 stands on rows 4, 5 and 6." Answers, one for all or one for each: each row is a line of its own (one for each machine), or it was written twice and counts once; unanswered, the list stays out. The review says which was chosen, with the sum. In a list by month the same is asked within each month.
 - **"Gone", for each new act:**
@@ -102,7 +117,7 @@ Four saved pages of the one block, each callable by itself (BOOKS-START-1 calls 
 The block gets "each row does this": rows that make no record and press an act of the catalogue on the company, here Put account (code, name, kind, in use), under its own right. Code there with this name and kind: in already. There with another name or kind: refused, both shown; a kind is fixed for the account's life, and the page says so before it makes one. **The file's words for a kind** ("Accounts receivable") are matched once for each word by the person; that question is general, for the choices of every list a file fills. Before the yes: how many accounts of each kind. Taken back: those nothing rests on are switched off, the others stay, by name; that is said before the yes.
 
 ### Step 2, the open papers
-IMPORT-BOOKS-1 as it stands, one opening entry for each paper on day C. New: any number of rows, as a job; **credits of customers and suppliers too** (must 4: a customer who paid 200.00 too much); and the list's own total row is compared with what its rows add up to, beside a total that is typed. Papers are not taken back from under balances that were held against them: "Take the balances back first." One voided or added later by its own page is allowed; then steps 2 and 3 say "Opening balances is 300.00 and no longer 0.00".
+IMPORT-BOOKS-1 as it stands, one opening entry for each paper on day C. New: any number of rows, as a job, and from a workbook; **credits of customers and suppliers too** (must 4: a customer who paid 200.00 too much), offered on payments and credits that stand by themselves; and the list's own total row is compared with what its rows add up to, beside a total that is typed. Papers are not taken back from under balances that were held against them: "Take the balances back first." One voided or added later by its own page is allowed; then steps 2 and 3 say "Opening balances is 300.00 and no longer 0.00".
 
 ### Step 3, the balances of day C
 The old trial balance, whole, as one journal of the kind Opening, dated day C by the program.
@@ -113,15 +128,23 @@ The old trial balance, whole, as one journal of the kind Opening, dated day C by
 - **Equipment (must 6).** An account may stand on several rows with a text each; each is a line of its own, and the texts stand in the memo by their line. Such a line is not offered to the register and is refused there, in words, until WEAR-1 lets it take "worn already". Bringing the machines into the register is so not possible yet; it is a limit, and it is said.
 - The yes is bound to what the accounts of papers and stock hold; asked again under the lock of the company's row. One Opening stands for each currency; two people at once: the second is refused. An account in another currency is refused by name.
 
-### Step 4, the old books by month (last, as a slice of its own)
-Rows: month, account, debit and credit. Asked once: **where each account stood**, or **what moved**. For "what moved" (must 5) the person names the day the list starts from, and the list must hold the balances of that day; without them nothing is done, in words. Months of the financial year of day C; none may be missing in between. The month of day C itself is not posted: it is compared with step 3.
-- Each month is one journal and ONE press with TWO entries of the kind opening: the month as it moved, on its last day, and its exact opposite on day C, which carries the link to the first. A trigger holds at commit: every opening entry not dated day C has exactly one opposite, line for line, same company and currency, on day C, written in the same transaction. So from day C on history changes no balance by a cent.
+### Step 4, the old books by month
+Rows: month, account, debit and credit. Asked once on the page, never guessed: **where each account stood** at the end of each month, or **what moved** in it. A list of what moved (must 5) has one month more in front: where each account stood before; those balances go into the first month's entry. Months of the financial year of day C, by the company's calendar; none may be missing in between. The list goes through the month of day C, which is not posted: it has to say of every account what the balances say that are in. So a wrong answer to the question, and movements without what stood before, are always found, and named by account.
+- **The engine of the step reads the whole list before any record is made** (`StepEngine.turns`, new and general: the block asks it where a step says `turned`). It works out what each month moved, also for an account that is on the list of one month and not on the next.
+- Each month is one journal and ONE press with TWO entries of the kind opening: what it moved, on its last day, and the exact opposite on day C, which carries the link to the first. So from day C on history changes no balance by a cent.
+- **At the yes the ledger holds each month against the list:** once it is in, every account has to stand at that month's end as the list says (`ledger_stood_mark`), or the month is refused. So one that fails keeps those after it out.
 - Taken back, a month gets the mirror of its first entry on the month's last day, with ITS opposite on day C: the same rule holds for that pair.
-- The review shows for every month the trial balance the file gives and the one the books would give, account by account, and day C against step 3. Any difference stops the yes, by month and account.
-- **Reasons of their own, by which every reader knows them:** `opening.balances`, `opening.balancesBack`, `opening.history`, `opening.historyOut`, `opening.historyBack`, `opening.historyBackOut`. Pages call the second of a pair "Old books, taken out again".
-- Which reader has history, leaves it out, or shows it as one line: the table is written with that slice, and a test asks every one of them.
+- **Reasons of their own, by which every reader knows them:** `opening.balances`, `opening.balancesBack`, `opening.history`, `opening.historyOut`, `opening.historyBack`, `opening.historyBackOut`.
+- **Otherwise than designed:** the review shows for each month how many accounts moved and by how much, and names every difference on day C by account; it does not print twelve trial balances beside each other, because at the look both sides would be the same sum twice. The real comparison is the ledger's, at the yes. And an account that only payments write is asked about here too: its balance went to another account in step 3, so it has to go there in the old months as well.
 
-**Order and doing it again.** Steps 3 and 4 say what is missing before them, and do nothing until it is there. Taken back last one first: months before balances, balances before papers; each says what holds it ("Take the old books by month back first", a line of a finished bank reconciliation).
+**Who reads old books by month** (`moving-over-read` asks each for the old month, the month in which the books start and the month after)
+| Has it, as the old list said | One line, not told apart | Leaves it out |
+|---|---|---|
+| balance sheet, income statement, trial balance, general ledger, the ledger as a file, companies together, the two books sources of the report block (so the cash flow report, which is made of them) | what was paid when, both of its sources: "Money that is not sorted" | open lines of a bank reconciliation; the comparison of open papers with the ledger for a day before the books ("Not compared: this day is before the books start"); the tax report's returns (the account's movement stands under "Brought over"); the register of equipment |
+
+Not asked by itself: the result by job or shop (a month of old books has no marks, so it is all "for nobody"), and the check of goods that wait for their bill (it adds up to today, where each pair is nothing).
+
+**Order and doing it again.** Steps 3 and 4 say what is missing before them, and do nothing until it is there. Taken back last one first: months before balances, balances before papers; each says what holds it ("Take the old books by month back first", a line of a finished bank reconciliation). The months among themselves go back in any order: each is a pair of its own.
 
 ## Figures the tests are held to
 | | |
@@ -130,13 +153,21 @@ Rows: month, account, debit and credit. Asked once: **where each account stood**
 | Part 2 | Papers 1,200.00 and 300.00 of customers, 450.00 to a supplier; balances: bank 5,000.00, receivable 1,500.00, equipment 8,000.00, payable 450.00, capital and result the rest. Twelve months: the trial balance of each month end equals the file's; day C and every day after it are the same with history and without |
 
 ## Controls (money, rights, separation, once only)
-The entry of a file differs from what was read; a second press posts again; a month's opposite left out; a history line that stays after day C; an account held by papers posted twice; a closed month passed; another company's account; taking back without the right; a posted record archived.
+**Part 2, each run red and restored:** papers that do not agree with the list; an account of papers posted a second time; who may not read the books; an account of another company; a machine counted as a new cost; balances under a bank match; papers under the balances; balances under the old months; a month without its opposite; a month that does not stand as the list says. (Two lists of one currency at once are held by two locks, the block's and the ledger's; taking one away breaks nothing, so there is no control of it.)
+
+Planned in the design and held by part 1 or the above: the entry of a file differs from what was read; a second press posts again; a month's opposite left out; a history line that stays after day C; an account held by papers posted twice; a closed month passed; another company's account; taking back without the right; a posted record archived.
 
 ## Cost on 10,000 records
-From EXCEL-IN-1: a record of ten lines takes 0.29 s to check and 0.27 s to write. The step adds the review and one entry; measured in slice 1, an entry with its step takes 0.20 s to check and 0.18 s to post. 1,000 journals: some seven minutes in all, while the person may close the page.
+From EXCEL-IN-1: a record of ten lines takes 0.29 s to check and 0.27 s to write. The step adds the review and one entry; measured in slice 1, an entry with its step takes 0.20 s to check and 0.18 s to post. 1,000 journals: some seven minutes in all, while the person may close the page. **Part 2, measured on 4 cores with other suites beside it:** a list of 620 balances 20 s to check, 15 s to post, 2 s to take back; the largest allowed, 1,500, 38 s, 36 s and 3 s; eleven months of nine accounts each some 25 s to check and to post.
 
 ## Left out, and why
 - **History before the financial year of day C.** The result of an earlier year would have to go to retained earnings inside that year, and its last month could then never equal the old list. Those years come in as the one balance.
+- **Equipment into its register** (WEAR-1): a machine comes in with its account; the register refuses its line, in words, until it can take what is worn already.
+- **Going from an old month's trial balance into its ledger lines by one press:** those links start at the first day of the books. The ledger page itself shows old months when the days are typed.
+- A payment type whose own page "Issue each" was added before gets no page for unused credits beside it, and the other way round, as for invoices.
+- More than 1,500 rows in one list of balances or one month: refused in words.
+- Lists in two currencies at once are worked out apart, and are not tested together.
+- The answer "where it stood" or "what moved" is for the whole list.
 - Several currencies in one journal; marks (jobs, shops) on history; the lines of old papers; payments not yet used, as anything but an open paper of their own type.
 
 **Ruled by the review of the design:** history stays in the ledger as a pair that is gone on day C, with a reason of its own; each journal is turned back on its own day, and those of a closed month on one later day the person names.

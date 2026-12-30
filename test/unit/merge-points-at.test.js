@@ -1,0 +1,424 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+/**
+ * MERGE-RECORDS-1, round 4: a closed list. When a record is merged away,
+ * whatever still points at it is asked, is history, or is a gap somebody chose
+ * and wrote down. A new table, a new part of a design or a new kind of block
+ * has no answer here, and this test (or the typecheck) fails until it has one:
+ * a hold, an exchange, a due rule or a reading adds its line with its packet.
+ */
+const strict_1 = __importDefault(require("node:assert/strict"));
+const node_fs_1 = require("node:fs");
+const node_test_1 = __importDefault(require("node:test"));
+const schemas_js_1 = require("../../packages/canonical-model/src/schemas.js");
+const words = (names, schema = 'platform') => names
+    .trim()
+    .split(/\s+/u)
+    .map((name) => `${schema}.${name}`);
+/** Read before a merge, or moved by it: by what. */
+const ASKED = {
+    'a class a unit is a member of, through the view `booking_class_members`': words('booking_class_member_rows'),
+    'bookings of the record, of a unit it stands for and of finished records that name it: `require_record_archivable`': words(` booking_commitments booking_owner_cursors
+    booking_resources`),
+    'a customer sign-in and a live customer link: `require_record_archivable`': words(`
+    contact_accounts contact_grants`),
+    'a connected system that keeps the record: `require_record_archivable`': words(`
+    connection_links`),
+    'prices agreed for a customer: `require_record_archivable`': words(`
+    billing_list_assignments`),
+    "a colleague's sign-in: `require_record_archivable`": words(`
+    staff_record_links`),
+    'a running clock, and clocked time no issued invoice holds: `require_record_archivable`': words(`
+    time_entry_heads`),
+    'an asset still in the books: `require_record_archivable`': words(`
+    fixed_assets`),
+    'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
+    tax_customer_proofs`),
+    'a customer or supplier that stands for one of our own companies: `intercompany_party_stands`': words(`
+    intercompany_parties`),
+    'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`': words(`
+    open_item_supplied_lines`),
+    "a supplier's credit still expected: `require_record_archivable`": words(`
+    bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
+    'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`': words(`
+    record_holds`),
+    'what a price rule charged and can still charge: `chargesSoFar`': words(`
+    billing_charge_sets billing_service_coverage`),
+    'stock and its cost, which moves with the part: `readMergeStock`': words(`
+    inventory_cost_components inventory_movement_facts`),
+    'goods that went to another own company: both documents are posted, and taking them back is refused in words once the part is merged away': words(`
+    stock_company_moves`),
+    'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)': words(`
+    stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
+    stock_part_switches`),
+    'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`': words(`
+    stock_cost_shares`),
+    'a cost of the record that waits on an account: `require_record_archivable`': words('cost_waits'),
+    'the documents that say where a merged record leads: `readMergeDocuments`': words(`
+    trust_business_change_documents`),
+};
+/** Keeps the name it had: why nothing is owed on it. */
+const HISTORY = {
+    'earlier versions of an entry, whose head is asked': words('time_entry_revisions'),
+    'posted once and never changed; it keeps the name it had': words(`
+    bill_clearing_settlements custody_events customer_statement_captures
+    docgen_raised_records document_match_evaluations
+    document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
+    fixed_asset_run_lines inventory_document_grants ledger_entries
+    ledger_lines ledger_recognition_credits ledger_recognition_reductions
+    open_item_carry_ins open_item_freed_lines open_item_issued_numbers
+    open_item_line_accounts
+    open_item_post_dispositions open_item_send_withdrawals open_item_sends
+    open_item_target_sources open_item_void_undos open_item_voids
+    stock_clearing_entitlements
+    stock_cost_additions stock_finish_sources stock_finishes
+    supplier_credit_claims`),
+    'which hours a cost took, and what became own equipment and came back: the cost that waits and the asset are asked': words('cost_hours own_equipment_moves'),
+    'the bill an invoice became; both are documents that are asked': words('intercompany_bills'),
+    'what its parts were planned to cost, kept once when it was opened; it keeps the name it had': words('cost_plans'),
+    'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had': words(`
+    line_cost_places stock_cost_taken`),
+    'what happened to a booking, a link, a clock or a record; nobody acts on it again': words(`
+    booking_class_membership_changes booking_history booking_use_revisions
+    connection_attempts connection_item_actions connection_items
+    connection_reconciliations contact_access_events contact_decisions
+    credit_limit_starts file_import_changes file_import_records
+    file_import_returns file_imports
+    ledger_journal_repeat_drafts ledger_journal_repeats
+    ledger_journal_repeat_runs
+    line_fill_claims linked_step_runs record_creation_occurrences
+    record_import_jobs staff_authentication_audit task_journal_dismissals
+    task_journals trust_action_invocations work_log_entries
+    work_log_records`),
+    'the locks one posting took, read only inside its own transaction': words(`
+    ledger_entry_plans`, 'north_star_internal'),
+    'the words of a task that a chat of the AI or its person wrote; they keep the name it had': words(`
+    agent_task_contents`),
+    'files, messages and addresses stay with the record they are on': words(`
+    address_geocodes communication_discussion_anchors
+    communication_participants communication_record_links
+    communication_threads document_blobs document_link_events document_upload_staging
+    document_versions personal_inbox`),
+    'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads': words('record_codes'),
+    'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)': words(`
+    document_email_events document_email_queue document_email_signatures
+    document_emails`),
+    'its document is asked: while it is not finished it blocks': words(`
+    card_collections progress_allocations signature_obligations
+    signature_outcomes`),
+    'what a credit note took back of a bill line; both are documents that are asked': words(`
+    open_item_credited_claims`),
+    "bound to the record's revision, which the merge moves on": words(`
+    confirmation_grants contact_enrollments`),
+    'revenue of an issued invoice, posted by its own schedule; nobody owes it': words(`
+    ledger_recognition_schedule`),
+    'a posted run of the books; the bill it ended early is an issued document': words(`
+    ledger_recognition_runs`),
+};
+/** Not asked, and listed as a gap in the packet record. */
+const GAPS = {
+    'an approval that waits for the record itself is not asked; it is stale after the merge': words(`
+    record_move_approvals`),
+    'a workflow that waits for a date or a condition of the record is not asked': words(`
+    workflow_condition_gaps workflow_condition_states
+    workflow_date_registrations workflow_instances`),
+    'what a workflow asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved': words(`
+    workflow_proposals workflow_record_waits`),
+    'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had': words(`
+    agent_run_contents`),
+    'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words': words(`
+    daily_items`),
+    'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history': words(`
+    bulk_job_records`),
+    'pay rates of a person: dormant, because the sign-in that would use them is asked': words(`
+    labour_rate_lines`),
+};
+/** Could hold a record and does not. */
+const UNUSED = {
+    'no code writes it': words(`
+    custody_grants custody_positions`),
+    'names a place in a pool by its number, a capacity or a class, never a business record that is owed something': words(`
+    booking_class_assignments booking_pool_capacity`),
+};
+/** Releases, sign-in, rights, settings and counters: no business record. */
+const NO_RECORD = [
+    ...words(`
+    analysis_operator_controls card_guard_registry
+    inventory_projection_discrepancies module_fold_function_ddl_witnesses
+    module_storage_attempt_claims module_storage_backfill_checkpoints
+    module_storage_catalog_receipts module_storage_element_applications
+    module_storage_elements module_storage_generations
+    module_storage_reference_counts module_storage_root_membership
+    module_storage_tightening_debt schema_migrations
+    semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
+    semantic_aggregate_generations staff_change_admissions staff_role_narrowings
+    staff_store_mode staff_workflow_decision_openings
+    workflow_start_limits`, 'north_star_internal'),
+    ...words(`
+    active_release_pointers address_installation_history
+    address_installations address_quota agent_limits agent_messages
+    agent_run_events agent_run_saves agent_runs agent_task_events
+    agent_task_lists ai_employee_accounts
+    ai_employee_decisions ai_employee_issuances ai_settings
+    analysis_budget_counters analysis_leases analysis_reservations
+    analysis_run_controls analysis_runs app_package_revisions bulk_jobs
+    assistant_chat_openings assistant_spending_calls assistant_spending_limits
+    bank_deposit_items bank_deposits bank_line_posts
+    bank_outstanding_items bank_reconciliation_events
+    bank_reconciliation_matches bank_reconciliations bank_statement_lines
+    billing_charge_lines billing_rate_tables booking_approval_grants
+    booking_receipts boundary_lock_events business_calendar_versions
+    business_calendars capability_engine_grants card_delivery_attempts
+    card_inbox card_merchants card_reviews card_settlements
+    communication_participant_channels connection_inbox
+    connection_inbox_conflicts connection_mapping_confirmations
+    connection_mappings connection_runs connection_secret_slots
+    connections connections_history cost_ways consent_text_revisions
+    contact_ceremonies contact_credentials contact_decision_challenges
+    contact_realms contact_sessions contact_submissions
+    contact_upload_stages current_policy_epochs current_policy_memberships
+    current_policy_permission_grants current_policy_roles
+    custody_grant_uses customer_statement_lines customization_patches
+    customization_upgrade_refusals customization_upgrades dated_factors
+    discussion_notice_occurrences document_attachment_audit
+    document_tax_component_totals document_tax_line_components
+    document_tax_line_rules document_tax_lines document_tax_withdrawals
+    document_tolerances
+    environments fixed_asset_account_settings fixed_asset_runs
+    fresh_tenant_install_evidence
+    fresh_tenant_intermediate_release_admissions
+    immutable_release_write_guard inventory_legacy_grants
+    inventory_legacy_posts inventory_posting_configurations
+    inventory_tenant_calendars ledger_account_bindings
+    ledger_account_map_receipts ledger_account_maps ledger_accounts
+    ledger_approval_grants ledger_balances ledger_chart_starter_accounts
+    ledger_companies ledger_core_roles ledger_currencies
+    ledger_dimension_sets ledger_entry_counters
+    ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
+    ledger_intercompany_transactions ledger_origin_accounts
+    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
+    paper_openings pick_list_sources
+    open_item_number_counters progress_chain_releases receipt_key_events
+    receipt_signing_keys record_creation_batches record_import_artifacts
+    record_import_attempts record_import_decisions record_import_receipts
+    record_move_approval_decisions record_template_assignments
+    record_template_audit record_template_creations
+    record_template_libraries record_template_reviews
+    record_template_revisions record_templates record_writer_attempts
+    release_activation_attempt_outcomes release_activation_attempts
+    release_activation_authority_epochs release_activation_control_events
+    release_activation_history release_activation_outbox
+    release_activation_phase_receipts release_activation_preparations
+    release_activation_reconciliation_alarms
+    release_activation_reconciliation_starts
+    release_activation_swap_receipts
+    release_activation_verification_receipts
+    release_activation_write_guard release_approvals
+    release_approver_eligibility_events release_artifact_blobs
+    release_executor_authority_events release_verification_evidence
+    release_verification_results saved_master_filters schedule_actions
+    schedule_occurrences schedule_revisions schedules
+    semantic_operation_receipts signature_challenges
+    signature_receipt_seals staff_accounts staff_activation_give_ups
+    staff_activation_settings staff_activation_waits staff_attempts
+    staff_ceremonies staff_credentials staff_customize_review_requests
+    staff_decision_kinds staff_decision_proofs staff_decision_receipts
+    staff_housekeeping_jobs staff_invitations staff_login_transactions
+    staff_relying_parties
+    staff_sessions staff_worker_evidence_witness standing_authorities
+    standing_robots stock_accounting_companies
+    stock_accounting_obligations stock_accounting_outcomes
+    stock_accounting_releases stock_books_claims
+    stock_clearing_retirements stock_cost_claims stock_cost_of_sales_accounts
+    stock_document_routes stock_tracking_switches task_journal_steps
+    tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
+    tax_catalog_version_components tax_catalog_versions tax_components
+    tax_jurisdictions tax_places tax_registrations tax_rules tax_starter_codes
+    tax_starter_components tax_starter_rates tenant_fixture_records
+    tenant_release_admissions tenant_release_artifact_links
+    tenant_release_chunk_links tenant_release_projection_links
+    tenant_releases tenants time_approvals time_approvals_back
+    time_clock_people time_entry_words time_receipts
+    transition_preparation_receipts trust_domain_events
+    trust_immutable_write_guard trust_outbox webhook_event_sources
+    webhook_subscriptions work_log_receipts workflow_activation_watermarks
+    workflow_body_blobs workflow_deferred_starts workflow_definitions
+    workflow_effect_outbox workflow_event_occurrences
+    workflow_event_sources workflow_event_waits workflow_journal
+    workflow_pending_approvals workflow_receipt_scan_positions
+    workflow_record_dispositions workflow_record_start_skips
+    workflow_retry_decisions workflow_runs workflow_timers
+    workflow_verification_evidence workflow_waits`, 'platform'),
+];
+(0, node_test_1.default)('every table has an answer to what a merge does with it', () => {
+    const snapshot = JSON.parse((0, node_fs_1.readFileSync)('db/schema.snapshot.json', 'utf8'));
+    const tables = snapshot.relations
+        .filter((r) => (r.kind === 'r' || r.kind === 'p') && !r.is_partition)
+        .map((r) => `${r.schema}.${r.relation}`)
+        .sort();
+    const answered = [ASKED, HISTORY, GAPS, UNUSED]
+        .flatMap((answers) => Object.values(answers).flat())
+        .concat(NO_RECORD);
+    strict_1.default.equal(new Set(answered).size, answered.length, 'answered twice');
+    strict_1.default.deepEqual(answered.toSorted(), tables);
+    // A table said to hold no record gains no column that names one.
+    const names = /(?:^|_)(?:record|party|customer|counterparty|supplier|item|location|place|worker)_(?:id|key)$|^(?:record|party|customer|supplier|item)$/u;
+    const gained = snapshot.columns
+        .filter((c) => NO_RECORD.includes(`${c.schema}.${c.relation}`) &&
+        names.test(c.column_name))
+        .map((c) => `${c.relation}.${c.column_name}`);
+    strict_1.default.deepEqual(gained, [
+        'module_storage_backfill_checkpoints.last_record_id',
+    ]);
+});
+(0, node_test_1.default)('what says it is asked is named where it is read', () => {
+    // The live body: the last migration that states the function whole.
+    const live = (0, node_fs_1.globSync)('db/migrations/*.sql')
+        .sort()
+        .flatMap((file) => [
+        ...(0, node_fs_1.readFileSync)(file, 'utf8').matchAll(/CREATE OR REPLACE FUNCTION north_star_internal\.require_record_archivable\([\s\S]*?AS \$\$[\s\S]*?\$\$/gu),
+    ]);
+    const sql = live.at(-1)[0];
+    for (const [by, tables] of Object.entries(ASKED))
+        if (by.endsWith(': `require_record_archivable`'))
+            for (const table of tables)
+                strict_1.default.ok(sql.includes(table), `the merge's guard does not read ${table}`);
+});
+/** The parts of a design: what a merge does with what each can point at. */
+const DESIGN = {
+    relations: 'asked: every link to the record, `openReferences`',
+    fields: 'asked: every text wide enough for an id, `openReferences`',
+    entities: 'asked: every record type of the release',
+    stateMachines: 'asked: which stage is the last, `finishOf`',
+    openItems: 'asked: finished only when nothing is owed, `finishOf`',
+    openItemPostings: 'asked: held money and bills of receipts',
+    orderedCosts: 'asked: as the order and bill lines that link to it; worked out when read',
+    openItemApplications: 'asked: as records that link to the documents',
+    documentGenerations: 'asked: what a button still bills, `owedTerms`',
+    billingPlans: 'asked: time that runs or is not billed, `unbilledTime`',
+    timeClockRules: 'asked: the clock itself, `require_record_archivable`',
+    customerLinks: 'asked: the links given out, `require_record_archivable`',
+    operations: 'asked: which types can be archived and edited at all',
+    storageMappings: 'asked: where the types are stored',
+    progressLinks: 'asked: through the documents they join',
+    progressMeasures: 'asked: through the documents they count',
+    rollups: 'a figure of the record itself, which stays with it',
+    derivedTotals: 'a figure of the record itself, which stays with it',
+    costObjects: 'history: a cost stays on the record it was booked for',
+    ledgerDimensions: 'history: a posted line keeps the record it names',
+    documentMatches: 'asked: through the bill and the receipt they compare',
+    cardCollections: 'asked: through the open invoice they collect',
+    connectorBindings: 'asked: the record a system keeps',
+    documentFields: 'files stay with the record they are on',
+    documentCategories: 'files stay with the record they are on',
+    documentEmails: 'an email stays with its document; one that waits is stopped by name',
+    documentTemplateRevisions: 'words of a document, no record',
+    documentTemplatePointers: 'words of a document, no record',
+    mapPlacements: 'an address stays with the record it is of',
+    meterReadings: 'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+    companyBudget: 'rules: names the type of the budget rows; a row names an account by its code',
+    changeHistories: 'history: names a record type; the changes stay with the record they were made on',
+    farDates: 'names a record type; no record of it',
+    stockBack: 'names a record type; no record of it',
+    fileImports: 'names a record type; which file a record came from stays with that record',
+    recordCodes: 'names a record type; a code stays with its record, whose page says where a merged one leads',
+    dueRules: 'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+    recordFollowers: 'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
+    workflows: 'gap: a workflow that waits for the record is not asked',
+    ...Object.fromEntries([
+        'assertions',
+        'calculatedDisplayFields',
+        'canonicalizationProfileVersion',
+        'capabilityRequirements',
+        'catalogPricing',
+        'companyLook',
+        'changeHistories',
+        'farDates',
+        'stockBack',
+        'fileImports',
+        'recordCodes',
+        'createOnlyFields',
+        'dateTimeFields',
+        'derivedDecimals',
+        'documentTaxes',
+        'firstPages',
+        'formulaRules',
+        'hashAlgorithm',
+        'impactAnalyses',
+        'kind',
+        'languageVersion',
+        'lineFills',
+        'logicBlocks',
+        'logicalFields',
+        'modules',
+        'monthlyBooks',
+        'normalizationProfileVersion',
+        'operationRoleNarrowings',
+        'ownCompanyBills',
+        'package',
+        'permissions',
+        'postingRules',
+        'quantityEntries',
+        'queries',
+        'resolvedValues',
+        'roleReads',
+        'schemaVersion',
+        'staffRoles',
+        'stepDeadlines',
+        'surfaces',
+    ].map((name) => [name, 'rules, words and rights: names no record'])),
+};
+(0, node_test_1.default)('every part of a design has an answer to what a merge does with it', () => {
+    const parts = new Set(schemas_js_1.VersionedNormalizedApplicationPackageSchema.options.flatMap((option) => Object.keys(option.shape)));
+    strict_1.default.deepEqual([...parts].sort(), Object.keys(DESIGN).sort());
+});
+/** A new member of either leaves this table incomplete: the typecheck fails. */
+const BLOCKS = {
+    issue: 'its goods can come back: they land on the part that stayed',
+    return: 'lands on the part that stayed, `#carryOn`',
+    receive: 'owes a bill until all that stayed is billed',
+    sendBack: 'waits for a credit; refused on a part merged away',
+    takeBack: 'owes a bill again; refused on a part merged away',
+    transfer: 'moves a unit with its booking, which is asked',
+    'button collect': 'what Collect would still bill',
+    'button bill': 'what the button would still bill',
+    'button create': 'makes a record that is asked like any other',
+    'button credit': 'drafts a credit note, which is asked while it is open',
+    'button correctedTime': 'only drafts a credit note through its own create, as unusedTime does',
+    'button moveLines': 'moves lines between records of one type by their own edits; a merged record is archived, so it is no place for them',
+    'button takeBack': 'only calls records off by their own actions; a merged one was changed, so it is refused',
+    'button unusedTime': 'asked: the charge so far says what is billed ahead and not used, and its draft like any credit note',
+    'bills relation': 'each line until an issued invoice holds it',
+    'bills time': 'each entry until an issued invoice holds it',
+    'bills taken': 'each slip line with goods out until an issued bill holds it',
+};
+/** PART-FOR-JOB-1: what "Lines take stock" keeps about a record, by the parts
+ * of its host. A new part leaves this table incomplete: the typecheck fails. */
+const TAKES = {
+    entity: 'asked: the record that takes, until its last stage',
+    lineEntity: 'asked: through the record of the line',
+    lines: 'asked: the line goes with its record',
+    item: 'asked: every link to the part, `openReferences`',
+    quantity: 'a figure of the line itself',
+    unit: 'a word of the line itself',
+    location: 'asked: every link to the place, `openReferences`',
+    takeIn: 'stages of the record, no record',
+    reopenMoves: 'moves of the record, no record',
+    beforeApproval: 'whether an approval comes first, no record',
+    limitPerSlip: 'a figure of the design, no record',
+    hold: 'asked: the reservation names the part and its record, while it is live',
+    orderedOn: 'asked: the "For" link of an order\'s line, until the order is closed',
+    linesFollow: 'three answers of the design, no record',
+    itemLater: 'an action and a text field of the line, no record',
+    costPlan: 'kept as planned then: it names the part of that day, as its issues do',
+    costFor: 'asked: the link of the line to what its parts are for, like any',
+};
+(0, node_test_1.default)('every part of a take from stock has an answer', () => {
+    strict_1.default.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);
+});
+(0, node_test_1.default)('every kind of stock step and of button is thought of', () => {
+    strict_1.default.equal(new Set(Object.values(BLOCKS)).size, Object.keys(BLOCKS).length);
+});

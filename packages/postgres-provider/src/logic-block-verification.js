@@ -1,0 +1,165 @@
+import { z } from 'zod';
+import { canonicalize, companyQueries, logicBlockCycleProblems, logicBlockStateInputProblems, logicBlockTargetProblems, logicBlockTotalProblems, logicBlockUseFieldProblem, logicBlockExamplePassed, logicBlockShown, pictureProblem, } from '@north-star/canonical-model';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { runSandboxRequest, } from '../../customization/src/sandbox.js';
+import { logicBlockCheckIssues } from './logic-block.js';
+const values = z.record(z.string(), z.json());
+const ResponseSchema = z.discriminatedUnion('status', [
+    z.strictObject({
+        status: z.literal('refused'),
+        code: z.literal('LOGIC_BLOCK_COMPILE_REFUSED'),
+        message: z.string().max(8192),
+    }),
+    z.strictObject({
+        status: z.enum(['passed', 'failed']),
+        examples: z
+            .array(z.strictObject({
+            label: z.string(),
+            passed: z.boolean(),
+            expected: values,
+            actual: z.union([
+                z.strictObject({ values }),
+                z.strictObject({ code: z.string(), message: z.string() }),
+            ]),
+        }))
+            .max(16),
+        executable: z
+            .string()
+            .min(1)
+            .max(256 * 1024)
+            .optional(),
+    }),
+]);
+/**
+ * SANDBOXED-LOGIC-1: compile a logic block and run its examples in the
+ * isolated child (a fresh process with a bounded heap and wall clock), then
+ * recompute each verdict here from the returned values: an example passes
+ * only when it returned exactly its declared output, of the declared types.
+ */
+export async function verifyLogicBlockInSandbox(block, options = {}) {
+    const response = await runSandboxRequest('verifyLogicBlock', block, options, { heapLimitMegabytes: 512, wallClockLimitMilliseconds: 60_000 }, (raw) => {
+        if (typeof raw !== 'string' || Buffer.byteLength(raw) > 1024 * 1024)
+            throw new Error('Invalid logic block check response');
+        return ResponseSchema.parse(JSON.parse(raw));
+    });
+    if (response.status === 'refused')
+        return response;
+    if (response.examples.length !== block.examples.length)
+        throw new Error('The logic block check skipped an example');
+    const examples = block.examples.map((example, index) => {
+        const result = response.examples[index];
+        const passed = 'values' in result.actual &&
+            logicBlockExamplePassed(block, example, result.actual.values);
+        return {
+            label: example.label,
+            passed,
+            expected: example.output,
+            actual: 'values' in result.actual
+                ? drawnOrPlain(block, example.input, result.actual.values)
+                : {
+                    code: result.actual.code,
+                    message: result.actual.message,
+                },
+        };
+    });
+    return Object.freeze({
+        status: examples.every(({ passed }) => passed) && response.executable
+            ? 'passed'
+            : 'failed',
+        examples,
+        ...(response.executable ? { executable: response.executable } : {}),
+    });
+}
+/** CODE-SCREEN-1: a drawing is told by what it shows, and kept to look at. */
+function drawnOrPlain(block, input, given) {
+    if (!block.draws)
+        return { values: given };
+    const picture = given[block.outputs[0].key];
+    return pictureProblem(picture) === null
+        ? {
+            values: logicBlockShown(block, input, given),
+            picture: picture,
+        }
+        : { values: given };
+}
+/**
+ * SANDBOXED-LOGIC-2: the block as drafting records it: its examples passed in
+ * the sandbox and `compiled` holds what its body compiled to there, replacing
+ * anything the author sent. The serving process runs only this executable.
+ */
+export function withCompiledLogicBlock(block, check) {
+    if (check.status !== 'passed' || !check.executable)
+        throw new Error('Only a passed check carries a compiled calculation');
+    return { ...block, compiled: { executable: check.executable } };
+}
+/**
+ * Every logic block the candidate adds or changes against the live
+ * definition, re-checked in the sandbox. Approval refuses unless each
+ * example of each such block passes again (the issues are empty).
+ */
+export async function changedLogicBlockIssues(live, candidate, options = {}) {
+    const blocks = (definition) => ('logicBlocks' in definition
+        ? definition.logicBlocks
+        : undefined) ?? [];
+    const issues = [];
+    for (const block of blocks(candidate)) {
+        const previous = blocks(live).find(({ logicBlockId }) => logicBlockId === block.logicBlockId);
+        if (previous && canonicalize(previous) === canonicalize(block))
+            continue;
+        const check = await verifyLogicBlockInSandbox(block, options);
+        issues.push(...logicBlockCheckIssues(check).map((issue) => `“${block.label}”: ${issue}`));
+        // SANDBOXED-LOGIC-2: the stored program must be exactly what the
+        // reviewed body compiles to, so the code the reviewer read is the code
+        // that runs.
+        if (check.status !== 'refused' &&
+            block.compiled?.executable !== check.executable)
+            issues.push(`“${block.label}”: its stored program is not what its code compiles to.`);
+    }
+    return issues;
+}
+/**
+ * CODE-READ-1: every query a change adds or alters, checked against the design
+ * it would stand in. Only those: a query that another change breaks goes idle
+ * alone, and never stops that change.
+ */
+export function companyQueryIssues(normalized, live) {
+    const stood = new Map((live.logicBlocks ?? []).map((block) => [block.logicBlockId, canonicalize(block)]));
+    const looking = (normalized.logicBlocks ?? []).filter((block) => block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block));
+    const queries = looking.length ? companyQueries(normalized) : null;
+    return looking.flatMap((block) => {
+        const plan = queries.of(block.logicBlockId);
+        return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
+    });
+}
+/**
+ * SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): every use of every
+ * block in a compiled candidate, checked against the candidate itself: each
+ * port meets its field and no block targets a field the platform computes,
+ * numbers, moves or writes. Drafting and approval refuse a candidate with
+ * any issue; the write hook runs the same target check on the pinned release.
+ */
+export function logicBlockUseIssues(normalized, operationCatalogPayload) {
+    const definition = normalized;
+    const blocks = (definition.logicBlocks ?? []).filter((block) => block.uses?.length);
+    if (!blocks.length)
+        return [];
+    const operations = parsePinnedOperationCatalog(operationCatalogPayload);
+    const fieldOf = (fieldId) => definition.fields?.find((field) => field.fieldId === fieldId && field.lifecycle !== 'retired');
+    const issues = [];
+    for (const block of blocks) {
+        for (const use of block.uses ?? []) {
+            const problem = logicBlockUseFieldProblem(block, use, fieldOf);
+            if (problem)
+                issues.push(`“${block.label}”: ${problem}.`);
+        }
+        issues.push(...logicBlockTargetProblems(operations, block, fieldOf));
+        issues.push(...logicBlockStateInputProblems(operations, block, fieldOf));
+    }
+    // Review N1: no calculation reads a value the platform calculates from a
+    // field a calculation on the same record type sets.
+    issues.push(...logicBlockCycleProblems(operations, blocks.flatMap((block) => (block.uses ?? []).map((use) => ({ block, use }))), fieldOf));
+    // CALCULATIONS-JOINT-1: nor does one let a line write change what the lines
+    // or a formula with a linked value read.
+    issues.push(...logicBlockTotalProblems(operations, blocks.flatMap((block) => (block.uses ?? []).map((use) => ({ block, use }))), fieldOf));
+    return issues;
+}

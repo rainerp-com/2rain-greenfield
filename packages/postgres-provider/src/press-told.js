@@ -1,0 +1,179 @@
+import { companyRoleKey } from '../../canonical-model/src/role-reads.js';
+import { readsStockCost } from '../../canonical-model/src/role-choices.js';
+import { trustedContextForRequestRuntimeView, } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { registeredQueryFromPinnedView, registeredSemanticQueryFromPinnedView, SEMANTIC_QUERY_REQUEST_VERSION, } from '../../runtime/src/semantic-query-gateway.js';
+import { companyAccountHorizon } from './open-item-detail.js';
+import { stageLabel, undoingOf } from './press-steps.js';
+import { withTrustedRequestRead } from './request-context.js';
+/** What the steps of one press moved beside its record: written by the same
+ * transaction, so nothing of another press is among it. */
+async function movedWith(client, view, press) {
+    const catalog = parsePinnedOperationCatalog(view.projections.operation.payload);
+    const pressed = catalog.find(({ operationId }) => operationId === press.action)?.effect;
+    const steps = pressed?.kind === 'transitionStateEffect'
+        ? (pressed.linkedSteps ?? [])
+        : [];
+    const moves = steps.flatMap(({ operationId }) => {
+        const effect = catalog.find((op) => op.operationId === operationId)?.effect;
+        return effect?.kind === 'transitionStateEffect'
+            ? [
+                {
+                    operationId,
+                    entityId: effect.entity.targetId,
+                    to: effect.toStateId,
+                },
+            ]
+            : [];
+    });
+    if (!moves.length)
+        return [];
+    const { rows } = await client.query(`SELECT m.action_id AS action,m.record_type AS entity,m.record_id::text AS record
+       FROM platform.trust_business_change_documents d
+       JOIN platform.trust_business_change_documents m
+         ON (m.tenant_id,m.environment_id)=(d.tenant_id,d.environment_id) AND m.xmin=d.xmin
+        AND m.stored_order BETWEEN d.stored_order-500 AND d.stored_order+500
+      WHERE (d.tenant_id,d.environment_id,d.change_document_id)=($1,$2,$3)
+        AND m.action_id=ANY($4::text[]) AND m.record_type=ANY($5::text[]) AND m.invocation_outcome='SUCCEEDED'
+      ORDER BY m.stored_order`, [
+        view.tenantId,
+        view.environmentId,
+        press.id,
+        moves.map(({ operationId }) => operationId),
+        moves.map(({ entityId }) => entityId),
+    ]);
+    return rows.flatMap(({ action, entity, record }) => {
+        const move = moves.find(({ operationId }) => operationId === action);
+        return move && move.entityId === entity
+            ? [
+                {
+                    entityId: entity,
+                    recordId: record,
+                    stage: stageLabel(view, move.to),
+                    stageId: move.to,
+                },
+            ]
+            : [];
+    });
+}
+export function createPressTold({ pool, queryGateway, storage, }) {
+    /** The record as this reader may read it; null where they may not. */
+    const recordSeen = async (view, company, record) => {
+        const readId = `${record.entityId.replace(':entity.', ':query.')}_get`;
+        const scope = registeredSemanticQueryFromPinnedView(view, readId)?.legalEntityScope;
+        const seen = await queryGateway
+            .invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: readId,
+            arguments: {
+                recordId: record.recordId,
+                includeArchived: true,
+                ...(scope && {
+                    [scope.operand.parameterId]: scope.cardinality === 'exactlyOne' ? company : [company],
+                }),
+            },
+        })
+            .catch(() => null);
+        return (seen?.records.find(({ recordId }) => recordId === record.recordId) ?? null);
+    };
+    return {
+        async zoneOf(view, company) {
+            if (company === null)
+                return null;
+            return withTrustedRequestRead(pool, trustedContextForRequestRuntimeView(view), async (client) => (await companyAccountHorizon(client, company)).zone).catch(() => null);
+        },
+        async changedSince(view, company, record, operationId, revision) {
+            const readId = `${record.entityId.replace(':entity.', ':query.')}_get`;
+            const get = registeredSemanticQueryFromPinnedView(view, readId);
+            const own = registeredQueryFromPinnedView(view, readId);
+            if (!get || !own)
+                return null;
+            const scope = get.legalEntityScope;
+            if (scope && company === null)
+                return null;
+            if (!(await recordSeen(view, company, record)))
+                return null;
+            const context = trustedContextForRequestRuntimeView(view);
+            const catalog = parsePinnedOperationCatalog(view.projections.operation.payload);
+            const labels = new Map(catalog.map((op) => [op.operationId, op.label]));
+            const moves = new Set(catalog.flatMap(({ operationId: id, effect }) => effect.kind === 'transitionStateEffect' && id !== operationId
+                ? [id]
+                : []));
+            const told = await withTrustedRequestRead(pool, context, async (client) => {
+                const { rows } = await client.query(`SELECT d.change_document_id::text AS id, d.action_id AS action, d.recorded_at AS at,
+                  coalesce(d.initiating_human_id,CASE d.execution_principal_kind WHEN 'HUMAN' THEN d.execution_principal_id END)::text AS human
+             FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=($1,$2,$3,$4)
+              AND d.invocation_outcome='SUCCEEDED' AND d.revision>$5
+            ORDER BY d.stored_order DESC LIMIT 20`, [
+                    context.tenantId,
+                    context.environmentId,
+                    record.entityId,
+                    record.recordId,
+                    revision,
+                ]);
+                const at = rows.findIndex(({ action }) => action === operationId);
+                // The newest first: the last move of this record after that press.
+                const moved = rows
+                    .slice(0, Math.max(at, 0))
+                    .find(({ action }) => moves.has(action));
+                const last = moved ?? rows[Math.max(at, 0)];
+                if (!last)
+                    return null;
+                const undone = moved && undoingOf(view, operationId).includes(moved.action)
+                    ? rows[at]
+                    : undefined;
+                const { rows: people } = await client.query(`SELECT principal_id::text AS principal, name
+             FROM platform.record_change_people($1,$2,$3,$4)`, [
+                    own.permissionId,
+                    record.entityId,
+                    scope ? company : null,
+                    [last.id, ...(undone ? [undone.id] : [])],
+                ]);
+                const tell = (row) => ({
+                    action: labels.get(row.action) ?? null,
+                    you: row.human === context.principalId,
+                    who: people.find(({ principal }) => principal === row.human)?.name ??
+                        null,
+                    at: row.at.toISOString(),
+                });
+                const same = at >= 0 && !moved;
+                return {
+                    ...tell(last),
+                    same,
+                    zone: company === null
+                        ? null
+                        : (await companyAccountHorizon(client, company)).zone,
+                    moved: same ? await movedWith(client, view, last) : [],
+                    ...(undone ? { undid: tell(undone) } : {}),
+                };
+            });
+            if (!told?.moved.length)
+                return told;
+            // A stage is told only of a record that has it now, as this reader reads
+            // it: an undo or another move may have come since.
+            const stands = await Promise.all(told.moved.map(async (one) => Object.values((await recordSeen(view, company, one))?.values ?? {}).includes(one.stageId)));
+            return { ...told, moved: told.moved.filter((_, k) => stands[k]) };
+        },
+        async rolesFor(view, company, operationIds) {
+            const asked = new Set(operationIds);
+            const catalog = new Map(parsePinnedOperationCatalog(view.projections.operation.payload).map((op) => [op.operationId, op.permissionId]));
+            // The pressed action's own right first: who has not got it is told none.
+            const rights = new Set(operationIds.flatMap((id) => catalog.get(id) ?? []));
+            const costs = new Set();
+            // Stock at cost: what its confirmation shows is asked of the reader too.
+            const target = await storage(view.release.releaseId);
+            for (const { operationId, reads } of target?.documentStock?.operations ??
+                [])
+                if (asked.has(operationId))
+                    for (const read of reads)
+                        if (read.permissionId && readsStockCost(read))
+                            costs.add(read.permissionId);
+            if (!rights.size)
+                return [];
+            const context = trustedContextForRequestRuntimeView(view);
+            const { rows } = await withTrustedRequestRead(pool, context, (client) => client.query('SELECT role_key FROM platform.roles_holding($1,$2,$3)', [company, [...rights], [...costs]]));
+            return [...new Set(rows.map(({ role_key }) => companyRoleKey(role_key)))];
+        },
+    };
+}

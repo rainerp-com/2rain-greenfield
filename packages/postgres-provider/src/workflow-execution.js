@@ -1,0 +1,1008 @@
+import { LEGACY_WORKFLOW_SDK_VERSION, supportsWorkflowSdk, } from './workflow-sdk-version.js';
+import { createHash } from 'node:crypto';
+import { canonicalize } from '@north-star/canonical-model';
+import { AuthenticatedRequestEntryAdapter, assertTrustedRequestContext, } from '@north-star/runtime';
+import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
+import { CanonicalIdSchema, ConditionOnRecordTriggerSchema, ScheduledOnFieldTriggerSchema, } from '../../canonical-model/src/schemas.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import { lockWorkflowPointer, verifiedWorkflowWatermark, withWorkflowTransaction, } from './workflow-consumer.js';
+import { MAXIMUM_WORKFLOW_EFFECT_BYTES, WorkflowWatchdogExpired, } from './workflow-isolate.js';
+import { InMemoryWorkflowRun, WorkflowGuestError, WorkflowCpuLimit, retryWorkflowStep, } from './workflow-run.js';
+import { flowFirstMet, flowPast, flowTwin, isFlowCallKind, } from '../../canonical-model/src/workflow-flow.js';
+import { actedType, generateWorkflowSdk, grantedRecordRead, recordsRead, } from './workflow-sdk.js';
+export const WORKFLOW_ENGINE_BUILD = 'quickjs-emscripten@0.32.0';
+export const WORKFLOW_HOST_VERSION = 'northstar.workflow-host/v1';
+export { WORKFLOW_SDK_VERSION } from './workflow-sdk-version.js';
+const isFlow = (call) => isFlowCallKind(call.kind);
+/** One customer's runs take this long of a pass; the others then have a turn. */
+const PASS_MS = 10_000;
+/** So many waits are looked at in one pass, in turns (0394). */
+const WAITS_A_PASS = 200;
+export class WorkflowEffectRefusal extends Error {
+    name = 'WorkflowEffectRefusal';
+}
+export class WorkflowPermanentEffectFailure extends Error {
+    name = 'WorkflowPermanentEffectFailure';
+}
+/** The effect was not needed: the run goes on and says why (`reason`). */
+export class WorkflowEffectSkipped extends Error {
+    name = 'WorkflowEffectSkipped';
+}
+export class WorkflowRemedyRefused extends Error {
+    name = 'WorkflowRemedyRefused';
+}
+async function transactionTime(client) {
+    const result = await client.query('SELECT transaction_timestamp() AS instant');
+    return result.rows[0].instant;
+}
+export class PostgresWorkflowExecution {
+    workerPool;
+    runtimePool;
+    gateway;
+    afterOperationCommit;
+    businessClock;
+    constructor(workerPool, runtimePool, gateway, afterOperationCommit, businessClock = transactionTime) {
+        this.workerPool = workerPool;
+        this.runtimePool = runtimePool;
+        this.gateway = gateway;
+        this.afterOperationCommit = afterOperationCommit;
+        this.businessClock = businessClock;
+    }
+    async tick(scope) {
+        await this.#wakeWaiting(scope);
+        const candidates = await withWorkflowTransaction(this.workerPool, scope, async (client) => (await client.query(`WITH batch AS MATERIALIZED (
+               SELECT run_id, poll_order, created_at FROM platform.workflow_runs
+                WHERE tenant_id = $1 AND environment_id = $2 AND status = 'RUNNABLE'
+                ORDER BY poll_order, created_at, run_id LIMIT 16 FOR UPDATE SKIP LOCKED
+             ), rotated AS (
+               UPDATE platform.workflow_runs AS r
+                  SET poll_order = nextval('platform.workflow_run_poll_order')
+                 FROM batch
+                WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.run_id = batch.run_id
+             )
+             SELECT run_id FROM batch ORDER BY poll_order, created_at, run_id`, [scope.tenant_id, scope.environment_id])).rows);
+        const failures = [];
+        const over = performance.now() + PASS_MS;
+        for (const { run_id } of candidates) {
+            if (performance.now() >= over)
+                break;
+            try {
+                await this.step(scope, run_id);
+            }
+            catch (error) {
+                failures.push(error);
+            }
+        }
+        if (failures.length)
+            throw new AggregateError(failures, 'Workflow run batch failed');
+    }
+    async #wakeWaiting(scope) {
+        await withWorkflowTransaction(this.workerPool, scope, async (client) => {
+            const pointer = await lockWorkflowPointer(client);
+            const scopeKey = [scope.tenant_id, scope.environment_id];
+            const stale = await client.query(`SELECT tenant_id, environment_id, run_id, execution_fence
+           FROM platform.workflow_runs
+          WHERE tenant_id = $1 AND environment_id = $2 AND status = 'WAITING'
+            AND (pointer_id, release_id, execution_fence) IS DISTINCT FROM ($3::uuid, $4::uuid, $5::bigint)
+          ORDER BY created_at, run_id LIMIT 16 FOR UPDATE SKIP LOCKED`, [...scopeKey, pointer?.pointer_id, pointer?.release_id, pointer?.fence]);
+            for (const run of stale.rows)
+                await setStatus(client, run, 'SUSPENDED', 'stale-release-pin');
+            if (!pointer)
+                return;
+            const now = await this.businessClock(client);
+            await client.query('SELECT platform.workflow_wake_waits($1,$2)', [
+                now,
+                WAITS_A_PASS,
+            ]);
+            await client.query(`WITH ready AS (
+           SELECT r.run_id FROM platform.workflow_timers AS timer
+           JOIN platform.workflow_runs AS r USING (tenant_id, environment_id, run_id)
+            WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.status = 'WAITING'
+              AND (r.pointer_id, r.release_id, r.execution_fence) = ($3, $4, $5)
+              AND timer.due_at <= $6
+              AND NOT EXISTS (
+                SELECT 1 FROM platform.workflow_journal AS j
+                 WHERE (j.tenant_id, j.environment_id, j.run_id, j.cursor) =
+                       (timer.tenant_id, timer.environment_id, timer.run_id, timer.cursor)
+                   AND j.kind = 'RESULT'
+              )
+            ORDER BY timer.due_at, r.run_id, timer.cursor
+            LIMIT 16 FOR UPDATE OF r SKIP LOCKED
+         )
+         SELECT platform.workflow_set_worker_status(ready.run_id, $5, 'RUNNABLE', NULL) FROM ready`, [
+                ...scopeKey,
+                pointer.pointer_id,
+                pointer.release_id,
+                pointer.fence,
+                now,
+            ]);
+        });
+    }
+    async step(scope, runId) {
+        // Read and replay without holding the pointer or run lock. The short
+        // transaction below validates the snapshot before recording its decision.
+        const snapshot = await this.#snapshot(scope, runId);
+        if (!snapshot || snapshot.run.status !== 'RUNNABLE')
+            return;
+        const { run, journal } = snapshot;
+        const scopedRun = run.trigger_scope && { ...run, ...run.trigger_scope };
+        const pending = run.retry_authorized ? pendingDispatch(run, journal) : null;
+        const recovered = pending && (await this.#readReceipt(pending));
+        const attempts = [];
+        const decision = !run.retry_authorized ||
+            journal.invalid ||
+            recovered ||
+            !scopedRun ||
+            !matchesPin(run, snapshot.pointer)
+            ? null
+            : await this.#replay(scopedRun, journal, attempts);
+        const dispatch = await this.#withCurrent(run, journal, async (client, current, pointer) => {
+            if (!current.retry_authorized) {
+                await setStatus(client, current, 'SUSPENDED', 'retry-decision-missing');
+                return null;
+            }
+            if (journal.invalid) {
+                await setStatus(client, current, 'QUARANTINED', journal.invalid);
+                return null;
+            }
+            if (pending && recovered) {
+                await persistEffectResult(client, current, pending, recovered);
+                return null;
+            }
+            if (!matchesPin(current, pointer)) {
+                await setStatus(client, current, 'SUSPENDED', 'stale-release-pin');
+                return null;
+            }
+            if (!scopedRun) {
+                if (matchesPin(run, snapshot.pointer))
+                    await setStatus(client, current, 'SUSPENDED', 'unavailable-receipt-source');
+                return null;
+            }
+            if (!decision)
+                return null;
+            for (const reason of attempts)
+                await insertJournal(client, current, journal.prefix.length, 'CONTROL', { fence: current.execution_fence, reason });
+            if (decision.kind === 'SUSPENDED' || decision.kind === 'QUARANTINED') {
+                await setStatus(client, current, decision.kind, decision.reason);
+                return null;
+            }
+            if (decision.kind !== 'quarantined' && journal.renewApproval) {
+                const { cursor, call } = journal.renewApproval;
+                await stageApproval(client, current, scopedRun.legal_entity_id, cursor, call, true);
+                return null;
+            }
+            if (decision.kind === 'done') {
+                await setStatus(client, current, 'COMPLETED', null);
+                return null;
+            }
+            if (decision.kind === 'quarantined') {
+                await setStatus(client, current, 'QUARANTINED', `${decision.reason}:${decision.cursor}`);
+                return null;
+            }
+            const { call, cursor } = decision;
+            if (call.kind === 'now') {
+                const now = await this.businessClock(client);
+                await insertJournal(client, current, cursor, 'REQUEST', call);
+                await insertJournal(client, current, cursor, 'RESULT', now.toISOString());
+                return null;
+            }
+            if (call.kind === 'sleep') {
+                const now = await this.businessClock(client);
+                if (!journal.pending) {
+                    await insertJournal(client, current, cursor, 'REQUEST', call);
+                    await client.query(`INSERT INTO platform.workflow_timers
+                 (tenant_id, environment_id, run_id, cursor, due_at)
+               VALUES ($1, $2, $3, $4, $5::timestamptz + $6::double precision * INTERVAL '1 millisecond')`, [...runKey(current), cursor, now, call.milliseconds]);
+                }
+                const timer = await client.query(`SELECT due_at <= $5 AS due FROM platform.workflow_timers
+              WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3 AND cursor = $4`, [...runKey(current), cursor, now]);
+                if (!timer.rows[0])
+                    await setStatus(client, current, 'QUARANTINED', 'missing-timer');
+                else if (timer.rows[0].due)
+                    await insertJournal(client, current, cursor, 'RESULT', null);
+                else
+                    await setStatus(client, current, 'WAITING', null);
+                return null;
+            }
+            if (call.kind === 'requestApproval') {
+                await stageApproval(client, current, scopedRun.legal_entity_id, cursor, call, !!journal.pending);
+                return null;
+            }
+            if (isFlow(call)) {
+                await this.#flow(client, scopedRun, journal, cursor, call, decision.flow);
+                return null;
+            }
+            if (!isEffect(call)) {
+                await setStatus(client, current, 'SUSPENDED', 'durable-call-unavailable');
+                return null;
+            }
+            if (pending)
+                return { ...pending, run: scopedRun, call };
+            const requestId = await insertJournal(client, current, cursor, 'REQUEST', call);
+            await client.query(`INSERT INTO platform.workflow_effect_outbox (
+           tenant_id, environment_id, run_id, cursor, request_journal_id, idempotency_key
+         ) VALUES ($1, $2, $3, $4, $5, $6)`, [
+                ...runKey(current),
+                cursor,
+                requestId,
+                workflowEffectId(current.instance_id, cursor),
+            ]);
+            return null;
+        });
+        if (!dispatch)
+            return;
+        await this.#dispatch(dispatch, journal);
+    }
+    /**
+     * CODE-FLOW-1: a proposal, its withdrawal, or a wait, with the run locked.
+     * The database makes the plan and answers for the proposals; nothing here
+     * does an act or says that one was done.
+     */
+    async #flow(client, run, journal, cursor, call, flow) {
+        if (!flow)
+            throw new Error('A flow call without its facts');
+        const answer = (value) => insertJournal(client, run, cursor, 'RESULT', value);
+        if (!journal.pending)
+            await insertJournal(client, run, cursor, 'REQUEST', call);
+        if (call.kind === 'propose') {
+            const twin = flowTwin(call, flowPast(finishedCalls(journal)));
+            if (twin === null) {
+                const { rows } = await client.query('SELECT platform.workflow_open_proposal($1,$2,$3,$4,$5) AS opened', [
+                    run.run_id,
+                    cursor,
+                    workflowProposalId(run.instance_id, cursor),
+                    flow.actedType,
+                    JSON.stringify(flow.seen),
+                ]);
+                // The record is not there, is archived or is of another company: the
+                // body is told what it is told of any proposal nobody can answer.
+                if (!rows[0]?.opened)
+                    await recordControl(client, run, 'proposal-not-possible', null);
+            }
+            await answer(twin ?? cursor);
+            return;
+        }
+        if (call.kind === 'withdraw') {
+            const { rows } = await client.query('SELECT platform.workflow_withdraw_proposal($1,$2) AS answer', [run.run_id, call.ticket]);
+            await answer(rows[0]?.answer ?? 'lapsed');
+            return;
+        }
+        const now = await this.businessClock(client);
+        const key = [...runKey(run), cursor];
+        if (!journal.pending) {
+            const times = call.branches.flatMap((one) => 'milliseconds' in one ? [one.milliseconds] : []);
+            const days = call.branches
+                .flatMap((one) => ('day' in one ? [one.day] : []))
+                .sort();
+            await client.query('SELECT platform.workflow_begin_wait($1,$2,$3,$4,$5,$6)', [
+                run.run_id,
+                cursor,
+                now,
+                times.length ? new Date(now.getTime() + Math.min(...times)) : null,
+                days[0] ?? null,
+                JSON.stringify(call.branches.filter((one) => 'recordId' in one)),
+            ]);
+        }
+        const wait = await client.query(`SELECT began_at, platform.workflow_wait_day(run_id,$5)::text AS today FROM platform.workflow_waits
+        WHERE (tenant_id,environment_id,run_id,cursor) = ($1,$2,$3,$4)`, [...key, now]);
+        const began = wait.rows[0];
+        if (!began) {
+            await setStatus(client, run, 'QUARANTINED', 'missing-wait');
+            return;
+        }
+        const tickets = new Map((await client.query(`SELECT cursor, status, made_id FROM platform.workflow_proposals
+            WHERE (tenant_id,environment_id,run_id) = ($1,$2,$3)`, runKey(run))).rows.map((row) => [row.cursor, row]));
+        const met = flowFirstMet(call.branches.map((branch, at) => {
+            if ('ticket' in branch) {
+                const found = tickets.get(branch.ticket);
+                return {
+                    ticket: {
+                        ticket: branch.ticket,
+                        answer: found?.status ?? 'lapsed',
+                        recordId: found?.status === 'done' ? found.made_id : null,
+                    },
+                };
+            }
+            if ('milliseconds' in branch)
+                return {
+                    met: now.getTime() >= began.began_at.getTime() + branch.milliseconds,
+                };
+            if ('day' in branch)
+                return { met: began.today !== null && began.today >= branch.day };
+            return { met: flow.changed[at] === true };
+        }));
+        if (!met) {
+            await setStatus(client, run, 'WAITING', null);
+            return;
+        }
+        await answer(met);
+        await client.query('SELECT platform.workflow_end_wait($1,$2)', [
+            run.run_id,
+            cursor,
+        ]);
+    }
+    /** Read before the run is locked. A record this run may not read, or no
+     * longer, has not changed as far as the body is ever told. */
+    async #flowFacts(run, view, journal, cursor, call) {
+        const changed = [];
+        for (const branch of call.kind === 'waitFor' ? call.branches : []) {
+            const read = 'recordId' in branch
+                ? grantedRecordRead(view, run.grants, branch.recordTypeId, branch.recordId, run.legal_entity_id)
+                : null;
+            if (!read || !('after' in branch)) {
+                changed.push(false);
+                continue;
+            }
+            const found = await this.gateway
+                .dispatch(run, read, workflowEffectId(run.instance_id, cursor))
+                .catch((error) => {
+                if (error instanceof WorkflowEffectRefusal)
+                    return null;
+                throw error;
+            });
+            const record = found?.records?.[0];
+            changed.push(!!record && record.revision > branch.after);
+        }
+        return {
+            actedType: call.kind === 'propose' ? actedType(view, call.act) : null,
+            seen: call.kind === 'propose'
+                ? recordsRead(view, finishedCalls(journal))
+                : [],
+            changed,
+        };
+    }
+    async #dispatch(dispatch, journal) {
+        const { run, call, idempotencyKey } = dispatch;
+        let result;
+        let skipped = null;
+        try {
+            result = await this.gateway
+                .dispatch(run, call, idempotencyKey)
+                .catch((error) => {
+                if (!(error instanceof WorkflowEffectSkipped))
+                    throw error;
+                skipped = error.message;
+                // The answer every body already has to expect when nothing is made.
+                return { outcome: 'unsupported', readBack: null };
+            });
+        }
+        catch (error) {
+            if (!(error instanceof WorkflowEffectRefusal ||
+                error instanceof WorkflowPermanentEffectFailure))
+                throw error;
+            const recovered = await this.#readReceipt(dispatch);
+            await this.#withCurrent(run, journal, async (client, current, pointer) => {
+                if (recovered)
+                    await persistEffectResult(client, current, dispatch, recovered);
+                else
+                    await setStatus(client, current, error instanceof WorkflowPermanentEffectFailure &&
+                        matchesPin(current, pointer)
+                        ? 'QUARANTINED'
+                        : 'SUSPENDED', matchesPin(current, pointer)
+                        ? error.message
+                        : 'stale-release-pin');
+            });
+            return;
+        }
+        if (call.kind === 'operation')
+            await this.afterOperationCommit?.();
+        await this.#withCurrent(run, journal, async (client, current, pointer) => {
+            if (call.kind === 'query' && !matchesPin(current, pointer)) {
+                await setStatus(client, current, 'SUSPENDED', 'stale-release-pin');
+                return;
+            }
+            if (skipped !== null)
+                await recordControl(client, current, skipped, null);
+            await persistEffectResult(client, current, dispatch, result);
+        });
+    }
+    async remedy(operator, runIds, action) {
+        assertTrustedRequestContext(operator);
+        if (runIds.length > 100)
+            throw new RangeError('Select at most 100 workflow runs');
+        const scope = {
+            tenant_id: operator.tenantId,
+            environment_id: operator.environmentId,
+        };
+        const results = [];
+        for (const runId of new Set(runIds)) {
+            const snapshot = await this.#snapshot(scope, runId);
+            const pending = snapshot?.run.status === 'SUSPENDED' &&
+                snapshot.run.reason !== 'oversized-effect-result'
+                ? pendingDispatch(snapshot.run, snapshot.journal)
+                : null;
+            const recovered = pending && (await this.#readReceipt(pending));
+            // Hold current operator authority through each committed transition.
+            const outcome = await this.gateway
+                .withRemedyAuthority(operator, async (authority) => {
+                if (!snapshot)
+                    return 'ineligible';
+                const applied = await this.#withCurrent(snapshot.run, snapshot.journal, async (client, run, pointer) => {
+                    if (run.status !== 'SUSPENDED') {
+                        await recordControl(client, run, `${action}-ineligible`, operator.principalId);
+                        return 'ineligible';
+                    }
+                    const parked = pending &&
+                        recovered &&
+                        (await persistEffectResult(client, run, pending, recovered));
+                    const watermark = pointer &&
+                        (await verifiedWorkflowWatermark(client, scope, pointer));
+                    const canRetry = !parked &&
+                        pointer?.pointer_id === run.pointer_id &&
+                        pointer.release_id === run.release_id &&
+                        watermark?.release_root === run.release_root &&
+                        run.verified_digest !== null &&
+                        watermark.definition_bindings[run.workflow_id]?.digest ===
+                            run.verified_digest &&
+                        canonicalize(watermark.definition_bindings[run.workflow_id]
+                            ?.unattendedOperations) === canonicalize(run.unattended_operations) &&
+                        runtimeAvailable(run) &&
+                        run.reason === 'stale-release-pin';
+                    if (action === 'retry' && !canRetry) {
+                        await recordControl(client, run, 'retry-ineligible', operator.principalId);
+                        return 'ineligible';
+                    }
+                    return {
+                        fence: pointer?.fence ?? null,
+                        journalCount: snapshot.journal.rowCount +
+                            (pending && recovered && !parked ? 1 : 0),
+                    };
+                });
+                if (!applied || applied === 'ineligible')
+                    return 'ineligible';
+                const { rows } = await authority.query('SELECT platform.workflow_apply_remedy($1, $2, $3, $4, $5) AS applied', [
+                    runId,
+                    snapshot.run.execution_fence,
+                    applied.fence,
+                    action,
+                    applied.journalCount,
+                ]);
+                return rows[0]?.applied
+                    ? action === 'retry'
+                        ? 'retried'
+                        : 'cancelled'
+                    : 'ineligible';
+            })
+                .catch(async (error) => {
+                if (!(error instanceof WorkflowRemedyRefused))
+                    throw error;
+                if (snapshot)
+                    await this.#withCurrent(snapshot.run, snapshot.journal, (client, run) => recordControl(client, run, `${action}-refused`, operator.principalId));
+                return 'refused';
+            });
+            results.push({ runId, outcome });
+        }
+        return results;
+    }
+    async #snapshot(scope, runId) {
+        return withWorkflowTransaction(this.workerPool, scope, async (client) => {
+            const pointer = (await client.query('SELECT * FROM platform.workflow_read_pointer()')).rows[0] ?? null;
+            const run = await loadRun(client, scope, runId);
+            return run && { pointer, run, journal: await loadJournal(client, run) };
+        });
+    }
+    async #withCurrent(snapshot, journal, work) {
+        return withWorkflowTransaction(this.workerPool, snapshot, async (client) => {
+            const pointer = await lockWorkflowPointer(client);
+            const { rows } = await client.query(`SELECT status, reason, execution_fence
+           FROM platform.workflow_runs
+          WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3 FOR UPDATE SKIP LOCKED`, runKey(snapshot));
+            // CODE-FLOW-1: a person who answers one of its proposals holds the run
+            // to the end of their press. It is looked at again in the next pass.
+            const run = rows[0];
+            if (!run ||
+                run.status !== snapshot.status ||
+                run.reason !== snapshot.reason ||
+                run.execution_fence !== snapshot.execution_fence)
+                return null;
+            // Requests and results are immutable and appended at contiguous cursors.
+            const { rows: counts } = await client.query(`SELECT
+            (SELECT count(*)::int FROM platform.workflow_journal
+              WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3
+                AND kind IN ('REQUEST', 'RESULT')) AS count,
+            (SELECT count(*)::int FROM platform.workflow_pending_approvals
+              WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3
+                AND fence = $4 AND decision_request_id IS NOT NULL
+                AND status IN ('APPROVED', 'DECLINED')) AS decisions`, [...runKey(snapshot), snapshot.execution_fence]);
+            if (counts[0]?.count !== journal.rowCount ||
+                counts[0]?.decisions !== journal.decisionsAtFence)
+                return null;
+            return work(client, snapshot, pointer);
+        });
+    }
+    async #replay(run, journal, attempts) {
+        try {
+            if (!run.verified_digest)
+                throw new WorkflowEffectRefusal('unverified-definition');
+            if (!runtimeAvailable(run))
+                throw new WorkflowEffectRefusal('unavailable-runtime-version');
+            const view = await this.gateway.loadView(await automationContext(run));
+            if (view.release.releaseId !== run.release_id ||
+                view.release.contentHash !== run.release_root ||
+                String(view.pointer.fence) !== run.execution_fence ||
+                view.pointer.pointerId !== run.pointer_id) {
+                throw new WorkflowEffectRefusal('runtime-release-pin-mismatch');
+            }
+            let sdk;
+            try {
+                if (!supportsWorkflowSdk(run.sdk_version))
+                    throw new Error('Unsupported workflow SDK pin');
+                sdk = generateWorkflowSdk(view, run.grants, run.sdk_version, false, runTrigger(run));
+                if (run.sdk_version === LEGACY_WORKFLOW_SDK_VERSION &&
+                    sha256(sdk.declarations) !== run.sdk_digest)
+                    sdk = generateWorkflowSdk(view, run.grants, run.sdk_version, true, runTrigger(run));
+            }
+            catch (cause) {
+                throw new WorkflowEffectRefusal('unavailable-sdk-artifact', { cause });
+            }
+            if (sha256(sdk.declarations) !== run.sdk_digest)
+                throw new WorkflowEffectRefusal('unavailable-sdk-artifact');
+            const event = run.record_type
+                ? run.kind === 'condition'
+                    ? {
+                        type: 'conditionOnRecord',
+                        eventId: run.event_id,
+                        recordTypeId: run.record_type,
+                        recordId: run.trigger_record_id,
+                        edgeGeneration: String(run.edge_generation),
+                        revision: String(run.edge_revision),
+                        legalEntityId: run.legal_entity_id,
+                    }
+                    : run.kind === 'scheduled'
+                        ? {
+                            type: 'scheduledOnField',
+                            eventId: run.event_id,
+                            recordTypeId: run.record_type,
+                            recordId: run.trigger_record_id,
+                            fieldId: run.field_id,
+                            anchor: run.anchor,
+                            dueAt: new Date(run.due_at).toISOString(),
+                            legalEntityId: run.legal_entity_id,
+                        }
+                        : run.kind === 'engineFact'
+                            ? {
+                                type: 'engineFactChanged',
+                                eventId: run.event_id,
+                                factId: run.fact_id,
+                                recordTypeId: run.record_type,
+                                recordId: run.trigger_record_id,
+                                subjectId: run.subject_id,
+                                fromValueId: run.from_state,
+                                toValueId: run.to_state,
+                                legalEntityId: run.legal_entity_id,
+                            }
+                            : run.kind === 'transitioned'
+                                ? {
+                                    type: 'recordTransitioned',
+                                    eventId: run.event_id,
+                                    recordTypeId: run.record_type,
+                                    recordId: run.trigger_record_id,
+                                    fromStateId: run.from_state,
+                                    toStateId: run.to_state,
+                                    legalEntityId: run.legal_entity_id,
+                                }
+                                : {
+                                    type: 'recordCreated',
+                                    eventId: run.event_id,
+                                    recordTypeId: run.record_type,
+                                    recordId: run.trigger_record_id,
+                                    legalEntityId: run.legal_entity_id,
+                                }
+                : {
+                    type: 'goodsReceiptPosted',
+                    eventId: run.event_id,
+                    legalEntityId: run.legal_entity_id,
+                    receiptId: run.trigger_record_id,
+                };
+            const workflow = { executable: run.executable.toString(), sdk };
+            const base = new InMemoryWorkflowRun(workflow, event);
+            const decision = await retryWorkflowStep(() => new InMemoryWorkflowRun(workflow, event, {
+                ...base.snapshot(),
+                prefix: journal.prefix,
+            }).step(), (reason) => attempts.push(reason));
+            if (journal.pending &&
+                (decision.kind !== 'call' ||
+                    decision.cursor !== journal.pending.cursor ||
+                    canonicalize(decision.call) !== canonicalize(journal.pending.call))) {
+                return {
+                    kind: 'QUARANTINED',
+                    reason: 'changed-pending-request',
+                };
+            }
+            if (decision.kind === 'call' && isFlow(decision.call))
+                return {
+                    ...decision,
+                    flow: await this.#flowFacts(run, view, journal, decision.cursor, decision.call),
+                };
+            return decision;
+        }
+        catch (error) {
+            if (error instanceof WorkflowEffectRefusal)
+                return { kind: 'SUSPENDED', reason: error.message };
+            if (error instanceof WorkflowGuestError ||
+                error instanceof WorkflowWatchdogExpired)
+                return {
+                    kind: 'QUARANTINED',
+                    reason: error instanceof WorkflowCpuLimit
+                        ? 'cpu-limit-exceeded'
+                        : error instanceof WorkflowWatchdogExpired
+                            ? 'host-watchdog-expired'
+                            : 'permanent-guest-failure',
+                };
+            throw error;
+        }
+    }
+    async #readReceipt({ run, call, idempotencyKey, }) {
+        if (call.kind !== 'operation')
+            return null;
+        const receipt = await withTrustedRequestTransaction(this.runtimePool, await automationContext(run), async (runtime) => (await runtime.query(`SELECT mutation_result, input_digest FROM platform.semantic_operation_receipts
+          WHERE tenant_id = $1 AND environment_id = $2 AND principal_id = $3
+            AND release_id = $4 AND release_content_hash = $5 AND action_id = $6 AND idempotency_key = $7`, [
+            run.tenant_id,
+            run.environment_id,
+            run.automation_principal_id,
+            run.release_id,
+            run.release_root,
+            call.id,
+            idempotencyKey,
+        ])).rows[0]);
+        if (!receipt)
+            return null;
+        if (receipt.input_digest !== sha256(canonicalize(call.input)))
+            throw new Error('Workflow operation receipt input digest mismatch');
+        return { outcome: 'succeeded', readBack: receipt.mutation_result };
+    }
+}
+async function stageApproval(client, current, companyId, cursor, call, alreadyRecorded) {
+    if (!('operationId' in call) ||
+        (typeof call.input === 'object' &&
+            call.input !== null &&
+            'legalEntityId' in call.input &&
+            call.input.legalEntityId !== companyId)) {
+        await setStatus(client, current, 'SUSPENDED', 'approval-action-or-company-refused');
+        return;
+    }
+    const plan = canonicalize({
+        request: call,
+        companyId: companyId,
+        cursor,
+        fence: current.execution_fence,
+        pointerId: current.pointer_id,
+        releaseId: current.release_id,
+        releaseRoot: current.release_root,
+        runId: current.run_id,
+    });
+    if (!alreadyRecorded)
+        await insertJournal(client, current, cursor, 'REQUEST', call);
+    await client.query(`INSERT INTO platform.workflow_pending_approvals
+       (tenant_id, environment_id, run_id, cursor, fence, plan, plan_digest)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (tenant_id, environment_id, run_id, cursor, fence) DO NOTHING`, [
+        ...runKey(current),
+        cursor,
+        current.execution_fence,
+        Buffer.from(plan),
+        sha256(plan),
+    ]);
+    await setStatus(client, current, 'WAITING', null);
+}
+async function persistEffectResult(client, run, dispatch, value) {
+    if (Buffer.byteLength(canonicalize(value)) <= MAXIMUM_WORKFLOW_EFFECT_BYTES) {
+        await insertJournal(client, run, dispatch.cursor, 'RESULT', value);
+        return false;
+    }
+    const reason = 'oversized-effect-result';
+    // CODE-FLOW-1: to a body that waits for people, a limit is an answer: it can
+    // say so to somebody. It never tries for ever, and is not stopped for good.
+    if (dispatch.call.kind === 'query' && run.grants.proposes) {
+        await recordControl(client, run, reason, null);
+        await insertJournal(client, run, dispatch.cursor, 'RESULT', {
+            outcome: 'unsupported',
+            records: [],
+        });
+        return false;
+    }
+    await setStatus(client, run, 'SUSPENDED', reason);
+    if (dispatch.call.kind === 'operation') {
+        await insertJournal(client, run, dispatch.cursor, 'CONTROL', {
+            reason,
+            receipt: {
+                actionId: dispatch.call.id,
+                idempotencyKey: dispatch.idempotencyKey,
+                principalId: run.automation_principal_id,
+                releaseId: run.release_id,
+                releaseRoot: run.release_root,
+            },
+        });
+    }
+    return true;
+}
+function runTrigger(run) {
+    if (!run.definition_record_type)
+        return 'goodsReceiptPosted';
+    const recordTypeId = CanonicalIdSchema.parse(run.definition_record_type);
+    if (run.definition_condition !== null)
+        return ConditionOnRecordTriggerSchema.parse({
+            kind: 'conditionOnRecord',
+            triggerVersion: 'v1',
+            recordTypeId,
+            condition: run.definition_condition.condition,
+            rearm: run.definition_condition.rearm,
+        });
+    if (run.definition_field_id !== null)
+        return ScheduledOnFieldTriggerSchema.parse({
+            kind: 'scheduledOnField',
+            triggerVersion: 'v1',
+            recordTypeId,
+            fieldId: run.definition_field_id,
+            fieldContract: run.definition_schedule?.fieldContract,
+            offset: run.definition_schedule?.offset,
+        });
+    // E4: an engine fact is told by its fact ID, never by having a target.
+    if (run.definition_fact_id !== null)
+        return {
+            kind: 'engineFactChanged',
+            triggerVersion: 'v1',
+            factId: CanonicalIdSchema.parse(run.definition_fact_id),
+            recordTypeId,
+            toValueId: CanonicalIdSchema.parse(run.definition_to_state),
+            ...(run.definition_from_state === null
+                ? {}
+                : { fromValueId: CanonicalIdSchema.parse(run.definition_from_state) }),
+        };
+    if (run.definition_to_state === null)
+        return { kind: 'recordCreated', triggerVersion: 'v1', recordTypeId };
+    return {
+        kind: 'recordTransitioned',
+        triggerVersion: 'v1',
+        recordTypeId,
+        toStateId: CanonicalIdSchema.parse(run.definition_to_state),
+        ...(run.definition_from_state === null
+            ? {}
+            : { fromStateId: CanonicalIdSchema.parse(run.definition_from_state) }),
+    };
+}
+async function loadRun(client, scope, runId) {
+    // The worker's active-fence policy can hide historical source rows. Keep the
+    // run visible so it can suspend or reconcile an already committed effect.
+    return ((await client.query(`SELECT r.*, d.record_type AS definition_record_type, d.to_state AS definition_to_state,
+             d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
+             d.field_id AS definition_field_id, d.schedule AS definition_schedule,
+             d.condition AS definition_condition, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.automation_principal_id,
+             (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
+             CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(
+               'legal_entity_id', event.payload #>> '{legalEntityId,value}',
+               'trigger_record_id', change.record_id,
+               'record_type', NULL,
+               'event_id', event.domain_event_id,
+               'trigger_principal_id', change.execution_principal_id,
+               'kind', NULL, 'from_state', NULL, 'to_state', NULL,
+               'fact_id', NULL, 'subject_id', NULL,
+               'field_id', NULL, 'anchor', NULL, 'due_at', NULL,
+               'edge_generation', NULL, 'edge_revision', NULL
+             ) WHEN created.trigger_record_id IS NOT NULL THEN jsonb_build_object(
+               'legal_entity_id', created.legal_entity_id,
+               'trigger_record_id', created.trigger_record_id,
+               'record_type', created.record_type,
+               'event_id', created.event_id,
+               'trigger_principal_id', created.trigger_principal_id,
+               'kind', created.kind,
+               'from_state', created.from_state,
+               'to_state', created.to_state,
+               'fact_id', created.fact_id,
+               'subject_id', created.subject_id,
+               'field_id', created.field_id,
+               'anchor', created.anchor,
+               'due_at', created.due_at,
+               'edge_generation', created.edge_generation,
+               'edge_revision', created.edge_revision::text
+             ) END AS trigger_scope,
+             w.approver_id, w.approver_grants,
+             CASE WHEN w.verified_approval_binding AND active.verified_approval_binding
+                    AND w.definition_bindings->d.workflow_id->>'digest' = platform.workflow_definition_digest(d)
+                    AND active.definition_bindings->d.workflow_id->>'digest' = w.definition_bindings->d.workflow_id->>'digest'
+                  THEN w.definition_bindings->d.workflow_id->>'digest' END AS verified_digest,
+             COALESCE(active.definition_bindings->d.workflow_id->'unattendedOperations', '{}'::jsonb) AS unattended_operations
+        FROM platform.workflow_runs AS r
+        JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+        JOIN platform.workflow_definitions AS d USING (tenant_id, environment_id, release_id, workflow_id)
+        LEFT JOIN platform.workflow_retry_decisions AS retry
+          ON (retry.tenant_id, retry.environment_id, retry.run_id, retry.fence) =
+             (r.tenant_id, r.environment_id, r.run_id, r.execution_fence)
+        LEFT JOIN platform.trust_domain_events AS event
+          ON (event.tenant_id, event.environment_id, event.domain_event_id, event.outbox_id) =
+             (r.tenant_id, r.environment_id, i.event_id, i.outbox_id)
+         AND (event.release_id, event.release_content_hash) = (r.release_id, r.release_root)
+         AND event.event_type = $4 AND event.event_type = d.event_type
+         AND event.action_id = $5 AND event.event_schema_version = $6
+         AND event.payload #>> '{legalEntityId,representation}' = 'VALUE'
+         AND event.payload #>> '{legalEntityId,value}' IS NOT NULL
+        LEFT JOIN platform.trust_business_change_documents AS change
+          ON (change.tenant_id, change.environment_id, change.change_document_id) =
+             (event.tenant_id, event.environment_id, event.change_document_id)
+         AND (change.invocation_id, change.outbox_id, change.domain_event_id) =
+             (event.invocation_id, event.outbox_id, event.domain_event_id)
+         AND (change.release_id, change.release_content_hash, change.action_id) =
+             (event.release_id, event.release_content_hash, event.action_id)
+         AND change.record_type = $7
+        LEFT JOIN LATERAL platform.workflow_record_trigger_scope(i.instance_id) AS created
+          ON (created.release_id, created.release_content_hash, created.record_type) =
+             (r.release_id, r.release_root, d.record_type)
+        JOIN platform.workflow_activation_watermarks AS w
+          ON w.tenant_id = r.tenant_id AND w.environment_id = r.environment_id
+         AND w.pointer_id = r.pointer_id AND w.fence = r.initial_fence
+        JOIN platform.workflow_activation_watermarks AS active
+          ON (active.tenant_id, active.environment_id, active.pointer_id, active.fence, active.release_id, active.release_root) =
+             (r.tenant_id, r.environment_id, r.pointer_id, r.execution_fence, r.release_id, r.release_root)
+       WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.run_id = $3`, [
+        scope.tenant_id,
+        scope.environment_id,
+        runId,
+        RECEIPT_POSTED_EVENT.eventType,
+        RECEIPT_POSTED_EVENT.postingAction,
+        RECEIPT_POSTED_EVENT.schemaVersion,
+        RECEIPT_POSTED_EVENT.recordType,
+    ])).rows[0] ?? null);
+}
+async function loadJournal(client, run) {
+    const journal = await client.query(`SELECT j.cursor, j.kind, j.canonical_bytes, e.idempotency_key, a.status AS approval_status, a.fence AS approval_fence
+       FROM platform.workflow_journal AS j
+       LEFT JOIN platform.workflow_effect_outbox AS e
+         ON e.tenant_id = j.tenant_id AND e.environment_id = j.environment_id
+        AND e.run_id = j.run_id AND e.cursor = j.cursor AND e.request_journal_id = j.journal_id
+       LEFT JOIN LATERAL (
+         SELECT a.status, a.fence
+           FROM platform.workflow_pending_approvals AS a
+          WHERE (a.tenant_id, a.environment_id, a.run_id, a.cursor) =
+                (j.tenant_id, j.environment_id, j.run_id, j.cursor)
+            AND a.fence <= $4 AND j.kind = 'REQUEST'
+            AND convert_from(a.plan, 'UTF8')::jsonb->'request' = convert_from(j.canonical_bytes, 'UTF8')::jsonb
+            AND a.decision_request_id IS NOT NULL AND a.status IN ('APPROVED', 'DECLINED')
+          ORDER BY a.fence DESC LIMIT 1
+       ) AS a ON true
+      WHERE j.tenant_id = $1 AND j.environment_id = $2 AND j.run_id = $3 AND j.kind <> 'CONTROL'
+      ORDER BY j.cursor, j.kind`, [...runKey(run), run.execution_fence]);
+    const prefix = [];
+    const state = {
+        prefix,
+        rowCount: journal.rows.length,
+        decisionsAtFence: journal.rows.filter((row) => row.approval_fence === run.execution_fence).length,
+        renewApproval: null,
+        pending: null,
+        invalid: null,
+    };
+    // Older decisions explain their immutable journal results. Renew an
+    // approval before an effect with the approved input that never committed.
+    const superseded = new Map();
+    const renewApproval = () => {
+        const next = superseded.entries().next().value;
+        return next ? { cursor: next[0], call: next[1] } : null;
+    };
+    for (let index = 0; index < journal.rows.length; index += 2) {
+        const request = journal.rows[index];
+        const result = journal.rows[index + 1];
+        if (request.kind !== 'REQUEST' || request.cursor !== prefix.length)
+            return { ...state, invalid: 'noncontiguous-journal-request' };
+        const bytes = request.canonical_bytes.toString();
+        let call;
+        try {
+            call = JSON.parse(bytes);
+            if (!call ||
+                typeof call.kind !== 'string' ||
+                canonicalize(call) !== bytes)
+                return { ...state, invalid: 'invalid-journal-request' };
+        }
+        catch {
+            return { ...state, invalid: 'invalid-journal-request' };
+        }
+        if (isEffect(call) &&
+            request.idempotency_key !==
+                workflowEffectId(run.instance_id, request.cursor))
+            return { ...state, invalid: 'invalid-effect-binding' };
+        if (!result)
+            return {
+                ...state,
+                renewApproval: renewApproval(),
+                pending: {
+                    cursor: request.cursor,
+                    call,
+                    idempotencyKey: request.idempotency_key,
+                },
+            };
+        if (result.kind !== 'RESULT' || result.cursor !== request.cursor)
+            return { ...state, invalid: 'unpaired-journal-result' };
+        // The journal can report an outcome but cannot grant human approval.
+        if (call.kind === 'requestApproval') {
+            if (!request.approval_status)
+                return { ...state, invalid: 'approval-result-without-decision' };
+            if (request.approval_status === 'APPROVED' &&
+                request.approval_fence !== run.execution_fence)
+                superseded.set(request.cursor, call);
+        }
+        if (call.kind === 'operation') {
+            for (const [cursor, approval] of superseded) {
+                if ('operationId' in approval &&
+                    approval.operationId === call.id &&
+                    canonicalize(approval.input) === canonicalize(call.input))
+                    superseded.delete(cursor);
+            }
+        }
+        prefix.push({
+            request: bytes,
+            result: call.kind === 'requestApproval'
+                ? canonicalize(request.approval_status === 'APPROVED')
+                : result.canonical_bytes.toString(),
+        });
+    }
+    return { ...state, renewApproval: renewApproval() };
+}
+function pendingDispatch(run, journal) {
+    const pending = journal.pending;
+    if (!pending?.idempotencyKey || !isEffect(pending.call))
+        return null;
+    return {
+        run,
+        cursor: pending.cursor,
+        call: pending.call,
+        idempotencyKey: pending.idempotencyKey,
+    };
+}
+function isEffect(call) {
+    return call.kind === 'query' || call.kind === 'operation';
+}
+async function insertJournal(client, run, cursor, kind, value) {
+    const row = await client.query(`INSERT INTO platform.workflow_journal (tenant_id, environment_id, run_id, cursor, kind, canonical_bytes)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING journal_id`, [...runKey(run), cursor, kind, Buffer.from(canonicalize(value))]);
+    return row.rows[0].journal_id;
+}
+async function setStatus(client, run, status, reason) {
+    const { rows } = await client.query('SELECT platform.workflow_set_worker_status($1, $2, $3, $4) AS applied', [run.run_id, run.execution_fence, status, reason]);
+    if (!rows[0]?.applied)
+        throw new Error('Workflow worker status transition refused');
+    await recordControl(client, run, reason ?? status, null);
+}
+async function recordControl(client, run, reason, operator) {
+    await insertJournal(client, run, 0, 'CONTROL', {
+        fence: run.execution_fence,
+        operator,
+        reason,
+    });
+}
+function matchesPin(run, pointer) {
+    return (pointer?.pointer_id === run.pointer_id &&
+        pointer.release_id === run.release_id &&
+        pointer.fence === run.execution_fence);
+}
+function runtimeAvailable(run) {
+    return (run.engine_build === WORKFLOW_ENGINE_BUILD &&
+        run.host_version === WORKFLOW_HOST_VERSION &&
+        supportsWorkflowSdk(run.sdk_version));
+}
+function runKey(run) {
+    return [run.tenant_id, run.environment_id, run.run_id];
+}
+export function sha256(value) {
+    return createHash('sha256').update(value).digest('hex');
+}
+/** The finished calls of a journal with their results, by cursor. */
+const finishedCalls = (journal) => journal.prefix.map(({ request, result }) => ({
+    call: JSON.parse(request),
+    result: JSON.parse(result),
+}));
+/** One ID for the life of a proposal, whoever presses and however often: it is
+ * also the request key of the act, so an engine's own "did I do this?" and the
+ * uniqueness of receipts stand behind the mark in the database. */
+export const workflowProposalId = (instanceId, cursor) => derivedId(`northstar.workflow-proposal/v1:${instanceId}:${cursor}`);
+export const workflowEffectId = (instanceId, cursor) => derivedId(`northstar.workflow-effect/v1:${instanceId}:${cursor}`);
+function derivedId(name) {
+    const hash = sha256(name);
+    return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+async function automationContext(run) {
+    return new AuthenticatedRequestEntryAdapter(async () => ({
+        tenantId: run.tenant_id,
+        environmentId: run.environment_id,
+        principalId: run.automation_principal_id,
+    })).enter({});
+}

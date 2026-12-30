@@ -1,0 +1,680 @@
+import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+/**
+ * SIGNIN-KINDS-1: which changes a signed-in person may send for review. The
+ * kinds below are what a staff review admits with nothing opened; every other
+ * kind waits for a row in `staff_change_admissions`, written only by the
+ * installer's `staff open-kinds`. The table is empty until the owner says yes.
+ * The database asks the same rows itself (migration 0277): one list, two walls.
+ */
+export const STAFF_REVIEWABLE = Object.freeze({
+    visualBuilder: Object.freeze([
+        'addField',
+        'changeSet',
+        'saveStaffRole',
+        'requireApproval',
+    ]),
+    conversationalAi: Object.freeze([
+        'changeSet',
+        'saveStaffRole',
+        'requireApproval',
+    ]),
+});
+/**
+ * APPROVAL-FORM-2: the only kinds a staff review admits without storage while
+ * nothing is opened; `staff_reviewable_without_storage` holds the same list.
+ */
+const WITHOUT_STORAGE_REVIEWABLE = Object.freeze([
+    'saveStaffRole',
+    'requireApproval',
+]);
+/**
+ * Never opened through the table, not even by the installer's command: a set
+ * is judged by its members, a staff role is reviewed alone, and what the owner
+ * keeps closed (2026-12-23, Q4). `staff_kind_never_opened` holds the same
+ * list. `saveLogicBlock` is the place COMPANY-RULES-1 slice 4 fills with its
+ * one shape.
+ */
+export const STAFF_KINDS_NEVER_OPENED = Object.freeze([
+    'changeSet',
+    'saveStaffRole',
+    // Automations and calculations.
+    'saveWorkflow',
+    'saveLogicBlock',
+    'removeCompanyRule',
+    // Posting rules and tax.
+    'addPostingRule',
+    'endPostingRule',
+    'declareOpenItemPosting',
+    'declareDocumentTax',
+    'declareJournalTax',
+    'declareResultMark',
+    // Customer links and their signatures.
+    'declareCustomerLink',
+    'amendSignatureConsent',
+    'retireSignatureSlot',
+    // The rest of access.
+    'narrowPermission',
+    'unNarrowPermission',
+    'declarePermissionByName',
+]);
+/** Owner's Q1 and Q2 (2026-12-23): looks, reports and everyday parts. */
+const EVERYDAY_KINDS = [
+    'addAddressField',
+    'addBoardViewRevision',
+    'addCalculatedDisplayField',
+    'addCalendarResourceRowsRevision',
+    'addCalendarViewRevision',
+    'addChoice',
+    'addDateTimeField',
+    'addDerivedValue',
+    'addDocumentField',
+    'addDocumentTemplateRevision',
+    'addField',
+    'addLayoutRevision',
+    'addLineTable',
+    'addLink',
+    'addMeasureRevision',
+    'addMeterReading',
+    'addMetricCard',
+    'addPopupActionRevision',
+    'addPresentationRevision',
+    'addRecordTemplateBindingRevision',
+    'addRecordType',
+    'addReportRevision',
+    'addTimeEntries',
+    'addTimelineViewRevision',
+    'addUploadCategory',
+    'addValidation',
+    'addWorkLog',
+    'arrangeLayout',
+    'declareDue',
+    'declareLifecycle',
+    'extendLifecycle',
+    'guardMove',
+    'requireApproval',
+    'retireDocumentTemplate',
+    'saveListView',
+    'setTimeClockRules',
+];
+/**
+ * Owner's Q3: money, stock and booking parts, each opened only after a full
+ * review of its own. None is done yet, so the command refuses them; the slice
+ * that reviews one moves it to the list above. Also here: a step an action also
+ * does (it may hand over a booking or draft an invoice), the two map kinds
+ * (the page asks an outside map service), "Send by email" (it reaches somebody
+ * outside the company) and the work plan (it reads the booking diary).
+ */
+export const STAFF_KINDS_AFTER_OWN_REVIEW = Object.freeze([
+    'addBookingSlotTasks',
+    'addLinkedStep',
+    'addMapPlacement',
+    'addMapViewRevision',
+    'addRatePlanVersion',
+    'addWorkPlan',
+    'bindRatePlan',
+    'declareBookableResource',
+    'declareBookingClass',
+    'declareBookingSet',
+    'declareBookingSlot',
+    'declareBudget',
+    'declareChangeHistory',
+    'declareFarDates',
+    'declareFileImport',
+    'declareRecordCodes',
+    'declareClockStages',
+    'declareClockStart',
+    'declareClockAsks',
+    'declareDayClock',
+    'declareDocumentEmail',
+    'declareDocumentGeneration',
+    'declareDocumentMatch',
+    'declareHeldMoney',
+    'declareFollower',
+    'declareItemFlow',
+    'declareJournalCostObject',
+    'declareKeptLinks',
+    'declareKeptWhile',
+    // MADE-COST-1: what goes into the books of what is made.
+    'declareCostLines',
+    'declareLabourCost',
+    'declareLineFill',
+    'declareLinkLater',
+    'declareLineStock',
+    'declareNumbering',
+    'declareOpenItem',
+    'declareOpenItemApplication',
+    'declareOpenItemCarryIn',
+    'declarePreparedBills',
+    'declareBuyingOrders',
+    'declareMonthlyBooks',
+    'declareOwnCompanyBills',
+    'declareOrderedCost',
+    'declareMadePlan',
+    'declareCostPlan',
+    'declareStartingValue',
+    'declareDueTerms',
+    'declareResourceBlock',
+    'declareResourceEligibility',
+    'declareRoleReads',
+    'declareStockCosts',
+    'declareTimeCorrections',
+    'declareStructure',
+    'declareFirstPage',
+    'declareCompanyLook',
+    'declareStepDeadline',
+    'limitBookingStates',
+]);
+/** What the installer's command may name. A new kind is on none of the three
+ * lists, so it stays closed until somebody decides (a unit test asks for it). */
+export const STAFF_KINDS_OPENABLE = Object.freeze(EVERYDAY_KINDS);
+/** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
+ * rows. Until that part has its own review nothing leads there. */
+export const staffMakesLists = (closed = STAFF_PARTS_CLOSED) => !Object.values(closed).some((kinds) => Object.entries(READY_LIST_PARTS).some(([kind, parts]) => parts.some((part) => kinds[kind]?.includes(part))));
+/** Every part of a change that a ready list is made with. */
+export const READY_LIST_PARTS = Object.freeze({
+    saveListView: ['listLabel', 'conditions', 'totals'],
+    addPopupActionRevision: ['kind=tickedRows', 'kind=engineAction'],
+});
+/**
+ * A kind is judged by what it contains, not by its name: these parts of an
+ * openable kind stay closed whatever is opened, in the worker here and in the
+ * database (`staff_member_closed_part`, the same list). `field` is closed
+ * wherever it stands in the change, `field=value` only with that value. A unit
+ * test walks every field of every kind and fails on one that has no answer.
+ */
+export const STAFF_PARTS_CLOSED = Object.freeze({
+    /** Owner's Q4, and what the reviewer of an approval is not told. */
+    forGood: {
+        addDocumentTemplateRevision: ['retireCustomerLinks'],
+        retireDocumentTemplate: ['retireCustomerLinks'],
+        addDocumentField: ['type=signature'],
+        guardMove: ['kind=signed'],
+        addUploadCategory: ['visibility=customer'],
+        addLink: ['recipientScope'],
+        addPopupActionRevision: ['kind=workflowStart'],
+        declareDocumentGeneration: ['taxCode'],
+        bindRatePlan: ['taxCode'],
+        addRatePlanVersion: ['taxCode'],
+        requireApproval: ['argumentFields', 'changes', 'whileIn'],
+    },
+    /** Q3 inside a kind that is not: priced lines, stock that moves or is
+     * counted, what an action does to held stock and bookings, a step that posts,
+     * one press that makes a document for each of many records, a line billed in
+     * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
+     * themselves (BATCH-268). */
+    untilOwnReview: {
+        // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+        addLayoutRevision: [
+            'kind=arrangeParts',
+            'kind=placePart',
+            'kind=removePart',
+        ],
+        // BUTTON-ACTS-1: a button that starts an engine's action.
+        // TICK-ACT-1: one action on several rows with one yes.
+        // SCAN-1: and one that a scan starts.
+        addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows', 'scan'],
+        // IMPORT-BOOKS-1: a step on every record of a list, which may post.
+        declareFileImport: ['step'],
+        declareBudget: ['step'],
+        declareOpenItemCarryIn: ['step'],
+        // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
+        // PAPER-NAMES-1: and a field of a linked record.
+        // SCAN-1: and the code of the record, or a label.
+        addDocumentTemplateRevision: [
+            'kind=linkedTable',
+            'kind=worked',
+            'via',
+            'kind=code',
+            'documentKind=label',
+        ],
+        // SCAN-1: the camera of a phone.
+        declareRecordCodes: ['camera'],
+        addRecordType: ['pricedLines'],
+        declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
+        // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
+        // LOST-UNIT-1B: an action that asks, and shares a right that is there.
+        // LINES-FOLLOW-1: what held and taken stock does when its line changes.
+        extendLifecycle: [
+            'stock',
+            'cancels',
+            'waitsFrom',
+            'linesFollow',
+            'itemLater',
+            'asks',
+            'right',
+        ],
+        // ... and what is worked out at the press: a booking, stock and money.
+        addLinkedStep: [
+            'madeBy',
+            'booked',
+            'onDay',
+            'addLine',
+            'whenNothing',
+            'undoes',
+            'above',
+            // BILL-FIRST-1: a step that posts a record which is there.
+            'posts',
+            // ... and a day copied into what a step makes.
+            'kind=field',
+        ],
+        declareLineStock: ['beforeApproval'],
+        // BILL-PRICE-1: a bill at another price than its goods came in at.
+        declareStockCosts: ['billPrice'],
+        // BILL-FIRST-1: how many days back stock may be dated.
+        declareFarDates: ['of=stockBack'],
+        // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
+        declareDocumentGeneration: [
+            'perLinked',
+            'share',
+            'kind=unusedTime',
+            'mark',
+            'moments',
+            // SMALL-GAPS-275: what is still to bill of many records, on one list.
+            'kind=ready',
+            // START-UNDO-1: one yes that calls off all that a press made.
+            'kind=takeBack',
+            // FACTS-OF-DATES-1: when a button is there.
+            'kind=condition',
+            // LINES-MOVE-1: lines, their hours and held stock on another record.
+            'kind=moveLines',
+            // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+            'kind=rules',
+        ],
+        // FACTS-OF-DATES-1: a rule about a link and the record behind it.
+        addValidation: ['whenThen'],
+        // SMALL-GAPS-275: a number that an action gives.
+        declareNumbering: ['onMoves'],
+        // REPEAT-BILL-1: drafts made with nobody pressing.
+        declarePreparedBills: ['prepare'],
+        // PRICE-KIND-1: prices that differ by what is billed.
+        // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says.
+        addRatePlanVersion: [
+            'prepared',
+            'pricedBy',
+            'gaps',
+            'within',
+            'rhythm',
+            'closingDay',
+            // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+            'orWith',
+        ],
+        // SEVERAL-UNITS-1: lines billed together with their record.
+        bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
+        // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
+        // SMALL-GAPS-275: and what the linked records are.
+        // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+        // JOB-GAPS-276: what an action needs on the record.
+        // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
+        guardMove: [
+            'kind=creditLimit',
+            // GOING-OUT-1: what goes out only when it is paid, and who lets it go.
+            'kind=billsPaid',
+            'kind=linkedActive',
+            'kind=linksAgree',
+            'throughLines',
+            'kind=hasLine',
+            // BILL-FIRST-1: the same one is never dealt with twice.
+            'kind=noOther',
+            'kind=numberGiven',
+            'kind=filesGiven',
+            'kind=whenThen',
+            'nobodyHas',
+            'stockLeaves',
+        ],
+        // JOB-GAPS-276: prices that come with a ready-made list.
+        declareLineFill: ['amounts'],
+        // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
+        addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+        addMeasureRevision: ['kind=chart', 'raised', 'booked'],
+        // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
+        // put right after the fact.
+        // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
+        // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
+        // LOST-UNIT-1B: and what is lost. KIND-COUNT-1: and what is asked for by kind.
+        addBookingSlotTasks: [
+            'corrections',
+            'dates',
+            'losses',
+            // GOING-OUT-1: what goes out after its booked end.
+            'late',
+            'asks',
+            'placeChanges',
+            'byKind',
+            // RENT-STOPS-1: a collection, and both moments put right.
+            'moments',
+        ],
+        declareFollower: ['stopOf'],
+        // SMALL-GAPS-271: a list cut by the records its rows link to.
+        // SMART-LIST-1: or by the values it compares.
+        // And a list of its own over rows an engine gives, a view that is changed
+        // or taken off, and what is added up under it.
+        // `written`: whatever a change takes over of an engine.
+        saveListView: [
+            'link',
+            'conditions',
+            'listLabel',
+            'view',
+            'off',
+            'totals',
+            'written',
+        ],
+        arrangeLayout: ['written'],
+        // MADE-PLAN-1: what was billed so far, and what is left, as a value.
+        // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
+        // FACTS-OF-DATES-1: and the months, weeks and days between two dates.
+        addDerivedValue: [
+            'kind=made',
+            'savedRecords',
+            'kind=booking',
+            'kind=calendarCount',
+        ],
+        // BATCH-276: a credit that lowers the account each of its lines was billed
+        // to: a supplier's bill, or an invoice whose lines choose their account.
+        declareOpenItem: ['eachAccount'],
+    },
+});
+/**
+ * BATCH-267: the stock parts that stand on a ready form. The forms' shapes are
+ * admitted without the list, so each of these is closed like the kinds of Q3
+ * (owner, 2026-12-23: money, stock and bookings one by one) and opened by its
+ * own name, with the same command, table and ruling; `staff_part_waits`
+ * (migration 0289) asks the same.
+ *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
+ *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
+ *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
+ * and BATCH-268, money, asked by the same function (last text: migration 0320):
+ *   pricedBy       prices that differ by the record, its type or the customer
+ *   fillGaps       a price that was left out comes from the price for everyone
+ * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
+ * damage may post into the books, asked by the posting itself (migration 0299):
+ *   stockDifferences
+ * and MOVE-IN-1, asked by the posting too (migration 0309): opening stock at its
+ * cost against opening balance equity:
+ *   openingStock
+ * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
+ * hand in a company that keeps its stock in the books:
+ *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0384): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
+ * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
+ *   approvalAmount who approves depends on the amount
+ * and BILL-CONTROL-1, rights by what a line says (migration 0396):
+ *   approvalLines  who lets a line through that is above what was agreed
+ * and money (migration 0396):
+ *   supplierMoney  money paid to a supplier before the bill, or paid back
+ * and ROLE-CHOICES-1, rights (migration 0301):
+ *   roleChoices    what a company ticks for a role of its own
+ * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
+ *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
+ * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
+ *   rolePartiesAdd the tick by which it adds customers and suppliers
+ *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
+ *   roleSends      a role sends customers the papers it can open
+ * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
+ *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
+ *   pickList       one list by place of what is to be taken next
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
+ *   takeOffFiles   a file is taken off a record with a reason, and put back
+ * and DROP-SHIP-1, stock and money (migration 0311):
+ *   directDelivery the supplier delivers to the customer: goods in and out at once
+ * and BILL-FIRST-1, money (migration 0407):
+ *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
+ */
+export const STAFF_PARTS_OPENABLE = Object.freeze([
+    'finishedGoods',
+    'goodsBack',
+    'approvalStock',
+    'pricedBy',
+    'fillGaps',
+    'stockDifferences',
+    'openingStock',
+    'stockTransfers',
+    'companyMoves',
+    'approvalAmount',
+    'approvalLines',
+    'supplierMoney',
+    'roleChoices',
+    'rolePapers',
+    'ownResult',
+    'roleMonthPrepare',
+    'rolePartiesAdd',
+    'roleSends',
+    'lotExpiry',
+    'pickList',
+    'directDelivery',
+    'billArrivalAlone',
+    'takeOffFiles',
+]);
+/** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
+ * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
+export const ROLE_TICK_PARTS = Object.freeze({
+    addParties: 'rolePartiesAdd',
+    makePapers: 'rolePapers',
+    ownResult: 'ownResult',
+    prepareMonth: 'roleMonthPrepare',
+    sendPapers: 'roleSends',
+});
+const tickParts = (change) => {
+    const choices = change.role?.choices;
+    return Array.isArray(choices)
+        ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick] ?? [])
+        : [];
+};
+/** ONE-SHOP-ROLE-1: the person of a “Result by...”, alone or in a set. */
+const namesResultPerson = (change) => {
+    const { patches } = change;
+    return (Array.isArray(patches) ? patches : [change]).some((one) => one.kind === 'declareResultMark' && one.person !== undefined);
+};
+const partsHeld = (change) => {
+    const makes = carries(change, 'gathers') || carries(change, 'ownLine');
+    const members = change.patches;
+    return [
+        ...(makes ? ['finishedGoods'] : []),
+        // Finished goods bring the document that takes them out again.
+        ...(!makes && carries(change, 'sendStockBack')
+            ? ['goodsBack']
+            : []),
+        ...(Array.isArray(members) &&
+            members.some((one) => one.kind === 'extendLifecycle' && one.stock !== undefined)
+            ? ['approvalStock']
+            : []),
+        ...(Array.isArray(members) &&
+            members.some((one) => one.kind === 'declareLineStock' && one.direct !== undefined)
+            ? ['directDelivery']
+            : []),
+        ...(carries(change, 'pricedBy') ? ['pricedBy'] : []),
+        ...(carries(change, 'gaps') ? ['fillGaps'] : []),
+        ...((Array.isArray(members) ? members : [change]).some((one) => one.kind === 'requireApproval' && one.steps !== undefined)
+            ? ['approvalAmount']
+            : []),
+        ...((Array.isArray(members) ? members : [change]).some((one) => one.kind === 'requireApproval' && one.lines !== undefined)
+            ? ['approvalLines']
+            : []),
+        ...(carries(change, 'supplierMoney') ? ['supplierMoney'] : []),
+        ...(carries(change, 'arrivalAccountRelationId')
+            ? ['billArrivalAlone']
+            : []),
+        ...(change.role?.choices !== undefined
+            ? ['roleChoices']
+            : []),
+        ...tickParts(change),
+        ...(namesResultPerson(change) ? ['ownResult'] : []),
+    ];
+};
+/**
+ * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
+ * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
+ * shares, a credit for unused or corrected time, time that is not charged,
+ * booked hours that change, a hand-over put right, a rule that prepares its own
+ * drafts, a price on a line, a rhythm a customer or a record says, a fee that goes
+ * with the first bill of its time (FEE-AT-28-1), a bill's cost
+ * or an invoice's income spread over months, a customer link that stays open for
+ * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
+ * the account each of its lines was billed to (BATCH-276). No name opens them
+ * inside a set.
+ */
+const onNoForm = (change) => {
+    const { patches } = change;
+    return (Array.isArray(patches) &&
+        patches.some((one) => (one.kind === 'declareDocumentGeneration' &&
+            [
+                'perLinked',
+                'share',
+                'mark',
+                'moments',
+                'kind=unusedTime',
+                'kind=correctedTime',
+                'kind=ready',
+                // START-UNDO-1: one yes that calls off all that a press made.
+                'kind=takeBack',
+                // FACTS-OF-DATES-1: when a button is there.
+                'kind=condition',
+                // LINES-MOVE-1: lines on another record.
+                'kind=moveLines',
+                // STAGE-BILLS-1: what the lines of a bill button are.
+                'kind=rules',
+            ].some((part) => carries(one, part))) ||
+            (one.kind === 'addBookingSlotTasks' &&
+                [
+                    'downTime',
+                    'chargeStop',
+                    'corrections',
+                    'dates',
+                    // EXCHANGE-ASKS-1: what an exchange asks, as the database says too.
+                    'asks',
+                    'placeChanges',
+                    'losses',
+                    // KIND-COUNT-1: what is booked by name asked for by kind too.
+                    'byKind',
+                    'moments',
+                ].some((part) => carries(one, part))) ||
+            (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+            ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+                (carries(one, 'within') || carries(one, 'rhythm'))) ||
+            (one.kind === 'addRatePlanVersion' &&
+                (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
+            // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
+            // BILL-ACCOUNT-1: and lines that say which account they go to.
+            (one.kind === 'declareOpenItemPosting' &&
+                (carries(one, 'spreadCosts') ||
+                    carries(one, 'recognizeOverTime') ||
+                    carries(one, 'lineAccounts'))) ||
+            // BATCH-276: a credit line by line on accounts its lines chose.
+            (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
+            // LINK-DAYS-1: a customer link that stays open for days.
+            // READ-LINK-90-1: or readable for days.
+            (one.kind === 'declareCustomerLink' &&
+                (Number(one.maximumLifetimeHours) > CUSTOMER_LINK_HOURS ||
+                    carries(one, 'readableDays')))));
+};
+/** Whether a change holds a part that waits for a yes nobody gave here. */
+export const partWaits = (change, opened) => onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
+/** Said in place of the part on its form while it is closed. */
+export const STAFF_PART_CLOSED = 'It decides about stock, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+export const STAFF_PRICE_PART_CLOSED = 'It decides about money, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+export const openedKinds = (kinds) => new Set((kinds ?? []).filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind)));
+/** Whether a saved change of this kind and channel may be reviewed at all. */
+export function staffReviewAdmits(record, opened) {
+    const base = STAFF_REVIEWABLE[record.channel];
+    return !!base && (base.includes(record.kind) || opened.has(record.kind));
+}
+/**
+ * BATCH-268: the kinds a ready form writes into one set, admitted with nothing
+ * opened: a booked record, a price rule, a document. `staff_form_set_member`
+ * holds the same list. A form that writes anything else is refused here, by the
+ * same rule and before the design is prepared, not at its very end.
+ */
+export const STAFF_FORM_KINDS = Object.freeze([
+    'addDateTimeField',
+    'addDocumentTemplateRevision',
+    'addField',
+    'addLineTable',
+    'addLink',
+    'addRatePlanVersion',
+    'addRecordType',
+    'addTimeEntries',
+    'bindRatePlan',
+    'declareBookableResource',
+    'declareBookingSlot',
+    'declareCustomerLink',
+    'declareDocumentGeneration',
+    'declareItemFlow',
+    'declareJournalCostObject',
+    'declareLifecycle',
+    'declareLineStock',
+    'declareOpenItem',
+    'declareOpenItemApplication',
+    'declareOpenItemPosting',
+    'declareStockCosts',
+    'limitBookingStates',
+    'requireApproval',
+    'setTimeClockRules',
+]);
+/** Whether a ready form may write this member: some kinds only in one shape. */
+export function readyFormMember(member) {
+    const at = member;
+    const object = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+    switch (member.kind) {
+        case 'guardMove':
+            return at.requires?.kind === 'signed';
+        case 'addDocumentField':
+            return at.type === 'signature';
+        // BILL-PRICE-1: a bill at another price waits for its own review.
+        case 'declareStockCosts':
+            return !Object.hasOwn(at, 'billPrice');
+        // What is exchanged and what is stock, never dates or corrections.
+        case 'addBookingSlotTasks': {
+            const choices = at.choices;
+            return object(choices.exchange) || object(choices.stock);
+        }
+        default:
+            return STAFF_FORM_KINDS.includes(member.kind);
+    }
+}
+/** Whether `part` stands anywhere in a value. */
+function carries(value, part) {
+    if (typeof value !== 'object' || value === null)
+        return false;
+    if (Array.isArray(value))
+        return value.some((item) => carries(item, part));
+    const [field, wanted] = part.split('=');
+    return Object.entries(value).some(([key, held]) => (key === field && (wanted === undefined || held === wanted)) ||
+        carries(held, part));
+}
+/** Whether a single change holds a part that stays closed. */
+export const holdsClosedPart = (member) => Object.values(STAFF_PARTS_CLOSED).some((kinds) => kinds[member.kind]?.some((part) => carries(member, part)));
+/** Whether every kind in a change was opened; one closed member closes a set. */
+export function everyKindOpened(change, opened) {
+    const members = change.kind === 'changeSet' ? change.patches : [change];
+    return (members.length > 0 &&
+        members.every((member) => opened.has(member.kind) && !holdsClosedPart(member)));
+}
+/** A named list, never "any change that happens to need no storage". */
+export const reviewableWithoutStorage = (change, opened) => WITHOUT_STORAGE_REVIEWABLE.includes(change.kind) ||
+    everyKindOpened(change, opened);
+/**
+ * Whether a change may loosen an approval that is live: `extendLifecycle`, on
+ * a record type where any action or edit needs an approval (a new action could
+ * reach the same stage without it, or a stage where the edit is free), and inside a set an approval taken off or given to a
+ * named approver. Its author then needs the owner seat; `staff_approvals_kept`
+ * asks the same in the database.
+ */
+export function mayLoosenApproval(change, live) {
+    return (change.kind === 'changeSet' ? change.patches : [change]).some((member) => member.kind === 'extendLifecycle'
+        ? (live.stateMachines ?? []).some(({ entity, transitions, states }) => entity.targetId === member.entity &&
+            (transitions.some(({ approval }) => !!approval) ||
+                // An edit that needs an approval in a stage of this type.
+                (live.operations ?? []).some((operation) => operation.changeApproval?.whileIn.some(({ targetId }) => states?.some(({ stateId }) => stateId === targetId)))))
+        : member.kind === 'requireApproval' &&
+            // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
+            (member.steps !== undefined ||
+                member.lines !== undefined ||
+                (change.kind === 'changeSet' &&
+                    (member.required === false || member.approver !== undefined))) &&
+            live.entities.some(({ entityId }) => entityId === member.entity));
+}

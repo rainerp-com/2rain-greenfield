@@ -1,0 +1,316 @@
+import { requestDeadline } from '../../../packages/runtime/src/request-deadline.js';
+import { DocumentRequestError, DOCUMENT_PAGE_SIZE, documentDeadline, } from '../../../packages/runtime/src/document-gateway.js';
+import { labelledThing } from '../../../packages/runtime/src/label-address.js';
+import { displayInstant } from './date-time-field.js';
+import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
+/** The header the page's script sends its form token in. */
+export const CSRF_REQUEST_HEADER = 'x-erp-csrf';
+/**
+ * What an upload request names in its query. The page's script builds the
+ * same names; a test holds the two together.
+ */
+export function uploadQueryParameters(url) {
+    return {
+        retryKey: url.searchParams.get('retryKey') ?? '',
+        fieldId: url.searchParams.get('field'),
+        categoryId: url.searchParams.get('category'),
+        fileName: url.searchParams.get('fileName') ?? '',
+    };
+}
+/** SCAN-1: the address this person reached us by, for the QR code on a label.
+ * Only a machine of one's own is reached without TLS. */
+function ownAddress({ headers }) {
+    const host = String(headers.host ?? '');
+    if (!/^[a-z0-9.-]{1,253}(?::\d{1,5})?$/iu.test(host))
+        throw new DocumentRequestError(400, 'The address of this page is unknown.');
+    const local = /^(?:localhost|127\.0\.0\.1)(?::|$)/iu.test(host);
+    return `${local ? 'http' : 'https'}://${host.toLowerCase()}`;
+}
+export function mountDocumentHttp(entry, gateway, responseMilliseconds = DOCUMENT_RESPONSE_MILLISECONDS, receiptRootKids = []) {
+    let reads = 0;
+    let writes = 0;
+    return async (request, response, url, sameOrigin) => {
+        const mode = url.searchParams.get('mode');
+        const upload = request.method === 'POST' && mode === 'upload';
+        const generate = request.method === 'POST' && mode === 'generate' && gateway.generate;
+        const templatePreview = request.method === 'GET' &&
+            mode === 'template-preview' &&
+            gateway.previewTemplate;
+        // SCAN-1: labels to print, of one record or of several.
+        const labels = request.method === 'GET' && mode === 'labels' && gateway.labels;
+        const statements = gateway.statements;
+        const statementIssue = request.method === 'POST' && mode === 'statement-issue' && statements;
+        const statementResume = request.method === 'POST' && mode === 'statement-resume' && statements;
+        const statementPreview = request.method === 'GET' && mode === 'statement-preview' && statements;
+        const statementDownload = request.method === 'GET' && mode === 'statement-download' && statements;
+        const byteRead = request.method === 'GET' && (mode === 'download' || mode === 'preview');
+        const list = request.method === 'GET' && mode === 'list';
+        // FILE-OFF-1: what was taken off, and the two presses.
+        const changes = request.method === 'GET' && mode === 'changes' && gateway.fileChanges;
+        const turn = request.method === 'POST' &&
+            (mode === 'take-off' || mode === 'put-back') &&
+            gateway.turnFile;
+        const signatureReceipt = request.method === 'GET' &&
+            mode === 'signature-receipt' &&
+            gateway.signatureBundle;
+        response.setHeader('cache-control', 'private, no-store');
+        response.setHeader('content-security-policy', "default-src 'none'; sandbox; frame-ancestors 'none'");
+        response.setHeader('x-content-type-options', 'nosniff');
+        const write = upload || Boolean(generate || statementIssue || statementResume || turn);
+        const read = byteRead ||
+            Boolean(templatePreview ||
+                labels ||
+                statementPreview ||
+                statementDownload ||
+                signatureReceipt);
+        if (!(write || read || list || changes) || (write && !sameOrigin)) {
+            documentError(response, write ? 403 : 405, 'This file request is unavailable.');
+            return;
+        }
+        if ((write && writes >= 2) || (read && reads >= 2)) {
+            response.setHeader('retry-after', '1');
+            documentError(response, 429, 'File transfers are busy. Try again.');
+            return;
+        }
+        if (write)
+            writes++;
+        if (read)
+            reads++;
+        const controller = new AbortController();
+        let publicationCommitting = false;
+        const deadline = documentDeadline(controller.signal, undefined, () => {
+            publicationCommitting = true;
+        }, responseMilliseconds);
+        let settle;
+        const responseDone = new Promise((resolve) => {
+            settle = resolve;
+        });
+        const close = () => {
+            controller.abort(new DocumentRequestError(408, 'The file response expired.'));
+            settle();
+        };
+        response.once('close', close);
+        response.once('finish', () => settle());
+        const timer = setTimeout(() => {
+            if (publicationCommitting)
+                return;
+            controller.abort(new DocumentRequestError(408, 'The file response expired.'));
+            if (response.headersSent)
+                response.destroy();
+            else
+                documentError(response, 408, 'The file response expired.');
+        }, responseMilliseconds);
+        const { remainingMilliseconds } = deadline;
+        try {
+            const target = {
+                surfaceId: url.searchParams.get('surface') ?? '',
+                recordId: url.searchParams.get('record') ?? '',
+                companyId: url.searchParams.get('company'),
+            };
+            await requestDeadline.run(remainingMilliseconds, () => entry.run({ headers: request.headers }, async (view) => {
+                remainingMilliseconds();
+                const statementSelection = {
+                    surfaceId: target.surfaceId,
+                    companyId: target.companyId ?? '',
+                    partyId: target.recordId,
+                    currency: url.searchParams.get('currency') ?? '',
+                    templateId: url.searchParams.get('template') ?? '',
+                };
+                const digest = url.searchParams.get('review') ?? '';
+                if (statements && (statementIssue || statementResume)) {
+                    const captureId = statementIssue
+                        ? await statementIssue.capture(view, statementSelection, digest, url.searchParams.get('occurrence') ?? '', url.searchParams.get('predecessor'), deadline)
+                        : target.recordId;
+                    const metadata = await statements.publish(view, statementSelection.companyId, captureId, deadline);
+                    const back = url.searchParams.get('back');
+                    if (back && back.startsWith('/?') && !/[\r\n]/u.test(back)) {
+                        response.writeHead(303, { location: back });
+                        return response.end();
+                    }
+                    return json(response, 201, { captureId, ...metadata });
+                }
+                if (statementPreview) {
+                    const bytes = await statementPreview.preview(view, statementSelection, digest, deadline);
+                    remainingMilliseconds();
+                    response.setHeader('content-type', 'application/pdf');
+                    response.setHeader('content-length', bytes.length);
+                    response.setHeader('content-disposition', 'inline; filename="statement-preview.pdf"');
+                    return response.end(bytes);
+                }
+                if (statementDownload) {
+                    await statementDownload.download(view, statementSelection.companyId, target.recordId, (metadata, bytes) => {
+                        remainingMilliseconds();
+                        const filename = encodeURIComponent(metadata.fileName).replaceAll("'", '%27');
+                        response.setHeader('content-type', metadata.contentType);
+                        response.setHeader('content-length', metadata.byteLength);
+                        response.setHeader('content-disposition', `attachment; filename*=UTF-8''${filename}`);
+                        response.end(bytes);
+                    }, deadline);
+                    return;
+                }
+                if (signatureReceipt) {
+                    const outcome = url.searchParams.get('outcome') ?? '';
+                    const { bytes } = await signatureReceipt.call(gateway, view, target, outcome, receiptRootKids);
+                    remainingMilliseconds();
+                    response.setHeader('content-type', 'application/zip');
+                    response.setHeader('content-length', bytes.length);
+                    response.setHeader('content-disposition', `attachment; filename="signed-receipt-${outcome.replaceAll('-', '').slice(0, 8)}.zip"`);
+                    return response.end(bytes);
+                }
+                if (changes) {
+                    const told = await changes.call(gateway, view, target, deadline);
+                    if (!told)
+                        throw new DocumentRequestError(404, 'This attachment or record is unavailable.');
+                    remainingMilliseconds();
+                    const { zone, ...rest } = told;
+                    return json(response, 200, {
+                        ...rest,
+                        files: told.files.map((file) => ({
+                            ...file,
+                            turns: file.turns.map(({ by, elsewhere, at, ...one }) => ({
+                                ...one,
+                                when: displayInstant(at, zone) + (zone === 'UTC' ? ' UTC' : ''),
+                                who: by ??
+                                    (elsewhere
+                                        ? 'somebody at another company'
+                                        : 'name not known'),
+                            })),
+                        })),
+                    });
+                }
+                if (turn) {
+                    await turn.call(gateway, view, target, {
+                        linkId: url.searchParams.get('link') ?? '',
+                        off: mode === 'take-off',
+                        seen: Number(url.searchParams.get('seen') ?? 'none'),
+                        // Not in the address, which servers on the way write down.
+                        reason: await reasonOf(request, remainingMilliseconds),
+                    }, deadline);
+                    return json(response, 200, {});
+                }
+                if (generate) {
+                    const metadata = await generate.call(gateway, view, target, url.searchParams.get('template') ?? '', url.searchParams.get('retryKey') ?? '', controller.signal, deadline, url.searchParams.get('without'));
+                    if (!publicationCommitting)
+                        remainingMilliseconds();
+                    return json(response, 201, metadata);
+                }
+                if (labels) {
+                    const bytes = await labels.call(gateway, view, {
+                        surfaceId: target.surfaceId,
+                        companyId: target.companyId,
+                        of: url.searchParams.getAll('record').map(labelledThing),
+                        copies: Number(url.searchParams.get('copies') ?? '1'),
+                        origin: ownAddress(request),
+                    }, url.searchParams.get('template') ?? '', controller.signal, deadline);
+                    remainingMilliseconds();
+                    response.setHeader('content-type', 'application/pdf');
+                    response.setHeader('content-length', bytes.length);
+                    response.setHeader('content-disposition', 'inline; filename="labels.pdf"');
+                    return response.end(bytes);
+                }
+                if (templatePreview) {
+                    const bytes = await templatePreview.call(gateway, view, target, url.searchParams.get('template') ?? '', controller.signal, deadline);
+                    remainingMilliseconds();
+                    response.setHeader('content-type', 'application/pdf');
+                    response.setHeader('content-length', bytes.length);
+                    response.setHeader('content-disposition', 'inline; filename="template-preview.pdf"');
+                    return response.end(bytes);
+                }
+                if (upload) {
+                    const metadata = await gateway.upload(view, target, {
+                        ...uploadQueryParameters(url),
+                        contentType: request.headers['content-type'] ?? 'application/octet-stream',
+                    }, async (maximumBytes) => {
+                        const length = request.headers['content-length'];
+                        if (length && Number(length) > maximumBytes)
+                            throw new DocumentRequestError(413, 'The file exceeds this upload limit.');
+                        const chunks = [];
+                        let size = 0;
+                        for await (const chunk of request.iterator({
+                            destroyOnReturn: false,
+                        })) {
+                            remainingMilliseconds();
+                            const bytes = Buffer.isBuffer(chunk)
+                                ? chunk
+                                : Buffer.from(chunk);
+                            size += bytes.length;
+                            if (size > maximumBytes)
+                                throw new DocumentRequestError(413, 'The file exceeds this upload limit.');
+                            chunks.push(bytes);
+                        }
+                        return Buffer.concat(chunks, size);
+                    }, controller.signal, deadline);
+                    if (!publicationCommitting)
+                        remainingMilliseconds();
+                    return json(response, 201, metadata);
+                }
+                if (list) {
+                    const after = url.searchParams.get('after');
+                    const limit = Number(url.searchParams.get('limit') ?? DOCUMENT_PAGE_SIZE);
+                    if (!Number.isInteger(limit) ||
+                        limit < 1 ||
+                        limit > DOCUMENT_PAGE_SIZE)
+                        throw new DocumentRequestError(400, 'Invalid file page size.');
+                    const rows = await gateway.list(view, target, { after, limit: limit + 1 }, deadline);
+                    if (rows.length > limit)
+                        response.setHeader('x-next-document-link', rows[limit - 1].linkId);
+                    // FILE-OFF-1: said with the list, so that no page asks for it.
+                    if (after === null && (await gateway.takesFilesOff?.(view)))
+                        response.setHeader('x-files-off', '1');
+                    remainingMilliseconds();
+                    return json(response, 200, rows.slice(0, limit));
+                }
+                await gateway.read(view, target, url.searchParams.get('link') ?? '', url.searchParams.get('version') ?? '', (metadata, bytes) => {
+                    remainingMilliseconds();
+                    const filename = encodeURIComponent(metadata.fileName).replaceAll("'", '%27');
+                    response.setHeader('content-type', metadata.contentType);
+                    response.setHeader('content-length', metadata.byteLength);
+                    response.setHeader('content-disposition', `${mode === 'preview' ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`);
+                    response.end(bytes);
+                }, deadline);
+            }));
+        }
+        catch (error) {
+            if (!response.headersSent) {
+                const refusal = error instanceof DocumentRequestError
+                    ? error
+                    : new DocumentRequestError(404, 'This attachment or record is unavailable.');
+                documentError(response, refusal.status, refusal.message, refusal.ask);
+            }
+        }
+        finally {
+            await responseDone;
+            clearTimeout(timer);
+            response.off('close', close);
+            if (write)
+                writes--;
+            if (read)
+                reads--;
+        }
+    };
+}
+/** The reason as plain text: 500 characters are at most 2,000 bytes. */
+async function reasonOf(request, remainingMilliseconds) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        remainingMilliseconds();
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += bytes.length;
+        if (size > 8_000)
+            throw new DocumentRequestError(422, 'Say why the file is taken off, in 1 to 500 characters.');
+        chunks.push(bytes);
+    }
+    return Buffer.concat(chunks, size).toString('utf8');
+}
+function json(response, status, value) {
+    response.statusCode = status;
+    response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.end(JSON.stringify(value));
+}
+function documentError(response, status, message, ask) {
+    if (response.destroyed)
+        return;
+    response.setHeader('connection', 'close');
+    json(response, status, { message, ...ask });
+}

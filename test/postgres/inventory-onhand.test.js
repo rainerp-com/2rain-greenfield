@@ -1,0 +1,1346 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+// postgres-suite: postgres-inventory
+const empty_application_definition_js_1 = require("../../apps/web/scripts/empty-application-definition.js");
+const verified_fixture_release_js_1 = require("../helpers/verified-fixture-release.js");
+const strict_1 = __importDefault(require("node:assert/strict"));
+const node_crypto_1 = require("node:crypto");
+const node_path_1 = require("node:path");
+const node_test_1 = __importDefault(require("node:test"));
+const pg_1 = __importDefault(require("pg"));
+const index_js_1 = require("../../packages/canonical-model/src/index.js");
+const index_js_2 = require("../../packages/compiler/src/index.js");
+const builder_js_1 = require("../../packages/domain/src/app/builder.js");
+const definition_js_1 = require("../../packages/domain/src/inventory/definition.js");
+const definition_js_2 = require("../../packages/domain/src/party/definition.js");
+const module_runtime_interpreter_js_1 = require("../../packages/postgres-provider/src/module-runtime-interpreter.js");
+const inventory_posting_capability_executor_js_1 = require("../../packages/postgres-provider/src/inventory-posting-capability-executor.js");
+const migrations_js_1 = require("../../packages/postgres-provider/src/migrations.js");
+const module_storage_materializer_js_1 = require("../../packages/postgres-provider/src/module-storage-materializer.js");
+const release_verification_service_js_1 = require("../../packages/postgres-provider/src/release-verification-service.js");
+const release_repository_js_1 = require("../../packages/postgres-provider/src/release-repository.js");
+const request_runtime_view_service_js_1 = require("../../packages/postgres-provider/src/request-runtime-view-service.js");
+const trusted_actor_envelope_js_1 = require("../../packages/postgres-provider/src/trust/trusted-actor-envelope.js");
+const request_context_js_1 = require("../../packages/runtime/src/request-context.js");
+const semantic_query_gateway_js_1 = require("../../packages/runtime/src/semantic-query-gateway.js");
+const request_runtime_view_js_1 = require("../../packages/runtime/src/request-runtime-view.js");
+const postgres_js_1 = require("../helpers/postgres.js");
+const migrations = (0, node_path_1.resolve)('db/migrations');
+/**
+ * Derived from the composed application, never written down. Added by
+ * `LANG-ADOPT-v5` in place of five `'v4'` literals.
+ *
+ * Node-version purity is what makes these the right source: every node this
+ * file injects into the composed definition must carry THAT DEFINITION's
+ * version, and the compiler profile must agree with the package it compiles.
+ * Neither fact is about which version is current, so neither should name one.
+ */
+const composedVersions = (() => {
+    const definition = (0, builder_js_1.composedApplicationDefinition)();
+    return Object.freeze({
+        languageVersion: definition.languageVersion,
+        normalizationProfileVersion: definition.normalizationProfileVersion,
+    });
+})();
+const tenantId = '15a00000-0000-4000-8000-0000000000a1';
+const environmentId = '25b00000-0000-4000-8000-0000000000b2';
+const legalEntityId = '35c00000-0000-4000-8000-0000000000c3';
+const principalId = '45d00000-0000-4000-8000-0000000000d4';
+const itemId = '55e00000-0000-4000-8000-0000000000e5';
+const locationId = '65f00000-0000-4000-8000-0000000000f6';
+const otherItemId = '75a00000-0000-4000-8000-0000000000a7';
+const inventoryIds = Object.freeze({
+    namespace: builder_js_1.APPLICATION_NAMESPACE,
+    queryIds: {
+        movementSearch: `${builder_js_1.APPLICATION_NAMESPACE}:query.inventory_movement_search`,
+        onHand: `${builder_js_1.APPLICATION_NAMESPACE}:query.inventory_movement_on_hand`,
+    },
+    queryParameterIds: {
+        movementSearchLegalEntityId: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.inventory_movement_search_legal_entity_scope`,
+        onHandAtTime: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.on_hand_at_time`,
+        onHandItemId: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.on_hand_item_id`,
+        onHandLegalEntityId: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.on_hand_legal_entity_id`,
+        onHandLocationId: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.on_hand_location_id`,
+        onHandRecordedAtHorizon: `${builder_js_1.APPLICATION_NAMESPACE}:parameter.on_hand_recorded_at_horizon`,
+    },
+});
+const earlyEffectiveHorizon = '2026-02-01T00:00:00.000Z';
+const lateEffectiveHorizon = '2026-06-01T00:00:00.000Z';
+const firstRecordedHorizon = '2026-06-15T00:00:00.000Z';
+const secondRecordedHorizon = '2026-08-01T00:00:00.000Z';
+const verificationScopeAssertionId = `${builder_js_1.APPLICATION_NAMESPACE}:assertion.party_verification_scope`;
+(0, node_test_1.default)('the adopted-language onHand aggregate catalog is accepted and every unknown nested version is refused before execution', async () => {
+    const fixture = buildFixture();
+    const policy = new AllowPolicy();
+    const arguments_ = onHandArguments(lateEffectiveHorizon, firstRecordedHorizon);
+    let executions = 0;
+    const executor = aggregateExecutor(() => {
+        executions += 1;
+    });
+    const view = await issuedCompiledView(fixture.inventory, policy);
+    const accepted = await new semantic_query_gateway_js_1.SemanticQueryGateway(policy, executor).invokeAggregate(view, {
+        arguments: arguments_,
+        queryId: inventoryIds.queryIds.onHand,
+        schemaVersion: semantic_query_gateway_js_1.SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+    assertAggregateValue(accepted, '0');
+    strict_1.default.equal(executions, 1);
+    const versionVictims = [
+        {
+            label: 'former semantic-query-gateway.ts:1057 source field type',
+            mutate(query) {
+                query.aggregatePlan.sourceFieldType.schemaVersion = 'v999';
+            },
+        },
+        {
+            label: 'former semantic-query-gateway.ts:1089 result type',
+            mutate(query) {
+                query.aggregate.resultType.schemaVersion = 'v999';
+            },
+        },
+        {
+            label: 'former semantic-query-gateway.ts:1105 result base unit',
+            mutate(query) {
+                query.aggregate.resultType.kind = 'quantityAggregateResultType';
+                query.aggregate.resultType.baseUnit = {
+                    kind: 'unitReference',
+                    schemaVersion: 'v999',
+                    targetId: `${inventoryIds.namespace}:unit.each`,
+                };
+                query.aggregatePlan.sourceFieldType.kind = 'quantityFieldType';
+                query.aggregatePlan.sourceFieldType.baseUnit = {
+                    kind: 'unitReference',
+                    schemaVersion: composedVersions.languageVersion,
+                    targetId: `${inventoryIds.namespace}:unit.each`,
+                };
+            },
+        },
+        {
+            label: 'former semantic-query-gateway.ts:1409 predicate source type',
+            mutate(query) {
+                const comparison = firstComparison(query.filterPlan.root);
+                comparison.sourceFieldType.schemaVersion = 'v999';
+            },
+        },
+        {
+            label: 'former semantic-query-gateway.ts:1432 parameter reference',
+            mutate(query) {
+                const comparison = firstComparison(query.filterPlan.root);
+                comparison.value.schemaVersion = 'v999';
+            },
+        },
+    ];
+    for (const victim of versionVictims) {
+        let malformedExecutions = 0;
+        const malformedView = await issuedCompiledView(fixture.inventory, policy, (payload) => {
+            victim.mutate(requiredMutableOnHand(payload));
+        });
+        await strict_1.default.rejects(() => new semantic_query_gateway_js_1.SemanticQueryGateway(policy, aggregateExecutor(() => {
+            malformedExecutions += 1;
+        })).invokeAggregate(malformedView, {
+            arguments: arguments_,
+            queryId: inventoryIds.queryIds.onHand,
+            schemaVersion: semantic_query_gateway_js_1.SEMANTIC_QUERY_REQUEST_VERSION,
+        }), (error) => error instanceof semantic_query_gateway_js_1.MalformedPinnedQueryCatalogError, victim.label);
+        strict_1.default.equal(malformedExecutions, 0, victim.label);
+    }
+});
+(0, node_test_1.default)('omitting the exactly-one legal-entity operand is a typed refusal, never zero or a generic rejection', async () => {
+    const fixture = buildFixture();
+    const policy = new AllowPolicy();
+    const view = await issuedCompiledView(fixture.inventory, policy);
+    let executions = 0;
+    const gateway = new semantic_query_gateway_js_1.SemanticQueryGateway(policy, aggregateExecutor(() => {
+        executions += 1;
+    }));
+    await strict_1.default.rejects(() => gateway.invokeAggregate(view, {
+        arguments: {
+            [inventoryIds.queryParameterIds.onHandAtTime]: lateEffectiveHorizon,
+            [inventoryIds.queryParameterIds.onHandItemId]: itemId,
+            [inventoryIds.queryParameterIds.onHandLocationId]: locationId,
+            [inventoryIds.queryParameterIds.onHandRecordedAtHorizon]: firstRecordedHorizon,
+        },
+        queryId: inventoryIds.queryIds.onHand,
+        schemaVersion: semantic_query_gateway_js_1.SEMANTIC_QUERY_REQUEST_VERSION,
+    }), (error) => {
+        strict_1.default.ok(error instanceof semantic_query_gateway_js_1.MalformedLegalEntityScopeArgumentError);
+        strict_1.default.equal(error.code, 'SEMANTIC_QUERY_LEGAL_ENTITY_SCOPE_INVALID');
+        strict_1.default.equal(error.reason, 'selection-omitted');
+        return true;
+    });
+    strict_1.default.equal(executions, 0, 'a returned zero or generic provider rejection would mean the refused request reached execution');
+});
+(0, node_test_1.default)('registered onHand is temporal, narrowed, and atomically invalidates a same-key anchor after an append', async () => {
+    const fixture = buildFixture();
+    const binding = storageBinding(fixture.storage);
+    await (0, postgres_js_1.withEphemeralPostgres)('inventory-onhand', async (database) => {
+        await migrateAndProvision(database.pool, fixture.inventory.releaseRoot);
+        const runtimePool = new pg_1.default.Pool({
+            ...database.connection,
+            application_name: 'g3-p5-onhand',
+            max: 4,
+            user: 'north_star_runtime',
+        });
+        const materializerPool = new pg_1.default.Pool({
+            ...database.connection,
+            max: 1,
+            user: 'north_star_module_materializer',
+        });
+        const modulePool = new pg_1.default.Pool({
+            ...database.connection,
+            max: 1,
+            user: 'north_star_module_runtime',
+        });
+        try {
+            const context = await trustedContext();
+            await strict_1.default.rejects(withModuleRole(runtimePool, context, (client) => client.query('SELECT north_star_internal.advance_semantic_aggregate_generation($1,$2)', [otherItemId, legalEntityId])), (error) => {
+                strict_1.default.ok(error instanceof Error);
+                strict_1.default.equal(error.code, 'P0001');
+                strict_1.default.match(error.message, /SEMANTIC_AGGREGATE_GENERATION_SCOPE_MISMATCH/u);
+                return true;
+            }, 'the definer-backed generation advance must reject a caller-selected tenant and environment');
+            const releases = await persistSequence(runtimePool, context, [
+                [fixture.empty, fixture.emptyDefinition],
+                [fixture.inventory, fixture.inventoryDefinition],
+            ]);
+            await (0, verified_fixture_release_js_1.activateInventoryFixture)(database.pool, runtimePool, context, releases[0].releaseId, fixture.empty);
+            await grantExecutorAuthority(database.pool);
+            const prepared = await new module_storage_materializer_js_1.PostgresModuleStorageMaterializer(materializerPool, modulePool).prepare({
+                context,
+                expiresAt: '2099-01-01T00:00:00.000Z',
+                generationId: (0, node_crypto_1.randomUUID)(),
+                initiatedBy: principalId,
+                preparationId: (0, node_crypto_1.randomUUID)(),
+                targetReleaseId: releases[1].releaseId,
+            });
+            strict_1.default.equal(prepared.schemaState, 'APPLIED');
+            await (0, verified_fixture_release_js_1.activateInventoryFixture)(database.pool, runtimePool, context, releases[1].releaseId, fixture.inventory);
+            await seedFoundation(runtimePool, context, binding);
+            await seedMovement(runtimePool, context, binding, {
+                effectiveAt: '2026-01-10T00:00:00.000Z',
+                ordinal: 1,
+                quantity: '5',
+                recordedAt: '2026-01-11T00:00:00.000Z',
+            });
+            await seedMovement(runtimePool, context, binding, {
+                effectiveAt: '2026-03-10T00:00:00.000Z',
+                ordinal: 2,
+                quantity: '3',
+                recordedAt: '2026-03-11T00:00:00.000Z',
+            });
+            await seedMovement(runtimePool, context, binding, {
+                archived: true,
+                effectiveAt: '2026-01-15T00:00:00.000Z',
+                ordinal: 3,
+                quantity: '100',
+                recordedAt: '2026-01-16T00:00:00.000Z',
+            });
+            const policy = new AllowPolicy();
+            const lowerCaseView = await issuedView(runtimeEntry(runtimePool, policy));
+            const entry = mixedCaseRuntimeEntry(lowerCaseView, policy);
+            const view = await issuedView(entry);
+            strict_1.default.equal(view.tenantId, tenantId.toUpperCase());
+            strict_1.default.equal(view.environmentId, environmentId.toUpperCase());
+            strict_1.default.equal(view.principalId, principalId.toUpperCase());
+            const observations = [];
+            const interpreter = new module_runtime_interpreter_js_1.PostgresModuleRuntimeInterpreter(runtimePool, actorIssuer(), [], (observation) => observations.push(observation));
+            const gateway = new semantic_query_gateway_js_1.SemanticQueryGateway(policy, interpreter);
+            const movementSearch = await gateway.invoke(view, {
+                arguments: {
+                    [inventoryIds.queryParameterIds.movementSearchLegalEntityId]: legalEntityId,
+                    text: stableId(11),
+                },
+                queryId: inventoryIds.queryIds.movementSearch,
+                schemaVersion: semantic_query_gateway_js_1.SEMANTIC_QUERY_REQUEST_VERSION,
+            });
+            strict_1.default.equal(movementSearch.outcome, 'exact');
+            strict_1.default.equal(movementSearch.records.some((record) => record.recordId === stableId(51)), true, 'movement search returns the movement whose searchable source id matches');
+            const sameKeyAppendArguments = onHandArguments(earlyEffectiveHorizon, firstRecordedHorizon);
+            const empty = await invokeOnHand(gateway, view, onHandArguments(lateEffectiveHorizon, firstRecordedHorizon, otherItemId));
+            assertAggregateValue(empty, '0');
+            observations.length = 0;
+            const historical = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(historical, '5');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['ledger-recomputation']);
+            const historicalAnchor = await readOnlyAnchor(runtimePool, context, inventoryIds.queryIds.onHand, earlyEffectiveHorizon);
+            strict_1.default.deepEqual(historicalAnchor.temporal_horizons, {
+                [inventoryIds.queryParameterIds.onHandAtTime]: earlyEffectiveHorizon,
+                [inventoryIds.queryParameterIds.onHandRecordedAtHorizon]: firstRecordedHorizon,
+            });
+            observations.length = 0;
+            const cachedHistorical = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(cachedHistorical, '5');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['cache-hit'], 'deleting the consistent-anchor return in executeAggregateQuery makes this observe a ledger recomputation');
+            const initialCacheHit = observations[0];
+            strict_1.default.equal(initialCacheHit.cacheKey, historicalAnchor.cache_key);
+            await seedMovement(runtimePool, context, binding, {
+                effectiveAt: '2026-01-20T00:00:00.000Z',
+                ordinal: 4,
+                quantity: '2',
+                recordedAt: '2026-01-21T00:00:00.000Z',
+            });
+            observations.length = 0;
+            const correctedHistorical = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(correctedHistorical, '7', 'the identical request after an in-horizon append must not return its intact stale anchor');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['ledger-recomputation'], 'the append must invalidate the prior anchor instead of preserving a cache hit');
+            const correctedAnchor = await readOnlyAnchor(runtimePool, context, inventoryIds.queryIds.onHand, earlyEffectiveHorizon, firstRecordedHorizon);
+            strict_1.default.equal(BigInt(correctedAnchor.movement_generation), BigInt(historicalAnchor.movement_generation) + 1n, 'one movement append must advance the generation exactly once');
+            strict_1.default.notEqual(correctedAnchor.cache_key, historicalAnchor.cache_key, 'the stable request identity must resolve under the newly posted movement generation');
+            strict_1.default.equal(observations[0]?.cacheKey, correctedAnchor.cache_key);
+            strict_1.default.equal(await independentLedgerSum(database.pool, binding, {
+                atTime: earlyEffectiveHorizon,
+                includeArchived: false,
+                recordedAtHorizon: firstRecordedHorizon,
+            }), '7', 'the independent ledger oracle must observe the appended correction inside both unchanged horizons');
+            observations.length = 0;
+            const cachedCorrection = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(cachedCorrection, '7');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['cache-hit'], 'a genuinely repeated query after invalidation must still hit the cache');
+            const correctedCacheHit = observations[0];
+            strict_1.default.equal(correctedCacheHit.cacheKey, correctedAnchor.cache_key);
+            const rollbackMarker = new Error('ROLLBACK_GENERATION_CONTROL');
+            await strict_1.default.rejects(withModuleRole(runtimePool, context, async (client) => {
+                await insertMovement(client, binding, {
+                    effectiveAt: '2026-01-25T00:00:00.000Z',
+                    ordinal: 6,
+                    quantity: '1000',
+                    recordedAt: '2026-01-26T00:00:00.000Z',
+                });
+                strict_1.default.equal(BigInt(await readMovementGenerationOnClient(client)), BigInt(correctedAnchor.movement_generation) + 1n, 'the trigger must advance the generation inside the movement transaction');
+                throw rollbackMarker;
+            }), (error) => error === rollbackMarker);
+            strict_1.default.equal(await readMovementGeneration(runtimePool, context), correctedAnchor.movement_generation, 'rolling back the movement must roll back its generation advance');
+            strict_1.default.equal(await independentLedgerSum(database.pool, binding, {
+                atTime: earlyEffectiveHorizon,
+                includeArchived: false,
+                recordedAtHorizon: firstRecordedHorizon,
+            }), '7', 'the rolled-back movement and its generation must remain jointly invisible');
+            const cacheLockHolder = await database.pool.connect();
+            let cacheLockHolderOpen = false;
+            let inFlightCachedRead;
+            let concurrentAppend;
+            let inFlightCachedHistorical;
+            try {
+                await cacheLockHolder.query('BEGIN');
+                cacheLockHolderOpen = true;
+                const holderPid = await cacheLockHolder.query('SELECT pg_backend_pid() AS pid');
+                await cacheLockHolder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [correctedCacheHit.cacheKey]);
+                observations.length = 0;
+                inFlightCachedRead = invokeOnHand(gateway, view, sameKeyAppendArguments);
+                void inFlightCachedRead.catch(() => undefined);
+                const cachedReadPid = await waitForAggregateCacheLockWaiter(database.pool);
+                strict_1.default.notEqual(cachedReadPid, holderPid.rows[0]?.pid);
+                concurrentAppend = seedMovement(runtimePool, context, binding, {
+                    effectiveAt: '2026-01-27T00:00:00.000Z',
+                    ordinal: 7,
+                    quantity: '1',
+                    recordedAt: '2026-01-28T00:00:00.000Z',
+                });
+                void concurrentAppend.catch(() => undefined);
+                await waitForAggregatePostingGenerationWaiter(database.pool, cachedReadPid);
+                await cacheLockHolder.query('COMMIT');
+                cacheLockHolderOpen = false;
+                inFlightCachedHistorical = await inFlightCachedRead;
+                await concurrentAppend;
+            }
+            finally {
+                if (cacheLockHolderOpen)
+                    await cacheLockHolder.query('ROLLBACK');
+                cacheLockHolder.release();
+                if (inFlightCachedRead) {
+                    await inFlightCachedRead.catch(() => undefined);
+                }
+                if (concurrentAppend) {
+                    await concurrentAppend.catch(() => undefined);
+                }
+            }
+            assertAggregateValue(inFlightCachedHistorical, '7', 'a cache read already holding the shared generation guard linearizes before the waiting append');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['cache-hit'], 'the guarded in-flight read remains a genuine cache hit before the append commits');
+            observations.length = 0;
+            const concurrentlyCorrectedHistorical = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(concurrentlyCorrectedHistorical, '8', 'the identical request after the waiting append commits must use the advanced generation');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['ledger-recomputation']);
+            const concurrentlyCorrectedAnchor = await readOnlyAnchor(runtimePool, context, inventoryIds.queryIds.onHand, earlyEffectiveHorizon, firstRecordedHorizon);
+            strict_1.default.equal(BigInt(concurrentlyCorrectedAnchor.movement_generation), BigInt(correctedAnchor.movement_generation) + 1n);
+            strict_1.default.equal(await independentLedgerSum(database.pool, binding, {
+                atTime: earlyEffectiveHorizon,
+                includeArchived: false,
+                recordedAtHorizon: firstRecordedHorizon,
+            }), '8');
+            observations.length = 0;
+            const cachedConcurrentCorrection = await invokeOnHand(gateway, view, sameKeyAppendArguments);
+            assertAggregateValue(cachedConcurrentCorrection, '8');
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['cache-hit'], 'the second concurrent invalidation must also leave a reusable refreshed anchor');
+            strict_1.default.equal(observations[0]?.cacheKey, concurrentlyCorrectedAnchor.cache_key);
+            const current = await invokeOnHand(gateway, view, onHandArguments(lateEffectiveHorizon, firstRecordedHorizon));
+            assertAggregateValue(current, '11');
+            strict_1.default.notDeepEqual(current.value.value, historical.value.value);
+            strict_1.default.equal(await independentLedgerSum(database.pool, binding, {
+                atTime: lateEffectiveHorizon,
+                includeArchived: true,
+                recordedAtHorizon: firstRecordedHorizon,
+            }), '111', 'removing the provider archive predicate would return the independently observed wrong balance');
+            const policyContribution = mismatchedItemPolicyContribution(view);
+            const policyNarrowing = {
+                async narrow() {
+                    return policyContribution;
+                },
+            };
+            const narrowed = await invokeOnHand(new semantic_query_gateway_js_1.SemanticQueryGateway(policy, new module_runtime_interpreter_js_1.PostgresModuleRuntimeInterpreter(runtimePool, actorIssuer()), undefined, policyNarrowing), view, onHandArguments(lateEffectiveHorizon, firstRecordedHorizon));
+            assertAggregateValue(narrowed, '0');
+            const withoutPolicy = await invokeOnHand(gateway, view, onHandArguments(lateEffectiveHorizon, firstRecordedHorizon));
+            assertAggregateValue(withoutPolicy, '11');
+            await seedMovement(runtimePool, context, binding, {
+                effectiveAt: '2026-01-20T00:00:00.000Z',
+                ordinal: 5,
+                quantity: '2',
+                recordedAt: '2026-07-01T00:00:00.000Z',
+            });
+            const unchangedBelief = await invokeOnHand(gateway, view, onHandArguments(earlyEffectiveHorizon, firstRecordedHorizon));
+            assertAggregateValue(unchangedBelief, '8');
+            const revisedHistory = await invokeOnHand(gateway, view, onHandArguments(earlyEffectiveHorizon, secondRecordedHorizon));
+            assertAggregateValue(revisedHistory, '10');
+            const independent = await independentLedgerSum(database.pool, binding, {
+                atTime: earlyEffectiveHorizon,
+                includeArchived: false,
+                recordedAtHorizon: secondRecordedHorizon,
+            });
+            strict_1.default.equal(independent, revisedHistory.value.value);
+            const revisedAnchor = await readOnlyAnchor(runtimePool, context, inventoryIds.queryIds.onHand, earlyEffectiveHorizon, secondRecordedHorizon);
+            await corruptAnchor(database.pool, revisedAnchor.cache_key, '999');
+            observations.length = 0;
+            const afterCorruption = await invokeOnHand(gateway, view, onHandArguments(earlyEffectiveHorizon, secondRecordedHorizon));
+            assertAggregateValue(afterCorruption, independent);
+            strict_1.default.deepEqual(observations.map((entry) => entry.kind), ['ledger-recomputation', 'anchor-discrepancy']);
+            const preserved = await database.pool.query(`SELECT balance_value
+           FROM north_star_internal.semantic_aggregate_anchors
+          WHERE tenant_id = $1 AND environment_id = $2 AND cache_key = $3`, [tenantId, environmentId, revisedAnchor.cache_key]);
+            strict_1.default.equal(preserved.rows[0]?.balance_value, '999');
+            const discrepancies = await database.pool.query(`SELECT cached_balance_value, recomputed_balance_value
+           FROM north_star_internal.semantic_aggregate_anchor_discrepancies
+          WHERE tenant_id = $1 AND environment_id = $2 AND cache_key = $3`, [tenantId, environmentId, revisedAnchor.cache_key]);
+            strict_1.default.deepEqual(discrepancies.rows, [
+                {
+                    cached_balance_value: '999',
+                    recomputed_balance_value: independent,
+                },
+            ]);
+        }
+        finally {
+            await Promise.all([
+                runtimePool.end(),
+                materializerPool.end(),
+                modulePool.end(),
+            ]);
+        }
+    });
+});
+(0, node_test_1.default)('release verification executes a scoped aggregate probe and records the typed omission refusal', async () => {
+    const fixture = buildVerificationFixture();
+    await (0, postgres_js_1.withEphemeralPostgres)('inventory-onhand-verification', async (database) => {
+        await migrateAndProvision(database.pool, fixture.inventory.releaseRoot);
+        const runtimePool = new pg_1.default.Pool({
+            ...database.connection,
+            max: 2,
+            user: 'north_star_runtime',
+        });
+        try {
+            const context = await trustedContext();
+            const releases = await persistSequence(runtimePool, context, [
+                [fixture.empty, fixture.emptyDefinition],
+                [fixture.inventory, fixture.inventoryDefinition],
+            ]);
+            await setPointer(database.pool, releases[0].releaseId);
+            await grantExecutorAuthority(database.pool);
+            const materializerPool = new pg_1.default.Pool({
+                ...database.connection,
+                max: 1,
+                user: 'north_star_module_materializer',
+            });
+            const modulePool = new pg_1.default.Pool({
+                ...database.connection,
+                max: 1,
+                user: 'north_star_module_runtime',
+            });
+            try {
+                const prepared = await new module_storage_materializer_js_1.PostgresModuleStorageMaterializer(materializerPool, modulePool).prepare({
+                    context,
+                    expiresAt: '2099-01-01T00:00:00.000Z',
+                    generationId: (0, node_crypto_1.randomUUID)(),
+                    initiatedBy: principalId,
+                    preparationId: (0, node_crypto_1.randomUUID)(),
+                    targetReleaseId: releases[1].releaseId,
+                });
+                strict_1.default.equal(prepared.schemaState, 'APPLIED');
+                await setPointer(database.pool, releases[1].releaseId);
+                const verification = new release_verification_service_js_1.PostgresReleaseVerificationService(runtimePool, [], [inventory_posting_capability_executor_js_1.INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY]);
+                const command = {
+                    compiledRelease: fixture.inventory,
+                    evidenceId: releases[1].command.verificationEvidenceId,
+                    releaseId: releases[1].releaseId,
+                };
+                const results = await verification.executeSemanticCandidateAndPersist(context, command);
+                const plan = (0, release_verification_service_js_1.releaseVerificationBinding)(fixture.inventory).plan;
+                const scopeScenario = plan.scenarios.find((scenario) => scenario.assertionId === verificationScopeAssertionId);
+                strict_1.default.ok(scopeScenario);
+                const invocation = scopeScenario.invocation;
+                strict_1.default.ok(isRecord(invocation));
+                strict_1.default.ok(isRecord(invocation.query));
+                const scopeResult = results.results.find((result) => result.scenarioId === scopeScenario.scenarioId);
+                strict_1.default.ok(scopeResult);
+                const expectedProbe = {
+                    code: 'SEMANTIC_QUERY_LEGAL_ENTITY_SCOPE_INVALID',
+                    kind: 'aggregateParameterOmissionRefusal',
+                    queryId: invocation.query.targetId,
+                    reason: 'selection-omitted',
+                    schemaVersion: 'northstar.release-verification-aggregate-probe/v1',
+                };
+                strict_1.default.equal(scopeResult.positiveProbeDigest, verificationProofDigest(expectedProbe));
+                const durable = await verification.read(context, command.evidenceId, fixture.inventory);
+                strict_1.default.ok(durable);
+                strict_1.default.equal(durable.results.find((result) => result.scenarioId === scopeScenario.scenarioId)?.positiveProbeDigest, verificationProofDigest(expectedProbe));
+            }
+            finally {
+                await Promise.all([materializerPool.end(), modulePool.end()]);
+            }
+        }
+        finally {
+            await runtimePool.end();
+        }
+    });
+});
+function firstComparison(value) {
+    strict_1.default.ok(isRecord(value));
+    if (value.kind === 'fieldComparisonPredicate') {
+        strict_1.default.ok(isRecord(value.sourceFieldType));
+        strict_1.default.ok(isRecord(value.value));
+        return value;
+    }
+    strict_1.default.ok(Array.isArray(value.terms));
+    return firstComparison(value.terms[0]);
+}
+function requiredMutableOnHand(payload) {
+    strict_1.default.ok(Array.isArray(payload.queries));
+    const query = payload.queries.find((candidate) => isRecord(candidate) && candidate.queryId === inventoryIds.queryIds.onHand);
+    strict_1.default.ok(query);
+    return query;
+}
+function aggregateExecutor(observe) {
+    return {
+        async execute() {
+            throw new Error('record executor must not receive onHand');
+        },
+        async executeAggregate(request) {
+            observe();
+            return {
+                kind: 'semanticAggregateResult',
+                outcome: 'exact',
+                queryId: request.definition.queryId,
+                schemaVersion: semantic_query_gateway_js_1.SEMANTIC_AGGREGATE_RESULT_VERSION,
+                value: {
+                    kind: 'exactDecimalResult',
+                    precision: 38,
+                    scale: Number(request.definition.aggregate.resultType.scale),
+                    selectionId: request.definition.aggregate.selectionId,
+                    value: '0',
+                },
+            };
+        },
+    };
+}
+function buildFixture(options = {}) {
+    const inventoryDefinition = inventoryDefinitionForTest(options);
+    const emptyDefinition = (0, empty_application_definition_js_1.emptyApplicationDefinition)(inventoryDefinition);
+    const empty = mustCompile(moduleInput(emptyDefinition));
+    const inventory = mustCompile(moduleInput(inventoryDefinition, (0, index_js_2.expectedActiveReleaseFrom)(empty)));
+    return {
+        empty,
+        emptyDefinition,
+        inventory,
+        inventoryDefinition,
+        storage: projectionPayload(inventory, index_js_2.PROJECTION_FAMILY_IDS.storageTarget).payload,
+    };
+}
+function buildVerificationFixture() {
+    const inventoryDefinition = verificationDefinitionForTest();
+    const emptyDefinition = (0, empty_application_definition_js_1.emptyApplicationDefinition)(inventoryDefinition);
+    const empty = mustCompile(moduleInput(emptyDefinition));
+    const inventory = mustCompile(moduleInput(inventoryDefinition, (0, index_js_2.expectedActiveReleaseFrom)(empty)));
+    return {
+        empty,
+        emptyDefinition,
+        inventory,
+        inventoryDefinition,
+        storage: projectionPayload(inventory, index_js_2.PROJECTION_FAMILY_IDS.storageTarget).payload,
+    };
+}
+function verificationDefinitionForTest() {
+    const definition = structuredClone((0, definition_js_2.partyModuleDefinition)(builder_js_1.APPLICATION_NAMESPACE));
+    const inventory = (0, definition_js_1.inventoryModuleDefinition)(builder_js_1.APPLICATION_NAMESPACE);
+    const partyEntityId = `${builder_js_1.APPLICATION_NAMESPACE}:entity.party`;
+    const partyModuleId = `${builder_js_1.APPLICATION_NAMESPACE}:module.party`;
+    const partyPermissionId = `${builder_js_1.APPLICATION_NAMESPACE}:permission.party_read`;
+    const probeFieldId = `${builder_js_1.APPLICATION_NAMESPACE}:field.party_verification_quantity`;
+    const probeParameterId = `${builder_js_1.APPLICATION_NAMESPACE}:parameter.party_verification_legal_entity_id`;
+    const probeQueryId = `${builder_js_1.APPLICATION_NAMESPACE}:query.party_verification_scoped_sum`;
+    const probeSelectionId = `${builder_js_1.APPLICATION_NAMESPACE}:selection.party_verification_scoped_sum`;
+    strict_1.default.ok(Array.isArray(definition.entities));
+    definition.entities = definition.entities.filter((entity) => isRecord(entity) && entity.entityId === partyEntityId);
+    strict_1.default.ok(Array.isArray(definition.fields));
+    definition.fields = definition.fields.filter((candidate) => isRecord(candidate) &&
+        isRecord(candidate.entity) &&
+        candidate.entity.targetId === partyEntityId);
+    strict_1.default.ok(Array.isArray(definition.operations));
+    definition.operations = definition.operations.filter((operation) => isRecord(operation) &&
+        isRecord(operation.effect) &&
+        isRecord(operation.effect.entity) &&
+        operation.effect.entity.targetId === partyEntityId);
+    strict_1.default.ok(Array.isArray(definition.permissions));
+    definition.permissions = definition.permissions.filter((permission) => isRecord(permission) &&
+        isRecord(permission.resource) &&
+        permission.resource.targetId === partyEntityId);
+    strict_1.default.ok(Array.isArray(definition.queries));
+    definition.queries = definition.queries.filter((query) => isRecord(query) &&
+        isRecord(query.sourceEntity) &&
+        query.sourceEntity.targetId === partyEntityId);
+    definition.relations = [];
+    strict_1.default.ok(Array.isArray(definition.storageMappings));
+    definition.storageMappings = definition.storageMappings.filter((mapping) => isRecord(mapping) &&
+        isRecord(mapping.entity) &&
+        mapping.entity.targetId === partyEntityId);
+    const partySurfaceIds = new Set([
+        `${builder_js_1.APPLICATION_NAMESPACE}:surface.party_detail`,
+        `${builder_js_1.APPLICATION_NAMESPACE}:surface.party_form`,
+        `${builder_js_1.APPLICATION_NAMESPACE}:surface.party_list`,
+    ]);
+    strict_1.default.ok(Array.isArray(definition.surfaces));
+    definition.surfaces = definition.surfaces.filter((surface) => isRecord(surface) &&
+        typeof surface.surfaceId === 'string' &&
+        partySurfaceIds.has(surface.surfaceId));
+    strict_1.default.ok(Array.isArray(definition.assertions));
+    definition.assertions = definition.assertions.filter((assertion) => isRecord(assertion) &&
+        assertion.assertionId ===
+            `${builder_js_1.APPLICATION_NAMESPACE}:assertion.party_walking_slice`);
+    strict_1.default.ok(Array.isArray(inventory.fields));
+    const quantityField = structuredClone(inventory.fields.find((candidate) => isRecord(candidate) &&
+        candidate.fieldId ===
+            `${builder_js_1.APPLICATION_NAMESPACE}:field.inventory_movement_quantity_delta`));
+    strict_1.default.ok(isRecord(quantityField));
+    strict_1.default.ok(isRecord(quantityField.entity));
+    quantityField.entity.targetId = partyEntityId;
+    quantityField.fieldId = probeFieldId;
+    quantityField.label = 'Verification quantity';
+    quantityField.orderKey = 40;
+    quantityField.searchable = true;
+    definition.fields.push(quantityField);
+    strict_1.default.ok(Array.isArray(inventory.queries));
+    const aggregate = structuredClone(inventory.queries.find((query) => isRecord(query) && query.queryId === inventoryIds.queryIds.onHand));
+    strict_1.default.ok(isRecord(aggregate));
+    strict_1.default.ok(isRecord(aggregate.aggregate));
+    strict_1.default.ok(isRecord(aggregate.aggregate.field));
+    strict_1.default.ok(isRecord(aggregate.module));
+    strict_1.default.ok(isRecord(aggregate.permission));
+    strict_1.default.ok(isRecord(aggregate.sourceEntity));
+    strict_1.default.ok(isRecord(aggregate.legalEntityScope));
+    strict_1.default.ok(isRecord(aggregate.legalEntityScope.operand));
+    aggregate.aggregate.field.targetId = probeFieldId;
+    aggregate.aggregate.selectionId = probeSelectionId;
+    aggregate.filter = {
+        kind: 'booleanPredicate',
+        schemaVersion: composedVersions.languageVersion,
+        value: true,
+    };
+    aggregate.legalEntityScope.operand.parameterId = probeParameterId;
+    aggregate.maximumResultCount = 1;
+    aggregate.module.targetId = partyModuleId;
+    aggregate.parameters = [
+        {
+            kind: 'queryParameterDefinition',
+            orderKey: 10,
+            parameterId: probeParameterId,
+            schemaVersion: composedVersions.languageVersion,
+        },
+    ];
+    aggregate.permission.targetId = partyPermissionId;
+    aggregate.queryId = probeQueryId;
+    aggregate.sourceEntity.targetId = partyEntityId;
+    definition.queries.push(aggregate);
+    const [partyAssertion] = definition.assertions;
+    strict_1.default.ok(isRecord(partyAssertion));
+    const scopeAssertion = structuredClone(partyAssertion);
+    strict_1.default.ok(isRecord(scopeAssertion));
+    strict_1.default.ok(isRecord(scopeAssertion.invocation));
+    strict_1.default.ok(isRecord(scopeAssertion.invocation.query));
+    scopeAssertion.assertionId = verificationScopeAssertionId;
+    scopeAssertion.evidenceKinds = ['provider'];
+    scopeAssertion.invocation.query.targetId = probeQueryId;
+    definition.assertions.push(scopeAssertion);
+    return definition;
+}
+function inventoryDefinitionForTest(options) {
+    const definition = structuredClone((0, builder_js_1.composedApplicationDefinition)());
+    strict_1.default.ok(Array.isArray(definition.queries));
+    const onHand = definition.queries.find((query) => isRecord(query) && query.queryId === inventoryIds.queryIds.onHand);
+    strict_1.default.ok(isRecord(onHand));
+    if (options.removeOnHandScope) {
+        delete onHand.legalEntityScope;
+        strict_1.default.ok(Array.isArray(onHand.parameters));
+        onHand.parameters = onHand.parameters.filter((parameter) => !isRecord(parameter) ||
+            parameter.parameterId !==
+                inventoryIds.queryParameterIds.onHandLegalEntityId);
+    }
+    return definition;
+}
+// DELETED by `LANG-ADOPT-v5`: `adoptCanonicalLanguageV4`, which walked the
+// composed definition rewriting every `schemaVersion === 'v3'` to `'v4'` and
+// then stamped the envelope `v4`.
+//
+// It was written when the composed application was still v3 and these tests
+// needed it one version ahead. After `LANG-ADOPT` it was already redundant --
+// the walk found no v3 nodes -- and it survived only because the stamps it
+// wrote happened to equal the version the application had adopted. At v5 the
+// coincidence broke and the stamps produced `CANON_VERSION_MIXED` twelve times
+// over, on a definition nothing in the test had deliberately mixed.
+//
+// It is deleted rather than retargeted at `ADOPTED_LANGUAGE_VERSION`, because
+// `composedApplicationDefinition()` already returns the adopted version: a
+// helper that restamps a package to the version it already carries cannot be
+// right, it can only be currently harmless. Prefer the wrong thing being
+// unrepresentable to it being detectable.
+function definitionBytes(definition) {
+    return new TextEncoder().encode((0, index_js_1.canonicalize)((0, index_js_1.normalizeApplicationPackage)(definition)));
+}
+function moduleInput(definition, expectedActiveRelease = null) {
+    return {
+        dependencies: [],
+        expectedActiveRelease,
+        kind: 'compilerInput',
+        limits: { ...index_js_2.DEFAULT_COMPILER_LIMITS },
+        normalizedDefinitionBytes: definitionBytes(definition),
+        profile: {
+            ...index_js_2.MODULE_COMPILER_PROFILE,
+            // The profile must agree with the package it compiles; unrelated to
+            // Inventory dependency-set v4, which does not move with the language.
+            languageVersion: composedVersions.languageVersion,
+            normalizationProfileVersion: composedVersions.normalizationProfileVersion,
+        },
+    };
+}
+function mustCompile(input) {
+    const result = (0, index_js_2.compileApplication)(input);
+    if (result.status !== 'compiled') {
+        throw new Error(JSON.stringify(result.diagnostics));
+    }
+    return result;
+}
+function projectionPayload(compiled, familyId) {
+    const reference = compiled.bundle.releaseManifest.projections.find((candidate) => candidate.familyId === familyId);
+    strict_1.default.ok(reference);
+    const manifestArtifact = compiled.bundle.artifacts.find((artifact) => artifact.contentHash === reference.artifactRoot);
+    strict_1.default.ok(manifestArtifact);
+    const manifest = JSON.parse(new TextDecoder().decode(manifestArtifact.canonicalBytes));
+    const chunk = compiled.bundle.artifacts.find((artifact) => artifact.contentHash === manifest.chunks[0]?.contentHash);
+    strict_1.default.ok(chunk);
+    return {
+        contentHash: chunk.contentHash,
+        payload: JSON.parse(new TextDecoder().decode(chunk.canonicalBytes)),
+    };
+}
+function runtimeProjection(compiled, familyId) {
+    const reference = compiled.bundle.releaseManifest.projections.find((candidate) => candidate.familyId === familyId);
+    strict_1.default.ok(reference);
+    const payload = projectionPayload(compiled, familyId);
+    return {
+        artifactRoot: reference.artifactRoot,
+        familyId,
+        instanceId: reference.instanceId,
+        payload: payload.payload,
+        payloadSchemaVersion: reference.payloadSchemaVersion,
+        semanticDigest: reference.semanticDigest,
+    };
+}
+async function issuedCompiledView(compiled, policy, mutateQueryPayload) {
+    const identity = {
+        environmentId,
+        principalId,
+        tenantId,
+    };
+    const query = runtimeProjection(compiled, request_runtime_view_js_1.REQUEST_RUNTIME_PROJECTION_FAMILIES.query);
+    const queryPayload = structuredClone(query.payload);
+    mutateQueryPayload?.(queryPayload);
+    const entry = new request_runtime_view_js_1.AuthenticatedRequestRuntimeEntryAdapter(new request_context_js_1.AuthenticatedRequestEntryAdapter(async () => identity), {
+        async load() {
+            return {
+                environmentId,
+                pointer: { fence: 1, pointerId: (0, node_crypto_1.randomUUID)() },
+                projections: {
+                    agent: runtimeProjection(compiled, request_runtime_view_js_1.REQUEST_RUNTIME_PROJECTION_FAMILIES.agent),
+                    catalog: runtimeProjection(compiled, request_runtime_view_js_1.REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog),
+                    operation: runtimeProjection(compiled, request_runtime_view_js_1.REQUEST_RUNTIME_PROJECTION_FAMILIES.operation),
+                    query: { ...query, payload: queryPayload },
+                    surface: runtimeProjection(compiled, request_runtime_view_js_1.REQUEST_RUNTIME_PROJECTION_FAMILIES.surface),
+                },
+                release: {
+                    contentHash: compiled.releaseRoot,
+                    releaseId: (0, node_crypto_1.randomUUID)(),
+                },
+                tenantId,
+            };
+        },
+    }, policy);
+    return entry.run({}, async (view) => view);
+}
+function onHandArguments(atTime, recordedAtHorizon, selectedItemId = itemId) {
+    return {
+        [inventoryIds.queryParameterIds.onHandAtTime]: atTime,
+        [inventoryIds.queryParameterIds.onHandItemId]: selectedItemId,
+        [inventoryIds.queryParameterIds.onHandLegalEntityId]: legalEntityId,
+        [inventoryIds.queryParameterIds.onHandLocationId]: locationId,
+        [inventoryIds.queryParameterIds.onHandRecordedAtHorizon]: recordedAtHorizon,
+    };
+}
+function invokeOnHand(gateway, view, arguments_) {
+    return gateway.invokeAggregate(view, {
+        arguments: arguments_,
+        queryId: inventoryIds.queryIds.onHand,
+        schemaVersion: semantic_query_gateway_js_1.SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+}
+function assertAggregateValue(result, expected, message) {
+    strict_1.default.equal(result.kind, 'semanticAggregateResult');
+    strict_1.default.equal(result.outcome, 'exact');
+    strict_1.default.equal(result.value.kind, 'exactDecimalResult');
+    strict_1.default.equal(result.value.value, expected, message);
+}
+class AllowPolicy {
+    calls = [];
+    async authorize(request) {
+        this.calls.push(request);
+        return {
+            decision: 'ALLOW',
+            decisionVersion: request_runtime_view_js_1.CURRENT_POLICY_DECISION_VERSION,
+            policyVersion: 'inventory-onhand-policy/v1',
+        };
+    }
+    async readCurrentVersion(_subject) {
+        void _subject;
+        return { policyVersion: 'inventory-onhand-policy/v1' };
+    }
+}
+async function migrateAndProvision(pool, contractReleaseRoot) {
+    const client = await pool.connect();
+    try {
+        await (0, migrations_js_1.runMigrations)(client, await (0, migrations_js_1.loadMigrations)(migrations));
+        await client.query('INSERT INTO platform.tenants (id, slug) VALUES ($1,$2)', [tenantId, 'inventory-onhand']);
+        await client.query(`INSERT INTO platform.environments (tenant_id, id, slug)
+       VALUES ($1,$2,'production')`, [tenantId, environmentId]);
+        await client.query(`SELECT platform.provision_inventory_scope(
+         $1,$2,$3,'LE-OH','On-hand legal entity','UTC','00:00:00',$4,
+         1::smallint,'reject',0,'codeAndNarrative','codeOnly',
+         'codeAndNarrative','codeAndNarrative','codeAndNarrative',
+         NULL,NULL,NULL,NULL,NULL
+       )`, [tenantId, environmentId, legalEntityId, contractReleaseRoot]);
+    }
+    finally {
+        client.release();
+    }
+}
+async function trustedContext() {
+    const identity = {
+        environmentId,
+        principalId,
+        tenantId,
+    };
+    return new request_context_js_1.AuthenticatedRequestEntryAdapter(async () => identity).enter({
+        headers: { authorization: 'inventory-onhand' },
+    });
+}
+async function persistSequence(runtimePool, context, entries) {
+    const repository = new release_repository_js_1.PostgresImmutableReleaseRepository(runtimePool);
+    const releases = [];
+    for (const [compiled, definition] of entries) {
+        const revisionId = (0, node_crypto_1.randomUUID)();
+        const releaseId = (0, node_crypto_1.randomUUID)();
+        const desiredState = definitionBytes(definition);
+        await repository.storeAppPackageRevision(context, revisionCommand(context, revisionId, desiredState));
+        const staged = await repository.stageTenantReleaseCandidate(context, {
+            appPackageRevisionId: revisionId,
+            compiledRelease: compiled,
+            createdBy: context.principalId,
+            environmentId: context.environmentId,
+            releaseId,
+            tenantId: context.tenantId,
+        });
+        const command = releaseCommand(context, releaseId, revisionId, staged.verificationEvidenceId, compiled);
+        releases.push({ command, releaseId });
+        if ((0, release_verification_service_js_1.releaseVerificationBinding)(compiled).plan.scenarios.length === 0) {
+            await new release_verification_service_js_1.PostgresReleaseVerificationService(runtimePool).executeSemanticCandidateAndPersist(context, {
+                compiledRelease: compiled,
+                evidenceId: staged.verificationEvidenceId,
+                releaseId,
+            });
+            await repository.registerTenantRelease(context, command);
+        }
+    }
+    return releases;
+}
+function revisionCommand(context, revisionId, desiredState) {
+    const normalized = (0, index_js_1.parseNormalizedApplicationPackageJson)(desiredState);
+    const digest = (0, index_js_1.canonicalizeAndHash)(normalized);
+    return {
+        canonicalizationProfileVersion: index_js_1.CANONICALIZATION_PROFILE_VERSION,
+        contentHash: digest.contentHash,
+        createdBy: context.principalId,
+        desiredState,
+        hashAlgorithm: index_js_1.CONTENT_HASH_ALGORITHM,
+        languageVersion: normalized.languageVersion,
+        normalizationProfileVersion: normalized.normalizationProfileVersion,
+        parentRevisionId: null,
+        provenance: 'firstParty',
+        revisionId,
+        schemaVersion: normalized.schemaVersion,
+        tenantId: context.tenantId,
+    };
+}
+function releaseCommand(context, releaseId, revisionId, evidenceId, compiledRelease) {
+    return {
+        appPackageRevisionId: revisionId,
+        compiledRelease,
+        createdBy: context.principalId,
+        environmentId: context.environmentId,
+        releaseId,
+        tenantId: context.tenantId,
+        verificationEvidenceId: evidenceId,
+    };
+}
+async function setPointer(pool, releaseId) {
+    await pool.query('ALTER TABLE platform.active_release_pointers DISABLE TRIGGER active_release_pointer_exact_swap');
+    try {
+        const result = await pool.query(`UPDATE platform.active_release_pointers SET release_id=$3, fence=fence+1
+        WHERE tenant_id=$1 AND environment_id=$2`, [tenantId, environmentId, releaseId]);
+        strict_1.default.equal(result.rowCount, 1);
+    }
+    finally {
+        await pool.query('ALTER TABLE platform.active_release_pointers ENABLE TRIGGER active_release_pointer_exact_swap');
+    }
+}
+async function grantExecutorAuthority(pool) {
+    await pool.query('SELECT platform.set_release_executor_authority($1,$2,true,$2,$3)', [tenantId, principalId, (0, node_crypto_1.randomUUID)()]);
+}
+function runtimeEntry(pool, policy) {
+    const identity = {
+        environmentId,
+        principalId,
+        tenantId,
+    };
+    return new request_runtime_view_js_1.AuthenticatedRequestRuntimeEntryAdapter(new request_context_js_1.AuthenticatedRequestEntryAdapter(async () => identity), new request_runtime_view_service_js_1.PostgresRequestRuntimeViewService(pool), policy);
+}
+function mixedCaseRuntimeEntry(source, policy) {
+    const identity = {
+        environmentId: environmentId.toUpperCase(),
+        principalId: principalId.toUpperCase(),
+        tenantId: tenantId.toUpperCase(),
+    };
+    return new request_runtime_view_js_1.AuthenticatedRequestRuntimeEntryAdapter(new request_context_js_1.AuthenticatedRequestEntryAdapter(async () => identity), {
+        async load() {
+            return {
+                environmentId: identity.environmentId,
+                pointer: source.pointer,
+                projections: source.projections,
+                release: source.release,
+                tenantId: identity.tenantId,
+            };
+        },
+    }, policy);
+}
+async function issuedView(entry) {
+    return entry.run({}, async (view) => view);
+}
+function actorIssuer() {
+    return new trusted_actor_envelope_js_1.TrustedActorEnvelopeIssuer({
+        async resolve(context) {
+            return {
+                approvingHumanId: null,
+                delegation: null,
+                executionPrincipal: {
+                    kind: 'HUMAN',
+                    principalId: context.principalId,
+                },
+                initiatingHumanId: context.principalId,
+                subject: null,
+            };
+        },
+    });
+}
+async function waitForAggregateCacheLockWaiter(pool) {
+    const deadline = process.hrtime.bigint() + 15000000000n;
+    while (process.hrtime.bigint() < deadline) {
+        const result = await pool.query(`SELECT activity.pid
+         FROM pg_catalog.pg_stat_activity AS activity
+         JOIN pg_catalog.pg_locks AS lock_record
+           ON lock_record.pid = activity.pid
+        WHERE activity.datname = current_database()
+          AND activity.application_name = 'g3-p5-onhand'
+          AND activity.wait_event_type = 'Lock'
+          AND activity.wait_event = 'advisory'
+          AND lock_record.locktype = 'advisory'
+          AND lock_record.objsubid = 1
+          AND NOT lock_record.granted
+        ORDER BY activity.pid
+        LIMIT 1`);
+        const pid = result.rows[0]?.pid;
+        if (typeof pid === 'number')
+            return pid;
+        await new Promise((resolveTurn) => setImmediate(resolveTurn));
+    }
+    throw new Error('the onHand request never waited on its prior-generation cache lock');
+}
+async function waitForAggregatePostingGenerationWaiter(pool, cachedReadPid) {
+    const deadline = process.hrtime.bigint() + 15000000000n;
+    while (process.hrtime.bigint() < deadline) {
+        const result = await pool.query(`SELECT activity.pid
+         FROM pg_catalog.pg_stat_activity AS activity
+         JOIN pg_catalog.pg_locks AS lock_record
+           ON lock_record.pid = activity.pid
+        WHERE activity.datname = current_database()
+          AND activity.application_name = 'g3-p5-onhand'
+          AND activity.wait_event_type = 'Lock'
+          AND activity.wait_event = 'advisory'
+          AND lock_record.locktype = 'advisory'
+          AND lock_record.mode = 'ExclusiveLock'
+          AND NOT lock_record.granted
+          AND $1::integer = ANY(pg_blocking_pids(activity.pid))
+        ORDER BY activity.pid
+        LIMIT 1`, [cachedReadPid]);
+        const pid = result.rows[0]?.pid;
+        if (typeof pid === 'number')
+            return pid;
+        await new Promise((resolveTurn) => setImmediate(resolveTurn));
+    }
+    throw new Error('the movement append never waited on the in-flight cache read generation guard');
+}
+async function withModuleRole(pool, context, run) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('lock_timeout',$1,true)", ['3s']);
+        await client.query(`SELECT set_config('north_star.tenant_id',$1,true),
+              set_config('north_star.environment_id',$2,true),
+              set_config('north_star.principal_id',$3,true),
+              set_config('north_star.request_id',$4,true)`, [
+            context.tenantId,
+            context.environmentId,
+            context.principalId,
+            context.requestId,
+        ]);
+        await client.query('SET LOCAL ROLE north_star_module_runtime');
+        const value = await run(client);
+        await client.query('COMMIT');
+        return value;
+    }
+    catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    }
+    finally {
+        client.release();
+    }
+}
+async function seedMovement(pool, context, binding, input) {
+    await withModuleRole(pool, context, (client) => insertMovement(client, binding, input));
+}
+async function insertMovement(client, binding, input) {
+    const transactionId = stableId(10 + input.ordinal);
+    const transactionLineId = stableId(30 + input.ordinal);
+    const movementId = stableId(50 + input.ordinal);
+    await insertEntity(client, binding, binding.transaction, {
+        inventory_transaction_actor_id: principalId,
+        inventory_transaction_effective_at: input.effectiveAt,
+        inventory_transaction_number: `OH-TXN-${String(input.ordinal).padStart(3, '0')}`,
+        inventory_transaction_reason_code: 'ON_HAND_TEST',
+        inventory_transaction_reason_narrative: null,
+        inventory_transaction_recorded_at: input.recordedAt,
+        inventory_transaction_source_id: transactionId,
+        inventory_transaction_source_type: 'onHandControl',
+        inventory_transaction_state: enumOption(field(binding.transaction, 'inventory_transaction_state'), 'posted'),
+        inventory_transaction_type: enumOption(field(binding.transaction, 'inventory_transaction_type'), 'adjustment'),
+    }, transactionId, legalEntityId, {});
+    await insertEntity(client, binding, binding.transactionLine, {
+        inventory_transaction_line_from_location_id: null,
+        inventory_transaction_line_item_id: itemId,
+        inventory_transaction_line_line_number: input.ordinal,
+        inventory_transaction_line_quantity: input.quantity,
+        inventory_transaction_line_to_location_id: locationId,
+        inventory_transaction_line_unit_id: 'EA',
+    }, transactionLineId, legalEntityId, { [binding.transaction.entity.entityId]: transactionId });
+    await insertEntity(client, binding, binding.movement, {
+        inventory_movement_actor_id: principalId,
+        inventory_movement_effective_at: input.effectiveAt,
+        inventory_movement_item_id: itemId,
+        inventory_movement_location_id: locationId,
+        inventory_movement_posting_role: enumOption(field(binding.movement, 'inventory_movement_posting_role'), 'adjustment'),
+        inventory_movement_quantity_delta: input.quantity,
+        inventory_movement_reason_code: 'ON_HAND_TEST',
+        inventory_movement_reason_narrative: null,
+        inventory_movement_recorded_at: input.recordedAt,
+        inventory_movement_reversal_of_movement_id: null,
+        inventory_movement_source_id: transactionId,
+        inventory_movement_source_line: String(input.ordinal),
+        inventory_movement_source_revision: 1,
+        inventory_movement_source_type: 'onHandControl',
+        inventory_movement_stock_dimension_set_version: enumOption(field(binding.movement, 'inventory_movement_stock_dimension_set_version'), 'v1'),
+        inventory_movement_unit_id: 'EA',
+    }, movementId, legalEntityId, {
+        [binding.transaction.entity.entityId]: transactionId,
+        [binding.transactionLine.entity.entityId]: transactionLineId,
+    }, input.effectiveAt.slice(0, 10), input.archived ? input.recordedAt : null);
+}
+async function seedFoundation(pool, context, binding) {
+    await withModuleRole(pool, context, async (client) => {
+        await insertEntity(client, binding, binding.item, {
+            item_base_unit: 'EA',
+            item_description: 'On-hand control item',
+            item_name: 'On-hand control item',
+            item_sku: 'OH-ITEM-001',
+        }, itemId, null, {});
+        await insertEntity(client, binding, binding.location, {
+            location_code: 'OH-LOC-001',
+            location_name: 'On-hand control location',
+        }, locationId, null, {});
+    });
+}
+async function corruptAnchor(administrativePool, cacheKey, balance) {
+    const rule = 'semantic_aggregate_anchors_reject_update';
+    await administrativePool.query(`ALTER TABLE north_star_internal.semantic_aggregate_anchors DISABLE RULE ${rule}`);
+    try {
+        const updated = await administrativePool.query(`UPDATE north_star_internal.semantic_aggregate_anchors
+          SET balance_value = $4
+        WHERE tenant_id = $1 AND environment_id = $2 AND cache_key = $3`, [tenantId, environmentId, cacheKey, balance]);
+        strict_1.default.equal(updated.rowCount, 1);
+    }
+    finally {
+        await administrativePool.query(`ALTER TABLE north_star_internal.semantic_aggregate_anchors ENABLE RULE ${rule}`);
+    }
+}
+async function insertEntity(client, binding, entity, overrides, recordId, scopedLegalEntityId, relationIds, factBusinessPeriod = null, archivedAt = null) {
+    const relationColumns = binding.storageTarget.relations.filter((relation) => relation.sourceEntityId === entity.entity.entityId &&
+        relation.relationColumn.origin !== 'field');
+    const columns = [
+        'tenant_id',
+        'environment_id',
+        ...(entity.legalEntityColumn ? [entity.legalEntityColumn] : []),
+        ...(entity.entity.factStorage
+            ? [entity.entity.factStorage.businessPeriod.column]
+            : []),
+        ...(archivedAt ? [entity.entity.archive.archivedAtColumn] : []),
+        entity.recordIdColumn,
+        ...entity.entity.columns.map((column) => column.physicalName),
+        ...relationColumns.map((relation) => relation.relationColumn.physicalName),
+    ];
+    const values = [
+        tenantId,
+        environmentId,
+        ...(entity.legalEntityColumn ? [scopedLegalEntityId] : []),
+        ...(entity.entity.factStorage ? [factBusinessPeriod] : []),
+        ...(archivedAt ? [archivedAt] : []),
+        recordId,
+        ...entity.entity.columns.map((column) => Object.hasOwn(overrides, localField(column))
+            ? overrides[localField(column)]
+            : defaultFieldValue(column, recordId)),
+        ...relationColumns.map((relation) => {
+            const value = relationIds[relation.targetEntityId];
+            if (value)
+                return value;
+            strict_1.default.equal(relation.relationColumn.nullable, true, `missing required relation ${relation.relationId}`);
+            return null;
+        }),
+    ];
+    await client.query(`INSERT INTO ${table(binding, entity)} (${columns.map(quoted).join(',')})
+     VALUES (${values.map((_, index) => `$${String(index + 1)}`).join(',')})`, values);
+}
+function storageBinding(target) {
+    const bind = (suffix) => {
+        const entity = target.entities.find((candidate) => candidate.entityId.endsWith(`:entity.${suffix}`));
+        strict_1.default.ok(entity, `missing ${suffix}`);
+        return {
+            entity,
+            fields: new Map(entity.columns.map((column) => [localField(column), column])),
+            legalEntityColumn: entity.legalEntity?.column ?? null,
+            recordIdColumn: entity.recordIdentity.column,
+        };
+    };
+    return {
+        item: bind('item'),
+        location: bind('location'),
+        movement: bind('inventory_movement'),
+        schemaName: target.providerAbi.managedSchema,
+        storageTarget: target,
+        transaction: bind('inventory_transaction'),
+        transactionLine: bind('inventory_transaction_line'),
+    };
+}
+function field(entity, localId) {
+    const value = entity.fields.get(localId);
+    strict_1.default.ok(value, `missing field ${localId}`);
+    return value;
+}
+function enumOption(column, suffix) {
+    const options = column.fieldContract.enumOptionIds.filter((option) => option.endsWith(`_${suffix}`));
+    strict_1.default.equal(options.length, 1, `missing enum option ${suffix}`);
+    return options[0];
+}
+function defaultFieldValue(column, recordId) {
+    if (!column.fieldContract.required)
+        return null;
+    switch (column.fieldContract.fieldKind) {
+        case 'booleanFieldType':
+            return false;
+        case 'dateFieldType':
+            return '2026-01-01';
+        case 'dateTimeFieldType':
+            return '2026-01-01T00:00:00.000Z';
+        case 'enumFieldType':
+            return (column.fieldContract.enumOptionIds.find((option) => option.endsWith('_active')) ?? column.fieldContract.enumOptionIds[0]);
+        case 'exactDecimalFieldType':
+        case 'moneyFieldType':
+        case 'quantityFieldType':
+            return '1';
+        case 'integerFieldType':
+            return 1;
+        case 'textFieldType': {
+            const maximum = column.fieldContract.bounds.maximumLength ?? 80;
+            return `${localField(column)}-${recordId.slice(-8)}`.slice(0, maximum);
+        }
+        case 'timeFieldType':
+            return '00:00:00';
+    }
+}
+async function independentLedgerSum(pool, binding, input) {
+    const quantity = field(binding.movement, 'inventory_movement_quantity_delta').physicalName;
+    const item = field(binding.movement, 'inventory_movement_item_id').physicalName;
+    const location = field(binding.movement, 'inventory_movement_location_id').physicalName;
+    const effective = field(binding.movement, 'inventory_movement_effective_at').physicalName;
+    const recorded = field(binding.movement, 'inventory_movement_recorded_at').physicalName;
+    strict_1.default.ok(binding.movement.legalEntityColumn);
+    const result = await pool.query(`SELECT COALESCE(SUM(${quoted(quantity)}), 0)::text AS balance
+       FROM ${table(binding, binding.movement)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.movement.legalEntityColumn)} = $3
+        AND ${quoted(item)} = $4
+        AND ${quoted(location)} = $5
+        AND ${quoted(effective)} <= $6
+        AND ${quoted(recorded)} <= $7
+        ${input.includeArchived ? '' : 'AND archived_at IS NULL'}`, [
+        tenantId,
+        environmentId,
+        legalEntityId,
+        itemId,
+        locationId,
+        input.atTime,
+        input.recordedAtHorizon,
+    ]);
+    return normalizeDatabaseDecimal(result.rows[0]?.balance ?? '0');
+}
+async function readMovementGeneration(pool, context) {
+    return withModuleRole(pool, context, readMovementGenerationOnClient);
+}
+async function readMovementGenerationOnClient(client) {
+    const result = await client.query(`SELECT movement_generation::text AS movement_generation
+       FROM north_star_internal.semantic_aggregate_generations
+      WHERE tenant_id = $1 AND environment_id = $2`, [tenantId, environmentId]);
+    strict_1.default.equal(result.rowCount, 1);
+    return result.rows[0].movement_generation;
+}
+async function readOnlyAnchor(pool, context, queryId, atTime, recordedAtHorizon) {
+    return withModuleRole(pool, context, async (client) => {
+        const values = [tenantId, environmentId, queryId, atTime];
+        const recordedPredicate = recordedAtHorizon
+            ? `AND temporal_horizons ->> $6 = $7`
+            : '';
+        if (recordedAtHorizon) {
+            values.push(inventoryIds.queryParameterIds.onHandRecordedAtHorizon, recordedAtHorizon);
+        }
+        const result = await client.query(`SELECT balance_value,
+              cache_key,
+              movement_generation::text AS movement_generation,
+              temporal_horizons
+         FROM north_star_internal.semantic_aggregate_anchors
+        WHERE tenant_id = $1 AND environment_id = $2 AND query_id = $3
+          AND temporal_horizons ->> $4 = $5
+          ${recordedPredicate}
+        ORDER BY movement_generation DESC
+        LIMIT 1`, [
+            tenantId,
+            environmentId,
+            queryId,
+            inventoryIds.queryParameterIds.onHandAtTime,
+            atTime,
+            ...values.slice(4),
+        ]);
+        strict_1.default.equal(result.rowCount, 1);
+        return result.rows[0];
+    });
+}
+function compiledAggregateQuery(view, queryId) {
+    const payload = view.projections.query.payload;
+    const query = payload.queries.find((candidate) => candidate.queryId === queryId);
+    strict_1.default.ok(query);
+    return query;
+}
+function mismatchedItemPolicyContribution(view) {
+    const query = compiledAggregateQuery(view, inventoryIds.queryIds.onHand);
+    const filter = structuredClone(query.filter);
+    const filterPlan = structuredClone(query.filterPlan);
+    strict_1.default.ok(Array.isArray(filter.terms));
+    const authoredComparison = filter.terms.find((term) => isRecord(term) &&
+        isRecord(term.field) &&
+        term.field.targetId ===
+            inventoryIds.namespace + ':field.inventory_movement_item_id');
+    strict_1.default.ok(isRecord(authoredComparison));
+    strict_1.default.ok(isRecord(authoredComparison.value));
+    authoredComparison.value.parameterId =
+        inventoryIds.queryParameterIds.onHandLocationId;
+    strict_1.default.ok(isRecord(filterPlan.root));
+    strict_1.default.ok(Array.isArray(filterPlan.root.terms));
+    const loweredComparison = filterPlan.root.terms.find((term) => isRecord(term) &&
+        term.fieldId ===
+            inventoryIds.namespace + ':field.inventory_movement_item_id');
+    strict_1.default.ok(isRecord(loweredComparison));
+    strict_1.default.ok(isRecord(loweredComparison.value));
+    loweredComparison.value.parameterId =
+        inventoryIds.queryParameterIds.onHandLocationId;
+    filterPlan.predicateDigest = (0, index_js_1.canonicalizeAndHash)(filter).contentHash;
+    return { filter, filterPlan };
+}
+function localField(column) {
+    return column.canonicalFieldId.split(':field.').at(-1);
+}
+function table(binding, entity) {
+    return `${quoted(binding.schemaName)}.${quoted(entity.entity.physicalTableName)}`;
+}
+function quoted(identifier) {
+    strict_1.default.match(identifier, /^[a-z][a-z0-9_]{0,62}$/u);
+    return `"${identifier}"`;
+}
+function stableId(ordinal) {
+    return `85000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
+}
+function verificationProofDigest(value) {
+    return (0, node_crypto_1.createHash)('sha256')
+        .update('northstar.verification-proof/v1', 'utf8')
+        .update(Uint8Array.of(0))
+        .update((0, index_js_1.canonicalize)(value), 'utf8')
+        .digest('hex');
+}
+function normalizeDatabaseDecimal(value) {
+    if (!value.includes('.'))
+        return value;
+    const trimmed = value.replace(/0+$/u, '').replace(/\.$/u, '');
+    return trimmed === '-0' ? '0' : trimmed;
+}
+function isRecord(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

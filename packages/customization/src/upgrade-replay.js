@@ -1,0 +1,1059 @@
+import { bringsButtons } from './brings-buttons.js';
+import { undeclaredStaffRolePermission } from './apply/staff-role.js';
+import { presentationReplayProblem, supersededPresentations, } from './presentation-revision.js';
+import { changeKindDescriptor, describedBoardSupersession, isDescribedBoardRevision, } from './change-kinds/index.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { rebindArchivedPopup } from './popup-revision.js';
+import { retiredBookingClasses } from './booking-class.js';
+import { retiredBookableResources } from './booking-slot.js';
+import { supersededReports } from './report-revision.js';
+import { boundPopupOption, popupOptions, } from '../../canonical-model/src/popup-actions.js';
+import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
+import { GIVES_WAY_PARTS, givesWay, WORKFLOW_GIVES_WAY_PARTS, } from '../../canonical-model/src/company-code.js';
+import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
+import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
+import { canonicalize, normalizeApplicationPackage, } from '@north-star/canonical-model';
+import { applyOne, customPermissionBindings, settleApplied, } from './apply.js';
+import { compatibleFieldType, currentLayout, historicalLayout, } from './layout-revision.js';
+import { supersededBoardRevisions, } from './board-revision.js';
+import { pricedRecordBinding } from './apply/priced-record.js';
+import { OPEN_ITEM_CARRY_IN_DECLARED, OPEN_ITEM_ROLE_DECLARED, } from './open-item-role.js';
+import { UPGRADE_PATCH_KINDS, } from './upgrade-diagnostics.js';
+const declarationKeys = {
+    entities: 'entityId',
+    fields: 'fieldId',
+    operations: 'operationId',
+    relations: 'relationId',
+    surfaces: 'surfaceId',
+    queries: 'queryId',
+    modules: 'moduleId',
+    permissions: 'permissionId',
+    documentFields: 'fieldId',
+    documentCategories: 'categoryId',
+    documentTemplatePointers: 'templateId',
+    documentTemplateRevisions: 'revisionId',
+    customerLinks: 'definitionId',
+    calculatedDisplayFields: 'fieldId',
+    formulaRules: 'ruleId',
+    workflows: 'workflowId',
+    logicBlocks: 'logicBlockId',
+    mapPlacements: 'placementId',
+    stateMachines: 'machineId',
+};
+function declarations(def) {
+    const ids = new Map();
+    for (const [table, key] of Object.entries(declarationKeys)) {
+        for (const member of def[table] ?? []) {
+            ids.set(String(member[key]), member);
+            const list = member.list;
+            const fieldType = member.fieldType;
+            for (const [rows, idKey] of [
+                [list?.views, 'viewId'],
+                [member.states, 'stateId'],
+                [list?.columns, 'columnId'],
+                [fieldType?.options, 'optionId'],
+                [member.launcher?.metrics, 'metricId'],
+            ]) {
+                if (Array.isArray(rows))
+                    for (const row of rows)
+                        if (typeof row[idKey] === 'string')
+                            ids.set(row[idKey], row);
+            }
+        }
+    }
+    return ids;
+}
+const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
+// SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
+// for that patch kind only; every other kind keeps the narrower list, so a
+// `description` or `examples` key elsewhere still counts for conflicts.
+// CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
+// promise 8). One that an upgrade leaves without its field goes idle alone.
+// CODE-SCREEN-1: nor the columns a drawing's change holds for its list. One that
+// decides (`uses`) never gives way, whatever else it has.
+const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+const givesWayKeys = [...logicBlockProseKeys, ...GIVES_WAY_PARTS, 'arranged'];
+const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];
+function referencedIds(value, out = new Set(), skipped = proseKeys) {
+    if (typeof value === 'string') {
+        if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value))
+            out.add(value);
+    }
+    else if (Array.isArray(value)) {
+        for (const child of value)
+            referencedIds(child, out, skipped);
+    }
+    else if (value && typeof value === 'object') {
+        // FIRST-PAGE-1: a part of a page names its list, view and sum in one word.
+        if (value.kind === 'declareFirstPage')
+            for (const part of value.parts)
+                referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+        const { kind } = value;
+        // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
+        // and a brought one whose page went is left out: neither stops an upgrade.
+        if (kind === 'engineAction')
+            return out;
+        const keys = kind === 'saveLogicBlock'
+            ? givesWay(value.block ?? {})
+                ? givesWayKeys
+                : logicBlockProseKeys
+            : kind === 'saveWorkflow'
+                ? workflowProseKeys
+                : typeof kind === 'string' && bringsButtons(kind)
+                    ? [...skipped, 'buttons']
+                    : skipped;
+        for (const [key, child] of Object.entries(value))
+            if (!keys.includes(key))
+                referencedIds(child, out, keys);
+    }
+    return out;
+}
+/** The IDs a replayed change binds, for upgrade conflict detection. */
+export function replayReferencedIds(patch) {
+    return referencedIds(patch);
+}
+function bindings(patch, before, after) {
+    const conflicts = [];
+    for (const subject of referencedIds(patch)) {
+        const old = before.get(subject);
+        if (!old)
+            continue;
+        const next = after.get(subject);
+        if (!next || next.lifecycle === 'retired') {
+            conflicts.push({
+                code: 'RETIRED_TARGET',
+                subject,
+                expected: subject,
+                observed: next ? 'retired' : null,
+            });
+            continue;
+        }
+        for (const prop of [
+            'fieldType',
+            'entity',
+            'legalEntityScope',
+            'companyOwnership',
+            'classification',
+        ]) {
+            if (prop === 'fieldType'
+                ? compatibleFieldType(old[prop], next[prop])
+                : canonicalize(old[prop] ?? null) === canonicalize(next[prop] ?? null))
+                continue;
+            conflicts.push({
+                code: prop === 'fieldType' ? 'INCOMPATIBLE_TYPE' : 'INCOMPATIBLE_SCOPE',
+                subject,
+                expected: old[prop] ?? null,
+                observed: next[prop] ?? null,
+            });
+            break;
+        }
+    }
+    return conflicts;
+}
+/** Final check over the compiled source and candidate, also covering formula
+ * declarations inherited from the platform rather than introduced by a patch. */
+export function finalFormulaConflict(source, target, inheritedFrom, changes, origins) {
+    if (source.languageVersion !== 'v6')
+        return;
+    const subject = retypedFormulaRule(source, target, inheritedFrom) ??
+        retypedCalculatedDisplayField(source, target, inheritedFrom);
+    if (!subject)
+        return;
+    const declaration = source.formulaRules?.find((r) => r.ruleId === subject) ??
+        source.calculatedDisplayFields?.find((f) => f.fieldId === subject);
+    const after = declarations(target);
+    const conflict = bindings(declaration, declarations(inheritedFrom ?? source), after)[0] ?? {
+        code: 'INCOMPATIBLE_TYPE',
+        subject,
+        expected: declaration,
+        observed: after.get(subject) ?? null,
+    };
+    for (const [patchIndex, change] of changes.entries()) {
+        if ((change.kind === 'addValidation' && change.rule.ruleId === subject) ||
+            (change.kind === 'addCalculatedDisplayField' &&
+                change.field.fieldId === subject)) {
+            return {
+                ...conflict,
+                patchIndex,
+                memberIndex: 0,
+                editIndex: 0,
+                patchKind: change.kind,
+                ...(origins[patchIndex] && { patchId: origins[patchIndex].patchId }),
+            };
+        }
+    }
+    return conflict;
+}
+function formulaConflicts(patch, original, trial, base) {
+    if (patch.kind !== 'addValidation' &&
+        patch.kind !== 'addCalculatedDisplayField')
+        return [];
+    const before = normalizeApplicationPackage(original);
+    const after = normalizeApplicationPackage(trial);
+    if (before.languageVersion !== 'v6' || after.languageVersion !== 'v6')
+        return [];
+    if (patch.kind === 'addCalculatedDisplayField') {
+        if (retypedCalculatedDisplayField({ ...before, calculatedDisplayFields: [patch.field] }, after))
+            return [
+                {
+                    code: 'INCOMPATIBLE_TYPE',
+                    subject: patch.field.fieldId,
+                    expected: patch.field.expression,
+                    observed: 'The destination binds a different operand contract.',
+                },
+            ];
+        return [];
+    }
+    if (retypedFormulaRule({ ...before, formulaRules: [patch.rule] }, after))
+        return [
+            {
+                code: 'INCOMPATIBLE_TYPE',
+                subject: patch.rule.ruleId,
+                expected: patch.rule.fieldAnchors,
+                observed: 'The destination binds a different validation operand or action.',
+            },
+        ];
+    const proof = compileLiteralFormulaRules(after);
+    if (proof.status !== 'refused' ||
+        !proof.message.includes('satisfying and violating'))
+        return [];
+    const constraints = base.formulaRules ?? [];
+    const alone = compileLiteralFormulaRules({
+        ...after,
+        formulaRules: [patch.rule],
+    });
+    const blockers = constraints
+        .filter((rule) => {
+        if (rule.targetId !== patch.rule.targetId)
+            return false;
+        const pair = compileLiteralFormulaRules({
+            ...after,
+            formulaRules: [rule, patch.rule],
+        });
+        return pair.status === 'refused' && alone.status === 'compiled';
+    })
+        .map((rule) => rule.ruleId);
+    return [
+        {
+            code: 'UNSATISFIABLE_RULE',
+            subject: patch.rule.ruleId,
+            expected: {
+                ruleId: patch.rule.ruleId,
+                witness: 'satisfying and independently violating inputs',
+            },
+            observed: {
+                constraints: blockers,
+                subject: proof.subjectId,
+                reason: proof.message,
+            },
+        },
+    ];
+}
+function applyRefusal(patch, target, outcome) {
+    const ids = declarations(target);
+    if (patch.kind === 'addRatePlanVersion')
+        return {
+            code: 'ID_COLLISION',
+            subject: patch.ratePlan.id,
+            expected: { id: patch.ratePlan.id, version: patch.ratePlan.version },
+            observed: outcome.message,
+        };
+    if (patch.kind === 'arrangeLayout' && !ids.has(patch.surface))
+        return {
+            code: 'RETIRED_TARGET',
+            subject: patch.surface,
+            expected: patch.surface,
+            observed: null,
+        };
+    if (patch.kind === 'addPresentationRevision') {
+        const problem = presentationReplayProblem(normalizeApplicationPackage(target), patch);
+        if (problem)
+            return {
+                code: 'RETIRED_TARGET',
+                subject: problem.subject,
+                expected: patch.surface,
+                observed: problem.message,
+            };
+    }
+    // A button of a catalogue's entry is idle where the entry went or changed; it
+    // never stops an upgrade.
+    if (patch.kind === 'addPopupActionRevision' &&
+        patch.target.kind !== 'engineAction') {
+        const model = normalizeApplicationPackage(target);
+        const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+        // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+        // refused is only one that has no list to stand under.
+        if (patch.target.kind === 'tickedRows')
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.surface,
+                expected: patch.surface,
+                observed: outcome.message,
+            };
+        const option = surface && boundPopupOption(popupOptions(model, surface), patch);
+        if (!option ||
+            option.target.contractVersion !== patch.target.contractVersion)
+            return {
+                code: option ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+                subject: patch.target.operationId,
+                expected: patch.target.contractVersion,
+                observed: option?.target.contractVersion ?? null,
+            };
+    }
+    if (patch.kind === 'addRecordType') {
+        const module = target.modules.find((m) => String(m.label).toLowerCase() === patch.label.toLowerCase());
+        if (module)
+            return {
+                code: 'ID_COLLISION',
+                subject: String(module.moduleId),
+                expected: { kind: patch.kind, label: patch.label },
+                observed: { moduleId: module.moduleId, label: module.label },
+            };
+    }
+    if (patch.kind === 'addDateTimeField') {
+        const entity = patch.target.recordTypeId;
+        const collision = target.fields.find((f) => f.fieldId === patch.fieldId ||
+            (f.entity?.targetId === entity &&
+                String(f.label).toLowerCase() === patch.label.toLowerCase()));
+        if (collision)
+            return {
+                code: 'FIELD_COLLISION',
+                subject: String(collision.fieldId),
+                expected: { fieldId: patch.fieldId, label: patch.label },
+                observed: { fieldId: collision.fieldId, label: collision.label },
+            };
+    }
+    // POSTING-RULES-1: a retired type, or one the destination already posts.
+    if (patch.kind === 'addPostingRule' || patch.kind === 'endPostingRule')
+        return {
+            code: ids.has(patch.entity) && ids.get(patch.entity).lifecycle !== 'retired'
+                ? 'INCOMPATIBLE_TYPE'
+                : 'RETIRED_TARGET',
+            subject: patch.entity,
+            expected: { kind: patch.kind, entity: patch.entity },
+            observed: outcome.message,
+        };
+    if (patch.kind === 'declareOpenItemPosting') {
+        const entity = ids.get(patch.entity);
+        const collision = patch.shape?.lineRoleFieldId &&
+            target.fields.find((f) => f.fieldId === patch.shape?.lineRoleFieldId ||
+                (f.entity?.targetId === patch.shape?.lineEntityId &&
+                    f.label === 'Posting role'));
+        return {
+            code: collision
+                ? 'FIELD_COLLISION'
+                : entity
+                    ? 'INCOMPATIBLE_TYPE'
+                    : 'RETIRED_TARGET',
+            subject: collision ? String(collision.fieldId) : patch.entity,
+            expected: patch.shape,
+            observed: outcome.message,
+        };
+    }
+    // BILLING-BINDINGS 1a: the recorded IDs replay verbatim; a retired billed
+    // or invoice type is absent, a recorded ID taken on the destination is a
+    // collision, and anything else the apply refused is a changed contract.
+    if (patch.kind === 'bindRatePlan') {
+        const live = (entityId) => target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired');
+        const retired = [
+            patch.billedType,
+            ...(patch.drafts ? [patch.drafts.documentType] : []),
+        ].find((entityId) => !live(entityId));
+        if (retired)
+            return {
+                code: 'RETIRED_TARGET',
+                subject: retired,
+                expected: { kind: patch.kind, entity: retired },
+                observed: outcome.message,
+            };
+        const recorded = patch.ids ? Object.entries(patch.ids) : [];
+        const taken = 'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+            ? recorded.find(([key, value]) => key !== 'stem' &&
+                key !== 'termsFieldId' &&
+                value !== undefined &&
+                ids.has(value))
+            : undefined;
+        if (taken)
+            return {
+                code: 'ID_COLLISION',
+                subject: String(taken[1]),
+                expected: patch.ids,
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.billedType,
+            expected: { plan: patch.plan, billedType: patch.billedType },
+            observed: outcome.message,
+        };
+    }
+    // BOM-5: a flow names a record type and its lines; a retired one is
+    // absent, and anything else the apply refused is a changed contract.
+    if (patch.kind === 'declareItemFlow') {
+        const live = (entityId) => target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired');
+        if (!live(patch.recordType))
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.recordType,
+                expected: { kind: patch.kind, entity: patch.recordType },
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.recordType,
+            expected: {
+                label: patch.label,
+                direction: patch.direction,
+                lines: patch.lines,
+            },
+            observed: outcome.message,
+        };
+    }
+    // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
+    // record type is absent, a recorded ID taken on the destination is a
+    // collision, and anything else the apply refused is a changed contract.
+    if (patch.kind === 'declareLineStock') {
+        const live = (entityId) => target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired');
+        if (!live(patch.recordType))
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.recordType,
+                expected: { kind: patch.kind, entity: patch.recordType },
+                observed: outcome.message,
+            };
+        const recorded = patch.ids
+            ? Object.entries(patch.ids).flatMap(([key, value]) => key === 'stem' ? [] : Array.isArray(value) ? value : [value])
+            : [];
+        const taken = 'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+            ? recorded.find((value) => value !== undefined && ids.has(value))
+            : undefined;
+        if (taken)
+            return {
+                code: 'ID_COLLISION',
+                subject: String(taken),
+                expected: patch.ids,
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.recordType,
+            expected: { recordType: patch.recordType, lines: patch.lines },
+            observed: outcome.message,
+        };
+    }
+    // BOM-1: the recorded fill ID replays verbatim; a retired record type, or
+    // the record type its link names (resolved on the target), is absent, and
+    // anything else the apply refused is a changed contract (its link, lines,
+    // fields or states).
+    if (patch.kind === 'declareLineFill') {
+        const link = target.relations.find((r) => r.relationId === patch.sourceLink);
+        const linked = link?.targetEntity
+            ?.targetId;
+        const retired = [
+            patch.recordType,
+            ...(typeof linked === 'string' ? [linked] : []),
+        ].find((entityId) => !target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired'));
+        if (retired)
+            return {
+                code: 'RETIRED_TARGET',
+                subject: retired,
+                expected: { kind: patch.kind, entity: retired },
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.ids?.fillId ?? patch.sourceLink,
+            expected: { recordType: patch.recordType, sourceLink: patch.sourceLink },
+            observed: outcome.message,
+        };
+    }
+    // BOM-3a: the member replays verbatim; a retired record type is absent,
+    // and anything else the apply refused is a changed contract.
+    if (patch.kind === 'declareStructure') {
+        if (!target.entities.some((e) => e.entityId === patch.recordType && e.lifecycle !== 'retired'))
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.recordType,
+                expected: { kind: patch.kind, entity: patch.recordType },
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.recordType,
+            expected: { recordType: patch.recordType, child: patch.child },
+            observed: outcome.message,
+        };
+    }
+    // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
+    // type is absent, and anything else the apply refused is a changed
+    // contract (its block, or the rules this member supersedes).
+    if (patch.kind === 'addTimeEntries' || patch.kind === 'setTimeClockRules') {
+        if (patch.kind === 'addTimeEntries' &&
+            !target.entities.some((e) => e.entityId === patch.entityId && e.lifecycle !== 'retired'))
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.entityId,
+                expected: { kind: patch.kind, entity: patch.entityId },
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.kind === 'addTimeEntries' ? patch.blockId : patch.revision,
+            expected: patch.revision,
+            observed: outcome.message,
+        };
+    }
+    // WORK-LOG slice 1: the recorded block replays verbatim; a retired record
+    // type is absent, and anything else the apply refused is a changed contract.
+    if (patch.kind === 'addWorkLog') {
+        if (!target.entities.some((e) => e.entityId === patch.entityId && e.lifecycle !== 'retired'))
+            return {
+                code: 'RETIRED_TARGET',
+                subject: patch.entityId,
+                expected: { kind: patch.kind, entity: patch.entityId },
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.blockId,
+            expected: patch.revision,
+            observed: outcome.message,
+        };
+    }
+    // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
+    // is absent, a recorded ID taken on the destination is a collision, and
+    // anything else the apply refused is a changed contract.
+    if (patch.kind === 'declareDocumentGeneration') {
+        const live = (entityId) => target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired');
+        const to = patch.target.kind === 'create'
+            ? [patch.target.entity]
+            : patch.target.kind === 'credit' || patch.target.kind === 'unusedTime'
+                ? [patch.target.document]
+                : patch.target.kind === 'bill'
+                    ? [
+                        patch.target.document,
+                        // HOURS-TO-BILL-1: a retired rate table refuses the replay too.
+                        ...(patch.target.lines.kind === 'time' &&
+                            'table' in patch.target.lines.rate
+                            ? [patch.target.lines.rate.table]
+                            : []),
+                    ]
+                    : patch.target.kind === 'words' ||
+                        patch.target.kind === 'ready' ||
+                        patch.target.kind === 'condition' ||
+                        patch.target.kind === 'takeBack' ||
+                        patch.target.kind === 'moveLines' ||
+                        patch.target.kind === 'rules'
+                        ? []
+                        : patch.target.sources.flatMap((src) => [
+                            src.entity,
+                            // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
+                            ...('lookups' in src.price
+                                ? (src.price.lookups ?? []).map((l) => l.table)
+                                : []),
+                        ]);
+        const retired = [patch.source, ...to].find((entityId) => !live(entityId));
+        if (retired)
+            return {
+                code: 'RETIRED_TARGET',
+                subject: retired,
+                expected: { kind: patch.kind, entity: retired },
+                observed: outcome.message,
+            };
+        const taken = 'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+            ? [patch.ids?.operationId, patch.ids?.permissionId].find((value) => value !== undefined && ids.has(value))
+            : undefined;
+        if (taken)
+            return {
+                code: 'ID_COLLISION',
+                subject: taken,
+                expected: patch.ids,
+                observed: outcome.message,
+            };
+        return {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: patch.source,
+            expected: { label: patch.label, source: patch.source, target: to },
+            observed: outcome.message,
+        };
+    }
+    // CHANGE-KIND-SCAFFOLD-1: a descriptor kind whose plain sentence ends
+    // with the blocking ID, as BOOKING-SLOT below.
+    const blocking = changeKindDescriptor(patch.kind)?.replayBlockingId;
+    if (blocking) {
+        const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+        return {
+            code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+            subject,
+            expected: blocking.expected(patch),
+            observed: outcome.message,
+        };
+    }
+    if (patch.kind === 'declareBookableResource' ||
+        patch.kind === 'declareBookingSlot' ||
+        patch.kind === 'addBookingSlotTasks' ||
+        patch.kind === 'limitBookingStates') {
+        // BOOKING-SLOT: the plain sentence ends with the blocking ID.
+        const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+        return {
+            code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+            subject,
+            expected: patch.kind === 'declareBookingSlot'
+                ? patch.slotRevision
+                : patch.kind === 'addBookingSlotTasks' ||
+                    patch.kind === 'limitBookingStates'
+                    ? patch.revision
+                    : patch.declarationRevision,
+            observed: outcome.message,
+        };
+    }
+    if (patch.kind === 'declareBookingClass' || isBookingRule(patch)) {
+        // BOOKING-SLOT-2 class bridge: a plain sentence ends with the blocking ID.
+        const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? outcome.message;
+        return {
+            code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+            subject,
+            expected: patch.declarationRevision,
+            observed: ids.get(subject) ?? null,
+        };
+    }
+    // TAX-2: a destination field occupying one of the generated tax fields.
+    if (patch.kind === 'declareDocumentTax') {
+        const collision = target.fields.find((f) => f.entity?.targetId === patch.entity &&
+            [
+                'tax',
+                'tax point',
+                'tax as printed',
+                ...(patch.rules ? ['place'] : []),
+            ].includes(String(f.label).toLowerCase()));
+        if (collision)
+            return {
+                code: 'FIELD_COLLISION',
+                subject: String(collision.fieldId),
+                expected: { entity: patch.entity },
+                observed: { fieldId: collision.fieldId, label: collision.label },
+            };
+        return {
+            code: 'RETIRED_TARGET',
+            subject: patch.entity,
+            expected: { kind: patch.kind, entity: patch.entity },
+            observed: outcome.message,
+        };
+    }
+    // P2P-1: the destination retired the matched type, dropped its issuing
+    // role, or already declares a match rule on it.
+    if (patch.kind === 'declareDocumentMatch')
+        return {
+            code: outcome.status === 'refused' &&
+                outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+                ? 'ID_COLLISION'
+                : 'RETIRED_TARGET',
+            subject: patch.entity,
+            expected: { kind: patch.kind, entity: patch.entity },
+            observed: outcome.message,
+        };
+    if (patch.kind === 'addField' || patch.kind === 'addAddressField') {
+        const label = patch.kind === 'addField' ? patch.field.label : patch.label;
+        const collision = target.fields.find((f) => f.entity?.targetId === patch.entity &&
+            String(f.label).toLowerCase() === label.toLowerCase());
+        if (collision)
+            return {
+                code: 'FIELD_COLLISION',
+                subject: String(collision.fieldId),
+                expected: patch.kind === 'addField'
+                    ? patch.field
+                    : { fieldId: patch.fieldId, label },
+                observed: { fieldId: collision.fieldId, label: collision.label },
+            };
+    }
+    // OPEN-ITEM-1 s3: the destination already declares the role of the type
+    // (a collision), or lacks a field, state or action the role names.
+    if (patch.kind === 'declareOpenItem' ||
+        patch.kind === 'declareOpenItemApplication' ||
+        patch.kind === 'declareOpenItemCarryIn')
+        return {
+            code: outcome.message === OPEN_ITEM_ROLE_DECLARED ||
+                outcome.message === OPEN_ITEM_CARRY_IN_DECLARED
+                ? 'ID_COLLISION'
+                : 'RETIRED_TARGET',
+            subject: patch.entity,
+            expected: { kind: patch.kind, entity: patch.entity },
+            observed: outcome.message,
+        };
+    // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
+    // type or linked type is absent, anything else is a changed contract.
+    if (patch.kind === 'guardMove') {
+        const { requires } = patch;
+        // SIGNED-MOVE-1: the slot it waits for is gone or retired, or the
+        // record type is; anything else is a changed contract.
+        if (requires.kind === 'signed') {
+            const live = target.entities.some((e) => e.entityId === patch.entity && e.lifecycle !== 'retired');
+            const slot = target.documentFields?.some((field) => field.fieldId === requires.field && field.lifecycle !== 'retired');
+            return {
+                code: live && slot ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+                subject: live ? requires.field : patch.entity,
+                expected: { action: patch.action, requires },
+                observed: outcome.message,
+            };
+        }
+        const link = 'link' in requires ? requires.link : undefined;
+        const relation = target.relations?.find((r) => link !== undefined && r.relationId === link);
+        const linked = relation
+            ? String(relation[requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'].targetId)
+            : undefined;
+        const retired = [patch.entity, linked].find((entityId) => entityId !== undefined &&
+            !target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired'));
+        return {
+            code: retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+            subject: retired ?? link ?? patch.entity,
+            expected: { action: patch.action, requires },
+            observed: outcome.message,
+        };
+    }
+    if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
+        return {
+            code: outcome.status === 'refused' &&
+                outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+                ? 'ID_COLLISION'
+                : 'RETIRED_TARGET',
+            subject: patch.target.id,
+            expected: { roleKey: patch.roleKey, operationId: patch.target.id },
+            observed: outcome.message,
+        };
+    // CODE-FLOW-1: the workflow it takes off is not there.
+    if (patch.kind === 'saveWorkflow' && 'takenOff' in patch.workflow)
+        return {
+            code: 'RETIRED_TARGET',
+            subject: patch.workflow.workflowId,
+            expected: { workflow: patch.workflow.workflowId },
+            observed: outcome.message,
+        };
+    // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.
+    if (patch.kind === 'removeCompanyRule')
+        return {
+            code: 'RETIRED_TARGET',
+            subject: patch.logicBlockId,
+            expected: { companyRule: patch.logicBlockId },
+            observed: outcome.message,
+        };
+    // LABOUR-COST-1: the permission a "given by name" mark names.
+    if (patch.kind === 'declarePermissionByName')
+        return {
+            code: 'RETIRED_TARGET',
+            subject: patch.permission,
+            expected: { permission: patch.permission, mark: patch.mark },
+            observed: outcome.message,
+        };
+    // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission
+    // names it; another role holding the label is a collision.
+    if (patch.kind === 'saveStaffRole') {
+        const undeclared = Array.isArray(target.permissions)
+            ? undeclaredStaffRolePermission(target.permissions, patch.role.applicationPermissions)
+            : null;
+        return {
+            code: outcome.status === 'refused' &&
+                outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+                ? 'ID_COLLISION'
+                : 'RETIRED_TARGET',
+            subject: undeclared ?? patch.role.roleKey,
+            expected: patch.role,
+            observed: outcome.message,
+        };
+    }
+    // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
+    const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
+    if (replayEntity) {
+        const entityId = replayEntity(patch);
+        const live = target.entities.some((e) => e.entityId === entityId && e.lifecycle !== 'retired');
+        return {
+            code: live ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+            subject: entityId,
+            expected: { kind: patch.kind, entity: entityId },
+            observed: outcome.message,
+        };
+    }
+    const subject = patch.kind === 'addPopupActionRevision'
+        ? patch.actionId
+        : String(target.package.packageId);
+    return {
+        code: 'WHOLE_PACKAGE_FAILURE',
+        subject,
+        expected: patch.kind,
+        observed: outcome.message,
+    };
+}
+export function replayCustomizationPatches(base, chain, origins = [], activeRoleKeys) {
+    let authored = structuredClone(base);
+    let original;
+    const report = {
+        status: 'replayConflict',
+        findings: [],
+        blocked: [],
+    };
+    const failedIds = new Map();
+    const failedLayouts = new Map();
+    const applied = [];
+    const historical = [];
+    const superseded = {
+        ...describedBoardSupersession(() => supersededBoardRevisions(chain)),
+        addMapViewRevision: supersededBoardRevisions(chain),
+        addRecordTemplateBindingRevision: supersededBoardRevisions(chain, 'addRecordTemplateBindingRevision'),
+    };
+    const pastReports = supersededReports(chain);
+    const retiredRules = retiredBookingRules(chain);
+    const retiredClasses = retiredBookingClasses(chain);
+    const retiredResources = retiredBookableResources(chain);
+    const pastPresentations = supersededPresentations(chain);
+    for (const [patchIndex, change] of chain.entries()) {
+        const origin = origins[patchIndex];
+        if (origin?.parent)
+            original = structuredClone(origin.parent);
+        const members = change.kind === 'changeSet' ? change.patches : [change];
+        for (const [memberIndex, patch] of members.entries()) {
+            const at = {
+                patchIndex,
+                memberIndex,
+                editIndex: 0,
+                patchKind: patch.kind,
+                ...(origin && { patchId: origin.patchId }),
+            };
+            const before = original && declarations(original);
+            const layoutKey = patch.kind === 'addLayoutRevision'
+                ? patch.surface + '/' + patch.mode
+                : undefined;
+            const layout = original && patch.kind === 'addLayoutRevision' && origin?.differentBase
+                ? historicalLayout(original, patch)
+                : undefined;
+            const admission = [change.kind, patch.kind].find((kind) => !UPGRADE_PATCH_KINDS.has(kind));
+            original = original && structuredClone(original);
+            // Made as recorded, or passed over where that is no longer possible
+            // (`madeAsRecorded`): here it only never is a conflict.
+            const retiredBooking = (patch.kind === 'declareBookingClass' &&
+                (retiredClasses.has(patch) || !patch.choices)) ||
+                (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices)) ||
+                (patch.kind === 'declareBookableResource' &&
+                    (retiredResources.has(patch) || !patch.choices));
+            const invalid = original &&
+                applyOne(original, patch, historical, undefined, undefined, retiredBooking, members.slice(0, memberIndex));
+            historical.push(patch);
+            if (invalid) {
+                report.findings.push({
+                    ...at,
+                    code: 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+                    subject: patch.kind,
+                    expected: origin?.patchId,
+                    observed: invalid.message,
+                });
+                return report;
+            }
+            if (original)
+                settleApplied(original);
+            const created = before && original
+                ? [...declarations(original).keys()].filter((id) => !before.has(id))
+                : [];
+            if (layout)
+                layout.externalFailures = failedIds;
+            const refs = layout && patch.kind === 'addLayoutRevision'
+                ? [patch.surface]
+                : referencedIds(patch);
+            const blockedBy = (layoutKey && failedLayouts.get(layoutKey)) ||
+                [...refs].map((id) => failedIds.get(id)).find((v) => !!v);
+            const conflicts = [];
+            if (blockedBy)
+                report.blocked.push({ ...at, blockedBy });
+            else if (admission)
+                conflicts.push({
+                    code: 'KIND_NOT_ADMITTED',
+                    subject: admission,
+                    expected: 'admitted',
+                    observed: null,
+                });
+            else {
+                const target = declarations(authored);
+                if (patch.kind === 'narrowPermission' &&
+                    activeRoleKeys &&
+                    !activeRoleKeys.includes(patch.roleKey) &&
+                    !chain
+                        .slice(patchIndex + 1)
+                        .some((p) => p.kind === 'unNarrowPermission' &&
+                        p.roleKey === patch.roleKey &&
+                        p.target.id === patch.target.id))
+                    conflicts.push({
+                        code: 'RETIRED_TARGET',
+                        subject: patch.roleKey,
+                        expected: { roleKey: patch.roleKey, active: true },
+                        observed: null,
+                    });
+                // A Board checks its own bindings by stable ID, and only on the last
+                // revision of each Board surface (ADR-0086 items 4 and 5).
+                const board = isDescribedBoardRevision(patch) ||
+                    patch.kind === 'addRecordTemplateBindingRevision' ||
+                    patch.kind === 'addMapViewRevision'
+                    ? {
+                        check: (superseded[patch.kind]?.has(patch.revisionId)
+                            ? 'identity'
+                            : origin?.differentBase === false
+                                ? 'authoring'
+                                : 'structural'),
+                        problem: undefined,
+                    }
+                    : undefined;
+                // A superseded Report or presentation revision is checked by
+                // identity only; the last revision of each is checked in full. A
+                // retired presentation is carried, never validated, so it too is
+                // checked by identity only: the old rules it carries never refuse.
+                const identityOnly = retiredBooking ||
+                    ((patch.kind === 'addReportRevision' ||
+                        patch.kind === 'addMeasureRevision') &&
+                        pastReports.has(patch.revisionId)) ||
+                    (patch.kind === 'addPresentationRevision' &&
+                        (pastPresentations.has(patch.revisionId) ||
+                            patch.status === 'retired'));
+                if (before &&
+                    !layout &&
+                    !board &&
+                    patch.kind !== 'addReportRevision' &&
+                    patch.kind !== 'addMeasureRevision' &&
+                    !identityOnly)
+                    conflicts.push(...bindings(patch, before, target));
+                if (patch.kind === 'addMapPlacement' && !conflicts.length) {
+                    const surface = target.get(patch.surfaceId);
+                    const layout = surface &&
+                        currentLayout(authored, surface, 'detail');
+                    if (!layout?.body.sections.some((section) => section.id === patch.sectionId))
+                        conflicts.push({
+                            code: 'RETIRED_TARGET',
+                            subject: patch.sectionId,
+                            expected: { surface: patch.surfaceId, section: patch.sectionId },
+                            observed: null,
+                        });
+                }
+                for (const id of created) {
+                    // One taken off later is passed over where its place is taken.
+                    if (!retiredBooking &&
+                        target.has(id) &&
+                        !(patch.kind === 'addRecordType' &&
+                            id.endsWith(':module.custom_record-types')) &&
+                        // CODE-SCREEN-1: a list that has its columns by now keeps them.
+                        !(patch.kind === 'saveLogicBlock' &&
+                            patch.arranged?.columns.some(({ columnId }) => columnId === id)))
+                        conflicts.push({
+                            code: id.includes(':field.') ? 'FIELD_COLLISION' : 'ID_COLLISION',
+                            subject: id,
+                            expected: declarations(original).get(id),
+                            observed: target.get(id),
+                        });
+                }
+                if (!conflicts.length) {
+                    const trial = structuredClone(authored);
+                    const destinationPatch = origin?.differentBase
+                        ? rebindArchivedPopup(authored, patch)
+                        : patch;
+                    const outcome = applyOne(trial, destinationPatch, applied, layout, board, identityOnly, members.slice(0, memberIndex));
+                    if (outcome) {
+                        const subject = ('subject' in outcome && outcome.subject) || outcome.message;
+                        if (board?.problem?.conflicts.length)
+                            conflicts.push(...board.problem.conflicts);
+                        else if (patch.kind === 'addReportRevision' ||
+                            patch.kind === 'addMeasureRevision')
+                            conflicts.push({
+                                code: target.has(subject)
+                                    ? 'INCOMPATIBLE_TYPE'
+                                    : 'RETIRED_TARGET',
+                                subject,
+                                expected: patch.kind === 'addReportRevision'
+                                    ? patch.reportId
+                                    : patch.measureId,
+                                observed: target.get(subject) ?? null,
+                            });
+                        else if (layout &&
+                            (layout.findings.length || layout.blocked.length)) {
+                            conflicts.push(...layout.findings);
+                            report.blocked.push(...layout.blocked.map((b) => ({
+                                ...at,
+                                editIndex: b.editIndex,
+                                blockedBy: typeof b.blockedBy === 'number'
+                                    ? { ...at, editIndex: b.blockedBy }
+                                    : b.blockedBy,
+                            })));
+                        }
+                        else
+                            conflicts.push(applyRefusal(patch, authored, outcome));
+                    }
+                    else {
+                        settleApplied(trial);
+                        if (original &&
+                            patch.kind === 'addRecordType' &&
+                            patch.pricedLines) {
+                            const expected = pricedRecordBinding(original, patch.label);
+                            const observed = pricedRecordBinding(trial, patch.label);
+                            if (!expected ||
+                                !observed ||
+                                canonicalize(expected) !== canonicalize(observed))
+                                conflicts.push({
+                                    code: 'INCOMPATIBLE_TYPE',
+                                    subject: expected?.rule.fieldId ?? patch.label,
+                                    expected,
+                                    observed,
+                                });
+                        }
+                        if (original)
+                            conflicts.push(...formulaConflicts(patch, original, trial, base));
+                        if (!conflicts.length) {
+                            authored = trial;
+                            applied.push(destinationPatch);
+                        }
+                    }
+                }
+            }
+            if (conflicts.length || blockedBy || layout?.blocked.length) {
+                const blockedOrigin = layout?.blocked[0]?.blockedBy;
+                const cause = blockedBy ||
+                    (typeof blockedOrigin === 'object' && !layout?.findings.length
+                        ? blockedOrigin
+                        : {
+                            ...at,
+                            editIndex: layout?.findings[0]?.editIndex ??
+                                (typeof blockedOrigin === 'number' ? blockedOrigin : 0),
+                        });
+                for (const id of created)
+                    failedIds.set(id, cause);
+                if (layoutKey)
+                    failedLayouts.set(layoutKey, cause);
+                if (patch.kind === 'arrangeLayout')
+                    for (const id of [...(patch.order ?? []), ...(patch.upFront ?? [])])
+                        failedIds.set(id, cause);
+                if (patch.kind === 'addLayoutRevision') {
+                    for (const [editIndex, edit] of patch.edits.entries()) {
+                        if (edit.kind === 'rename')
+                            continue;
+                        const from = layout?.blocked.find((b) => b.editIndex === editIndex)?.blockedBy;
+                        if (from !== undefined)
+                            failedIds.set(edit.id, typeof from === 'number' ? { ...at, editIndex: from } : from);
+                        else if (!layout ||
+                            blockedBy ||
+                            layout.findings.some((f) => f.editIndex === editIndex))
+                            failedIds.set(edit.id, blockedBy || { ...at, editIndex });
+                    }
+                }
+                report.findings.push(...conflicts.map((c) => c.code === 'WHOLE_PACKAGE_FAILURE' ? c : { ...at, ...c }));
+            }
+        }
+    }
+    if (report.findings.length) {
+        report.findings.sort((a, b) => (a.patchIndex ?? Infinity) - (b.patchIndex ?? Infinity) ||
+            (a.memberIndex ?? Infinity) - (b.memberIndex ?? Infinity) ||
+            (a.editIndex ?? Infinity) - (b.editIndex ?? Infinity) ||
+            a.subject.localeCompare(b.subject, 'en'));
+        return report;
+    }
+    authored.package = {
+        ...authored.package,
+        provenance: 'tenantAuthored',
+    };
+    return {
+        status: 'applied',
+        authored,
+        permissionBindings: customPermissionBindings(authored),
+    };
+}

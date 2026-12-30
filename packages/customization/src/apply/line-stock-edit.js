@@ -1,0 +1,543 @@
+/**
+ * HOLD-EDIT-1: change how an existing record type takes and holds stock,
+ * instead of choosing once forever. The change is the existing
+ * `extendLifecycle` kind, widened with `stock` (move by move: each named
+ * action now holds, releases or leaves the stock; the take steps; the names
+ * allowed before the approval), so the moves a change adds and what they do
+ * to held stock travel in one member.
+ *
+ * Every time a lifecycle with a "Lines take stock" setting grows, every
+ * fact the binding derives from the lifecycle is derived again here, by the
+ * same functions a fresh declaration uses (`derivedHold`,
+ * `lineStockLeaveMoves`, `reopenMoves`, `lineStockApprovalGate`), and
+ * checked by the same rules (`stockGateProblem`, rule B), so compile,
+ * activation and load (`lineStockDeclarationProblem`) agree with apply.
+ *
+ * Records in flight. Publishing moves no stock: nothing is held or released
+ * by the change itself. A record keeps what it holds until its next move,
+ * and that move follows the new rule; a request waiting for an approval
+ * follows the rule in force when it is decided. Because a record may stand
+ * anywhere the old rule let it, rule B(i) is checked again from every step
+ * a record could stand at under the old rule (`lineStockReachableSteps`):
+ * a change that lets such a record reach a take step holding nothing is
+ * refused, naming the way.
+ *
+ * Attributes. The binding is edited in place: every attribute this change
+ * does not derive is kept as it is, including ones other settings add, and
+ * an edit that would remove one is refused by name (`lostStockAttribute`).
+ */
+import { CUSTOMER_DECISION_STOCK_REFUSAL, LINE_STOCK_DECLINED_PREFIX, customerDecisionStaffOnly, lineStockApprovalGate, lineStockCancellingMoves, lineStockEndingMoves, lineStockInFlightOf, lineStockLeaveMoves, lineStockReachableSteps, lineStockRuleCOf, lineStockStepsOf, lineStockUnheldTakePath, linesFollowProblem, returnsByLine, } from '../../../canonical-model/src/line-stock.js';
+import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
+import { LINE_STOCK_SENTENCES, heldLinesLabel, moveLabelOf, recordMoves, reopenMoves, stockGateProblem, } from './line-stock.js';
+import { LINK_DEPENDENT_REGISTRY } from '../../../canonical-model/src/link-set-dependents.js';
+import { relationLabels } from '../relation-labels.js';
+import { lineMover } from './declare-cost-plan.js';
+import { MOVE_KIND_SENTENCES, derivedHold, releasesWithCancels, } from './move-meaning.js';
+import { list, push, refusal, slug, } from './shared.js';
+export const HOLD_EDIT_SENTENCES = Object.freeze({
+    /**
+     * Review B1 (orchestrator ruling 2): a move a customer presses on a link
+     * would newly hold, release or leave the take steps; names both.
+     */
+    customerDecided: (link, move, becomes) => `The customer link ${link} lets a customer press ${move}, and this change would make ${move} ${becomes}. ${CUSTOMER_DECISION_STOCK_REFUSAL} Take ${move} off the link first, or leave what ${move} does as it is.`,
+    noStock: (record) => `Choose lines of ${record} that take stock; these lines do not.`,
+    noAction: (action) => `This lifecycle has no action ${action}; choose an action by its label.`,
+    noState: (step) => `This lifecycle has no step ${step}; choose a step by its label.`,
+    twice: (action) => `Say what ${action} does to held stock only once in one change.`,
+    releaseWithoutHold: 'A move can release held stock only when another move holds it. Choose a move that holds stock too.',
+    /**
+     * Review H1 (owner ruling 2): with no hold move left, no move of a record
+     * that holds stock today would ever release it.
+     */
+    holdRemoved: (record) => `A ${record} may hold stock now, and with no move that holds stock no move would ever release it again. Removing the hold from a record type is not available yet: keep at least one move that holds stock.`,
+    /** Review L4: a cancelling move always releases. */
+    cancelsReleases: (action) => `${action} cancels the record, so it always releases held stock; it cannot leave held stock as it is.`,
+    /**
+     * Review M2 (owner ruling 4): the first hold on a record type with
+     * records already open.
+     */
+    firstHold: (record, moves) => `${record} records already past ${moves.join(', ')} hold nothing: they take stock without a hold until they pass ${moves.length === 1 ? 'it' : 'one of them'} again.`,
+    /** Review M1 (owner ruling 5): a form opened before another change. */
+    stale: (what) => `Someone changed this since you opened it: ${what}. Open the form again to see the change, then choose.`,
+    /** Review L7: follow-up (ii), Take everywhere again, is not built. */
+    takeEverywhere: 'Keep at least one step ticked where Take works; making Take work at every step again is not available yet.',
+    /** WAITING-STOCK-1: only lines that can be ordered for can wait. */
+    waitsUnordered: (record) => `Say first on what the lines of ${record} are ordered when they are short (Add to ${record}). Only then can they wait for stock.`,
+    waitsNowhere: (step) => `Nothing is held for a record at ${step}, so its lines cannot wait for stock from there on. Choose a step before the record ends.`,
+    /** LINES-FOLLOW-1: what each choice needs first. */
+    follow: {
+        held: (record) => `No move of ${record} holds stock, so there is no hold that could follow its line. Say first which move holds stock.`,
+        putBack: (record) => `Only a whole slip of ${record} can come back now. Say first that part of a slip can come back (Add to ${record}).`,
+        putBackAlone: (record) => `Parts of ${record} can go back with the change of their line only where its held stock follows it. Tick that as well.`,
+        help: (record) => `Nothing is held for the lines of ${record}, so they have nothing to help each other with. Say first which move holds stock.`,
+    },
+    itemLater: {
+        already: (record) => `The item of a line of ${record} can be chosen later already.`,
+        words: (record) => `The lines of ${record} have no text field, so a line without an item would say nothing. Add one first.`,
+        held: (record) => `Something else in this design reads the item of a line of ${record} where it was made, so it cannot be chosen later.`,
+    },
+    lost: (record, path) => `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
+    /**
+     * Rule B(i) from a step a record may stand at now: it got there under the
+     * rule in force, holding nothing, and the change lets it reach a take
+     * step still holding nothing.
+     */
+    inFlight: (record, start, step, way) => `A ${record} already at ${start} may hold nothing there under the rule in force today or an earlier one, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is. New ${record} records are not the problem; only one already standing at ${start} is.`,
+    /** The card: what publishing does to records in flight. */
+    inFlightCard: 'Nothing is held or released when this change is published: a record keeps what it holds until its next move, and that move follows the new rule. A request waiting for an approval follows the rule in force when it is decided: an approval asked for or given before the publish no longer lets its move run, so the move is approved again and then follows the new rule.',
+    /** The card: the safe default for a new action nobody answered for. */
+    leavesByDefault: (moves) => `${moves.join(', ')} ${moves.length === 1 ? 'leaves' : 'leave'} held stock as it is (the default for a new action): ${moves.length === 1 ? 'it neither holds nor releases' : 'they neither hold nor release'}. Say otherwise in the same change.`,
+});
+/**
+ * The five lists of a binding a customer decision may not join, each with
+ * what joining it makes of the move (review B1, orchestrator ruling 2).
+ */
+const DECIDED_LISTS = [
+    ['reopenMoves', undefined, 'reopen the record and release its stock'],
+    ['placeMoves', 'hold', 'hold stock'],
+    ['releaseMoves', 'hold', 'release held stock'],
+    ['approvedMoves', 'hold', 'hold stock again after an approval'],
+    ['leaveMoves', 'takeIn', 'leave the steps where Take works'],
+];
+const listOf = (host, group, key) => {
+    const holder = group === undefined ? host : host?.[group];
+    const value = isObject(holder) ? holder[key] : undefined;
+    return Array.isArray(value) ? value : [];
+};
+/**
+ * Review B1 (orchestrator ruling 2): the refusal for the first customer-
+ * decided move that `next` newly puts on one of the five lists (compared
+ * list by list with the binding before the member) where the shared
+ * predicate, reading the authored definition with the candidate binding
+ * cut to those new memberships, finds it pressed by staff only; or null.
+ */
+function newlyStaffOnly(authored, operations, binding, next, beforeOperation, links, entityId, label) {
+    const beforeHost = isObject(beforeOperation?.lineStock)
+        ? beforeOperation.lineStock.host
+        : undefined;
+    for (const link of links) {
+        const purpose = link.purpose;
+        for (const operationId of [
+            purpose.approveOperationId,
+            purpose.declineOperationId,
+        ]) {
+            // BATCH-249A (review L1): a decided move already on `leaveMoves`
+            // from outside the take steps joins it, for this check, when the
+            // change makes its from-step a take step: the shared predicate counts
+            // a leave move only from a take step, so apply names the link and
+            // the move instead of compile's bare refusal.
+            const from = fromStateOf(authored, String(operationId));
+            const newlyTakeStep = from !== undefined &&
+                listOf(next, 'takeIn', 'states').includes(from) &&
+                !listOf(beforeHost, 'takeIn', 'states').includes(from);
+            const joined = DECIDED_LISTS.filter(([key, group]) => listOf(next, group, key).includes(operationId) &&
+                (!listOf(beforeHost, group, key).includes(operationId) ||
+                    (key === 'leaveMoves' && newlyTakeStep)));
+            // Each new membership on its own, so the refusal says which.
+            for (const [key, , becomes] of joined) {
+                const only = (k) => (k === key ? [operationId] : []);
+                const cut = { ...next, reopenMoves: only('reopenMoves') };
+                if (isObject(next.hold))
+                    cut.hold = {
+                        ...next.hold,
+                        placeMoves: only('placeMoves'),
+                        releaseMoves: only('releaseMoves'),
+                        approvedMoves: only('approvedMoves'),
+                    };
+                if (isObject(next.takeIn))
+                    cut.takeIn = { ...next.takeIn, leaveMoves: only('leaveMoves') };
+                const candidate = {
+                    ...authored,
+                    operations: operations.map((o) => {
+                        if (o === binding)
+                            return {
+                                ...o,
+                                lineStock: { ...o.lineStock, host: cut },
+                            };
+                        if (!isObject(o.lineStock))
+                            return o;
+                        const rest = { ...o };
+                        delete rest.lineStock;
+                        return rest;
+                    }),
+                };
+                if (customerDecisionStaffOnly(candidate, entityId, String(operationId)) === 'stock')
+                    return HOLD_EDIT_SENTENCES.customerDecided(String(link.label ?? link.definitionId ?? 'on this record'), label(String(operationId)), becomes);
+            }
+        }
+    }
+    return null;
+}
+/** The step `operationId`'s move leaves, read from the authored lifecycle. */
+function fromStateOf(authored, operationId) {
+    const operation = (Array.isArray(authored.operations) ? authored.operations : []).find((o) => o.operationId === operationId);
+    const transitionId = targetOf(isObject(operation?.effect) ? operation.effect.transition : undefined);
+    if (transitionId === undefined)
+        return undefined;
+    for (const machine of Array.isArray(authored.stateMachines)
+        ? authored.stateMachines
+        : []) {
+        const found = (Array.isArray(machine.transitions) ? machine.transitions : []).find((t) => t.transitionId === transitionId);
+        if (found)
+            return targetOf(found.fromState);
+    }
+    return undefined;
+}
+const invalid = (message) => refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
+const targetOf = (value) => value && typeof value === 'object'
+    ? value.targetId
+    : undefined;
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** What reads the item of a line when it acts, or copied it when it was made:
+ * a line that is billed or whose parts are out keeps its item, so for the
+ * action that chooses it these do not hold the link in place. */
+const ITEM_DEPENDENTS = {
+    ...LINK_DEPENDENT_REGISTRY,
+    ...Object.fromEntries([
+        'operations[].lineStock.host.item',
+        'documentGenerations[].target.lines.words.link.relationId',
+        'surfaces[].list.figures.sums[].rows.match',
+    ].map((path) => [
+        path,
+        {
+            class: 'emit',
+            reason: 'read again when it acts (LINES-FOLLOW-1)',
+        },
+    ])),
+};
+/** LINES-FOLLOW-1: the item of a line may be chosen later. Writes the choice
+ * into `host`, or says why it cannot be made. */
+function chooseItemLater(authored, host, recordLabel) {
+    if (host.itemLater)
+        return HOLD_EDIT_SENTENCES.itemLater.already(recordLabel);
+    const link = list(authored, 'relations').find((r) => r.relationId === host.item);
+    const texts = list(authored, 'fields').filter((f) => f.lifecycle !== 'retired' &&
+        f.entity.targetId === host.lineEntity &&
+        f.fieldType.kind === 'textFieldType');
+    const words = texts.find((f) => f.presence === 'required') ?? texts[0];
+    if (!link || !words)
+        return HOLD_EDIT_SENTENCES.itemLater.words(recordLabel);
+    link.required = false;
+    const setter = lineMover(authored, String(host.item), String(host.lineEntity), `Choose “${relationLabels(authored)(String(host.item))}”`, ITEM_DEPENDENTS);
+    if (!setter)
+        return HOLD_EDIT_SENTENCES.itemLater.held(recordLabel);
+    push(authored, 'operations', setter);
+    host.itemLater = { setBy: setter.operationId, words: words.fieldId };
+    return null;
+}
+/**
+ * What this path derives, and so may leave out when a fact no longer
+ * applies: the hold and each derived list in it (a hold is dropped only
+ * when no move holds any more), and the approval names.
+ */
+const DERIVED_HOLD = [
+    'placeMoves',
+    'releaseMoves',
+    'holdingStates',
+    'waitingStates',
+    'approvedMoves',
+    'declineMoves',
+    'inFlight',
+];
+const DERIVED_TAKE_IN = ['field', 'states', 'leaveMoves'];
+const DERIVED_BEFORE = ['takeStates', 'holdMoves'];
+const DROPPABLE = new Set([
+    'hold',
+    ...DERIVED_HOLD.map((k) => `hold.${k}`),
+    'orderedOn.waits',
+    'orderedOn.waits.from',
+    'orderedOn.waits.states',
+    'linesFollow',
+    'linesFollow.held',
+    'linesFollow.putBack',
+    'linesFollow.help',
+    'beforeApproval',
+    ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
+]);
+const without = (value, keys) => Object.fromEntries(Object.entries(isObject(value) ? value : {}).filter(([key]) => !keys.includes(key)));
+/**
+ * The first attribute of `before` (a binding's host) that `after` no longer
+ * has, as a dotted path, unless it is a derived fact this path may leave
+ * out (`DROPPABLE`, with nothing else inside it); or null.
+ */
+export function lostStockAttribute(before, after, path = '') {
+    for (const [key, value] of Object.entries(before)) {
+        const at = path ? `${path}.${key}` : key;
+        if (!Object.hasOwn(after, key)) {
+            const allDerived = (v, p) => DROPPABLE.has(p) &&
+                (!isObject(v) ||
+                    Object.entries(v).every(([k, inner]) => allDerived(inner, `${p}.${k}`)));
+            if (allDerived(value, at))
+                continue;
+            const inner = isObject(value)
+                ? Object.keys(value).find((k) => !DROPPABLE.has(`${at}.${k}`))
+                : undefined;
+            return inner === undefined ? at : `${at}.${inner}`;
+        }
+        if (isObject(value) && isObject(after[key])) {
+            const lost = lostStockAttribute(value, after[key], at);
+            if (lost)
+                return lost;
+        }
+    }
+    return null;
+}
+/**
+ * After `entityId`'s lifecycle changed (states or actions added, meanings
+ * said) or the owner said how its stock is held (`stock`): every "Lines
+ * take stock" binding on the record type is derived again from the
+ * lifecycle, with the owner's move-by-move answer applied to the one on
+ * `stock.lines`. `before` is the definition as it was before this member.
+ * Writes nothing unless every binding passes; returns the refusal or null.
+ */
+export function redeclareLineStock(authored, before, entityId, stock) {
+    const operations = list(authored, 'operations');
+    const bindings = operations.filter((o) => o.lifecycle !== 'retired' &&
+        isObject(o.lineStock) &&
+        isObject(o.lineStock.host) &&
+        o.lineStock.host.entity === entityId);
+    const recordLabel = String(list(authored, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId);
+    if (stock &&
+        !bindings.some((o) => o.lineStock.host.lines === stock.lines))
+        return invalid(HOLD_EDIT_SENTENCES.noStock(recordLabel));
+    if (!bindings.length)
+        return null;
+    const machine = list(authored, 'stateMachines').find((m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired');
+    if (!machine)
+        return null;
+    const beforeMachine = list(before, 'stateMachines').find((m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired');
+    const beforeOperations = list(before, 'operations');
+    const moves = recordMoves(authored, machine);
+    const initial = targetOf(machine.initialState);
+    const label = (operationId) => moveLabelOf(authored, operationId);
+    const stateLabel = (stateId) => String(machine.states.find((st) => st.stateId === stateId)?.label ??
+        stateId);
+    // Actions and steps are named by label, as the rest of the change names
+    // them.
+    const actionId = (action) => {
+        const transition = machine.transitions.find((t) => slug(String(t.label)) === slug(action));
+        return transition === undefined
+            ? undefined
+            : [...moves.keys()].find((m) => targetOf(operations.find((o) => o.operationId === m)?.effect
+                ?.transition) === transition.transitionId);
+    };
+    const stateId = (step) => machine.states
+        .map((st) => ({ id: String(st.stateId), label: String(st.label) }))
+        .find((st) => slug(st.label) === slug(step))?.id;
+    const cancelling = lineStockCancellingMoves(machine, operations);
+    // A move's label in a way: a declined request reads "<move> declined".
+    const wayLabel = (m) => m.startsWith(LINE_STOCK_DECLINED_PREFIX)
+        ? `${label(m.slice(LINE_STOCK_DECLINED_PREFIX.length))} declined`
+        : label(m);
+    const decided = (authored.customerLinks ? list(authored, 'customerLinks') : []).filter((l) => l.entityId === entityId && l.purpose?.kind === 'decide');
+    const written = [];
+    for (const binding of bindings) {
+        const host = binding.lineStock.host;
+        const edit = stock?.lines === host.lines ? stock : undefined;
+        const oldHold = isObject(host.hold) ? host.hold : undefined;
+        // The hold as it stood before this member (a meaning said in the same
+        // member may already have rewritten `host.hold`).
+        const beforeHost = beforeOperations.find((o) => o.operationId === binding.operationId)
+            ?.lineStock?.host?.hold;
+        const priorHold = isObject(beforeHost) ? beforeHost : oldHold;
+        let place = [...(oldHold?.placeMoves ?? [])];
+        let release = [...(oldHold?.releaseMoves ?? [])];
+        // The owner's answer, move by move; whatever is not named keeps what
+        // it does now (a hold is never dropped by default).
+        const said = new Set();
+        for (const { action, does } of edit?.moves ?? []) {
+            const m = actionId(action);
+            if (m === undefined)
+                return invalid(HOLD_EDIT_SENTENCES.noAction(action));
+            if (said.has(m))
+                return invalid(HOLD_EDIT_SENTENCES.twice(action));
+            said.add(m);
+            place = place.filter((x) => x !== m);
+            release = release.filter((x) => x !== m);
+            if (does === 'holds')
+                place.push(m);
+            if (does === 'releases')
+                release.push(m);
+            if (does === 'leaves' && cancelling.includes(m) && oldHold)
+                return invalid(HOLD_EDIT_SENTENCES.cancelsReleases(label(m)));
+        }
+        const holds = place.length > 0;
+        if (!holds && edit?.moves?.some((m) => m.does === 'releases'))
+            return invalid(HOLD_EDIT_SENTENCES.releaseWithoutHold);
+        // Review H1 (owner ruling 2): a hold is not removed while records may
+        // hold stock under it (HOLD-REMOVE, a later packet, keeps releasing).
+        if (oldHold && !holds)
+            return invalid(HOLD_EDIT_SENTENCES.holdRemoved(recordLabel));
+        // MOVE-KIND-1: a move that cancels the record releases; it cannot hold.
+        if (holds)
+            release = releasesWithCancels(machine, operations, release);
+        const both = place.find((m) => cancelling.includes(m));
+        if (both !== undefined)
+            return invalid(MOVE_KIND_SENTENCES.holdsAndCancels(label(both)));
+        const takeStates = edit?.takeIn
+            ? edit.takeIn.map((step) => ({ step, id: stateId(step) }))
+            : (host.takeIn?.states ??
+                []).map((id) => ({ step: id, id: id }));
+        const unknownStep = takeStates.find((st) => st.id === undefined);
+        if (unknownStep)
+            return invalid(HOLD_EDIT_SENTENCES.noState(unknownStep.step));
+        const take = takeStates.map((st) => st.id);
+        if (new Set(take).size !== take.length)
+            return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
+        if (holds) {
+            if (!oldHold) {
+                const held = heldLinesLabel(authored, entityId, String(host.lines));
+                if (held !== undefined)
+                    return invalid(LINE_STOCK_SENTENCES.secondHold(recordLabel, held, String(list(authored, 'entities').find((e) => e.entityId === host.lineEntity)?.label ?? host.lineEntity)));
+            }
+            if (new Set([...place, ...release]).size !==
+                place.length + release.length ||
+                [...place, ...release].some((m) => !moves.has(m)) ||
+                place.some((m) => moves.get(m) === initial))
+                return invalid(LINE_STOCK_SENTENCES.holdMoves);
+            // Rule B(iii): every move that ends the record releases, by name.
+            const unreleased = lineStockEndingMoves(machine, operations).filter((m) => !release.includes(m));
+            if (unreleased.length)
+                return invalid(LINE_STOCK_SENTENCES.holdEnding(recordLabel, unreleased.map(label)));
+        }
+        // Rule B(ii): the approval gates the stock, with the names the owner
+        // gives now, or the ones given before.
+        const stored = isObject(host.beforeApproval)
+            ? host.beforeApproval
+            : undefined;
+        const badStep = edit?.beforeApproval?.take?.find((step) => stateId(step) === undefined);
+        if (badStep !== undefined)
+            return invalid(HOLD_EDIT_SENTENCES.noState(badStep));
+        const badAction = edit?.beforeApproval?.hold?.find((action) => actionId(action) === undefined);
+        if (badAction !== undefined)
+            return invalid(HOLD_EDIT_SENTENCES.noAction(badAction));
+        const named = edit?.beforeApproval
+            ? {
+                take: (edit.beforeApproval.take ?? []).map((step) => stateId(step)),
+                hold: (edit.beforeApproval.hold ?? []).map((action) => actionId(action)),
+            }
+            : stored && {
+                take: stored.takeStates ?? [],
+                hold: stored.holdMoves ?? [],
+            };
+        const early = stockGateProblem(authored, machine, take.length ? take : undefined, place, named, recordLabel);
+        if (early)
+            return invalid(early);
+        let inFlightStarts;
+        if (holds) {
+            // Rule B(i): no way reaches a take step holding nothing, for a new
+            // record ...
+            const unheld = lineStockUnheldTakePath(machine, operations, place, release, take);
+            if (unheld)
+                return invalid(LINE_STOCK_SENTENCES.holdUnheldTake(stateLabel(unheld.state), unheld.moves.map(label)));
+            // ... nor for a record already standing where the rule in force, or
+            // an earlier one, let it (review H2): the steps a record reaches under
+            // the rule before this member, with rule C, and the steps the binding
+            // remembers from every earlier change.
+            if (priorHold && beforeMachine) {
+                const standing = lineStockReachableSteps(beforeMachine, beforeOperations, priorHold.placeMoves ?? [], priorHold.releaseMoves ?? [], lineStockStepsOf(priorHold.inFlight), lineStockRuleCOf(priorHold));
+                inFlightStarts = standing;
+                const flight = lineStockUnheldTakePath(machine, operations, place, release, take, standing, lineStockRuleCOf(derivedHold(machine, operations, place, release, take)));
+                if (flight)
+                    return invalid(HOLD_EDIT_SENTENCES.inFlight(recordLabel, stateLabel(flight.start.state), stateLabel(flight.state), flight.moves.map(wayLabel)));
+            }
+        }
+        // Derive and write, keeping every attribute not derived here.
+        const gate = lineStockApprovalGate(operations, machine, take.length ? take : undefined, place);
+        const next = { ...host };
+        next.reopenMoves = reopenMoves(authored, entityId);
+        if (take.length)
+            next.takeIn = {
+                ...without(host.takeIn, DERIVED_TAKE_IN),
+                field: String(machine.machineId).replace(':', ':derived_state_field.'),
+                states: take,
+                leaveMoves: lineStockLeaveMoves(operations, machine, take, next.reopenMoves),
+            };
+        if (holds) {
+            const derived = derivedHold(machine, operations, place, release, take);
+            // Review H2: remember where records may stand, when that is more than
+            // a new record reaches (absent otherwise, so the bytes stay).
+            const ruleC = lineStockRuleCOf(derived);
+            const all = inFlightStarts
+                ? lineStockReachableSteps(machine, operations, place, release, inFlightStarts, ruleC)
+                : [];
+            const fresh = lineStockReachableSteps(machine, operations, place, release, undefined, ruleC);
+            const key = (st) => `${st.held ? 1 : st.declined ? 2 : 0} ${st.state}`;
+            const freshKeys = new Set(fresh.map(key));
+            const remembered = all.some((st) => !freshKeys.has(key(st)));
+            next.hold = {
+                ...without(oldHold, DERIVED_HOLD),
+                ...derived,
+                ...(remembered && { inFlight: lineStockInFlightOf(all) }),
+            };
+        }
+        else
+            delete next.hold;
+        // PART-FOR-JOB-1: where what arrives is held, and what lets it go.
+        const waitsFrom = edit?.waitsFrom;
+        if (waitsFrom && !isObject(host.orderedOn))
+            return invalid(HOLD_EDIT_SENTENCES.waitsUnordered(recordLabel));
+        if (isObject(host.orderedOn)) {
+            const from = waitsFrom ? stateId(waitsFrom) : undefined;
+            if (waitsFrom && from === undefined)
+                return invalid(HOLD_EDIT_SENTENCES.noState(waitsFrom));
+            // A way back added now does not stop the move that ended the record
+            // from letting go, unless the owner answered for that move.
+            const ended = beforeMachine
+                ? lineStockEndingMoves(beforeMachine, beforeOperations)
+                : [];
+            const derived = orderedOnDerived(authored, entityId, next, ended.filter((m) => !said.has(m)), waitsFrom === undefined
+                ? host.orderedOn.waits?.from
+                : (from ?? null));
+            if (!derived)
+                return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
+            if (derived.waits && !derived.waits.states.includes(derived.waits.from))
+                return invalid(HOLD_EDIT_SENTENCES.waitsNowhere(stateLabel(derived.waits.from)));
+            next.orderedOn = withOrderedOn(host.orderedOn, derived);
+        }
+        if (gate.approval)
+            next.beforeApproval = {
+                ...without(stored, DERIVED_BEFORE),
+                takeStates: gate.takeStates,
+                holdMoves: gate.holdMoves,
+            };
+        else
+            delete next.beforeApproval;
+        if (edit?.linesFollow) {
+            const said = Object.entries(edit.linesFollow).filter(([, on]) => on);
+            if (said.length)
+                next.linesFollow = Object.fromEntries(said);
+            else
+                delete next.linesFollow;
+        }
+        if (edit?.itemLater) {
+            const refused = chooseItemLater(authored, next, recordLabel);
+            if (refused)
+                return invalid(refused);
+        }
+        const cannot = linesFollowProblem(next, returnsByLine(authored, String(binding.lineStock.return.returnOperation)));
+        if (cannot)
+            return invalid(HOLD_EDIT_SENTENCES.follow[cannot](recordLabel));
+        const lost = lostStockAttribute(host, next);
+        if (lost)
+            return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));
+        // Review M4 (HOLD-WRITERS-1, owner ruling 6), narrowed by review B1
+        // (orchestrator ruling 2): a customer decision may not make a move this
+        // change newly names. Each decided move is compared list by list with
+        // the binding as it stood before this member; only a list it newly
+        // joins counts (a Decline already among the leave moves stays allowed,
+        // and an unrelated change of a live record type is not refused). The
+        // shared predicate then reads the authored definition with this
+        // candidate binding put in, cut to those new memberships, so it sees
+        // each move's from-step (a leave move counts only from a take step; a
+        // slip stranded elsewhere is refused by the door itself, 0203).
+        const decidedProblem = newlyStaffOnly(authored, operations, binding, next, beforeOperations.find((o) => o.operationId === binding.operationId), decided, entityId, label);
+        if (decidedProblem)
+            return invalid(decidedProblem);
+        written.push({ binding, host: next });
+    }
+    for (const { binding, host } of written)
+        binding.lineStock.host = host;
+    return null;
+}

@@ -702,6 +702,8 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_entry_called(text, text) FROM 
 -- Each function is its last text with one phrase said otherwise, as in 0396; any other text stops here.
 DO $$ DECLARE one record; said text; BEGIN
   FOR one IN SELECT * FROM (VALUES
+      -- Where each line of a record came from is kept with it at once, and a list of balances has 1,500 lines in one.
+      ('platform', 'record_file_import', 'NOT BETWEEN 1 AND 1200', 'NOT BETWEEN 1 AND 1501'),
       -- The ledger, the lines behind a figure and the ledger as a file: the words above in place of "opening".
       ('platform', 'ledger_report_page', 'x.entry_kind,x.source_type_id', 'north_star_internal.ledger_entry_called(x.entry_kind,x.reason_code) AS entry_kind,x.source_type_id'),
       ('platform', 'ledger_result_entries', 'x.accounting_date AS day,x.entry_kind,', 'x.accounting_date AS day,north_star_internal.ledger_entry_called(x.entry_kind,x.reason_code) AS entry_kind,'),

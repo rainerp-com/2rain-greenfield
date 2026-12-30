@@ -98,7 +98,8 @@ const STEP_EXEMPT: Exempt = {
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
-  'it posts what is written already': 'issueBill settle postJournal openBooks',
+  'it posts what is written already':
+    'issueBill settle postJournal openBooks oldBooks',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock',
   'it takes back what an earlier press did': 'takeBack turnBack',

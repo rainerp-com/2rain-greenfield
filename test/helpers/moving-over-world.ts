@@ -56,7 +56,7 @@ export const movingOverDesign = () =>
     pageStep(JOURNAL, 'oldBooks'),
   ] as Parameters<typeof composeSteps>[0]));
 
-type Cell = string | number;
+type Cell = string;
 export const listOf = (rows: readonly (readonly Cell[])[]) =>
   workbook([{ name: 'List', rows }]);
 export type MovingOver = Awaited<ReturnType<typeof worldOf>>;

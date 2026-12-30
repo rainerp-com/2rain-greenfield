@@ -1,0 +1,165 @@
+/**
+ * BILL-FIRST-1: a date of a record that a list just made, copied from a date of
+ * the record the action is on. Into a date as it is. Into the moment goods come
+ * in: as early on that day as the goods can stand. What an item cost when it
+ * moved is fixed, so goods of it that come in are dated after its last movement:
+ * at the start of the day where it did not move since, right after the last
+ * movement of that very day, or, where it moved on a later day, on that later
+ * day, which the person reads before the yes. It is worked out under the stock
+ * keys, in the review and again at the yes; another moment than was read stops
+ * the list.
+ */
+import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
+import { quotedIdentifier as identifier, recordTable } from './record-table.js';
+import { companyAccountHorizon } from './open-item-detail.js';
+import { catalogOf, cellsOf, civil, digestOf, labelOf, movementsOf, namedRecord, revisionOf, stop, } from './press-steps.js';
+/** The last movement of the items on this document, and of which one. */
+async function lastMoved(read, recordId, block, company) {
+    const { client, storage, scope, under } = read;
+    const parent = storage.relations.find(({ relationId }) => relationId === block.lines?.relation);
+    const item = storage.relations.find(({ relationId }) => relationId === block.roles?.item);
+    const lines = storage.entities.find(({ entityId }) => entityId === parent?.sourceEntityId);
+    if (!parent || !item || !lines)
+        throw new Error('A document has no lines');
+    const { table, column, effectiveAt } = movementsOf(storage);
+    const { rows } = await under(() => client.query(`SELECT ${column('itemId')}::text AS item, max(${effectiveAt}) AS at FROM ${table} m
+        WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
+          AND ${column('itemId')} IN (SELECT l.${identifier(item.relationColumn.physicalName)} FROM ${recordTable(lines)} l
+            WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
+              AND l.${identifier(parent.relationColumn.physicalName)}=$4)
+        GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1`, [scope.tenantId, scope.environmentId, company, recordId]));
+    return rows[0]
+        ? { entityId: item.targetEntityId, recordId: rows[0].item, at: rows[0].at }
+        : null;
+}
+/** When the goods of this bill came in, and whether it says another price than
+ * they came in at; null for anything that is no bill of goods. */
+async function goodsOfBill(read, step, recordId, company) {
+    const { client, storage, scope, under, view } = read;
+    const catalog = catalogOf(view);
+    const item = catalog
+        .map((operation) => operation.openItem?.item)
+        .find((one) => one?.entityId === step.targetEntityId &&
+        one.posting?.documentDateFieldId === step.setField.fieldId);
+    const goods = item?.posting?.counterRole.stockLines;
+    if (!item?.lines || !goods)
+        return null;
+    const relation = (id) => storage.relations.find(({ relationId }) => relationId === id);
+    const [parent, link] = [
+        relation(item.lines.relationId),
+        relation(goods.receiptLink),
+    ];
+    const entity = (id) => storage.entities.find(({ entityId }) => entityId === id);
+    const [lines, came] = [
+        entity(parent?.sourceEntityId),
+        entity(link?.targetEntityId),
+    ];
+    const cost = catalog
+        .map((operation) => operation.documentPosting)
+        .find((one) => one?.costing === 'actual' &&
+        !!came &&
+        relation(one.lines?.relation ?? '')?.sourceEntityId === came.entityId)?.roles?.unitCost;
+    if (!parent || !link || !lines || !came || !cost)
+        throw new Error('A bill of goods names no arrival');
+    const cell = (of, alias, id) => {
+        const found = of.columns.find((one) => one.canonicalFieldId === id);
+        if (!found)
+            throw new Error('A bill of goods lacks a column');
+        return `${alias}.${identifier(found.physicalName)}::numeric`;
+    };
+    const { table, column, effectiveAt } = movementsOf(storage);
+    const { rows } = await under(() => client.query(`SELECT max(${effectiveAt}) AS at,
+              bool_or(round(${cell(lines, 'l', item.lines.amountFieldId)},$5)
+                <>round(${cell(lines, 'l', goods.quantityFieldId)}*${cell(came, 'a', cost)},$5)) AS other
+         FROM ${recordTable(lines)} l
+         JOIN ${recordTable(came)} a ON (a.tenant_id,a.environment_id)=($1,$2)
+          AND a.${identifier(came.recordIdentity.column)}=l.${identifier(link.relationColumn.physicalName)}
+         JOIN ${table} m ON (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
+          AND ${column('sourceLine')}=a.${identifier(came.recordIdentity.column)}::text
+        WHERE (l.tenant_id,l.environment_id)=($1,$2) AND l.archived_at IS NULL
+          AND l.${identifier(parent.relationColumn.physicalName)}=$4`, [scope.tenantId, scope.environmentId, company, recordId, item.scale]));
+    const { at, other } = rows[0];
+    return (at && {
+        at,
+        otherPrice: other === true &&
+            catalog.some((operation) => {
+                const { stockCost } = operation;
+                return (stockCost?.entityId === step.targetEntityId &&
+                    stockCost.billPrice !== undefined);
+            }),
+    });
+}
+export async function copyDay(read, step, at) {
+    const { client, storage, view } = read;
+    const { fieldId, value } = step.setField;
+    if (value.kind !== 'field')
+        throw new Error('A step copies no day');
+    const day = (await cellsOf(read, at.pressed, [value.fieldId]))[value.fieldId];
+    const field = labelOf(view, 'fields', fieldId);
+    if (!day)
+        return stop(`“${labelOf(view, 'fields', value.fieldId)}” is empty, so “${field}” cannot be set. Fill it in first.`);
+    const revision = await revisionOf(read, {
+        entityId: step.targetEntityId,
+        recordId: at.recordId,
+    });
+    if (revision === null)
+        return stop('The new record cannot be found any more.');
+    const answer = (written, notes, 
+    /** The zone of a moment; a date is written as it is. */
+    timed) => ({
+        input: {
+            recordId: at.recordId,
+            expectedRevision: revision,
+            patch: {
+                [fieldId]: timed
+                    ? { ...dateTimeWriteAt(written, timed) }
+                    : written,
+            },
+        },
+        digest: digestOf({ fieldId, written, notes }),
+        notes,
+        done: [],
+        moment: written,
+    });
+    const kind = storage.entities
+        .find(({ entityId }) => entityId === step.targetEntityId)
+        ?.columns.find(({ canonicalFieldId }) => canonicalFieldId === fieldId)
+        ?.fieldContract.fieldKind;
+    if (kind !== 'dateTimeFieldType') {
+        // The goods may stand on a later day than the bill of them says.
+        const goods = await goodsOfBill(read, step, at.recordId, at.company);
+        const here = goods && (await dayOf(read, at.company, goods.at.toISOString()));
+        if (!here || here <= day)
+            return answer(day, [`It is ${day}.`]);
+        return goods.otherPrice
+            ? answer(here, [
+                `It is ${here}, the day its goods come in, and not ${day}: it says another price than they came in at, and that can only follow goods that are there.`,
+            ])
+            : answer(day, [
+                `It is ${day}, before its goods come in on ${here}. On the days between, the books show these goods as billed and not received.`,
+            ]);
+    }
+    const { zone, boundary } = await companyAccountHorizon(client, at.company);
+    const { rows } = await client.query(`SELECT ($1::date+$2::time) AT TIME ZONE $3 AS start`, [day, boundary, zone]);
+    const start = rows[0].start;
+    const block = catalogOf(view)
+        .map((operation) => operation.documentPosting)
+        .find((one) => one?.effect === 'receive' &&
+        one.costing === 'actual' &&
+        one.header.entity === step.targetEntityId &&
+        one.roles?.effectiveAt === fieldId);
+    const last = block && (await lastMoved(read, at.recordId, block, at.company));
+    if (!last || last.at < start)
+        return answer(start.toISOString(), [`It is ${day}.`], zone);
+    const after = new Date(last.at.getTime() + 1).toISOString();
+    // The start of a business day may lie after midnight; its day is told as the
+    // stock and the books count it.
+    const on = await dayOf(read, at.company, after);
+    return answer(after, [
+        on === day
+            ? `It is ${day}, right after ${namedRecord(last)} last moved that day.`
+            : `${namedRecord(last)} moved on ${civil(last.at.toISOString(), zone)}, so these goods come in on ${on}, right after that, and not on ${day}.`,
+    ], zone);
+}
+const dayOf = async ({ client }, company, instant) => (await client.query(`SELECT (($1::timestamptz AT TIME ZONE time_zone)-business_day_boundary)::date::text AS day
+         FROM platform.business_calendar_read($2)`, [instant, company])).rows[0].day;

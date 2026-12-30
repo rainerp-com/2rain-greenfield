@@ -1,0 +1,219 @@
+import { dayInMonth, repeatDayWords as dayWords, monthsOn, monthWords, repeatRefusalWords, spokenVersions, stopOf, undoneMonths, REPEAT_DECIMALS, repeatDebit, repeatLineWords, repeatNameOf, repeatUnits, } from '../../../packages/canonical-model/src/monthly-books.js';
+import { moneyText } from './list-declaration.js';
+import { refusalSentence } from './plain-refusals.js';
+export { monthWords };
+/**
+ * BOOKS-MONTH-1: the parts of a normal month a company added to its books.
+ * This file is the forms and their words; the pages are in surface-runtime.ts,
+ * the reads and the presses in `postgres-provider`.
+ */
+export const BOOKS = 'books';
+export const BOOKS_STEP = 'booksStep';
+export const REPEAT = 'repeat';
+/** Drafts one press makes. The next press makes the next ones. */
+export const MOST_MONTHS = 25;
+/** What a journal moves: the sum of its debit lines, as money. */
+export const movedBy = (journal) => `${journal.currency} ${moneyText(repeatDebit(journal))}`;
+export const lineWords = repeatLineWords;
+export const repeatName = ({ versions }) => repeatNameOf(versions);
+/** What is set up, one sentence for each version that still says something, and
+ * only for the months it still speaks for: a later one took the others. */
+export function setUpWords(versions) {
+    return spokenVersions(versions).map((version) => {
+        const through = version.through && monthWords(version.through);
+        if (!version.journal)
+            return through
+                ? `Stopped from ${monthWords(version.from)} to ${through}.`
+                : `Stopped from ${monthWords(version.from)} on.`;
+        const day = version.day > 28
+            ? `the ${String(version.day)}th, or the last day of a shorter month`.replace('31th', '31st')
+            : `day ${String(version.day)}`;
+        return `${version.version === 1 ? 'From' : 'Changed from'} ${monthWords(version.from)} to ${through}, on ${day} of each month: ${movedBy(version.journal)}.`;
+    });
+}
+/** What a change undoes, a heading and one sentence for each month; empty when
+ * it undoes nothing that was set up. A person says yes to it once more. */
+export function undoneWords(versions, next, 
+/** The version whose figures the form showed; 0 when that is not known. */
+opened) {
+    const undone = undoneMonths(versions, next, opened);
+    if (!undone.length)
+        return [];
+    const words = (one, month) => one
+        ? `${movedBy(one.journal)} on ${dayWords(dayInMonth(month, one.day))}`
+        : 'nothing';
+    const again = undone.find((u) => u.was === null);
+    const stop = again && stopOf(versions, again.month);
+    return [
+        ...(stop
+            ? [
+                `It is stopped from ${monthWords(stop.from)} on. This change starts it again.`,
+            ]
+            : []),
+        ...undone.map(({ month, was, is }) => {
+            const [before, after] = [words(was, month), words(is, month)];
+            return `${monthWords(month)}: ${was ? `${before} as it is set up` : 'stopped as it is set up'}, ${before === after && was && is
+                ? `the same sum with other words or lines (${[is.journal.memo, ...lineWords(is.journal)].filter(Boolean).join(', ')})`
+                : after} with this change.`;
+        }),
+    ];
+}
+/** The last month a change form opens with: the last one set up, or the month
+ * before a stop. None when it is stopped from the first month on. */
+export function lastMonthOf(versions, open) {
+    const spoken = spokenVersions(versions);
+    const stop = spoken.find((v) => !v.journal && v.from >= open)?.from;
+    const last = spoken.findLast((v) => v.journal && (stop === undefined || v.from < stop))?.through;
+    return last && last >= open ? last.slice(0, 7) : '';
+}
+/** The journal was set up to repeat already: from this draft, or it made it. One
+ * that has ended is named too: a change takes it up again. */
+export const repeatsAlready = (all, draftId, 
+/** The set-up this very form makes. */
+own) => all.repeats.filter((repeat) => repeat.repeatId !== own &&
+    (repeat.source === draftId ||
+        repeat.months.some((m) => m.draftId === draftId)));
+export const dueMonths = (all) => all.repeats
+    .flatMap((repeat) => repeat.months
+    .filter((m) => m.state === 'due' && m.waits === undefined)
+    .map((month) => ({ repeat, month })))
+    .sort((a, b) => a.month.day < b.month.day ? -1 : a.month.day > b.month.day ? 1 : 0);
+const somebody = (name) => name ?? 'somebody of this company';
+/** JOURNAL-READY-1: whether its drafts are prepared by themselves, and who said
+ * so; null while nobody ever did. */
+export function byRunWords({ byRun }) {
+    if (!byRun || byRun.state === 'off')
+        return null;
+    const who = somebody(byRun.by);
+    return {
+        on: `The daily run prepares its draft on its day, from ${monthWords(byRun.from)} on. A month before that stays for a press. Set up by ${who} on ${dayWords(byRun.since)}. A person marks it ready and posts it.`,
+        changed: 'It is not prepared by itself any more: it was changed since somebody asked for that. Ask for it again below “Change or stop”.',
+        right: `It is not prepared by itself any more: ${who}, who asked for it, may not make journal drafts in this company now. Somebody who may has to ask for it again below “Change or stop”.`,
+    }[byRun.state];
+}
+/** What a draft says of itself when the daily run made it, or null. */
+export function repeatPreparedWords(all, draftId) {
+    for (const repeat of all.repeats) {
+        const by = repeat.prepared[draftId];
+        const month = repeat.months.find((m) => m.draftId === draftId)?.month;
+        if (by)
+            return `Prepared by the daily run${month ? ` for ${monthWords(month)}` : ''}. Set up by ${somebody(by.by)}. Nothing is posted yet by that.`;
+    }
+    return null;
+}
+/** How the daily run stands, for a company that asked for it. */
+export function repeatRunWords(all) {
+    if (!all.repeats.some((r) => r.byRun?.state === 'on'))
+        return [];
+    if (!all.run.runs.length)
+        return [
+            'No owner has given the daily run their permission yet, so nothing is prepared by itself. Each month stands ready here until then.',
+        ];
+    return all.run.runs.map(({ holder, stopped, days }) => stopped
+        ? `The daily run stands still. ${stopped}`
+        : `The daily run works with the permission of ${somebody(holder)}.${days[0] ? ` ${days[0].day}: ${days[0].words}` : ''}`);
+}
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
+const AMOUNT = /^\d{1,14}(?:\.\d{1,4})?$/u;
+export const isMonth = (value) => value !== undefined && MONTH.test(value);
+/** The first month a change can speak for: the one after the last made one. */
+export function firstOpenMonth(repeat) {
+    const made = repeat.months.filter((m) => m.state === 'made').at(-1);
+    const first = repeat.versions.map((v) => v.from).sort()[0];
+    return made ? monthsOn(made.month, 1) : first;
+}
+/** What a person typed to set one up or change it; or what is wrong with it. */
+export function typedRepeat(submission, base) {
+    const { repeatFrom, repeatUntil, repeatDay, repeatMemo } = submission;
+    const problems = [];
+    if (!isMonth(repeatFrom))
+        problems.push('Choose the first month.');
+    if (!isMonth(repeatUntil))
+        problems.push('Choose the last month.');
+    if (isMonth(repeatFrom) && isMonth(repeatUntil)) {
+        if (repeatUntil < repeatFrom)
+            problems.push('The last month is before the first one.');
+        else if (`${repeatUntil}-01` >= monthsOn(`${repeatFrom}-01`, 120))
+            problems.push('Choose at most 120 months.');
+    }
+    const day = /^\d{1,2}$/u.test(repeatDay ?? '') ? Number(repeatDay) : 0;
+    if (day < 1 || day > 31)
+        problems.push('Type the day of the month, 1 to 31.');
+    const memo = (repeatMemo ?? base.memo).trim();
+    if (memo.length > 1000)
+        problems.push('The memo is too long.');
+    const lines = base.lines.map((line, at) => {
+        const amount = (submission[`repeatAmount_${String(at)}`] ?? line.amount)
+            .trim()
+            .replace(/^0+(?=\d)/u, '');
+        if (!AMOUNT.test(amount) || repeatUnits(amount) === 0n)
+            problems.push(`Type the amount of line ${String(at + 1)} (${line.account}) as a number above 0, with a point for cents.`);
+        // A stored amount has no zeros at its end.
+        return {
+            ...line,
+            amount: amount.includes('.') ? amount.replace(/\.?0+$/u, '') : amount,
+        };
+    });
+    if (!problems.length) {
+        const sum = (side) => lines
+            .filter((l) => l.side === side)
+            .reduce((all, l) => all + repeatUnits(l.amount), 0n);
+        if (sum('D') !== sum('C'))
+            problems.push(`Debit and credit are not the same: ${movedBy({ ...base, lines })} against ${movedBy({ ...base, lines: lines.map((l) => ({ ...l, side: l.side === 'D' ? 'C' : 'D' })) })}.`);
+    }
+    return problems.length
+        ? { problems }
+        : {
+            from: `${repeatFrom}-01`,
+            until: `${repeatUntil}-01`,
+            day,
+            journal: { ...base, memo, lines },
+        };
+}
+/** Why a journal cannot be repeated at all, or null. */
+export function cannotRepeat(found) {
+    if (found.opening)
+        return 'An opening journal belongs to the day before the books start, so it cannot repeat.';
+    if (found.journal.lines.length < 2)
+        return 'Give the journal its lines first: at least one debit and one credit.';
+    return null;
+}
+/** The ledger's refusal of a set-up or of one month, in words. */
+export const repeatRefusal = (error, month, changing = false) => repeatRefusalWords(error, month, changing) ??
+    refusalSentence(error) ??
+    'It was refused. Make the journal on its own form to see why.';
+/** What the page says of one month after a press. */
+export const madeWords = (name, month, made) => 'error' in made
+    ? `${name}, ${monthWords(month)}: not made. ${repeatRefusal(made.error, month)}`
+    : made.status === 'made'
+        ? `${name}, ${monthWords(month)}: the draft is made. Mark it ready and post it.`
+        : `${name}, ${monthWords(month)}: this month was made before. Nothing new was made.`;
+export const dayOfMonth = (day) => String(Number(day.slice(8, 10)));
+export { dayInMonth, dayWords };
+// ---- Days and amounts ---------------------------------------------------------
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+export const isDay = (value) => value !== undefined &&
+    DAY.test(value) &&
+    !Number.isNaN(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value;
+const cents = (amount) => {
+    const [whole = '0', part = ''] = amount.split('.');
+    return BigInt(whole + part.padEnd(REPEAT_DECIMALS, '0').slice(0, REPEAT_DECIMALS));
+};
+export const money = (currency, amount) => {
+    const [whole = '0', part = ''] = amount.split('.');
+    return `${currency} ${moneyText(`${whole}.${part.replace(/0+$/u, '').padEnd(2, '0')}`)}`;
+};
+/** "CAD 175.00", or one sum for each currency. */
+export function sumWords(all) {
+    const sums = new Map();
+    for (const { currency, amount } of all)
+        sums.set(currency, (sums.get(currency) ?? 0n) + cents(amount));
+    return [...sums]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([currency, sum]) => {
+        const digits = String(sum).padStart(REPEAT_DECIMALS + 1, '0');
+        return money(currency, `${digits.slice(0, -REPEAT_DECIMALS)}.${digits.slice(-REPEAT_DECIMALS)}`);
+    })
+        .join(' and ');
+}

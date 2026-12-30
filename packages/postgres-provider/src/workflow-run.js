@@ -1,0 +1,236 @@
+import { LEGACY_WORKFLOW_SDK_VERSION } from './workflow-sdk-version.js';
+import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
+import { WorkflowWatchdogExpired, decodeWorkflowRequest, MAXIMUM_WORKFLOW_EFFECT_BYTES, MAXIMUM_WORKFLOW_EFFECTS, MAXIMUM_WORKFLOW_REPLAY_BYTES, runWorkflowIsolate, } from './workflow-isolate.js';
+import { flowPast, flowPlaceProblem, isFlowCallKind, } from '../../canonical-model/src/workflow-flow.js';
+export class WorkflowGuestError extends Error {
+    name = 'WorkflowGuestError';
+}
+export class WorkflowCpuLimit extends WorkflowGuestError {
+}
+export async function retryWorkflowStep(step, record) {
+    for (const attempt of [1, 2]) {
+        try {
+            const result = await step();
+            if (attempt === 2)
+                record('attempt-2-completed');
+            return result;
+        }
+        catch (error) {
+            const cause = error instanceof WorkflowCpuLimit
+                ? 'cpu-limit'
+                : error instanceof WorkflowWatchdogExpired
+                    ? 'host-watchdog'
+                    : null;
+            if (cause || attempt === 2)
+                record(`attempt-${attempt}-${cause ?? 'failed'}`);
+            if (!cause || attempt === 2)
+                throw error;
+        }
+    }
+    throw new Error('Workflow retry exhausted');
+}
+/** The supervisor owns this journal. A guest can propose an effect only. */
+export class InMemoryWorkflowRun {
+    workflow;
+    options;
+    #binding;
+    #event;
+    #prefix;
+    #pending;
+    #terminal;
+    #stepping;
+    constructor(workflow, event, snapshot, options = {}) {
+        this.workflow = workflow;
+        this.options = options;
+        this.#event = Object.freeze({ ...event });
+        this.#binding = canonicalizeAndHash({
+            event: this.#event,
+            release: workflow.sdk.release,
+            declarations: workflow.sdk.declarations,
+            executable: workflow.executable,
+        }).contentHash;
+        if (snapshot && snapshot.binding !== this.#binding)
+            throw new Error('Workflow journal pin mismatch');
+        this.#prefix = (snapshot?.prefix ?? []).map(({ request, result }) => ({
+            request,
+            result,
+        }));
+        this.#pending = snapshot?.pending ?? null;
+        this.#terminal = snapshot?.terminal
+            ? Object.freeze({ ...snapshot.terminal })
+            : null;
+        if (this.#prefix.length + Number(this.#pending !== null) >
+            MAXIMUM_WORKFLOW_EFFECTS) {
+            throw new WorkflowGuestError('Workflow journal exceeds the effect limit');
+        }
+        if (this.#terminal && this.#pending !== null)
+            throw new Error('Terminal workflow has a pending request');
+        this.#assertReplaySize(this.#prefix, this.#pending);
+        for (const { request, result } of this.#prefix) {
+            this.#admit(request);
+            if (encodeResult(JSON.parse(result)) !== result) {
+                throw new Error('Workflow result is not canonical JSON');
+            }
+        }
+        if (this.#pending !== null)
+            this.#admit(this.#pending);
+    }
+    snapshot() {
+        return {
+            binding: this.#binding,
+            prefix: this.#prefix.map((entry) => ({ ...entry })),
+            pending: this.#pending,
+            terminal: this.#terminal,
+        };
+    }
+    async step() {
+        if (this.#terminal)
+            return this.#terminal;
+        if (this.#pending !== null)
+            return this.#pendingStep();
+        if (!this.#stepping) {
+            this.#stepping = this.#attempt().finally(() => {
+                this.#stepping = undefined;
+            });
+        }
+        return this.#stepping;
+    }
+    recordResult(effect, result) {
+        const { cursor, call } = effect;
+        const request = canonicalize(call);
+        const encoded = encodeResult(result);
+        const completed = this.#prefix[cursor];
+        if (completed?.request === request && completed.result === encoded)
+            return;
+        if (this.#terminal ||
+            cursor !== this.#prefix.length ||
+            this.#pending !== request) {
+            throw new Error('Workflow result does not match a pending effect');
+        }
+        const entry = { request, result: encoded };
+        this.#assertReplaySize([...this.#prefix, entry], null);
+        this.#prefix.push(entry);
+        this.#pending = null;
+    }
+    async #attempt() {
+        const outcome = await runWorkflowIsolate(this.workflow.executable, canonicalize({ event: this.#event, prefix: this.#prefix }), {
+            ...this.options,
+            legacyWait: this.workflow.sdk.version === LEGACY_WORKFLOW_SDK_VERSION,
+        });
+        switch (outcome.kind) {
+            case 'done':
+                this.#terminal = Object.freeze({ kind: 'done' });
+                return this.#terminal;
+            case 'changed-request':
+            case 'unconsumed-prefix':
+                this.#terminal = Object.freeze({
+                    kind: 'quarantined',
+                    reason: outcome.kind,
+                    cursor: outcome.cursor,
+                });
+                return this.#terminal;
+            case 'call': {
+                if (this.#prefix.length === MAXIMUM_WORKFLOW_EFFECTS)
+                    throw new WorkflowGuestError('Workflow effect limit exceeded');
+                const call = this.#admit(outcome.request);
+                if (isFlowCallKind(call.kind)) {
+                    const problem = flowPlaceProblem(call, flowPast(this.#prefix.map(({ request, result }) => ({
+                        call: JSON.parse(request),
+                        result: JSON.parse(result),
+                    }))));
+                    if (problem)
+                        throw new WorkflowGuestError(`Workflow ${call.kind}: ${problem}`);
+                }
+                this.#assertReplaySize(this.#prefix, outcome.request);
+                this.#pending = outcome.request;
+                return { kind: 'call', cursor: this.#prefix.length, call };
+            }
+            case 'invalid-call':
+                throw new WorkflowGuestError('Workflow made an invalid or repeated call');
+            case 'cpu-limit':
+                throw new WorkflowCpuLimit('Workflow isolate CPU limit exceeded');
+            case 'execution-failed':
+                throw new WorkflowGuestError('Workflow guest execution failed');
+        }
+    }
+    #pendingStep() {
+        return {
+            kind: 'call',
+            cursor: this.#prefix.length,
+            call: this.#admit(this.#pending),
+        };
+    }
+    #admit(encoded) {
+        try {
+            return this.workflow.sdk.admitCall(decodeWorkflowRequest(encoded));
+        }
+        catch (error) {
+            throw new WorkflowGuestError(error instanceof Error
+                ? error.message
+                : 'Workflow guest call was refused', { cause: error });
+        }
+    }
+    #assertReplaySize(prefix, pending) {
+        if (Buffer.byteLength(canonicalize({ event: this.#event, prefix, pending })) >
+            MAXIMUM_WORKFLOW_REPLAY_BYTES) {
+            throw new WorkflowGuestError('Workflow journal exceeds the replay byte limit');
+        }
+    }
+}
+function encodeResult(result) {
+    const encoded = canonicalize(result);
+    if (Buffer.byteLength(encoded) > MAXIMUM_WORKFLOW_EFFECT_BYTES)
+        throw new Error('Workflow result exceeds the byte limit');
+    return encoded;
+}
+export async function verifyWorkflowReplay(workflow, fixtures, trace) {
+    const journals = [];
+    const coverage = [];
+    if (!fixtures.length)
+        throw new Error('Workflow verification requires a fixture');
+    for (const { event, effects } of fixtures) {
+        const first = new InMemoryWorkflowRun(workflow, event);
+        let cursor = 0;
+        for (;;) {
+            const step = await retryWorkflowStep(() => first.step(), () => undefined);
+            if (step.kind === 'quarantined')
+                throw new Error(`Workflow replay diverged at cursor ${step.cursor}`);
+            if (step.kind === 'done')
+                break;
+            const mock = effects[cursor];
+            if (!mock)
+                throw new Error(`Workflow attempted an unmocked call at cursor ${cursor}`);
+            if (canonicalize(step.call) !== canonicalize(mock.call)) {
+                throw new Error(`Workflow call differs from the mock at cursor ${cursor}`);
+            }
+            first.recordResult(step, mock.result);
+            cursor++;
+        }
+        if (cursor !== effects.length)
+            throw new Error(`Workflow left a mock unused at cursor ${cursor}`);
+        const recorded = first.snapshot();
+        journals.push(recorded.prefix);
+        if (trace) {
+            // The same second attempt as every step has, where the machine was slow.
+            const outcome = await retryWorkflowStep(async () => {
+                const traced = await runWorkflowIsolate(trace.executable, canonicalize({ event, prefix: recorded.prefix }), { traceMethods: trace.methods });
+                if (traced.kind === 'cpu-limit')
+                    throw new WorkflowCpuLimit('Workflow isolate CPU limit exceeded');
+                return traced;
+            }, () => undefined);
+            if (outcome.kind !== 'done' ||
+                outcome.sites?.length !== recorded.prefix.length)
+                throw new Error('Workflow review did not reproduce the verified journal');
+            coverage.push(outcome.sites);
+            continue;
+        }
+        const replay = new InMemoryWorkflowRun(workflow, event, {
+            ...recorded,
+            terminal: null,
+        });
+        const step = await replay.step();
+        if (step.kind !== 'done')
+            throw new Error(`Workflow replay failed at cursor ${step.cursor} (${step.kind})`);
+    }
+    return { journals, coverage };
+}
