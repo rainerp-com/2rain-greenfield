@@ -78,10 +78,12 @@ export const pressLabel = (def: Readonly<Row>, operationId: string): string => {
 };
 
 /** The presses of a design that can wait, worked out once for all its lists. */
-function pressesOf(def: Readonly<Row>): readonly Choice[] {
+function pressesOf(
+  def: Readonly<Row>,
+  /** BOOKS-PARTS-1: an act of a part that is not placed is no press here. */
+  unplaced: ReadonlySet<string>,
+): readonly Choice[] {
   const guardable = guardableMachineIds(def as never);
-  // BOOKS-PARTS-1: an act of a part that is not placed is no press here.
-  const unplaced = unplacedThings(def);
   return ((def.operations ?? []) as readonly Row[])
     .filter(
       ({ operationId }) =>
@@ -108,8 +110,9 @@ export function readyBeforeOffers(
   _past: unknown,
   { sources }: Pick<EngineCatalogue, 'sources'>,
 ): ReadyBeforeOffer[] {
-  const definition = withoutUnplacedPages(whole);
-  const can = pressesOf(definition);
+  const unplaced = unplacedThings(whole, { sources });
+  const definition = withoutUnplacedPages(whole, unplaced);
+  const can = pressesOf(definition, unplaced);
   if (!can.length) return [];
   const waits = readyBeforeOf(definition);
   const offers = [

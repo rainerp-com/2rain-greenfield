@@ -15,7 +15,11 @@
  */
 import { compareCodeUnits } from './diagnostics.js';
 import { engineParts, type EnginePart } from './engine-parts.js';
-import { engineCatalogue, listsTold } from './engine-sources.js';
+import {
+  engineCatalogue,
+  listsTold,
+  type EngineCatalogue,
+} from './engine-sources.js';
 import { monthlyBooksOf } from './monthly-books.js';
 import { askedSources, type PopupRevision } from './popup-actions.js';
 import { active, rows, target } from './record-fact.js';
@@ -170,7 +174,11 @@ const written = (all: unknown) => {
  * placed closes the operation that is the engine's own (a registered capability)
  * and that no page beside the parts uses: never the ordinary edit of a type.
  */
-export function unplacedThings(design: unknown): ReadonlySet<string> {
+export function unplacedThings(
+  design: unknown,
+  /** What the engines declare for this design, by who has asked them already. */
+  known?: Pick<EngineCatalogue, 'sources'>,
+): ReadonlySet<string> {
   const placed = placedThingsOf(design);
   if (!placed) return new Set();
   const types = pageTypes(design);
@@ -239,7 +247,7 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
   const named = written([others, rows(design, 'reports').filter(active)]);
   // BOOKS-EASE-1: a question of a button that stands is picked from a source.
   const asked = new Set(askedSources(others));
-  for (const [sourceId, source] of engineCatalogue(design).sources)
+  for (const [sourceId, source] of (known ?? engineCatalogue(design)).sources)
     if (named(sourceId) || asked.has(sourceId))
       for (const { rests } of source.parts)
         for (const id of [...listsTold(rests), ...(rests.operationIds ?? [])])
