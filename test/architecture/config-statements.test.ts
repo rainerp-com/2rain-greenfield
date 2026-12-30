@@ -19,6 +19,7 @@ import {
 import {
   configBlocks,
   dropConfigBlock,
+  namedKeys,
   natureOf,
   notKnownYet,
   registerConfigBlock,
@@ -26,13 +27,8 @@ import {
 } from '../../packages/canonical-model/src/config-contract.js';
 import { CUSTOMIZATION_PATCH_KINDS } from '../../packages/customization/src/index.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
-import {
-  listed,
-  newWork,
-  refusal,
-  sectionsOfDesigns,
-  silentPlaces,
-} from '../helpers/config-new-work.js';
+import { listed, newWork, refusal } from '../helpers/config-new-work.js';
+import { silentIn, sweep } from '../helpers/config-sweep.js';
 
 test('the list for new work', (t) => {
   const work = newWork();
@@ -41,21 +37,53 @@ test('the list for new work', (t) => {
   assert.equal(refusal(work, LIST_IS_RED), null);
 });
 
+/** A design with one more section, as a schema says it. */
+const text = { def: { type: 'string' } };
+const withMoon = {
+  def: { type: 'object' },
+  shape: {
+    moonPhases: {
+      def: {
+        type: 'array',
+        element: {
+          def: { type: 'object' },
+          shape: {
+            moonId: text,
+            shows: { def: { type: 'enum', entries: { a: 'full', b: 'new' } } },
+          },
+        },
+      },
+    },
+  },
+};
 test('red, a kind nobody stated is told exactly what to write, and that one line lets it pass; green, nothing stops', () => {
   const work = () => ({
-    silent: silentPlaces([...sectionsOfDesigns(), 'moonPhases']),
+    silent: silentIn(sweep(withMoon, namedKeys())),
     newFaults: [],
   });
-  const said = refusal({ ...work(), silent: ['moonPhases'] }, true);
+  assert.deepEqual(work().silent, ['moonPhases']);
+  const said = refusal(work(), true);
   assert.match(said!, /config-blocks\.ts/u);
   assert.match(said!, /^ {2}\['moonPhases', 'why it is not known yet'\],$/mu);
-  assert.ok(work().silent.includes('moonPhases'));
   assert.equal(refusal(work(), false), null);
   notKnownYet('moonPhases', 'nobody has pressed it yet');
   try {
-    assert.ok(!work().silent.includes('moonPhases'));
+    assert.deepEqual(work().silent, []);
   } finally {
     dropConfigBlock('moonPhases');
+  }
+  // A new key inside a known kind, and a new answer of a known list, as well.
+  registerConfigBlock({
+    ...{ block: 'moon', reads: { moonPhases: 'shows=full' } },
+    states: () => ({}),
+  });
+  try {
+    assert.deepEqual(work().silent, [
+      'moonPhases.moonId',
+      'moonPhases.shows=new',
+    ]);
+  } finally {
+    dropConfigBlock('moon');
   }
   assert.match(
     refusal({ silent: [], newFaults: ['a | what | b'] }, true)!,
@@ -84,7 +112,7 @@ test('a new section, a new key and a new condition are "not known" in the check 
   assert.deepEqual(more().sort(), [
     'moonPhases',
     'operations.byMoonlight',
-    'stateMachines.transitions.conditions.moonIsFull',
+    'stateMachines.transitions.conditions:moonIsFull',
   ]);
   const { findings, types } = checkConfig(design);
   assert.ok(
@@ -97,7 +125,7 @@ test('a new section, a new key and a new condition are "not known" in the check 
   assert.ok([...types.values()].every((one) => one !== 'holds'));
   registerConfigBlock({
     block: 'moon',
-    reads: ['moonPhases'],
+    reads: { moonPhases: 'moonId' },
     states: () => ({}),
   });
   try {
@@ -113,8 +141,8 @@ test('a new section, a new key and a new condition are "not known" in the check 
 
 test('how a kind is changed and taken off names changes that Customize has, or says why there is none', () => {
   const real = new Set<string>(CUSTOMIZATION_PATCH_KINDS);
-  for (const { block, nature, notKnown } of configBlocks()) {
-    assert.ok(nature ?? notKnown, `${block} says neither`);
+  for (const { block, nature, open } of configBlocks()) {
+    assert.ok(nature ?? open, `${block} says neither`);
     for (const way of nature ? [nature.changed, nature.takenOff] : [])
       if ('by' in way)
         for (const kind of way.by)

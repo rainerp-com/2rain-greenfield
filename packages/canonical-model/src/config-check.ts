@@ -1115,18 +1115,18 @@ class Walk {
         if (need.want.kind !== 'holds') return [];
         const reads = operandsOf(need.want.predicate).map(operandKeyOf);
         if (!reads.includes(step.sets!)) return [];
-        const found =
-          neededValues(
-            need.want,
-            (operand) => {
-              const exactly = given.get(operandKeyOf(operand));
-              return exactly
-                ? { empty: false, filled: true, exactly }
-                : this.domain(other, null, operand);
-            },
-            MAX_MUST_CASES,
-          ) ?? [];
-        return found.map(({ operand }) => ({
+        const found = neededValues(
+          need.want,
+          (operand) => {
+            const exactly = given.get(operandKeyOf(operand));
+            return exactly
+              ? { empty: false, filled: true, exactly }
+              : this.domain(other, null, operand);
+          },
+          MAX_MUST_CASES,
+        );
+        if (!found) this.unsure.set(act.actId, act);
+        return (found ?? []).map(({ operand }) => ({
           need,
           step,
           other,
@@ -2521,12 +2521,14 @@ class Walk {
           ...(options ? { answers: options } : {}),
         };
       };
-      const stops =
-        conditions.length > 0 &&
-        conditionsCan(
-          conditions.map(({ want }) => want as unknown as AskedCondition),
-          off,
-        ).can === 'never';
+      const answer = conditions.length
+        ? conditionsCan(
+            conditions.map(({ want }) => want as unknown as AskedCondition),
+            off,
+          ).can
+        : 'surely';
+      if (answer === 'tooMany') this.unsure.set(act.actId, act);
+      const stops = answer === 'never';
       return stops
         ? [{ by, value: mine[0]!, why: 'and no check passes without it' }]
         : [];
