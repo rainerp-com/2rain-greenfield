@@ -1,0 +1,89 @@
+{
+  "act": "record a supplier credit on a bill (settlement, payables)",
+  "entry": [
+    "packages/postgres-provider/src/settlement-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/settlement-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "prepared.action": "credit",
+    "spec.datedAtPost": true,
+    "named[1] === 'post' && spec.fields.statedTotal": false,
+    "kind": "credit"
+  },
+  "stop": {
+    "settlement-capability-executor\\.ts##(?:post|void|reopen|confirm)$": "the other acts of the same switch: the script does not read `fixed` in a switch"
+  },
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: a line that is made is recorded in the same press, once and in its own company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the button sends the record and its revision; no person fills these in"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "result\\.rows\\.length",
+      "kind": "moment",
+      "why": "the record is gone or archived by now; the same words hide a record of another company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "targetMissing",
+      "kind": "guard",
+      "why": "rights: who may not read the draft is told no more than that it is not there"
+    },
+    {
+      "in": "execute",
+      "kind": "guard",
+      "why": "the gateway hands over what it was shown; what is written is read back"
+    },
+    {
+      "in": "#row|#target|#update",
+      "code": "INVENTORY_POSTING_INPUT_INVALID|INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "somebody changed or archived the record meanwhile"
+    },
+    {
+      "in": "#row|#update",
+      "kind": "guard",
+      "why": "a name in storage"
+    },
+    {
+      "in": "#settle",
+      "guard": "settlement\\[unquote\\(field\\('state'",
+      "kind": "moment",
+      "why": "it is posted already"
+    },
+    {
+      "in": "#settle",
+      "says": "amountInvalid",
+      "kind": "must",
+      "value": "amount",
+      "why": "above nothing, in whole cents"
+    },
+    {
+      "in": "#settle",
+      "guard": "archived_at",
+      "kind": "moment",
+      "why": "the bill is a draft, paid, void or archived"
+    },
+    {
+      "in": "#settle",
+      "guard": "amount > balance",
+      "kind": "moment",
+      "value": "amount",
+      "why": "at most the balance as stored now"
+    },
+    {
+      "in": ".*",
+      "code": "(?:INVENTORY_POSTING_STORAGE_INVALID)?",
+      "kind": "guard",
+      "why": "the design has the fields, links and options this engine names"
+    }
+  ]
+}

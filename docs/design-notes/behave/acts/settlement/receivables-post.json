@@ -1,0 +1,144 @@
+{
+  "act": "post an invoice (settlement, receivables)",
+  "entry": [
+    "packages/postgres-provider/src/settlement-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/settlement-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "prepared.action": "post",
+    "spec.datedAtPost": false,
+    "spec.fields.statedTotal": false,
+    "comparison": false,
+    "!spec.fields.uniqueReference": true,
+    "referenced": false,
+    "spec.fields.unitFrom === 'progress'": false,
+    "fromProjection": false,
+    "unit": false,
+    "named[1] === 'post' && spec.fields.statedTotal": false
+  },
+  "stop": {
+    "settlement-capability-executor\\.ts##(?:void|settle|reopen|confirm)$": "the other acts of the same switch: the script does not read `fixed` in a switch",
+    "^sql:north_star_internal\\.reservation_stock_keep$": "looks only at a reservation with the ID of the record made (0352_kind_count.sql:1411); a line of a paper is none",
+    "^sql:north_star_internal\\.move_approval_passage_over$": "runs only when a record changes its stage (0419_approval_steps.sql:92)"
+  },
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: a line that is made is recorded in the same press, once and in its own company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the button sends the record and its revision; no person fills these in"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "result\\.rows\\.length",
+      "kind": "moment",
+      "why": "the record is gone or archived by now; the same words hide a record of another company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "targetMissing",
+      "kind": "guard",
+      "why": "rights: who may not read the draft is told no more than that it is not there"
+    },
+    {
+      "in": "execute",
+      "kind": "guard",
+      "why": "the gateway hands over what it was shown; what is written is read back"
+    },
+    {
+      "in": "#row|#target|#update",
+      "code": "INVENTORY_POSTING_INPUT_INVALID|INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "somebody changed or archived the record meanwhile"
+    },
+    {
+      "in": "#row|#update",
+      "kind": "guard",
+      "why": "a name in storage"
+    },
+    {
+      "in": "#post",
+      "says": "draftPosts",
+      "guard": "documentField\\('state'\\)",
+      "kind": "moment",
+      "why": "it is posted already"
+    },
+    {
+      "in": "#post",
+      "says": "orderNotReady",
+      "kind": "moment",
+      "why": "the sales order is not confirmed, or archived"
+    },
+    {
+      "in": "#post",
+      "code": "INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "the order changed meanwhile"
+    },
+    {
+      "in": "#post",
+      "says": "duplicateReference",
+      "kind": "moment",
+      "value": "supplier invoice number",
+      "why": "may stay empty; given, no other posted bill of this supplier in this company may carry it"
+    },
+    {
+      "in": "#post",
+      "says": "linesWritten",
+      "kind": "must",
+      "value": "no line made by hand on the draft invoice",
+      "why": "a value refused when given; an archived line counts too, so the draft is lost: see the faults"
+    },
+    {
+      "in": "#post",
+      "says": "messages\\.lineUnpriced",
+      "kind": "set-up",
+      "value": "on each shipped line of the sales order: price, a discount of 0 to 100 or none, the rate of its tax code",
+      "why": "the order is locked by then: see the faults"
+    },
+    {
+      "in": "#post",
+      "says": "chargesUnpriced",
+      "kind": "set-up",
+      "value": "on the sales order: freight and other fee not below nothing, and the rate of their tax code",
+      "why": "only on the first live invoice of the order"
+    },
+    {
+      "in": "#post",
+      "says": "nothingToSettle",
+      "kind": "moment",
+      "why": "nothing shipped that is not on a live invoice"
+    },
+    {
+      "in": "#post",
+      "says": "comparison\\.missing",
+      "kind": "must",
+      "value": "supplier invoice total",
+      "why": "also when the total is nothing"
+    },
+    {
+      "in": "#post",
+      "says": "comparison\\.mismatch",
+      "kind": "must",
+      "value": "supplier invoice total",
+      "why": "must be the computed total to the cent; what the order says decides"
+    },
+    {
+      "in": "progressByOrderLine",
+      "says": "exactly one unit|more than one|exactly one uni|refused",
+      "kind": "guard",
+      "why": "the receipts of one line stand in one unit; Post of the receipt holds that"
+    },
+    {
+      "in": ".*",
+      "code": "(?:INVENTORY_POSTING_STORAGE_INVALID)?",
+      "kind": "guard",
+      "why": "the design has the fields, links and options this engine names"
+    }
+  ]
+}

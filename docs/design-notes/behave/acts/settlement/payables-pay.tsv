@@ -1,0 +1,21 @@
+kind	value	sorted by	at	in	code
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:265	table	quote(entity.physicalTableName)
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:708	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:723	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:797	execute	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:918	execute	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:955	#row	quote(entity.legalEntity!.column)
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:960	#row	INVENTORY_POSTING_INPUT_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:984	#target	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1005	#update	quote(entity.legalEntity!.column)
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1017	#update	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1063	#documentField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1071	#documentState	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1531	field	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1532	#settle	INVENTORY_POSTING_STORAGE_INVALID
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:1534	#settle	payment
+must	amount	script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1537	#settle	refused(spec.codes.amountInvalid, spec.messages.amountInvalid)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1541	#settle	INVENTORY_POSTING_STORAGE_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1565	#settle	payment
+moment	amount	hand	packages/postgres-provider/src/settlement-capability-executor.ts:1568	#settle	payment
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1591	#settle	INVENTORY_POSTING_STORAGE_INVALID

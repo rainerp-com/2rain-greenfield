@@ -1,0 +1,110 @@
+{
+  "act": "reopen a closed order (settlement, receivables)",
+  "entry": [
+    "packages/postgres-provider/src/settlement-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/settlement-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "prepared.action": "reopen",
+    "spec.datedAtPost": false,
+    "named[1] === 'post' && spec.fields.statedTotal": false
+  },
+  "stop": {
+    "settlement-capability-executor\\.ts##(?:post|void|settle|confirm)$": "the other acts of the same switch: the script does not read `fixed` in a switch",
+    "^sql:north_star_internal\\.(?:docgen_\\w+|lines_stand_elsewhere|booking_\\w*stock\\w*|booking_kind_\\w+|booking_number_keep|record_creations|reservation_stock_keep)$": "what a cancelled or raised record or booked stock asks: another act owns it; its answer is read here as one line (record-state-move.ts:230)",
+    "settlement-capability-executor\\.ts##tellsOver$": "only the confirm asks it"
+  },
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: a line that is made is recorded in the same press, once and in its own company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the button sends the record and its revision; no person fills these in"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "result\\.rows\\.length",
+      "kind": "moment",
+      "why": "the record is gone or archived by now; the same words hide a record of another company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "targetMissing",
+      "kind": "guard",
+      "why": "rights: who may not read the draft is told no more than that it is not there"
+    },
+    {
+      "in": "execute",
+      "kind": "guard",
+      "why": "the gateway hands over what it was shown; what is written is read back"
+    },
+    {
+      "in": "#row|#target|#update",
+      "code": "INVENTORY_POSTING_INPUT_INVALID|INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "somebody changed or archived the record meanwhile"
+    },
+    {
+      "in": "#row|#update",
+      "kind": "guard",
+      "why": "a name in storage"
+    },
+    {
+      "in": "#reopen",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the spec of the family lacks its words"
+    },
+    {
+      "in": "#reopen",
+      "says": "reopenState",
+      "kind": "moment",
+      "why": "the order is not closed"
+    },
+    {
+      "in": "#reopen",
+      "says": "reopenSettled",
+      "kind": "moment",
+      "why": "an invoice of it counts"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_CAPABILITY_MOVE_UNDECLARED",
+      "kind": "guard",
+      "why": "the design has to say that this act moves the order"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_MOVE_APPROVAL_REQUIRED",
+      "kind": "moment",
+      "why": "the design wants a yes on this move; an engine act cannot bring one, so the compiler refuses such a design"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_OPERATION_PRECONDITION_REFUSED",
+      "kind": "moment",
+      "why": "another record was made in its place"
+    },
+    {
+      "in": "assertRecordStateMove|requireBookingsReleased|requireNothingOut",
+      "kind": "moment",
+      "why": "an issued invoice bills this stage; a booking, a clock or a thing taken is still open"
+    },
+    {
+      "in": ".*(?:booking_\\w+|record_holds_of)",
+      "kind": "guard",
+      "why": "called with what the server fills in"
+    },
+    {
+      "in": ".*",
+      "code": "(?:INVENTORY_POSTING_STORAGE_INVALID)?",
+      "kind": "guard",
+      "why": "the design has the fields, links and options this engine names"
+    }
+  ]
+}

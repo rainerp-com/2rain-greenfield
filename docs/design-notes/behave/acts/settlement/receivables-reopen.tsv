@@ -1,0 +1,32 @@
+kind	value	sorted by	at	in	code
+guard		script, a hand agrees	db/migrations/0196_booking_release_guard.sql:32	booking_release_due	booking.endpointUnavailable
+guard		script, a hand agrees	db/migrations/0196_booking_release_guard.sql:33	booking_release_due	booking.releaseNeedsReadCommitted
+guard		script, a hand agrees	db/migrations/0196_booking_release_guard.sql:45	booking_release_due	booking.unsupportedBinding
+guard		script, a hand agrees	db/migrations/0269_record_has_now.sql:214	record_holds_of	recordHold.unavailable
+guard		script, a hand agrees	db/migrations/0341_sell_home.sql:93	booking_move_open	booking.endpointUnavailable
+guard		script, a hand agrees	db/migrations/0341_sell_home.sql:107	booking_move_open	booking.unsupportedBinding
+guard		script, a hand agrees	packages/postgres-provider/src/record-state-move.ts:144	assertRecordStateMove	MODULE_CAPABILITY_MOVE_UNDECLARED
+guard		script, a hand agrees	packages/postgres-provider/src/record-state-move.ts:156	assertRecordStateMove	MODULE_CAPABILITY_MOVE_UNDECLARED
+moment		hand, against the script	packages/postgres-provider/src/record-state-move.ts:206	assertRecordStateMove	MODULE_MOVE_APPROVAL_REQUIRED
+moment		hand	packages/postgres-provider/src/record-state-move.ts:230	assertRecordStateMove	MODULE_OPERATION_PRECONDITION_REFUSED
+moment		hand	packages/postgres-provider/src/record-state-move.ts:242	assertRecordStateMove	refused(billed.code, billed.message, writer.operationId)
+moment		hand	packages/postgres-provider/src/record-state-move.ts:326	requireBookingsReleased	MODULE_MOVE_BOOKINGS_OPEN
+moment		hand	packages/postgres-provider/src/record-state-move.ts:407	requireNothingOut	bookingReleaseRequired
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:265	table	quote(entity.physicalTableName)
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:708	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:723	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:797	execute	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:918	execute	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:955	#row	quote(entity.legalEntity!.column)
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:960	#row	INVENTORY_POSTING_INPUT_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:984	#target	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1005	#update	quote(entity.legalEntity!.column)
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1017	#update	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1063	#documentField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1071	#documentState	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1089	#liveDocuments	quote(b.document.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1090	#liveDocuments	INVENTORY_POSTING_STORAGE_INVALID
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1840	#reopen	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1842	#reopen	INVENTORY_POSTING_STORAGE_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1848	#reopen	refused(code, spec.messages.reopenState)
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:1859	#reopen	refused(code, spec.messages.reopenSettled)

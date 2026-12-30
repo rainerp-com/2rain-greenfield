@@ -1,0 +1,152 @@
+{
+  "act": "confirm an order (settlement, receivables)",
+  "entry": [
+    "packages/postgres-provider/src/settlement-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/settlement-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "prepared.action": "confirm",
+    "spec.datedAtPost": false,
+    "named[1] === 'post' && spec.fields.statedTotal": false
+  },
+  "stop": {
+    "settlement-capability-executor\\.ts##(?:post|void|settle|reopen)$": "the other acts of the same switch: the script does not read `fixed` in a switch",
+    "^sql:north_star_internal\\.(?:docgen_\\w+|lines_stand_elsewhere|booking_\\w*stock\\w*|booking_kind_\\w+|booking_number_keep|record_creations|reservation_stock_keep)$": "what a cancelled or raised record or booked stock asks: another act owns it; its answer is read here as one line (record-state-move.ts:230)"
+  },
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: a line that is made is recorded in the same press, once and in its own company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the button sends the record and its revision; no person fills these in"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "result\\.rows\\.length",
+      "kind": "moment",
+      "why": "the record is gone or archived by now; the same words hide a record of another company"
+    },
+    {
+      "in": "prepareAuthorization",
+      "says": "targetMissing",
+      "kind": "guard",
+      "why": "rights: who may not read the draft is told no more than that it is not there"
+    },
+    {
+      "in": "execute",
+      "kind": "guard",
+      "why": "the gateway hands over what it was shown; what is written is read back"
+    },
+    {
+      "in": "#row|#target|#update",
+      "code": "INVENTORY_POSTING_INPUT_INVALID|INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "somebody changed or archived the record meanwhile"
+    },
+    {
+      "in": "#row|#update",
+      "kind": "guard",
+      "why": "a name in storage"
+    },
+    {
+      "in": "#confirm",
+      "says": "refusalReason",
+      "kind": "guard",
+      "why": "the spec of the family lacks its words"
+    },
+    {
+      "in": "#confirm",
+      "code": "INVENTORY_TRANSACTION_STATE_CONFLICT",
+      "kind": "moment",
+      "why": "the customer of the order changed meanwhile"
+    },
+    {
+      "in": "#confirm",
+      "says": "confirmState",
+      "kind": "moment",
+      "why": "no draft any more"
+    },
+    {
+      "in": "#confirm",
+      "says": "confirmRequired",
+      "kind": "must",
+      "value": "ship-to street, city, postal code, country",
+      "why": "always, also when nothing is shipped (a counter sale)"
+    },
+    {
+      "in": "#confirm",
+      "says": "customerOnHold",
+      "kind": "moment",
+      "why": "the box on the customer"
+    },
+    {
+      "in": "#confirm",
+      "guard": "limitCurrency === null",
+      "kind": "set-up",
+      "value": "on the customer: its currency, and the order in that currency",
+      "why": "only when the customer has a limit above nothing"
+    },
+    {
+      "in": "#confirm",
+      "says": "creditUnstated",
+      "kind": "set-up",
+      "value": "price, discount and tax rate on each line, and the rate of the charges, on this order AND on each other confirmed order of the customer; with a limit on own record types also their amount",
+      "why": "only when the customer has a limit; too many own records give the same words"
+    },
+    {
+      "in": "#confirm",
+      "says": "creditLimitExceeded",
+      "kind": "moment",
+      "why": "owed + ordered + this order is above the limit"
+    },
+    {
+      "in": "#exposure",
+      "kind": "moment",
+      "why": "the figures changed five times while they were read"
+    },
+    {
+      "in": ".*(?:limitUnits|billedOf|ownCredit)",
+      "kind": "guard",
+      "why": "a stored amount is an exact number"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_CAPABILITY_MOVE_UNDECLARED",
+      "kind": "guard",
+      "why": "the design has to say that this act moves the order"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_MOVE_APPROVAL_REQUIRED",
+      "kind": "moment",
+      "why": "the design wants a yes on this move; an engine act cannot bring one, so the compiler refuses such a design"
+    },
+    {
+      "in": "assertRecordStateMove",
+      "code": "MODULE_OPERATION_PRECONDITION_REFUSED",
+      "kind": "moment",
+      "why": "another record was made in its place"
+    },
+    {
+      "in": "assertRecordStateMove|requireBookingsReleased|requireNothingOut",
+      "kind": "moment",
+      "why": "an issued invoice bills this stage; a booking, a clock or a thing taken is still open"
+    },
+    {
+      "in": ".*(?:booking_\\w+|record_holds_of)",
+      "kind": "guard",
+      "why": "called with what the server fills in"
+    },
+    {
+      "in": ".*",
+      "code": "(?:INVENTORY_POSTING_STORAGE_INVALID)?",
+      "kind": "guard",
+      "why": "the design has the fields, links and options this engine names"
+    }
+  ]
+}

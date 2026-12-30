@@ -1,0 +1,6 @@
+{
+  "act": "make a booking, by blocks",
+  "entry": [
+    "packages/postgres-provider/src/booking-make-behavior.ts#makeBooking"
+  ]
+}

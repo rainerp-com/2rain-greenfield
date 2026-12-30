@@ -1,0 +1,51 @@
+kind	value	sorted by	at	in	code
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:45	record_creations	record creation outside a governed write
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:47	record_creations	record creation after its command was sealed
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:49	record_creations	record creation type is not a canonical ID
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:51	record_creations	record creation names no company or record
+guard		script, a hand agrees	db/migrations/0070_record_creation_occurrences.sql:68	record_creations	a claimed record creation is not stored in this scope
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:265	table	quote(entity.physicalTableName)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:627	progressByOrderLine	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:628	progressByOrderLine	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:637	progressByOrderLine	quote(progress.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:638	progressByOrderLine	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:652	progressByOrderLine	INVENTORY_POSTING_STORAGE_INVALID
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:708	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:723	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:797	execute	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:918	execute	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:955	#row	quote(entity.legalEntity!.column)
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:960	#row	INVENTORY_POSTING_INPUT_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:984	#target	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1005	#update	quote(entity.legalEntity!.column)
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1017	#update	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1063	#documentField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1071	#documentState	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1089	#liveDocuments	quote(b.document.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1090	#liveDocuments	INVENTORY_POSTING_STORAGE_INVALID
+moment		hand	packages/postgres-provider/src/settlement-capability-executor.ts:1158	#post	refused(spec.codes.documentState, spec.messages.draftPosts)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1160	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1175	#post	INVENTORY_POSTING_STORAGE_INVALID
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1189	#post	refused(spec.codes.orderNotReady, spec.messages.orderNotReady)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1191	orderField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1228	#post	quote(b.line.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1229	#post	INVENTORY_POSTING_STORAGE_INVALID
+must	no line made by hand on the draft invoice	hand	packages/postgres-provider/src/settlement-capability-executor.ts:1234	#post	refused(spec.codes.documentState, spec.messages.linesWritten)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1236	lineField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1240	#post	quote(b.orderLine.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1241	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1243	#post	quote(lineField('line_number'))
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1261	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1262	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1265	#post	quote(b.line.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1266	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1272	#post	INVENTORY_POSTING_STORAGE_INVALID
+set-up	on each shipped line of the sales order: price, a discount of 0 to 100 or none, the rate of its tax code	hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1295	#post	refused(spec.codes.lineUnpriced, spec.messages.lineUnpriced)
+moment		hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1307	#post	refused(spec.codes.nothingToSettle, spec.messages.nothingToSettle)
+set-up	on the sales order: freight and other fee not below nothing, and the rate of their tax code	hand, against the script	packages/postgres-provider/src/settlement-capability-executor.ts:1333	#post	refused(spec.codes.lineUnpriced, spec.messages.chargesUnpriced)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1360	documentLineField	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1365	#post	quote(b.line.legalEntity!.column)
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1366	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1367	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1407	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/settlement-capability-executor.ts:1427	#post	INVENTORY_POSTING_STORAGE_INVALID
