@@ -280,8 +280,8 @@
       "name": "t2-both-papers-asked",
       "claim": "Papers are read only by who may read the invoices of the one and the bills of the other, whoever names the pair.",
       "file": "db/migrations/0408_companies_together_goods.sql",
-      "original": "WHERE north_star_internal.intercompany_pair_may(released, a.seller, a.invoice, a.buyer, a.bill)\n",
-      "replacement": "WHERE true\n",
+      "original": "WHERE h.shape IS NOT NULL AND coalesce(north_star_internal.intercompany_may(released, s.company, h.shape, false), false)\n",
+      "replacement": "WHERE h.shape IS NOT NULL\n",
       "test": {
         "files": ["test/postgres/together-goods.test.ts"]
       },
@@ -382,8 +382,8 @@
       "name": "t2-kept-to-a-part-told-nothing",
       "claim": "Who is kept to a part of the invoices, or from a field of them, is told no number and no amount.",
       "file": "packages/postgres-provider/src/own-company-bills.ts",
-      "original": "else if (shape && sells.has(seller) && buys.has(buyer))",
-      "replacement": "else if (shape)",
+      "original": "else if (sells.has(seller) && buys.has(buyer))",
+      "replacement": "else if (sells)",
       "test": {
         "files": ["test/postgres/together-credits.test.ts"]
       },
@@ -409,8 +409,8 @@
       "name": "t2-credits-asked-in-the-database",
       "claim": "Without the right to credits the database gives no paper of the pair.",
       "file": "db/migrations/0408_companies_together_goods.sql",
-      "original": "WHERE NOT coalesce(north_star_internal.ledger_may(x.company,",
-      "replacement": "WHERE NOT coalesce(true OR north_star_internal.ledger_may(x.company,",
+      "original": "AND NOT coalesce(north_star_internal.ledger_may(s.company, p.permission, n.need), false)",
+      "replacement": "AND NOT coalesce(true OR north_star_internal.ledger_may(s.company, p.permission, n.need), false)",
       "test": {
         "files": ["test/postgres/together-goods.test.ts"]
       },
@@ -672,6 +672,63 @@
           "file": "test/postgres/together-credits.test.ts",
           "name": "a credit on a bill that is paid: it waits",
           "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-credit-used-elsewhere-said",
+      "claim": "Of a credit only what is used on the papers the two companies share counts as used, not what was paid back or used on another bill.",
+      "file": "db/migrations/0408_companies_together_goods.sql",
+      "original": "v->>'canonicalFieldId' = d->>'totalFieldId')",
+      "replacement": "v->>'canonicalFieldId' = d->>'balanceFieldId')",
+      "test": {
+        "files": ["test/postgres/together-credits-used.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "paid back: said as before",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "used on a bill that is not linked: said",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "used in part on their bill: the rest is said",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "a credit of the seller that names no invoice",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "60.00 of it paid out: said as before",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "90.00 used on their invoice: that is on it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "the naming ended: its credits are still said",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "a kind whose design is gone is left out alone",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-credits-used.test.ts",
+          "name": "its name is told to nobody who may not read it",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

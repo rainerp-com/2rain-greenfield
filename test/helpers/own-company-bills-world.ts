@@ -188,6 +188,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
     at: string,
     amount: string,
     target: string,
+    /** The type of that paper, for a credit that may be used on several. */
+    on?: string,
   ) =>
     app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -198,7 +200,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
           (op) =>
             'openItem' in op &&
             op.openItem?.bindingVersion === 'openItem.apply/v1' &&
-            op.openItem.source.entityId === id('entity', local),
+            op.openItem.source.entityId === id('entity', local) &&
+            (!on || op.openItem.target.entityId === id('entity', on)),
         )!;
         const input = {
           recordId,

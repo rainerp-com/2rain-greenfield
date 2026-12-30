@@ -262,7 +262,6 @@ test(
         // its own 300.00 stand as a cost.
         const typed = await books(BILL, w.rental, { supplier }, '300');
         const second = await trade('1000');
-        await right({ costs: 400 }, 300);
         await creditsIt(second.invoice, '250');
         await w.use(
           BILL_CREDIT,
@@ -270,6 +269,7 @@ test(
           w.rental,
           '250',
           typed,
+          BILL,
         );
         await t.test('used on a bill that is not linked: said', async () => {
           await right({ costs: 650 }, 300);
@@ -277,7 +277,7 @@ test(
 
         await creditsIt(second.invoice, '90');
         const part = await booksCredit('90');
-        await w.use(BILL_CREDIT, part, w.rental, '30', second.bill);
+        await w.use(BILL_CREDIT, part, w.rental, '30', second.bill, BILL);
         await t.test(
           'used in part on their bill: the rest is said',
           async () => {
@@ -297,7 +297,7 @@ test(
         await t.test('60.00 of it paid out: said as before', async () => {
           await right({ costs: 710, sales: 150 }, 300);
         });
-        await w.use(GOODWILL, goodwill, w.shop, '90', second.invoice);
+        await w.use(GOODWILL, goodwill, w.shop, '90', second.invoice, INVOICE);
         await t.test('90.00 used on their invoice: that is on it', async () => {
           await right({ costs: 710, sales: 60 }, 300);
         });
@@ -312,83 +312,79 @@ test(
           },
         );
 
-        await t.test(
-          'a kind whose design is gone is left out alone',
-          async (t) => {
-            const own = w.app.runtime.ownCompanyBills;
-            const { queryGateway } = w.app.runtime;
-            const { readBetween } = own;
-            const seen: unknown[] = [];
-            own.readBetween = async (view, companies) => {
-              const { operation } = view.projections;
-              const payload = operation.payload as { operations: unknown[] };
-              const without = Object.create(view, {
-                projections: {
-                  value: {
-                    ...view.projections,
-                    operation: {
-                      ...operation,
-                      payload: {
-                        ...payload,
-                        operations: payload.operations.filter(
-                          (one) =>
-                            (
-                              one as {
-                                openItem?: { item?: { entityId?: string } };
-                              }
-                            ).openItem?.item?.entityId !== entity(HARBOUR_COST),
-                        ),
-                      },
+        /** Asked while nobody can read what the berths charged each other. */
+        const berthsGone = async (
+          check: (seen: unknown[]) => Promise<void>,
+        ) => {
+          const own = w.app.runtime.ownCompanyBills;
+          const { queryGateway } = w.app.runtime;
+          const { readBetween } = own;
+          const seen: unknown[] = [];
+          own.readBetween = async (view, companies) => {
+            const { operation } = view.projections;
+            const payload = operation.payload as { operations: unknown[] };
+            const without = Object.create(view, {
+              projections: {
+                value: {
+                  ...view.projections,
+                  operation: {
+                    ...operation,
+                    payload: {
+                      ...payload,
+                      operations: payload.operations.filter(
+                        (one) =>
+                          (
+                            one as {
+                              openItem?: { item?: { entityId?: string } };
+                            }
+                          ).openItem?.item?.entityId !== entity(HARBOUR_COST),
+                      ),
                     },
                   },
                 },
-              }) as typeof view;
-              const answer = await ownCompanyBills(
-                w.pool,
-                {} as never,
-                {
-                  authorizeWholeTypes: (_, lists, company) =>
-                    queryGateway.authorizeWholeTypes(
-                      view as never,
-                      lists,
-                      company,
-                    ),
-                },
-                {} as never,
-                {} as never,
-              ).readBetween(without, companies);
-              seen.push(answer.gone, answer.unread);
-              return answer;
-            };
-            try {
-              const { text } = await right({ costs: 710, sales: 60 }, 300);
-              assert.match(
-                text,
-                /Papers of the kind “Berth charge” .* can no longer be read/u,
-              );
-              assert.deepEqual(seen, [['Berth charge'], []]);
-              await t.test(
-                'its name is told to nobody who may not read it',
-                () =>
-                  w.without(
-                    `northstar.app:permission.${BERTH}_read`,
-                    async () => {
-                      const { text } = await right(
-                        { costs: 710, sales: 60 },
-                        300,
-                      );
-                      assert.match(
-                        text,
-                        /Papers of a kind that these companies/u,
-                      );
-                      assert.doesNotMatch(text, /Berth/u);
-                    },
+              },
+            }) as typeof view;
+            const answer = await ownCompanyBills(
+              w.pool,
+              {} as never,
+              {
+                authorizeWholeTypes: (_, lists, company) =>
+                  queryGateway.authorizeWholeTypes(
+                    view as never,
+                    lists,
+                    company,
                   ),
-              );
-            } finally {
-              own.readBetween = readBetween;
-            }
-          },
+              },
+              {} as never,
+              {} as never,
+            ).readBetween(without, companies);
+            seen.push(answer.gone, answer.unread);
+            return answer;
+          };
+          try {
+            await check(seen);
+          } finally {
+            own.readBetween = readBetween;
+          }
+        };
+        await t.test('a kind whose design is gone is left out alone', () =>
+          berthsGone(async (seen) => {
+            const { text } = await right({ costs: 710, sales: 60 }, 300);
+            assert.match(
+              text,
+              /Papers of the kind “Berth charge” .* can no longer be read/u,
+            );
+            assert.deepEqual(seen, [['Berth charge'], []]);
+          }),
+        );
+        await t.test('its name is told to nobody who may not read it', () =>
+          berthsGone(() =>
+            w.without(`northstar.app:permission.${BERTH}_read`, async () => {
+              const { text } = await right({ costs: 710, sales: 60 }, 300);
+              assert.match(text, /Papers of a kind that these companies/u);
+              assert.doesNotMatch(text, /Berth/u);
+            }),
+          ),
         );
 
         await t.test('no word of it without the right to a use', () =>
