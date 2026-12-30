@@ -326,6 +326,7 @@ test('it is closed for a signed-in owner until its own review', () => {
     'kind=filesGiven',
     // FACTS-OF-DATES-1: a rule about a link.
     'kind=whenThen',
+    'askedWhen',
     // SELL-HOME-1: what may be sold or written off.
     'nobodyHas',
     'stockLeaves',
