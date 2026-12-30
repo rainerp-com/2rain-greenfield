@@ -157,14 +157,14 @@ export async function taxBoxesWorld(
   pool: pg.Pool,
   databaseUrl: string,
   slug: string,
+  /** What one test adds beside it. */
+  more: Parameters<typeof taxReportWorld>[3] = [],
 ) {
   const added: Added = {};
-  const w = await taxReportWorld(
-    pool,
-    databaseUrl,
-    slug,
-    taxParts(added) as never,
-  );
+  const w = await taxReportWorld(pool, databaseUrl, slug, [
+    ...taxParts(added),
+    ...more,
+  ] as never);
   const base = w.app.baseUrl;
   const headers = (actor: string) => ({
     cookie: `northstar-demo-actor=${actor}`,

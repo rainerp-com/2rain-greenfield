@@ -3327,6 +3327,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'empty',
         },
+        // Asked only where the tax of the office stands in more than one.
+        {
+          id: 'currency',
+          label: 'Currency of the return',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'office',
+        },
       ],
       // From any page: the company is always chosen.
       anywhere: true,
@@ -3372,6 +3381,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         closed: 'The books are closed for that day. Nothing was filed.',
         account:
           'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+        currency:
+          'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
         currencies:
           'These days hold tax in another currency than the return. Take it back first, by a void or by turning the entry back. Nothing was filed.',
         notTied:

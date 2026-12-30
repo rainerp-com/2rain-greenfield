@@ -1433,11 +1433,37 @@ CREATE TYPE north_star_internal.tax_row AS (entry_id uuid, entry_number bigint, 
   component_id text, jurisdiction_id text, code text, rate numeric, account_id uuid, currency_code text, amount numeric,
   source_type_id text, record_id uuid, owes boolean, held text);
 
+-- A supplier's paper that moves money and buys nothing: a payment, money paid ahead of
+-- a bill, money the supplier pays back. The design says so, whatever account the money
+-- goes by: such a paper has one amount and no lines, and it takes off what is owed, or
+-- is issued with a payment used on it. A bill of one amount is neither. A type that the
+-- design of today does not know is read from the design its last paper was issued under.
+CREATE FUNCTION north_star_internal.tax_money_types(company uuid, released uuid) RETURNS text[]
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  design uuid := released; known text[] := '{}'; moving text[] := '{}'; asked text; types record; BEGIN
+  LOOP
+    SELECT coalesce(array_agg(DISTINCT i.item->>'entityId'), '{}') AS types, coalesce(array_agg(DISTINCT i.item->>'entityId') FILTER (WHERE
+        i.item->>'direction' = 'payable' AND NOT i.item ? 'lines' AND (i.item->>'side' = 'credit' OR i.binding = 'openItem.issueApply/v2')), '{}') AS moves INTO types
+      FROM (SELECT coalesce(o#>'{openItem,issue,item}', o#>'{openItem,item}') AS item, o#>>'{openItem,bindingVersion}' AS binding
+        FROM jsonb_array_elements(north_star_internal.ledger_release_projection(design, 'northstar.compiler:projection-family.operation-catalog')->'operations') o
+        WHERE o ? 'openItem') i WHERE i.item IS NOT NULL;
+    moving := moving || ARRAY(SELECT m FROM unnest(types.moves) m WHERE m <> ALL (known));
+    known := known || types.types;
+    IF asked IS NOT NULL THEN known := known || asked; END IF;
+    SELECT d.entity_id, g.release_id INTO asked, design FROM platform.open_item_post_dispositions d
+      JOIN platform.open_item_approval_grants g USING (tenant_id, environment_id, grant_id)
+      WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company) AND d.entry_id IS NOT NULL AND d.entity_id <> ALL (known)
+      ORDER BY g.attested_at DESC, g.grant_id LIMIT 1;
+    EXIT WHEN NOT FOUND; END LOOP;
+  RETURN moving; END $$;
+
 -- The tax of the books of one company, on the days each row counts on. An entry in
 -- filed days that its return does not hold is late: it counts on the day after the
 -- last return of that office, and once a return holds it, on that one's first day.
--- `named`: these entries alone. What a filing itself booked is in no row. Granted to no one.
-CREATE FUNCTION north_star_internal.tax_rows_of(company uuid, since_day date, through_day date, named uuid[] DEFAULT NULL)
+-- `named`: these entries alone. `moving`: the types of paper that only move money
+-- (tax_money_types). What a filing itself booked is in no row. Granted to no one.
+CREATE FUNCTION north_star_internal.tax_rows_of(company uuid, moving text[], since_day date, through_day date, named uuid[] DEFAULT NULL)
 RETURNS SETOF north_star_internal.tax_row
 LANGUAGE sql STABLE ROWS 20000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
   WITH scope AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
@@ -1499,7 +1525,8 @@ LANGUAGE sql STABLE ROWS 20000 SET search_path = pg_catalog, pg_temp SET jit = o
     LEFT JOIN borne b ON (b.entry_id, b.line_id, b.component_id) = (l.entry_id, l.line_id, x.component_id) AND b.exemption_scope IS NULL
     GROUP BY l.entry_id, x.component_id, l.code, l.direction, b.self),
   -- Papers without tax settings name no code. A sale is what it earns, or puts off;
-  -- a purchase is what the supplier is owed, whatever it was bought for.
+  -- a purchase is what the supplier is owed, whatever it was bought for; to pay a
+  -- supplier, before or after the bill, and to get money back is no purchase.
   bare AS (SELECT x.entry_id, 'soldWithout' AS what, sum(CASE WHEN r.role_id <> 'northstar.ledger:role.receivable' THEN CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END END)::numeric AS amount
     FROM scope CROSS JOIN entries x JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (t, e, x.entry_id)
     JOIN platform.ledger_core_roles r ON r.role_id = l.role_id
@@ -1508,7 +1535,8 @@ LANGUAGE sql STABLE ROWS 20000 SET search_path = pg_catalog, pg_temp SET jit = o
     GROUP BY 1 HAVING bool_or(r.role_id = 'northstar.ledger:role.receivable')
     UNION ALL SELECT x.entry_id, 'boughtWithout', sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::numeric
     FROM scope CROSS JOIN entries x JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (t, e, x.entry_id)
-    WHERE x.paper AND x.entry_id NOT IN (SELECT p.entry_id FROM paper_lines p) AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),
+    WHERE x.paper AND x.entry_id NOT IN (SELECT p.entry_id FROM paper_lines p) AND l.role_id = 'northstar.ledger:role.payable'
+      AND x.source_type_id <> ALL (moving) GROUP BY 1),
   -- The unrounded tax of each paper by tax and code: what a line of the books is split by.
   mixed AS MATERIALIZED (SELECT b.entry_id, b.component_id, b.code, max(b.rate_percent) AS rate, sum(b.unrounded) AS charged,
       sum(b.unrounded * b.recoverable_percent * 0.01) AS claimed, bool_or(b.self) AS self FROM borne b GROUP BY 1, 2, 3),
@@ -1585,7 +1613,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       a.account_code || ' ' || a.label, r.currency_code, round(r.amount / 10::numeric ^ u.minor_unit, u.minor_unit),
       CASE WHEN r.source_type_id = ANY (seen) THEN r.source_type_id WHEN r.source_type_id IS NOT NULL THEN 'hidden' END,
       CASE WHEN r.source_type_id = ANY (seen) THEN r.record_id END, r.held
-    FROM north_star_internal.tax_rows_of(company, since_day, through_day) r
+    FROM north_star_internal.tax_rows_of(company, north_star_internal.tax_money_types(company, released), since_day, through_day) r
     JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (t, e, r.component_id)
     JOIN platform.tax_places p ON (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, r.jurisdiction_id)
     JOIN platform.ledger_currencies u ON u.currency_code = r.currency_code
@@ -1618,15 +1646,35 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
 $$;
 
+-- The currency of the next return of an office. `fixed`: that of the last one that
+-- booked something. Else `offered`: every currency its tax stands in, the one of most
+-- papers first; a person says which where there are more than one.
+CREATE FUNCTION north_star_internal.tax_return_currencies(company uuid, place text, OUT fixed text, OUT offered text[])
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  SELECT r.currency_code INTO fixed FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, place)
+    AND r.undone_at IS NULL AND r.entry_id IS NOT NULL ORDER BY r.since DESC LIMIT 1;
+  IF fixed IS NOT NULL THEN offered := '{}'; RETURN; END IF;
+  WITH accounts AS MATERIALIZED (SELECT a.account_id, north_star_internal.tax_of_account(company, a.account_id) AS tax FROM platform.ledger_accounts a
+      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.kind_role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')),
+  taxed AS (SELECT x.currency_code, a.account_id, k.component_id, count(DISTINCT x.record_id) AS n
+      FROM accounts a JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.account_id) = (t, e, company, a.account_id)
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (t, e, l.entry_id)
+      JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.jurisdiction_id, k.component_id) = (t, e, place, coalesce(l.qualifier, a.tax))
+      WHERE x.entry_kind = 'posting' GROUP BY 1, 2, 3 HAVING sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) <> 0)
+  SELECT coalesce(array_agg(c.currency_code ORDER BY c.n DESC, c.held DESC, c.currency_code), '{}') INTO offered
+    FROM (SELECT s.currency_code, max(s.n) AS n, (SELECT count(*) FROM platform.ledger_balances b WHERE (b.tenant_id, b.environment_id, b.company_id, b.currency_code) =
+        (t, e, company, s.currency_code)) AS held FROM taxed s GROUP BY 1) c; END $$;
+
 -- What a return of these days holds and books, and its rows. It holds every entry
 -- with a row of the office, taxed or not. `hand`: money paid by hand is moved, only
 -- where the box of the form that says what is owed counts it. The same for the
 -- review and, under the company's lock, for the filing. Every refusal by its name.
-CREATE FUNCTION north_star_internal.tax_return_plan(company uuid, place text, since_day date, through_day date, account_code text, on_day date, hand boolean,
+CREATE FUNCTION north_star_internal.tax_return_plan(company uuid, released uuid, place text, since_day date, through_day date, account_code text, on_day date, hand boolean, chosen text,
   OUT plan jsonb, OUT kept north_star_internal.tax_row[])
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  books platform.ledger_companies; last date; today date; held record; currency text; minor smallint; control platform.ledger_accounts;
+  books platform.ledger_companies; last date; today date; held record; money record; currency text; minor smallint; control platform.ledger_accounts;
   owed bigint; legs jsonb; digest text; BEGIN
   SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
   IF books.books_start IS NULL THEN RAISE EXCEPTION 'taxReturn.booksNotStarted'; END IF;
@@ -1642,7 +1690,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT max(r.through) INTO last FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) =
     (t, e, company, place) AND r.undone_at IS NULL;
   IF since_day <> last + 1 THEN RAISE EXCEPTION 'taxReturn.notNext: %', last + 1; END IF;
-  SELECT coalesce(array_agg(r), '{}') INTO kept FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place;
+  SELECT coalesce(array_agg(r), '{}') INTO kept
+    FROM north_star_internal.tax_rows_of(company, north_star_internal.tax_money_types(company, released), since_day, through_day) r WHERE r.jurisdiction_id = place;
   -- A paper whose stored tax is not what its entry booked, or that has no entry, is put right first.
   SELECT string_agg(DISTINCT n.named, ', ') INTO held FROM (
     SELECT 'entry ' || x.entry_number AS named FROM (
@@ -1672,29 +1721,45 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           (t, e, company, a.document_entity_id, a.record_id) AND i.entry_kind = 'posting' AND i.reason_code = 'openItem.issue')
     LIMIT 5) n;
   IF held.string_agg IS NOT NULL THEN RAISE EXCEPTION 'taxReturn.notTied: %', held.string_agg; END IF;
-  -- A return is in one currency: that of the last one that booked something, else that
-  -- of most of its tax, else that of all its rows, else what the books hold most of.
+  -- A return is in one currency: that of the last one that booked something, else the
+  -- one a person chose among those its tax stands in, else that of most of its tax, else that of all its rows, else what the books hold most of.
   -- An entry in another currency is held too, so it stops no later return, and counts in
   -- no box. One that bears tax has to be taken back first: a paper by its void, an entry
   -- by its reversal, on any day; the two of them bear nothing together.
+  SELECT * INTO money FROM north_star_internal.tax_return_currencies(company, place);
+  IF chosen IS NOT NULL AND (chosen = money.fixed OR chosen = ANY (money.offered)) IS NOT TRUE THEN RAISE EXCEPTION 'taxReturn.currency'; END IF;
   WITH taxed AS (SELECT r.entry_id, r.entry_number, r.entry_day, r.currency_code FROM unnest(kept) r WHERE r.owes OR r.what = 'notClaimed' GROUP BY 1, 2, 3, 4),
-  stands AS MATERIALIZED (SELECT x.* FROM taxed x JOIN platform.ledger_entries i ON (i.tenant_id, i.environment_id, i.entry_id) = (t, e, x.entry_id)
+  stands AS MATERIALIZED (SELECT x.*, i.source_type_id, i.record_id FROM taxed x JOIN platform.ledger_entries i ON (i.tenant_id, i.environment_id, i.entry_id) = (t, e, x.entry_id)
     WHERE i.reverses_entry_id IS NULL AND i.reason_code IS DISTINCT FROM 'openItem.void'
       AND NOT EXISTS (SELECT FROM platform.ledger_entries v WHERE (v.tenant_id, v.environment_id, v.company_id, v.reverses_entry_id) = (t, e, company, i.entry_id))
       AND NOT EXISTS (SELECT FROM platform.ledger_entries v WHERE (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id) =
         (t, e, company, i.source_type_id, i.record_id) AND i.reason_code = 'openItem.issue' AND v.entry_kind = 'posting' AND v.reason_code = 'openItem.void')),
   most AS (SELECT b.currency_code, count(*) AS n FROM platform.ledger_balances b WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company) GROUP BY 1),
-  own AS MATERIALIZED (SELECT coalesce(
-      (SELECT r.currency_code FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, place)
-        AND r.undone_at IS NULL AND r.entry_id IS NOT NULL ORDER BY r.since DESC LIMIT 1),
+  own AS MATERIALIZED (SELECT coalesce(money.fixed, chosen,
       (SELECT x.currency_code FROM stands x LEFT JOIN most m ON m.currency_code = x.currency_code GROUP BY 1 ORDER BY count(*) DESC, max(m.n) DESC NULLS LAST, 1 LIMIT 1),
       (SELECT min(r.currency_code) FROM unnest(kept) r HAVING count(DISTINCT r.currency_code) = 1),
       (SELECT m.currency_code FROM most m ORDER BY m.n DESC, 1 LIMIT 1)) AS code),
-  others AS (SELECT x.*, count(*) OVER () AS every, row_number() OVER (ORDER BY x.entry_day, x.entry_number) AS n FROM stands x, own WHERE x.currency_code <> own.code)
-  SELECT own.code, (SELECT string_agg('entry ' || o.entry_number || ' of ' || o.entry_day || ' in ' || o.currency_code, ', ' ORDER BY o.n) FILTER (WHERE o.n <= 5)
-      || CASE WHEN max(o.every) > 5 THEN ' and ' || max(o.every) - 5 || ' more' ELSE '' END FROM others o) AS named INTO held FROM own;
+  -- A credit is named with the paper it credits: both have to be taken back.
+  others AS MATERIALIZED (SELECT x.*, o.entry_id AS billed FROM stands x CROSS JOIN own
+    LEFT JOIN platform.document_tax_assessments a ON (a.tenant_id, a.environment_id, a.document_entity_id, a.record_id) = (t, e, x.source_type_id, x.record_id)
+    LEFT JOIN platform.document_tax_assessments b ON (b.tenant_id, b.environment_id, b.assessment_id) = (t, e, a.credited_assessment_id)
+    LEFT JOIN stands o ON (o.source_type_id, o.record_id) = (b.document_entity_id, b.record_id) WHERE x.currency_code <> own.code),
+  credits AS (SELECT o.billed, string_agg('entry ' || o.entry_number || ' of ' || o.entry_day, ', ' ORDER BY o.entry_number) AS named FROM others o
+    WHERE o.billed IS NOT NULL GROUP BY 1),
+  papers AS (SELECT 'entry ' || o.entry_number || ' of ' || o.entry_day || ' in ' || o.currency_code || coalesce(' with its credit, ' || c.named, '') AS named,
+      c.billed IS NOT NULL AS credited, count(*) OVER () AS every, row_number() OVER (ORDER BY o.entry_day, o.entry_number) AS n
+    FROM others o LEFT JOIN credits c ON c.billed = o.entry_id WHERE o.billed IS NULL)
+  SELECT own.code, p.named, p.credited INTO held FROM own CROSS JOIN (SELECT string_agg(o.named, ', ' ORDER BY o.n) FILTER (WHERE o.n <= 5)
+      || CASE WHEN max(o.every) > 5 THEN ' and ' || max(o.every) - 5 || ' more' ELSE '' END AS named,
+      coalesce(bool_or(o.credited) FILTER (WHERE o.n <= 5), false) AS credited FROM papers o) p;
   IF held.code IS NULL THEN RAISE EXCEPTION 'taxReturn.booksNotStarted'; END IF;
-  IF held.named IS NOT NULL THEN RAISE EXCEPTION 'taxReturn.currencies: % %', held.code, held.named; END IF;
+  IF held.named IS NOT NULL THEN RAISE EXCEPTION 'taxReturn.currencies: %', jsonb_build_object('own', held.code, 'papers', held.named,
+    'credited', held.credited,
+    -- The returns that hold the currency: from the first one that booked something on.
+    'returns', (SELECT count(*) FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, place)
+      AND r.undone_at IS NULL AND r.since >= f.since), 'since', f.since, 'through', f.through)
+    FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT r.since, r.through FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) =
+      (t, e, company, place) AND r.undone_at IS NULL AND r.entry_id IS NOT NULL ORDER BY r.since LIMIT 1) f ON true; END IF;
   currency := held.code;
   SELECT coalesce(sum(r.amount) FILTER (WHERE r.currency_code = currency AND (r.owes OR hand AND r.what = 'byHand')), 0)::bigint AS owed,
       encode(sha256(convert_to(coalesce(string_agg(concat_ws('|', r.entry_id, r.what, r.component_id, r.code, r.account_id, r.amount, r.day, r.held, r.late_since), E'\n'
@@ -1744,7 +1809,8 @@ $$;
 -- entries are worked out; the others are counted.
 CREATE FUNCTION north_star_internal.tax_entries_before(company uuid, released uuid, place text, first date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); found record; kept north_star_internal.tax_row[]; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); found record; kept north_star_internal.tax_row[];
+  moving text[] := north_star_internal.tax_money_types(company, released); BEGIN
   WITH taxes AS MATERIALIZED (SELECT k.component_id FROM platform.tax_components k WHERE (k.tenant_id, k.environment_id, k.jurisdiction_id) = (t, e, place)),
   had AS (
     SELECT l.entry_id, bool_or(a.kind_role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')
@@ -1755,15 +1821,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.ledger_core_roles r ON r.role_id = l.role_id WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) GROUP BY 1)
   SELECT count(*) AS every, (array_agg(x.entry_id ORDER BY x.accounting_date, x.entry_number))[1:50] AS ids INTO found
     FROM platform.ledger_entries x JOIN had h ON h.entry_id = x.entry_id WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date < first
-      AND (h.taxed OR x.entry_kind = 'posting' AND x.reason_code IN ('openItem.issue', 'openItem.void') AND (h.traded OR (x.source_type_id, x.record_id) IN (
+      AND (h.taxed OR x.entry_kind = 'posting' AND x.reason_code IN ('openItem.issue', 'openItem.void') AND (h.traded AND x.source_type_id <> ALL (moving) OR (x.source_type_id, x.record_id) IN (
         SELECT d.document_entity_id, d.record_id FROM platform.document_tax_assessments d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company))));
   IF found.every = 0 THEN RETURN '{"count":0,"rows":[]}'; END IF;
-  SELECT array_agg(r) INTO kept FROM north_star_internal.tax_rows_of(company, '0001-01-01', first - 1, found.ids) r WHERE r.jurisdiction_id = place;
+  SELECT array_agg(r) INTO kept FROM north_star_internal.tax_rows_of(company, moving, '0001-01-01', first - 1, found.ids) r WHERE r.jurisdiction_id = place;
   RETURN north_star_internal.tax_entries_named(company, released, coalesce(kept, '{}'), found.every); END $$;
 
 -- The review: the plan, with what a person reads beside the boxes. NULL: not theirs.
 CREATE FUNCTION platform.tax_return_review(company uuid, released uuid, pinned_fence bigint, epoch text, place text, since_day date, through_day date,
-  account_code text, on_day date, hand boolean) RETURNS jsonb
+  account_code text, on_day date, hand boolean, chosen text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); plan jsonb; books platform.ledger_companies;
   first date; kept north_star_internal.tax_row[]; BEGIN
@@ -1773,14 +1839,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF place IS NULL OR through_day IS NULL THEN RETURN jsonb_build_object(
     'today', north_star_internal.ledger_business_day(company, statement_timestamp()), 'booksStart', books.books_start, 'closedThrough', books.closed_through,
     'offices', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.jurisdiction_id, 'label', p.label, 'next', (SELECT max(r.through) + 1 FROM platform.tax_returns r
-          WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, p.jurisdiction_id) AND r.undone_at IS NULL)) ORDER BY p.label, p.jurisdiction_id), '[]')
-      FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id) = (t, e) AND EXISTS (SELECT FROM platform.tax_components k
+          WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, p.jurisdiction_id) AND r.undone_at IS NULL),
+        'currency', m.fixed, 'currencies', to_jsonb(m.offered)) ORDER BY p.label, p.jurisdiction_id), '[]')
+      FROM platform.tax_places p CROSS JOIN LATERAL north_star_internal.tax_return_currencies(company, p.jurisdiction_id) m
+        WHERE (p.tenant_id, p.environment_id) = (t, e) AND EXISTS (SELECT FROM platform.tax_components k
         WHERE (k.tenant_id, k.environment_id, k.jurisdiction_id) = (t, e, p.jurisdiction_id))),
     'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label) ORDER BY a.account_code COLLATE "C"), '[]')
       FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
         AND a.kind_role_id IN ('northstar.ledger:role.other_current_liability', 'northstar.ledger:role.other_current_asset')
         AND NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, a.account_id)))); END IF;
-  SELECT p.plan, p.kept INTO plan, kept FROM north_star_internal.tax_return_plan(company, place, since_day, through_day, account_code, on_day, hand) p;
+  SELECT p.plan, p.kept INTO plan, kept FROM north_star_internal.tax_return_plan(company, released, place, since_day, through_day, account_code, on_day, hand, chosen) p;
   SELECT coalesce(min(r.since), since_day) INTO first FROM platform.tax_returns r
     WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, place) AND r.undone_at IS NULL;
   RETURN plan || jsonb_build_object('revision', north_star_internal.ledger_company_live(company, false),
@@ -1826,9 +1894,9 @@ CREATE FUNCTION north_star_internal.tax_return_file(company uuid, released uuid,
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   plan jsonb; kept north_star_internal.tax_row[]; entry uuid; filed uuid := gen_random_uuid(); owed_box jsonb; BEGIN
-  SELECT p.plan, p.kept INTO plan, kept FROM north_star_internal.tax_return_plan(company, said->>'office', north_star_internal.ledger_civil_date(said->>'since'),
+  SELECT p.plan, p.kept INTO plan, kept FROM north_star_internal.tax_return_plan(company, released, said->>'office', north_star_internal.ledger_civil_date(said->>'since'),
     north_star_internal.ledger_civil_date(said->>'through'), said->>'account', north_star_internal.ledger_civil_date(said->>'entryDay'),
-    (said->>'hand')::boolean) p;
+    (said->>'hand')::boolean, said->>'currency') p;
   IF plan->>'digest' IS DISTINCT FROM said->>'digest' THEN RAISE EXCEPTION 'taxReturn.changed'; END IF;
   -- The box that says what is owed is what the tax accounts say, or nothing is filed.
   SELECT b INTO owed_box FROM jsonb_array_elements(said->'boxes') b WHERE b->>'id' = said->>'owedBox';
@@ -1952,12 +2020,12 @@ DO $access$ DECLARE tab text; routine regprocedure; BEGIN
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY', tab);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', tab); END LOOP;
   FOR routine IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname IN ('platform', 'north_star_internal') AND p.proname IN ('tax_owed_by_us', 'tax_returns_kept', 'tax_of_account', 'tax_rows_of', 'tax_source_rows',
+      WHERE n.nspname IN ('platform', 'north_star_internal') AND p.proname IN ('tax_owed_by_us', 'tax_returns_kept', 'tax_of_account', 'tax_money_types', 'tax_return_currencies', 'tax_rows_of', 'tax_source_rows',
         'tax_source_returns', 'tax_return_may', 'tax_return_plan', 'tax_return_told', 'tax_return_review', 'tax_return_file', 'tax_return_undo_review',
         'tax_return_undo', 'tax_return_apply', 'tax_types_seen', 'tax_entries_named', 'tax_entries_before', 'tax_return_entry_stands', 'tax_return_did', 'tax_return_companies') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION north_star_internal.tax_source_rows(uuid,uuid,bigint,text,date,date),
   north_star_internal.tax_source_returns(uuid,uuid,bigint,text) TO north_star_module_runtime;
-GRANT EXECUTE ON FUNCTION platform.tax_return_review(uuid,uuid,bigint,text,text,date,date,text,date,boolean),
+GRANT EXECUTE ON FUNCTION platform.tax_return_review(uuid,uuid,bigint,text,text,date,date,text,date,boolean,text),
   platform.tax_return_undo_review(uuid,uuid,bigint,text,uuid), platform.tax_return_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb), platform.tax_return_did(uuid),
   platform.tax_return_companies(uuid,bigint,text) TO north_star_runtime;

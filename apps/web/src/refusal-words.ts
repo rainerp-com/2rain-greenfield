@@ -1528,8 +1528,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something changed in the books since you read this. Read it again. Nothing was filed.',
   'taxReturn.closed':
     'The books are closed for that day. Name a later day for the entry, or ask who may to open that month again.',
+  'taxReturn.currency':
+    'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
   'taxReturn.currencies':
-    'These days hold tax in another currency than the return, for which the books hold no rate. Void those papers, or turn the entry back if it was made by hand, and ask your accountant how to enter it. Nothing was filed.',
+    'These days hold tax in another currency than the return, for which the books hold no rate. Void those papers, a credit before the paper it credits, or turn the entry back if it was made by hand, and ask your accountant how to enter it. Nothing was filed.',
   'taxReturn.days':
     'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
   'taxReturn.entryDay':

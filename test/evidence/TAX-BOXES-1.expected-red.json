@@ -182,6 +182,11 @@
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "tax in another currency is refused by name, and stops nothing once it is taken back",
           "expected": "tax in another currency is left out and nobody is told"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "an invoice in another currency and its credit are named together, and the way out is the return before",
+          "expected": "did not match the regular expression"
         }
       ]
     },
@@ -189,7 +194,7 @@
       "name": "tb-bare-purchase-lost",
       "claim": "A purchase on a paper without tax settings is counted. The mutant leaves it out, and no box and no name says so.",
       "file": "db/migrations/0408_tax_boxes.sql",
-      "original": "AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),",
+      "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
       "replacement": "AND false GROUP BY 1),",
       "test": {
         "files": ["test/postgres/tax-boxes-cases.test.ts"]
@@ -198,6 +203,45 @@
         {
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "a purchase on a paper without tax settings is counted, and late as any other",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
+          "expected": "!== '2020\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "tb-payment-is-a-purchase",
+      "claim": "To pay a supplier is no purchase. The mutant takes the payment off what was bought, and the box that is handed in is too low.",
+      "file": "db/migrations/0408_tax_boxes.sql",
+      "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
+      "replacement": "AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
+          "expected": "'20\\.00' !== '2020\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "tb-older-payment-is-asked",
+      "claim": "A payment from before the first return is no paper that a tax return may have missed. The mutant counts it among them.",
+      "file": "db/migrations/0408_tax_boxes.sql",
+      "original": "(h.traded AND x.source_type_id <> ALL (moving) OR",
+      "replacement": "(h.traded OR",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
           "expected": "did not match the regular expression"
         }
       ]

@@ -35,7 +35,10 @@ export const READS_REPORTS = [
   'northstar.app:permission.bookkeeping_report_read',
   'northstar.app:entity.legal_entity',
 ] as const;
-export type Kind = 'fee_note' | 'credit_note' | 'supplier_bill' | 'rent_note';
+export type Kind =
+  'fee_note' | 'credit_note' | 'supplier_bill' | 'rent_note' | 'quay_credit';
+/** Those without tax settings. */
+const UNTAXED: ReadonlySet<Kind> = new Set(['rent_note', 'quay_credit']);
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const money = {
   type: 'money',
@@ -139,7 +142,7 @@ export const supplierPaper = (
 
 export function taxReportApplication(
   /** What a company adds beside it, each part read off the design so far. */
-  more: readonly ((authored: Authored) => readonly unknown[])[] = [],
+  more: readonly ((authored: Authored) => readonly unknown[] | Authored)[] = [],
 ) {
   const { authored, bindings } = openItemAuthored({
     tax: 'receivable',
@@ -155,9 +158,15 @@ export function taxReportApplication(
   let design = done.authored as Authored;
   const rights = [...done.permissionBindings];
   for (const part of more) {
+    const change = part(design);
+    // The design itself, changed where no form of the Builder reaches.
+    if (!Array.isArray(change)) {
+      design = change as Authored;
+      continue;
+    }
     const next = customization.applyCustomizationPatches(
       design,
-      part(design).map((patch) =>
+      change.map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),
     );
@@ -348,7 +357,7 @@ export async function taxReportWorld(
         values: {
           [field('lines_line_number')]: String(ids.length + 1),
           [field('lines_amount')]: amount,
-          ...(kind !== 'rent_note' && { [field('lines_tax_code')]: code }),
+          ...(!UNTAXED.has(kind) && { [field('lines_tax_code')]: code }),
           ...(kind === 'fee_note' && {
             [field('lines_item')]: role('revenue'),
             ...(exempt && {
@@ -638,6 +647,8 @@ export async function taxReportWorld(
     secondPerson,
     world,
     pool,
+    inScope,
+    party,
     scope,
     ok,
     account,

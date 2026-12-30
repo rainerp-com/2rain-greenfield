@@ -15,6 +15,11 @@ import {
 } from '../helpers/postgres.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
+import {
+  moneyIssued,
+  moneyParts,
+  OTHER_WAYS,
+} from '../helpers/tax-boxes-money.js';
 import { taxBoxesWorld, WEAR_LIST } from '../helpers/tax-boxes-world.js';
 
 const Q2 = ['2026-04-01', '2026-06-30'] as const;
@@ -26,7 +31,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
     slug,
     async ({ pool, connection: c }) => {
       const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
-      const w = await taxBoxesWorld(pool, databaseUrl, slug);
+      const w = await taxBoxesWorld(pool, databaseUrl, slug, moneyParts);
       try {
         const asked = (
           company: string,
@@ -306,7 +311,12 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               [{ amount: '50' }],
               { ...at, currency: 'USD' },
             );
-            const held = await w.filing().review(asked(shop.id, Q2));
+            // Neither has a return yet: which one it is, is asked, never taken.
+            const open = await w.filing().review(asked(shop.id, Q2));
+            assert.match(open.text, /stands in CAD and in USD\. Choose/u);
+            assert.match(open.html, /name="ask:currency"/u);
+            const cad = { currency: 'CAD' };
+            const held = await w.filing().review(asked(shop.id, Q2, cad));
             assert.match(
               held.text,
               new RegExp(
@@ -316,6 +326,18 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               'tax in another currency is left out and nobody is told',
             );
             assert.match(held.text, /Void each of these papers/u);
+            assert.match(held.text, /choose that one on the form/u);
+            const dollars = await w
+              .filing()
+              .review(asked(shop.id, Q2, { currency: 'USD' }));
+            assert.match(
+              dollars.text,
+              /This return is in USD, .* of 2026-04-10 in CAD\./u,
+            );
+            const euros = await w
+              .filing()
+              .review(asked(shop.id, Q2, { currency: 'EUR' }));
+            assert.doesNotMatch(euros.text, /What is kept, box by box/u);
             assert.deepEqual(await w.returns(shop.id), []);
             await w.voided('fee_note', abroad);
             const review = await file(shop.id, Q2);
@@ -332,6 +354,158 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             const next = await file(shop.id, ['2026-07-01', '2026-09-30']);
             assert.match(next.text, /-7\.00 USD/u);
             assert.match(next.text, /Owed CAD\s*0\.00/u);
+          },
+        );
+        await t.test(
+          'an invoice in another currency and its credit are named together, and the way out is the return before',
+          async () => {
+            const shop = await w.company('Credited abroad');
+            await w.owedAccount(shop.id);
+            const at = { company: shop.id };
+            const abroad = { ...at, currency: 'USD' };
+            await w.issue('fee_note', '2026-04-10', [{ amount: '100' }], at);
+            // One currency so far: no question, and it is said which.
+            const one = await w.filing().review({ company: shop.id });
+            assert.doesNotMatch(one.html, /name="ask:currency"/u);
+            await file(shop.id, Q2);
+            const bill = await w.issue(
+              'fee_note',
+              '2026-07-11',
+              [{ amount: '50' }],
+              abroad,
+            );
+            const credit = await w.issue(
+              'credit_note',
+              '2026-07-12',
+              [{ amount: '50' }],
+              abroad,
+            );
+            await w.planted(
+              `UPDATE platform.document_tax_assessments c SET credited_assessment_id = b.assessment_id, tax_point_source = 'creditedDocument'
+                 FROM platform.document_tax_assessments b WHERE c.record_id = $1 AND b.record_id = $2`,
+              [credit, bill],
+            );
+            const Q3 = ['2026-07-01', '2026-09-30'] as const;
+            const held = await w.filing().review(asked(shop.id, Q3));
+            assert.match(
+              held.text,
+              new RegExp(
+                `boxes: entry ${await entryOf(bill)} of 2026-07-11 in USD with its credit, entry ${await entryOf(credit)} of 2026-07-12\\.`,
+                'u',
+              ),
+            );
+            assert.match(held.text, /a credit before the paper it credits/u);
+            assert.match(
+              held.text,
+              /take the return of 2026-04-01 to 2026-06-30 back first\./u,
+            );
+            // The return before says the currency; the form cannot say another.
+            const other = await w
+              .filing()
+              .review(asked(shop.id, Q3, { currency: 'USD' }));
+            assert.match(other.text, /follows the currency of the last one/u);
+            await w.voided('credit_note', credit);
+            await w.voided('fee_note', bill);
+            await file(shop.id, Q3);
+          },
+        );
+        await t.test(
+          'to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box',
+          async () => {
+            const shop = await w.company('Pays suppliers');
+            await w.owedAccount(shop.id);
+            const at = { company: shop.id };
+            const money = moneyIssued(w, shop.at['1000']!);
+            const mapped = async (kind: string, code: string) =>
+              pool.query(
+                `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id) VALUES ($1,$2,$3,$4,$5)
+                 ON CONFLICT DO NOTHING`,
+                [
+                  ...w.scope,
+                  shop.id,
+                  `northstar.ledger:role.${kind}`,
+                  await w.account(code, kind, shop.id),
+                ],
+              );
+            for (const [kind, code] of Object.values(OTHER_WAYS))
+              await mapped(kind, code);
+            const bought = async (days: readonly [string, string] = Q2) =>
+              (await w.boxes(shop.id, ...days))[
+                'Purchases without this tax'
+              ]?.replace(',', '');
+            // Each figure stands once for each of the two taxes it does not bear.
+            await w.issue('rent_note', '2026-04-01', [{ amount: '1000' }], at);
+            await money('toll_slip', '2026-04-02', '10', at);
+            assert.equal(await bought(), '2020.00');
+            const paid = await money('quay_payment', '2026-04-03', '1000', at);
+            assert.equal(await bought(), '2020.00');
+            for (const [at_, local] of Object.keys(OTHER_WAYS).entries()) {
+              await money(local, '2026-04-04', String(101 + at_), at);
+              assert.equal(await bought(), '2020.00', local);
+            }
+            // Money ahead of a bill, and money that comes back.
+            const early = await money('quay_payment', '2026-04-05', '500', at);
+            await money('early_money', '2026-04-05', '500', {
+              ...at,
+              from: early,
+            });
+            const more = await money('quay_payment', '2026-04-06', '70', at);
+            await money('returned_money', '2026-04-07', '70', {
+              ...at,
+              from: more,
+            });
+            assert.equal(await bought(), '2020.00', 'money ahead or back');
+            // It is there: 500.00 ahead, less the 104.00 paid from that account.
+            assert.equal((await w.books(shop.id))['1410'], '39600');
+            // One in another currency, and one from before the first return.
+            await money('quay_payment', '2026-04-08', '33', {
+              ...at,
+              currency: 'USD',
+            });
+            await money('quay_payment', '2026-03-20', '44', at);
+            await w.issue('rent_note', '2026-03-21', [{ amount: '7' }], at);
+            await w.issue('quay_credit', '2026-04-09', [{ amount: '100' }], at);
+            assert.equal(await bought(), '1820.00');
+            const review = await w.filing().review(asked(shop.id, Q2));
+            assert.doesNotMatch(review.text, /In another currency/u);
+            // The older rent note alone; the older payment is no question.
+            assert.match(
+              review.text,
+              /Older than the first return kept here[^:]*: 1 ?Paper/u,
+            );
+            await file(shop.id, Q2);
+            const {
+              rows: [held],
+            } = await pool.query<{ n: string }>(
+              'SELECT count(*)::text AS n FROM platform.tax_return_entries WHERE company_id = $1',
+              [shop.id],
+            );
+            assert.equal(held!.n, '3', 'the note, the slip and the credit');
+            // A void of a payment, and one that comes late, change nothing.
+            await w.ok('custom_quay_payment_action_void', {
+              recordId: paid,
+              expectedRevision: 2,
+              arguments: {},
+            });
+            await money('quay_payment', '2026-05-05', '12', at);
+            const later = ['2026-07-01', '2026-12-31'] as const;
+            assert.match((await bought(later)) ?? '0', /^0(\.00)?$/u);
+            const next = await w
+              .filing()
+              .review(asked(shop.id, ['2026-07-01', '2026-09-30']));
+            assert.doesNotMatch(next.text, /Late, of days/u);
+            // A design that knows none of these types: read from the one they
+            // were issued under.
+            const { rows } = await w.inScope((client) =>
+              client.query<{ known: string[]; unknown: string[] }>(
+                `SELECT ARRAY(SELECT unnest(north_star_internal.tax_money_types($1,p.release_id)) ORDER BY 1) AS known,
+                        ARRAY(SELECT unnest(north_star_internal.tax_money_types($1,gen_random_uuid())) ORDER BY 1) AS unknown
+                   FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id) = ($2,$3)`,
+                [shop.id, ...w.scope],
+              ),
+            );
+            assert.equal(rows[0]!.known.length, 7);
+            assert.deepEqual(rows[0]!.unknown, rows[0]!.known);
           },
         );
         await t.test(

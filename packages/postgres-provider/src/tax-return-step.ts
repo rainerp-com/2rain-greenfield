@@ -39,6 +39,7 @@ import { withTrustedRequestRead } from './request-context.js';
 import { TAX_RETURN } from './tax-return-apply.js';
 import type {
   StepAnswers,
+  StepAsking,
   StepDone,
   StepEngine,
   StepPart,
@@ -63,6 +64,10 @@ interface Offered {
     readonly label: string;
     /** The day after the last return; null: none was filed yet. */
     readonly next: string | null;
+    /** The currency of its last return that booked something; null: none did. */
+    readonly currency: string | null;
+    /** Without one, the currencies its tax stands in, the most papers first. */
+    readonly currencies: readonly string[];
   }[];
   readonly accounts: readonly {
     readonly code: string;
@@ -199,12 +204,26 @@ function reasonOf(error: unknown, words: 'filed' | 'taken back'): StepRefused {
     case 'accountInactive':
       return refused('account');
     case 'currencies': {
-      const own = detail.slice(0, 3);
+      const { own, papers, credited, returns, since, through } = JSON.parse(
+        detail,
+      ) as {
+        readonly own: string;
+        readonly papers: string;
+        readonly credited: boolean;
+        readonly returns: number;
+        readonly since: string | null;
+        readonly through: string | null;
+      };
+      const other = !returns
+        ? `If this return should be in another currency, choose that one on the form; then the papers in ${own} are the ones to void.`
+        : `The returns filed so far are in ${own}. If they should be in another currency, take ${returns === 1 ? `the return of ${String(since)} to ${String(through)}` : `the last ${String(returns)} returns, from ${String(since)} on,`} back first${returns === 1 ? '' : ', the latest one first'}.`;
       return refused(
         'currencies',
-        `This return is in ${own}, and tax in another currency can be in none of its boxes: ${detail.slice(4)}. The books hold no rate for it. Void each of these papers, or turn the entry back if it was made by hand, and ask your accountant how to enter it in ${own}. What was taken back no longer stops a return. ${nothing}`,
+        `This return is in ${own}, and tax in another currency can be in none of its boxes: ${papers}. The books hold no rate for it. Void each of these papers${credited ? ', a credit before the paper it credits' : ''}, or turn the entry back if it was made by hand, and ask your accountant how to enter it in ${own}. What was taken back no longer stops a return. ${other} ${nothing}`,
       );
     }
+    case 'currency':
+      return refused('currency');
     case 'notTied':
       return refused(
         'notTied',
@@ -235,6 +254,13 @@ function reasonOf(error: unknown, words: 'filed' | 'taken back'): StepRefused {
     }
   }
 }
+
+const currencyChoices = (currencies: readonly string[]) =>
+  currencies.map((id, at) => ({
+    id,
+    label: id,
+    ...(at === 0 && { detail: 'most of its papers with tax' }),
+  }));
 
 /** The Post of the design's own journal, by whose right a return is filed. */
 const journalPost = (view: RequestRuntimeView): string | undefined =>
@@ -316,11 +342,12 @@ export function taxReturnEngines({
     company: string,
     days: readonly (string | null)[] = [null, null, null, null, null],
     hand = false,
+    currency: string | null = null,
   ) =>
     ask<T>(
       view,
-      'SELECT platform.tax_return_review($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::date,$10) AS told',
-      [company, ...gate(view), ...days, hand],
+      'SELECT platform.tax_return_review($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::date,$10,$11) AS told',
+      [company, ...gate(view), ...days, hand, currency],
     );
   const companies = async (view: RequestRuntimeView) =>
     withTrustedRequestRead(
@@ -513,7 +540,7 @@ export function taxReturnEngines({
       const form =
         forms.find(({ queryId }) => queryId === answers.form) ??
         (forms.length === 1 && !answers.form ? forms[0] : undefined);
-      if (!filled) {
+      const asking = async (problem: string | null): Promise<StepAsking> => {
         const type = ledgerOwnerType(view);
         const named = type
           ? (await recordChoices(queryGateway, view, type, [], allowed)).filter(
@@ -533,6 +560,7 @@ export function taxReturnEngines({
           offered?.offices.find(({ id }) => id === answers.office) ??
           (offered?.offices.length === 1 ? offered.offices[0] : undefined);
         const rows = form && sourceChoicesOf(form)!.rows;
+        const currencies = office?.currencies ?? [];
         return {
           kind: 'ask',
           parts: [],
@@ -541,6 +569,7 @@ export function taxReturnEngines({
             ...(form && { form: form.queryId }),
             ...(office && { office: office.id }),
             ...(office?.next && { from: office.next }),
+            ...(currencies[0] && { currency: currencies[0] }),
             ...(offered?.accounts.length === 1 && {
               account: offered.accounts[0]!.code,
             }),
@@ -561,7 +590,18 @@ export function taxReturnEngines({
               id: code,
               label: `${code} ${label}`,
             })),
+            currency: currencyChoices(currencies),
           },
+          // One currency is no question.
+          ...(currencies.length < 2 && {
+            closed: {
+              currency: !office
+                ? 'It is asked for an office whose tax is in more than one'
+                : (office.currency ??
+                  currencies[0] ??
+                  'The one your books hold most of'),
+            },
+          }),
           hints: [
             'The entry stands on the last day of the return, unless you name another day.',
             ...(offered && !offered.accounts.length
@@ -570,9 +610,10 @@ export function taxReturnEngines({
                 ]
               : []),
           ],
-          problem: null,
+          problem,
         };
-      }
+      };
+      if (!filled) return asking(null);
       const {
         company = '',
         box = '',
@@ -585,10 +626,20 @@ export function taxReturnEngines({
       if (!form) return refused('form');
       if (!allowed.includes(company)) return refused('notAllowed');
       const days = [office, from, through, account, day];
+      // Tax in more than one currency, and no return yet that says which: asked.
+      const currencies =
+        (await review<Offered>(view, company))?.offices.find(
+          ({ id }) => id === office,
+        )?.currencies ?? [];
+      const currency = answers.currency || null;
+      if (currencies.length > 1 && !currency)
+        return asking(
+          `The tax of this office stands in ${currencies.join(' and in ')}. Choose the currency of this return: tax in another one can be in none of its boxes. Nothing was filed.`,
+        );
       const planned = async (hand = false): Promise<Plan | StepRefused> => {
         try {
           return (
-            (await review<Plan>(view, company, days, hand)) ??
+            (await review<Plan>(view, company, days, hand, currency)) ??
             refused('notAllowed')
           );
         } catch (error) {
@@ -602,7 +653,7 @@ export function taxReturnEngines({
       const read = await boxesOf(view, form, company, from, through, bare);
       if ('kind' in read) return read;
       const { boxes } = read;
-      const { currency, minorUnit } = bare;
+      const { currency: kept, minorUnit } = bare;
       const owedBox = boxes.find(({ id }) => id === box);
       if (!owedBox) return refused('box', 'Choose a box of this form.');
       const amount = (minor: string | number | bigint) =>
@@ -615,7 +666,7 @@ export function taxReturnEngines({
       if (!hand && !sameAmount(owedBox.amount, amount(bare.owedMinor)))
         return refused(
           'box',
-          `“${owedBox.label}” says ${owedBox.amount} ${currency}, and the tax accounts of this office say ${amount(bare.owedMinor)} for these days: tax to pay less what is claimed back. A box is missing something, or counts something twice. Nothing was filed.`,
+          `“${owedBox.label}” says ${owedBox.amount} ${kept}, and the tax accounts of this office say ${amount(bare.owedMinor)} for these days: tax to pay less what is claimed back. A box is missing something, or counts something twice. Nothing was filed.`,
         );
       const plan = await planned(hand);
       if ('kind' in plan) return plan;
@@ -630,6 +681,7 @@ export function taxReturnEngines({
         through,
         account,
         entryDay: day,
+        ...(currency && { currency }),
         digest: plan.digest,
         formId: form.queryId,
         formLabel: form.label,
@@ -637,7 +689,7 @@ export function taxReturnEngines({
         boxes,
         owedBox: box,
       };
-      const named = await namesOf(view, company, currency, [
+      const named = await namesOf(view, company, kept, [
         late,
         byHand,
         apart,
@@ -649,7 +701,7 @@ export function taxReturnEngines({
           rows: [
             { label: 'Form', value: form.label },
             { label: 'Days', value: `${from} to ${through}` },
-            { label: `Owed ${currency}`, value: owed },
+            { label: `Owed ${kept}`, value: owed },
           ],
         },
         {
@@ -657,7 +709,7 @@ export function taxReturnEngines({
           title: 'What is kept, box by box',
           columns: [
             { label: 'Box' },
-            { label: `Amount ${currency}`, figures: true as const },
+            { label: `Amount ${kept}`, figures: true as const },
           ],
           rows: boxes.map((one) => [one.label, one.amount]),
         },
@@ -681,8 +733,8 @@ export function taxReturnEngines({
                 title: `What is posted on ${day}`,
                 columns: [
                   { label: 'Account' },
-                  { label: `Debit ${currency}`, figures: true as const },
-                  { label: `Credit ${currency}`, figures: true as const },
+                  { label: `Debit ${kept}`, figures: true as const },
+                  { label: `Credit ${kept}`, figures: true as const },
                 ],
                 rows: legs.map((leg) => [
                   plan.names[leg.accountId]!,
@@ -700,7 +752,7 @@ export function taxReturnEngines({
                 columns: [
                   { label: 'Account' },
                   { label: 'Tax' },
-                  { label: `Stands at ${currency}`, figures: true as const },
+                  { label: `Stands at ${kept}`, figures: true as const },
                   { label: 'This return moves', figures: true as const },
                   { label: 'Stays', figures: true as const },
                 ],
