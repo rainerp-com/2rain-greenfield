@@ -123,7 +123,17 @@ export function sayRightEngine(options: {
         ['Entry', values[ODD.title]],
         ['Rule', rule.label],
         ['Day', values[ODD.day]],
+        [
+          'Figure',
+          [
+            values[ODD.amount] ?? values[ODD.quantity],
+            values[ODD.currency] ?? values[ODD.unit],
+          ]
+            .filter(Boolean)
+            .join(' '),
+        ],
         ['What it is', values[ODD.about]],
+        ['All its lines that are odd', values[ODD.lines]],
         ['Compared with', values[ODD.beside]],
         ['Why it is right', why || null],
       ] as const;
@@ -139,7 +149,7 @@ export function sayRightEngine(options: {
           {
             kind: 'follows',
             sentences: [
-              'It is written down with your name and the time. The entry itself is not changed. If the entry changes, it is worth a look again.',
+              'It is written down with your name and the time. The entry itself is not changed. If its figure, its currency or what it was compared by changes, it is worth a look again.',
             ],
           },
         ],

@@ -42,6 +42,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'arrangeLayout $.**.written',
   ],
   'BOOKS-REPORT-1': ['addReportRevision $.**.sourceId'],
+  'EXPLAIN-1': ['addReportRevision $.**.explain'],
   'TICK-ACT-1': ['addPopupActionRevision $.**.kind ? (@ == "tickedRows")'],
   'RECORD-PARTS-1': [
     'addLayoutRevision $.**.kind ? (@ == "arrangeParts")',

@@ -43,6 +43,7 @@ const rowsFound = z.array(
         z.object({
           k: z.array(words),
           l: z.array(words),
+          s: z.array(z.boolean()).optional(),
           a: figure,
           b: figure,
         }),
@@ -60,7 +61,12 @@ const placedSql = (by: readonly string[], names: readonly string[]) =>
   `placed AS (SELECT *,a-b AS d,row_number() OVER (PARTITION BY ${by.join(',')} ORDER BY abs(a-b) DESC,${names
     .map((one) => `${one} COLLATE "C" NULLS LAST`)
     .join(',')}) AS place FROM each_cause)`;
-const ranked = ({ most }: SourceExplain, asked: readonly number[]) =>
+const ranked = (
+  { most }: SourceExplain,
+  asked: readonly number[],
+  /** Whether it is known of each word if several records are called by it. */
+  behind = false,
+) =>
   `count(*)::int AS answers,${figureSqlText('sum(abs(d))')} AS moved,
       count(*) FILTER (WHERE d<>0 AND place>${String(most)})::int AS others,
       ${figureSqlText(`coalesce(sum(d) FILTER (WHERE place>${String(most)}),0)`)} AS other,
@@ -68,9 +74,11 @@ const ranked = ({ most }: SourceExplain, asked: readonly number[]) =>
         .map((at) => `c${String(at)}`)
         .join(',')}),'l',jsonb_build_array(${asked
         .map((at) => `l${String(at)}`)
-        .join(
-          ',',
-        )}),'a',${figureSqlText('a')},'b',${figureSqlText('b')}) ORDER BY place) FILTER (WHERE d<>0 AND place<=${String(most)}) AS parts`;
+        .join(',')})${
+        behind
+          ? `,'s',jsonb_build_array(${asked.map((at) => `s${String(at)}`).join(',')})`
+          : ''
+      },'a',${figureSqlText('a')},'b',${figureSqlText('b')}) ORDER BY place) FILTER (WHERE d<>0 AND place<=${String(most)}) AS parts`;
 /** What came out for one line, column by column, or for those that go together. */
 function foundOf(
   explain: SourceExplain,
@@ -92,9 +100,10 @@ function foundOf(
       answers: one?.answers ?? 0,
       moved: one?.moved ?? '0',
       rest: { causes: one?.others ?? 0, change: one?.other ?? '0' },
-      parts: (one?.parts ?? []).map(({ k, l, a, b }) => ({
+      parts: (one?.parts ?? []).map(({ k, l, s, a, b }) => ({
         keys: of.map((at) => k[at]!),
         labels: of.map((at) => l[at]!),
+        ...(s?.some(Boolean) && { several: of.map((at) => s[at]!) }),
         now: a,
         before: b,
       })),
@@ -107,10 +116,12 @@ const setsOf = (explain: SourceExplain, names: readonly string[]) =>
 
 interface Asked {
   /** Both columns of the report: side, id, value, and the causes c0, c1, … with
-   * what each is called, l0, l1, … */
+   * what each is called, l0, l1, …; of two lists also the record behind each
+   * word, d0, d1, … */
   readonly both: (values: unknown[]) => string;
   readonly over: readonly LineOver[];
-  /** A unit is the same whatever its capitals. */
+  /** Of two lists: a unit is the same whatever its capitals, and a word may be
+   * what several records are called. */
   readonly loose: boolean;
   readonly explain: SourceExplain;
   /** The places of the columns that may be asked. */
@@ -143,13 +154,22 @@ async function causesStatement(
       // Called as the first column calls it, where it stands there.
       .map(
         (at) =>
-          `coalesce(min(l${String(at)}) FILTER (WHERE side=0),min(l${String(at)})) AS l${String(at)}`,
+          `coalesce(min(l${String(at)}) FILTER (WHERE side=0),min(l${String(at)})) AS l${String(at)}${
+            loose
+              ? `,(${['0', '1']
+                  .map(
+                    (side) =>
+                      `coalesce(min(d${String(at)}) FILTER (WHERE side=${side})<>max(d${String(at)}) FILTER (WHERE side=${side}),false)`,
+                  )
+                  .join(' OR ')}) AS s${String(at)}`
+              : ''
+          }`,
       )
       .join(',')},
         coalesce(sum(value) FILTER (WHERE side=0),0) AS a,coalesce(sum(value) FILTER (WHERE side=1),0) AS b
       FROM hit GROUP BY GROUPING SETS (${sets.map((set) => `(n,${set.join(',')})`).join(',')})),
     ${placedSql(['n', 'g'], names)}
-    SELECT n,g,${ranked(explain, asked)} FROM placed GROUP BY n,g`;
+    SELECT n,g,${ranked(explain, asked, loose)} FROM placed GROUP BY n,g`;
   const { rows } = await client.query(text, values);
   const found = rowsFound.parse(rows);
   return over.map((_, n) =>
@@ -268,7 +288,7 @@ export function causesOfLists(
       ])} AS id,value,${asks.asked
         .map(
           (at) =>
-            `k${String(n + at)}::text AS c${String(at)},l${String(n + at)}::text AS l${String(at)}`,
+            `k${String(n + at)}::text AS c${String(at)},l${String(n + at)}::text AS l${String(at)},d${String(n + at)} AS d${String(at)}`,
         )
         .join(',')} FROM (${sides(values)}) z`,
   });

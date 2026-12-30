@@ -492,6 +492,35 @@ test('what changed, taken apart by the database', async (t) => {
         );
         // The snapshot is still there for whatever is read after it.
         await client.query('SELECT 1');
+        // Whatever else the database says against it: the report stands.
+        const choices = compared({ explain: explainOf() });
+        const lines = linesOfTimes(parts);
+        const other = await explainLines(client, {
+          source: LOADS,
+          choices,
+          lines,
+          kept: () => false,
+          remaining: plenty,
+          read: async () => {
+            await client.query('SELECT 1/0');
+            return [];
+          },
+        });
+        assert.deepEqual(
+          other!.lines.map(({ why }) => why.kind),
+          ['notWorked', 'notWorked'],
+        );
+        await client.query('SELECT 1');
+        // More lines than are taken apart: a column that is kept is not named.
+        const many = await explainLines(client, {
+          source: LOADS,
+          choices,
+          lines: Array.from({ length: 101 }, () => lines).flat(),
+          kept: () => true,
+          remaining: plenty,
+          read: () => Promise.reject(new Error('it was asked')),
+        });
+        assert.deepEqual([many!.lines.length, many!.passedOver], [0, true]);
         left = 100;
         const never = await times(
           client,
@@ -522,13 +551,75 @@ test('what changed, taken apart by the database', async (t) => {
         }));
       const cents = (text: string) =>
         Number(sourceExact(text).units / 10n ** 16n);
+      /** Which lines are over five percent, worked out from the rows alone, by
+       * their stone and currency. Two lists are set against each other only
+       * where every figure is known and both hold the same currencies. */
+      const overOf = (
+        now: readonly Load[],
+        before: readonly Load[],
+        lists: boolean,
+      ) => {
+        const lines: string[] = [];
+        let both = 0;
+        for (const stone of ['Slate', 'Chalk', null]) {
+          const sums = [now, before].map((rows) => {
+            const found = new Map<string, number>();
+            for (const one of rows)
+              if (one.stone === stone && one.worth !== null)
+                found.set(
+                  one.coin!,
+                  (found.get(one.coin!) ?? 0) + cents(one.worth!),
+                );
+            return found;
+          }) as [Map<string, number>, Map<string, number>];
+          const there = [now, before].map((rows) =>
+            rows.filter((one) => one.stone === stone),
+          );
+          if (
+            lists &&
+            (there.flat().some(({ worth }) => worth === null) ||
+              // A side without any row counts as nothing in each currency.
+              (there.every((rows) => rows.length) &&
+                [...sums[0].keys()].sort().join() !==
+                  [...sums[1].keys()].sort().join()))
+          )
+            continue;
+          const coins = new Set(sums.flatMap((one) => [...one.keys()]));
+          let mine = 0;
+          for (const coin of coins) {
+            const [a, b] = sums.map((one) => one.get(coin) ?? 0) as [
+              number,
+              number,
+            ];
+            if (a === b || (b && Math.abs(a - b) * 100 <= Math.abs(b) * 5))
+              continue;
+            lines.push(`${stone ?? 'Not given'} ${coin}`);
+            mine += 1;
+          }
+          if (mine > 1) both += 1;
+        }
+        return { lines: lines.sort(), both };
+      };
+      let twoCoins = 0;
       /** Every line against a model of each row; the lines that were explained. */
       const agree = (
         explained: SourceExplained,
         nameOf: (row: number) => string | null,
         now: readonly Load[],
         before: readonly Load[],
+        lists = false,
       ) => {
+        const wanted = overOf(now, before, lists);
+        assert.deepEqual(
+          explained.lines
+            .map(
+              ({ row, per }) => `${nameOf(row) ?? 'Not given'} ${String(per)}`,
+            )
+            .sort(),
+          wanted.lines,
+          'a line over the limit is not told',
+        );
+        twoCoins += wanted.both;
         for (const line of explained.lines) {
           assert.ok(
             line.why.kind === 'causes',
@@ -687,10 +778,91 @@ test('what changed, taken apart by the database', async (t) => {
           },
           explain,
         });
+      await t.test('two lists: each currency of a line is asked', async () => {
+        const usd = (worth: string, driver: string): Load => ({
+          ...cad('Slate', '2027-06-01', worth, { driver }),
+          coin: 'USD',
+        });
+        const both = [
+          { per: 'cad', amount: '100' },
+          { per: 'USD', amount: '100' },
+        ];
+        const { explained } = await listed(
+          two(
+            explainOf({
+              limits: [
+                {
+                  columnId: c('worth'),
+                  show: 'net',
+                  more: both,
+                  over: 'both',
+                },
+              ],
+              on: [{ columnId: c('driver') }],
+            }),
+          ),
+          relation([
+            cad('Slate', '2027-06-01', '500.00', { driver: 'Weir' }),
+            usd('700.00', 'Weir'),
+            usd('200.00', 'Moss'),
+          ]),
+          relation([
+            cad('Slate', '2027-06-01', '490.00', { driver: 'Weir' }),
+            usd('100.00', 'Weir'),
+          ]),
+        );
+        assert.deepEqual(
+          told(explained),
+          [
+            [
+              '800.00 USD 800.0',
+              'driver',
+              'Weir 600.00',
+              'Moss 200.00',
+              'rest 0 0.00',
+            ],
+          ],
+          'the second currency of a line is not asked',
+        );
+      });
+      await t.test(
+        'two lists: several of one name are one cause, and it is said',
+        async () => {
+          const { explained } = await listed(
+            two(
+              explainOf({
+                try: [c('buyer')],
+                on: [{ columnId: c('buyer'), by: 'name' }],
+              }),
+            ),
+            relation([
+              cad('Slate', '2027-06-01', '500.00', buyer(1)),
+              cad('Slate', '2027-06-01', '300.00', buyer(2)),
+              cad('Slate', '2027-06-01', '40.00', {
+                ...buyer(3),
+                buyer_name: 'Moss',
+              }),
+            ]),
+            relation([cad('Slate', '2027-06-01', '100.00', buyer(1))]),
+          );
+          const [line] = explained.lines;
+          assert.ok(line?.why.kind === 'causes', JSON.stringify(explained));
+          assert.deepEqual(
+            line.why.parts.map(({ names, change }) => [names[0], change]),
+            [
+              ['Weir (several with this name, added up)', '700.00'],
+              ['Moss', '40.00'],
+            ],
+          );
+          assert.equal(line.why.parts[0]!.opens?.[0] ?? null, null);
+          assert.ok(line.why.parts[1]!.opens?.[0]);
+        },
+      );
       await t.test(
         'two lists: drawn loads against the same model',
         async () => {
           let lines = 0;
+          twoCoins = 0;
           const on = [{ columnId: c('driver') }, { columnId: c('pit') }];
           for (let n = 0; n < 200; n += 1) {
             const [ours, theirs] = [
@@ -707,9 +879,14 @@ test('what changed, taken apart by the database', async (t) => {
               (row) => part.rows[row]!.keys[0]!,
               ours,
               theirs,
+              true,
             );
           }
           assert.ok(lines > 60, `only ${String(lines)} lines were tried`);
+          assert.ok(
+            twoCoins > 5,
+            `only ${String(twoCoins)} with two currencies`,
+          );
         },
       );
       await t.test(

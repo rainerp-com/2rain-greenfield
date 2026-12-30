@@ -228,9 +228,14 @@ function sideSql(
       ({ key, label, at }) =>
         `${key} AS k${String(at)},${label()} AS l${String(at)}`,
     )
-    .join(
-      ',',
-    )},concat_ws('|',${keys.map((one) => one.behind).join(',')}) COLLATE "C" AS d,f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
+    .join(',')}${
+    // What a line is taken apart by says of each word which record it stands for.
+    only
+      ? keys
+          .map(({ behind, at }) => `,${behind} COLLATE "C" AS d${String(at)}`)
+          .join('')
+      : ''
+  },concat_ws('|',${keys.map((one) => one.behind).join(',')}) COLLATE "C" AS d,f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
     FROM (${p.from}) r CROSS JOIN LATERAL (VALUES ${shown
       .map(({ value, per }, at) => `(${String(at)},${value},${per})`)
       .join(',')}) f(pair,value,per) WHERE ${p.counts(side.choices.keep)}`;

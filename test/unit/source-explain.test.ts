@@ -15,6 +15,7 @@ import {
   causesMeet,
   changeWords,
   columnsToTry,
+  explainIdle,
   explainLine,
   explainProblem,
   linesOver,
@@ -27,6 +28,10 @@ import type { SourceReportChoices } from '../../packages/canonical-model/src/sou
 import type { SourceReportHost } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import {
+  everyKindOpened,
+  openedKinds,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { EXPLAIN_SURFACE_READER } from '../../packages/canonical-model/src/source-explain-schema.js';
 import { historyRelease } from '../helpers/change-history-fixture.js';
 import {
@@ -70,6 +75,11 @@ test('over is more than the limit, and percent goes by the size of the other col
     of(limit({ more: [{ per: 'KG', amount: '1' }] }), '9', '1', 'LB'),
     'noLimit',
   );
+  assert.equal(
+    of(limit({ more: [{ per: 'kg', amount: '100' }] }), '1200', '1000'),
+    'over',
+    'a unit written small has no limit',
+  );
   assert.equal(of(limit({ percent: '0.5' }), '100.5', '100'), 'within');
   assert.equal(of(limit({ percent: '0.5' }), '100.51', '100'), 'over');
 });
@@ -103,6 +113,42 @@ test('the parts and the rest make the difference to the cent, or nothing is told
     ),
     { kind: 'doNotAddUp' },
     'causes that do not add up were told',
+  );
+});
+
+test('a figure rounded in its last place is no missing cause, and a missing one is told', () => {
+  const third = '0.333333333333333333';
+  const thirds = (rest: string) =>
+    explainLine(
+      { now: '1', before: '0' },
+      [
+        found({
+          parts: [
+            { keys: ['Weir'], now: third, before: '0' },
+            { keys: ['Moss'], now: third, before: '0' },
+          ],
+          rest: { causes: 1, change: rest },
+          moved: '1',
+        }),
+      ],
+      false,
+    ).kind;
+  assert.equal(thirds(third), 'causes');
+  assert.equal(thirds('0.333333333333333331'), 'doNotAddUp');
+  // Of figures with fewer places nothing is rounded.
+  assert.equal(
+    explainLine(
+      { now: '1.00', before: '0' },
+      [
+        found({
+          parts: [{ keys: ['Weir'], now: '0.999999999999999', before: '0' }],
+          rest: { causes: 0, change: '0' },
+          moved: '1',
+        }),
+      ],
+      false,
+    ).kind,
+    'doNotAddUp',
   );
 });
 
@@ -183,6 +229,29 @@ test('what does not hold together is said in words', () => {
     says({ limits: [limit({ percent: '1', show: 'in' })] })!,
     /a figure of this report/u,
   );
+  assert.match(
+    says({
+      limits: [
+        limit({
+          more: [
+            { per: 'KG', amount: '1' },
+            { per: 'kg', amount: '2' },
+          ],
+        }),
+      ],
+    })!,
+    /has one limit/u,
+  );
+  // A stored report asks the same before anything is read for it.
+  const stored = {
+    sourceId: SOURCE.sourceId,
+    rows: { kind: 'by', columns: [{ columnId: c('note') }] },
+    figures: report.figures,
+  } as unknown as SourceReportChoices;
+  const idle = (tried: string) =>
+    explainIdle(SOURCE, { ...explain, try: [tried] }, stored);
+  assert.equal(idle(c('boat')), null);
+  assert.match(idle(c('gone'))!, /no longer has/u);
 });
 
 const THEIRS: EngineSourceDeclaration = {
@@ -279,6 +348,30 @@ test('which lines are over, and what has no limit is said', () => {
   assert.equal(said.length, 2);
   assert.match(said[0]!, /“Sold” has no limit/u);
   assert.match(said[1]!, /“Landed” has no limit in LB/u);
+  const both = linesOver(
+    {
+      limits: [limit({ more: [{ per: 'kg', amount: '500' }], percent: '1' })],
+      try: [c('boat')],
+      most: 3,
+    },
+    [figure(c('weight'), 'Landed')],
+    [
+      {
+        part: 0,
+        row: 4,
+        keys: ['x'],
+        turned: false,
+        figures: [{ amounts, unknown: 0 }],
+      },
+    ],
+  );
+  assert.deepEqual(
+    both.over.map(({ per }) => per),
+    ['KG', 'LB'],
+  );
+  assert.deepEqual(both.said, [
+    '“Landed” has no amount as its limit in LB, so there its percent decides alone.',
+  ]);
 });
 
 test('of columns that go together one that is kept leaves nothing; of those to try the others stay', () => {
@@ -303,7 +396,7 @@ test('the sentence of a line', () => {
   );
   assert.equal(
     changeWords({ change: '5', percent: null, per: null, unknown: 0 }),
-    '5 more, nothing stood there before',
+    '5 more, no percent, because the other column comes to 0',
   );
 });
 
@@ -368,4 +461,29 @@ test('a release whose report says what changed asks for its own reader', () => {
   assert.equal(floor(PRESSED), EXPLAIN_SURFACE_READER);
   assert.equal(floor(CARRIED), EXPLAIN_SURFACE_READER);
   assert.ok(floor(silent) < EXPLAIN_SURFACE_READER);
+});
+
+test('“say what changed” does not open together with reports over sources', () => {
+  // The report as if what reads a source had been opened: its name is no longer
+  // a part that waits.
+  const opened = (report: typeof PRESSED) =>
+    everyKindOpened(
+      JSON.parse(
+        JSON.stringify(report).replaceAll('"sourceId"', '"openedSource"'),
+      ) as never,
+      openedKinds(['addReportRevision']),
+    );
+  const silent = sourceReportPatch(
+    AUTHORED,
+    listOf('pressing'),
+    { reads: records('pressing') },
+    { label: 'Pressed', 'by0.column': field('pressing_cellar') },
+  );
+  assert.equal(
+    opened(silent),
+    true,
+    'the report itself is held by another line',
+  );
+  assert.equal(opened(PRESSED), false, 'it opens with reports over sources');
+  assert.equal(opened(CARRIED), false, 'it opens with reports of two lists');
 });

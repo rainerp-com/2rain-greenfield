@@ -128,7 +128,7 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
       assert.deepEqual(page.lines, [
         [
           // One pressing, of no orchard: nothing it could be taken apart by.
-          'Hill, Pressed: 150 l more, nothing stood there before',
+          'Hill, Pressed: 150 l more, no percent, because the other column comes to 0',
           'Nothing here says why.',
         ],
         [

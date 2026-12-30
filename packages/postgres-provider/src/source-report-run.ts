@@ -70,6 +70,7 @@ import {
 } from './request-context.js';
 import {
   askedCauses,
+  explainIdle,
   linesOfTimes,
 } from '../../canonical-model/src/source-explain.js';
 import { runBeside } from './source-beside-run.js';
@@ -502,7 +503,13 @@ export async function runSource(
         });
       const inputs: SqlInput[] = [];
       // EXPLAIN-1: the changes alone, on a page of their own.
-      if (asked.changed && choices.explain && times.length === 2) {
+      // Where they are not said any more, the report says so on its own page.
+      if (
+        asked.changed &&
+        choices.explain &&
+        times.length === 2 &&
+        explainIdle(source, choices.explain, choices) === null
+      ) {
         for (const [at, before] of ready.entries()) {
           const found = await reading(times[at], before, (input) => {
             inputs.push(input);

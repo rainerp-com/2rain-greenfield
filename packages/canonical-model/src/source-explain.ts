@@ -12,7 +12,11 @@ import type {
   EngineSourceDeclaration,
 } from './engine-sources.js';
 import { meetingColumns, meetingOf } from './source-beside.js';
-import { percentOf, type BesidePart } from './source-beside-read.js';
+import {
+  percentOf,
+  type BesideCell,
+  type BesidePart,
+} from './source-beside-read.js';
 import {
   causeColumns,
   MOST_TRIED,
@@ -36,6 +40,8 @@ export const MOST_CAUSE_ANSWERS = 200;
 export const MOST_LINES_EXPLAINED = 200;
 
 type Exact = ReturnType<typeof sourceExact>;
+/** Places a figure is kept with (`sourceExact`); a unit is the last of them. */
+const PLACES_KEPT = 18;
 const plus = (a: Exact, b: Exact, sign = 1n): Exact => ({
   units: a.units + sign * b.units,
   places: Math.max(a.places, b.places),
@@ -45,10 +51,14 @@ const size = ({ units }: Exact) => (units < 0n ? -units : units);
 export type OverLimit =
   | 'over'
   | 'within'
-  /** Over, with nothing in the other column: there is no percent of nothing. */
+  /** Over, where the other column comes to 0: of that there is no percent. */
   | 'nothingBefore'
   /** Neither an amount nor a percent can be asked of it. */
   | 'noLimit';
+/** The amount of a limit in one currency or unit, whatever its capitals. */
+const amountOver = ({ more }: ExplainLimit, per: string | null) =>
+  more?.find((one) => one.per.toLowerCase() === (per ?? '').toLowerCase())
+    ?.amount;
 /** Whether a change is more than the company's limit, never equal to it. */
 export function overLimit(
   limit: ExplainLimit,
@@ -58,7 +68,7 @@ export function overLimit(
 ): OverLimit {
   const [a, b] = [sourceExact(now), sourceExact(before)];
   const change = size(plus(a, b, -1n));
-  const more = limit.more?.find((one) => one.per === (per ?? ''))?.amount;
+  const more = amountOver(limit, per);
   const byAmount = more === undefined ? null : change > size(sourceExact(more));
   const none = size(b) === 0n;
   // Both sides times a hundred, and the 18 places of a percent.
@@ -91,6 +101,8 @@ export interface CausesFound {
     readonly keys: readonly (string | null)[];
     /** What the keys are called, where that is not the key itself. */
     readonly labels?: readonly (string | null)[];
+    /** Of two lists: this word is what several records are called. */
+    readonly several?: readonly boolean[];
     readonly now: string;
     readonly before: string;
   }[];
@@ -102,6 +114,7 @@ export interface CausesFound {
 export interface Cause {
   readonly keys: readonly (string | null)[];
   readonly labels?: readonly (string | null)[];
+  readonly several?: readonly boolean[];
   readonly now: string;
   readonly before: string;
   readonly change: string;
@@ -138,19 +151,30 @@ export function explainLine(
 ): Explained {
   const chosen = together ? found[0] : found.find(saysEnough);
   if (!chosen?.answers) return { kind: 'nothingSaysWhy' };
-  const parts = chosen.parts.map(({ keys, labels, now, before }): Cause => ({
-    keys,
-    ...(labels && { labels }),
-    now,
-    before,
-    change: sourceExactText(plus(sourceExact(now), sourceExact(before), -1n)),
-  }));
+  const parts = chosen.parts.map(
+    ({ keys, labels, several, now, before }): Cause => ({
+      keys,
+      ...(labels && { labels }),
+      ...(several && { several }),
+      now,
+      before,
+      change: sourceExactText(plus(sourceExact(now), sourceExact(before), -1n)),
+    }),
+  );
   const all = parts.reduce(
     (sum, { change }) => plus(sum, sourceExact(change)),
     sourceExact(chosen.rest.change),
   );
   const difference = plus(sourceExact(line.now), sourceExact(line.before), -1n);
-  return all.units === difference.units
+  // A figure with more places than are kept was rounded, by itself, in the line
+  // and in each cause: as many halves of the last place are no missing cause.
+  const rounded = [
+    line.now,
+    line.before,
+    chosen.rest.change,
+    ...parts.flatMap(({ now, before }) => [now, before]),
+  ].filter((one) => sourceExact(one).places === PLACES_KEPT).length;
+  return size(plus(all, difference, -1n)) * 2n <= BigInt(rounded)
     ? { kind: 'causes', columns: chosen.columns, parts, rest: chosen.rest }
     : { kind: 'doNotAddUp' };
 }
@@ -228,7 +252,10 @@ export function explainProblem(
   if (new Set(keys).size !== keys.length || keys.some((key) => !there.has(key)))
     return 'A limit goes with a figure of this report, each once.';
   for (const { more } of explain.limits)
-    if (more && new Set(more.map(({ per }) => per)).size !== more.length)
+    if (
+      more &&
+      new Set(more.map(({ per }) => per.toLowerCase())).size !== more.length
+    )
       return 'Each currency or unit has one limit.';
   if ((explain.by === undefined) === (explain.try === undefined))
     return 'Say by what a line is taken apart: columns that go together, or columns to try.';
@@ -268,6 +295,18 @@ export function explainProblem(
   return null;
 }
 
+/** Why a stored report no longer says what changed, in words, or null. Whoever
+ * asks may have named the other time by its days. */
+export const explainIdle = (
+  source: EngineSourceDeclaration,
+  explain: SourceExplain,
+  choices: SourceReportChoices,
+  theirs?: EngineSourceDeclaration,
+): string | null =>
+  explainProblem(source, explain, {
+    ...explainedReport(choices, theirs),
+    twoColumns: true,
+  });
 /** What of a report the question above is asked of. */
 export const explainedReport = (
   { rows, figures, compare, beside }: SourceReportChoices,
@@ -397,16 +436,17 @@ export const linesOfLists = ({
     keys: raw,
     turned: false,
     figures: pairs.map(({ ours, theirs, difference }) => {
-      const [worked] = difference.amounts;
-      if (!worked || difference.none !== undefined) return null;
+      if (!difference.amounts.length || difference.none !== undefined)
+        return null;
+      const of = (side: BesideCell, per: string | null) =>
+        side.amounts.find((one) => one.per === per)?.value ?? '0';
       return {
-        amounts: [
-          {
-            per: worked.per,
-            now: ours.amounts[0]?.value ?? '0',
-            before: theirs.amounts[0]?.value ?? '0',
-          },
-        ],
+        // Each currency or unit of the line has a difference of its own.
+        amounts: difference.amounts.map(({ per }) => ({
+          per,
+          now: of(ours, per),
+          before: of(theirs, per),
+        })),
         unknown: (ours.unknown ?? 0) + (theirs.unknown ?? 0),
       };
     }),
@@ -444,6 +484,15 @@ export function linesOver(
       if (!cell || !limit) continue;
       for (const { per, now, before } of cell.amounts) {
         const found = overLimit(limit, per, now, before);
+        if (
+          limit.over === 'both' &&
+          limit.more &&
+          limit.percent !== undefined &&
+          amountOver(limit, per) === undefined
+        )
+          none.add(
+            `“${figures[figure]!.label}” has no amount as its limit in ${per ?? 'a figure without a unit'}, so there its percent decides alone.`,
+          );
         if (found === 'noLimit')
           none.add(
             `“${figures[figure]!.label}” has no limit in ${per ?? 'a figure without a unit'}, so no change in it is taken apart.`,
@@ -483,7 +532,7 @@ export interface ExplainedLine {
   readonly figure: number;
   readonly per: string | null;
   readonly change: string;
-  /** Null: nothing stood in the other column. */
+  /** Null: the other column comes to 0. */
   readonly percent: string | null;
   /** Rows without a figure: they are in no part. */
   readonly unknown: number;
@@ -507,7 +556,9 @@ export interface ExplainedLine {
           | 'doNotAddUp'
           /** By none of them for a right this person does not have. */
           | 'notShown'
-          | 'tooMuch';
+          | 'tooMuch'
+          /** The database could not do it; the figures of the report stand. */
+          | 'notWorked';
       };
 }
 export interface SourceExplained {
@@ -535,7 +586,8 @@ export function explainedLines({
   readonly explain: SourceExplain;
   readonly over: readonly LineOver[];
   /** For each line what each column gave; or why nothing was asked. */
-  readonly found: readonly (readonly CausesFound[])[] | 'notShown' | 'tooMuch';
+  readonly found:
+    readonly (readonly CausesFound[])[] | 'notShown' | 'tooMuch' | 'notWorked';
   readonly passedOver: boolean;
   /** What an answer of a column is called. */
   readonly name: (columnId: string, key: string | null) => string | null;
@@ -582,9 +634,17 @@ export function explainedLines({
           rest: { causes: why.rest.causes, change: say(why.rest.change) },
           parts: why.parts.map((one) => {
             const said = one.labels ?? one.keys;
-            const opens = said.map((key) => recordOf(key));
+            // Of several records with one name none is the one that opens.
+            const opens = said.map((key, i) =>
+              one.several?.[i] ? null : recordOf(key),
+            );
             return {
-              names: why.columns.map((id, i) => name(id, said[i] ?? null)),
+              names: why.columns.map((id, i) => {
+                const called = name(id, said[i] ?? null);
+                return one.several?.[i]
+                  ? `${called ?? 'Not given'} (${CHANGE_WORDS.several})`
+                  : called;
+              }),
               ...(opens.some(Boolean) && { opens }),
               now: say(one.now),
               before: say(one.before),
@@ -622,6 +682,9 @@ export const CHANGE_WORDS = {
   doNotAddUp: 'Its parts do not make this change, so they are not told.',
   notShown: 'What it is taken apart by is not shown to you.',
   tooMuch: 'Too much to take apart here. Choose a shorter period.',
+  notWorked:
+    'This change could not be taken apart just now. The figures of the report stand.',
+  several: 'several with this name, added up',
   tooMany: `More than ${String(MOST_LINES_EXPLAINED)} lines are over the limit, so none is taken apart. A higher limit shows what matters.`,
 } as const;
 export function changeWords({
@@ -634,7 +697,7 @@ export function changeWords({
   const amount = `${less ? change.slice(1) : change}${per ? ` ${per}` : ''}`;
   return `${amount} ${less ? 'less' : 'more'}, ${
     percent === null
-      ? 'nothing stood there before'
+      ? 'no percent, because the other column comes to 0'
       : `${percent.replace(/^-/u, '')} %`
   }${unknown ? `; ${String(unknown)} ${unknown === 1 ? 'row has' : 'rows have'} no figure and ${unknown === 1 ? 'is' : 'are'} in no part` : ''}`;
 }

@@ -187,7 +187,7 @@ export function applyOddRule(authored: Json, patch: Patch): Outcome | null {
       : rightTypes(authored).find((one) => one.markFieldId === patch.right);
   if (patch.right !== undefined && !type)
     return refuse(
-      '“It is right” is written down on a record type that belongs to one company, in a text that is unique within each company and is the only thing that must be filled in.',
+      '“It is right” is written down on a record type that belongs to one company, in a text of at least 64 letters that is unique within each company and is the only thing that must be filled in.',
     );
   if (patch.why !== undefined && !type)
     return refuse('Say first where “It is right” is written down.');

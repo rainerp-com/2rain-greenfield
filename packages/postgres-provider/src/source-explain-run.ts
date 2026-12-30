@@ -3,14 +3,13 @@
  * snapshot the report itself was read in. It never costs the report: what takes
  * too long is given up, the figures stand, and the page says so.
  */
-import type { PoolClient } from 'pg';
+import { DatabaseError, type PoolClient } from 'pg';
 
 import {
   askedCauses,
   CHANGE_WORDS,
   explainedLines,
-  explainedReport,
-  explainProblem,
+  explainIdle,
   linesOver,
   MOST_LINES_EXPLAINED,
   type CausesFound,
@@ -61,26 +60,21 @@ export async function explainLines(
 ): Promise<SourceExplained | undefined> {
   const { explain, figures } = choices;
   if (!explain) return undefined;
-  const idle = explainProblem(
-    source,
-    explain,
-    // Whoever asks may have named the other time by its days.
-    { ...explainedReport(choices, theirs), twoColumns: true },
-  );
+  const idle = explainIdle(source, explain, choices, theirs);
   if (idle !== null)
     return {
       lines: [],
       passedOver: false,
       said: [`What changed is not said here any more: ${idle}`],
     };
+  const { asked, passedOver } = askedCauses(explain, kept);
   const { over, said } = linesOver(explain, figures, lines);
   if (over.length > MOST_LINES_EXPLAINED)
     return {
       lines: [],
-      passedOver: false,
+      passedOver,
       said: [...said, CHANGE_WORDS.tooMany],
     };
-  const { asked, passedOver } = askedCauses(explain, kept);
   const label = answerLabel(source);
   const answer = (found: Parameters<typeof explainedLines>[0]['found']) =>
     explainedLines({
@@ -108,8 +102,10 @@ export async function explainLines(
     await client.query('RELEASE SAVEPOINT what_changed');
     return answer(found);
   } catch (error) {
-    if ((error as { code?: unknown }).code !== '57014') throw error;
+    // Whatever the database says against it, the report itself is there. Where
+    // the connection is gone the way back fails, and so does the report.
+    if (!(error instanceof DatabaseError)) throw error;
     await client.query('ROLLBACK TO SAVEPOINT what_changed');
-    return answer('tooMuch');
+    return answer(error.code === '57014' ? 'tooMuch' : 'notWorked');
   }
 }

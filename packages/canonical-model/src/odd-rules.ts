@@ -297,6 +297,7 @@ export function rightTypes(def: unknown): readonly {
     ].filter(({ presence }) => presence === 'required');
     return texts.flatMap((field) =>
       (field.businessKey as Json | undefined)?.scope === 'company' &&
+      holdsMark(field) &&
       asked.every((one) => one === field)
         ? [
             {
@@ -316,6 +317,12 @@ export function rightTypes(def: unknown): readonly {
     );
   });
 }
+/** A mark is 64 letters and digits: a shorter text would refuse every press. */
+const MARK_LENGTH = 64;
+const holdsMark = ({ fieldType }: Json) => {
+  const { maximumLength } = fieldType as Json;
+  return typeof maximumLength !== 'number' || maximumLength >= MARK_LENGTH;
+};
 const ownedByCompany = (entity: Json) =>
   entity.companyOwnership === 'entityOwned';
 
@@ -356,11 +363,15 @@ export function oddRuleProblem(
       return said('it compares two different days of a row.');
   }
   if (rule.is.kind === 'round') {
-    const pers = rule.is.amounts.map(({ per }) => per);
+    // A currency or unit is the same whatever its capitals.
+    const pers = rule.is.amounts.map(({ per }) => per.toLowerCase());
     if (new Set(pers).size !== pers.length)
       return said('each currency or unit has one step.');
     const per = perOfFigure(at(rule.figure)!);
-    if (typeof per === 'string' && pers.some((one) => one !== per))
+    if (
+      typeof per === 'string' &&
+      pers.some((one) => one !== per.toLowerCase())
+    )
       return said(
         per
           ? `“${at(rule.figure)!.label}” is in ${per} only.`
@@ -380,7 +391,7 @@ export function oddRightProblem(def: unknown, rule: OddRule): string | null {
       one.entityId === right.entityId && one.markFieldId === right.markFieldId,
   );
   return !type
-    ? `“${rule.label}”: “It is right” is written down on a record type that belongs to one company, in a text that is unique within each company.`
+    ? `“${rule.label}”: “It is right” is written down on a record type that belongs to one company, in a text of at least 64 letters that is unique within each company.`
     : right.whyFieldId !== undefined &&
         !type.texts.some(({ fieldId }) => fieldId === right.whyFieldId)
       ? `“${rule.label}”: the reason is another text of “${type.label}”.`

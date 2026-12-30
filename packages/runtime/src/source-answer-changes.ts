@@ -44,7 +44,7 @@ export function whatChanged(
       figure: choices.figures[figure]!.label,
       change: amount(change, per),
       ...(percent === null
-        ? { nothingStoodThereBefore: true }
+        ? { noPercent: 'The other column comes to 0.' }
         : { percent: `${percent} %` }),
       ...(unknown && { rowsWithoutFigure: unknown }),
       ...(why.kind === 'causes'

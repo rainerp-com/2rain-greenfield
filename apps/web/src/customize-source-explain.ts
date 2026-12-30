@@ -81,7 +81,7 @@ export function explainFields(
     })
     .join(
       '',
-    )}<small class="form-hint">A figure without a limit is not taken apart. An amount counts for the currency or unit you write after it. Where nothing stood before, there is no percent.</small><fieldset><legend>By what it is taken apart</legend><p>The first of these that explains at least half of what moved is used. Some stand on few rows only, such as a job on the lines that carry one; the others are then “Not given”. A column that is a row of this report is left out.</p>${select(
+    )}<small class="form-hint">A figure without a limit is not taken apart. An amount counts for the currency or unit you write after it. Where the other column comes to 0, there is no percent. In a currency or unit without an amount the percent decides alone.</small><fieldset><legend>By what it is taken apart</legend><p>The first of these that explains at least half of what moved is used. Some stand on few rows only, such as a job on the lines that carry one; the others are then “Not given”. A column that is a row of this report is left out.</p>${select(
     'causes',
     'Use them',
     [

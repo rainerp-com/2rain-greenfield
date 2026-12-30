@@ -12,6 +12,8 @@ export const ODD = {
   quantity: `${ODD_PROVIDER}:column.quantity`,
   unit: `${ODD_PROVIDER}:column.unit`,
   about: `${ODD_PROVIDER}:column.about`,
+  /** Every line of an entry that is odd in one way, where there are several. */
+  lines: `${ODD_PROVIDER}:column.lines`,
   beside: `${ODD_PROVIDER}:column.compared_with`,
   other: `${ODD_PROVIDER}:column.other_record`,
   otherTitle: `${ODD_PROVIDER}:column.other`,

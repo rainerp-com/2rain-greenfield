@@ -299,6 +299,7 @@ registerEngineSourceProvider({
           ]
         : []),
       text(ODD.about, 'What it is'),
+      text(ODD.lines, 'All its lines that are odd'),
       text(ODD.beside, 'Compared with'),
       ...(twice && openTypes.size
         ? [
@@ -344,7 +345,7 @@ registerEngineSourceProvider({
         label: 'Odd entries',
         row: 'One entry that a rule of the company calls worth a look, with what it was compared with.',
         explains:
-          'Fixed rules find these; none of them says that something is wrong. What was taken back, and what takes something back, is left out.',
+          'Fixed rules find these; none of them says that something is wrong. What was taken back, and what takes something back, is left out; so is every figure of 0, and every row whose day is not among the days you look at.',
         columns,
         ...(openTypes.size && { standsFor: { columnId: ODD.record } }),
         parts: standing.map(({ rule, source }) => {

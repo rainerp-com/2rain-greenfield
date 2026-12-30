@@ -236,13 +236,14 @@ export const oddRuleKind = defineChangeKind({
       },
       {
         name: 'figure',
-        label: 'The amount or quantity',
+        label: 'The amount or quantity (a row of 0 is never worth a look)',
         control: 'select',
         options: (offer) => oddRuleOfferTold(offer).figures,
       },
       {
         name: 'day',
-        label: 'The day of a row',
+        label:
+          'The day of a row (only rows of the days somebody looks at are judged)',
         control: 'select',
         options: (offer) => oddRuleOfferTold(offer).days,
       },
