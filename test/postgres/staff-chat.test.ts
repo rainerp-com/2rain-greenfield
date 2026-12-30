@@ -219,8 +219,37 @@ test('the signed-in chat: only what the person may read, a press before every ch
       answerOf((await declined.done).events);
       assert.deepEqual(await location(), before, 'a declined change ran');
 
+      // SAY-ENTRY-1: dividing an amount and the acts of the catalogue are closed
+      // behind the real sign-in until they are agreed to: the model is told of
+      // neither, and one that asks for them all the same is refused.
+      const sent = script.calls[0]!;
+      const planTool = sent.tools.find(({ name }) => name === 'erp_plan')!;
+      for (const word of ['"each"', '"act"', '"inStep"'])
+        assert.ok(!JSON.stringify(planTool).includes(word), word);
+      assert.doesNotMatch(sent.system, /Entries in the books|- act /u);
+      const tried = script.calls.length;
+      const plans = (intent: Record<string, unknown>) => ({
+        name: 'erp_plan',
+        input: { intents: [intent] },
+      });
+      script.say(
+        () => ({
+          toolCalls: [
+            plans({ act: 'turnBack', target: f.locationId }),
+            plans({ each: { divide: '1', currency: 'CAD' }, steps: [{}] }),
+          ],
+        }),
+        () => ({ text: 'Neither.' }),
+      );
+      const neither = await mine.ask('Take it back', page, { conversation: id })
+        .done;
+      assert.ok(!neither.events.some(({ type }) => type === 'plan'));
+      const answered = JSON.stringify(script.calls.at(-1)!.conversation);
+      assert.equal(script.calls.length, tried + 2);
+      assert.match(answered, /does not have that act/u);
+      assert.match(answered, /a list of single steps here/u);
       // The model was told the company's own day, not the demo's.
-      const told = JSON.stringify(script.calls[0]!.conversation);
+      const told = JSON.stringify(sent.conversation);
       assert.ok(
         told.includes(zone[0]!.zone),
         'not the calendar of the company',

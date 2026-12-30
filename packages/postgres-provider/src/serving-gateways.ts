@@ -180,6 +180,9 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
 import { statementEngines } from './statement-steps.js';
+import { assistantActs, assistantStands } from './assistant-acts.js';
+import { journalRepeatEngine } from './journal-repeat-step.js';
+import { repeatingJournals } from './repeating-journals.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -590,11 +593,15 @@ export function composeServingGateways(
       }),
     );
     let queries: CompanyQueryDesign | undefined;
+    let acts: ReturnType<typeof assistantStands> | undefined;
     const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
       companyQueries: () =>
         (queries ??= companyQueryDesign(openAccounts().definition)),
+      /** SAY-ENTRY-1: the same, for the acts the assistant may do. */
+      assistantStands: () =>
+        (acts ??= assistantStands(openAccounts().definition)),
       /** AI-BASE-1: worked out for a type once, when somebody first asks. */
       ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
         const known = money.get(entityId);
@@ -1314,6 +1321,13 @@ export function composeServingGateways(
     queryGateway,
     policy,
   });
+  const repeats = repeatingJournals(
+    runtimePool,
+    policy,
+    queryGateway,
+    operationGateway,
+    operationMediation,
+  );
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1471,6 +1485,7 @@ export function composeServingGateways(
       queryGateway,
       engineOf: (kind) => engines.of(kind),
     }),
+    journalRepeatEngine({ repeats }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
     ...outsideRowsEngines({ pool: runtimePool }),
@@ -1494,6 +1509,17 @@ export function composeServingGateways(
   });
   return {
     workflowAnswers,
+    repeats,
+    // SAY-ENTRY-1: the local demo only, until its own opening is agreed.
+    assistantActs: options.localDemoIdentity
+      ? assistantActs({
+          stands: async (releaseId) =>
+            (await servingFor(releaseId)).assistantStands(),
+          engines,
+          receipts,
+          operationGateway,
+        })
+      : undefined,
     companyCivilDays,
     companyQueries,
     ownMoney,
@@ -1553,6 +1579,7 @@ interface ReleaseServing {
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
+  readonly assistantStands: () => ReturnType<typeof assistantStands>;
   readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */

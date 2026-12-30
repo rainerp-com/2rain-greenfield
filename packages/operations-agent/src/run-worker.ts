@@ -86,7 +86,7 @@ import {
   type AskHost,
   type AskStore,
 } from './run-asks.js';
-import { asData, OPERATIONS_AGENT_TOOLS_FOR_MANY } from './tools.js';
+import { asData, operationsAgentTools } from './tools.js';
 import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
 import {
   askModel,
@@ -237,7 +237,8 @@ const HOST_CARRIES_OUT =
 
 const KEPT_CHAT_TOOLS = Object.freeze([
   // Kept chats and jobs over many records are open in the same places.
-  ...OPERATIONS_AGENT_TOOLS_FOR_MANY,
+  // None of them makes a record with its lines at once, or reads a file.
+  ...operationsAgentTools(true, false, false, true),
   ...CHAT_TOOLS,
   ...ASK_TOOLS,
 ]);
@@ -730,6 +731,7 @@ class Work {
           outcome: 'succeeded',
           recordId: receipt.recordId ?? result.recordId,
           revision: receipt.revision,
+          ...this.#actKey(planId, result.step, step.key),
         };
     }
     hand.note({
@@ -743,6 +745,17 @@ class Work {
       ],
     });
     return real;
+  }
+
+  /** SAY-ENTRY-1: an act is asked for by its key when it is checked, also where
+   * only its receipt says that it was done. */
+  #actKey(
+    planId: string,
+    step: number,
+    key: string,
+  ): Pick<StepResult, 'actKey'> {
+    const { steps } = this.hand.talk.plans.get(planId)?.kept ?? {};
+    return steps?.find((one) => one.step === step)?.act ? { actKey: key } : {};
   }
 
   /** What became of a deed that was sent under this key. A job over many
@@ -805,6 +818,7 @@ class Work {
                       outcome: 'succeeded',
                       recordId: receipt!.recordId ?? recordOf(deed.input),
                       revision: receipt!.revision,
+                      ...this.#actKey(deed.planId, deed.step, step.key),
                     } satisfies StepResult),
                   },
                 },

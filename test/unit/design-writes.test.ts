@@ -110,6 +110,8 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own note that a choice is not proposed any more: it changes no record':
     'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
+  'the lines of a journal stand ready again on another day, each in the same field of the same kind of record':
+    'repeat',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
   'what is left to pay of an invoice goes onto its own credit note: what its customer was charged, never what it cost':

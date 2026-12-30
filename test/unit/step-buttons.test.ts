@@ -101,7 +101,7 @@ import { fillFixture } from '../helpers/line-fill-fixture.js';
 import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
-import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 
@@ -433,6 +433,8 @@ DESIGNS.push(
     ].map((source) => readyList(source)(kilns as never)),
   ),
 );
+// SAY-ENTRY-1: journals that repeat each month, where a company added them.
+DESIGNS.push(booksAuthored([repeats()]) as Row);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',

@@ -229,6 +229,9 @@ export interface StepAsking {
   readonly parts: readonly StepPart[];
   /** What an ask that starts with `now` starts with. */
   readonly starts: StepAnswers;
+  /** SAY-ENTRY-1: what an ask means that a person left unsaid in words, where
+   * that is not what the form starts with. */
+  readonly unsaid?: StepAnswers;
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
@@ -264,6 +267,8 @@ export interface StepYes {
   readonly stillAgreed: (again: unknown) => boolean;
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
+  /** SAY-ENTRY-1: the assistant does it, by the person's yes. */
+  readonly by?: 'AGENT';
 }
 export interface StepDone {
   readonly kind: 'done';
@@ -325,6 +330,8 @@ export interface StepReading {
   readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
   readonly agreed: unknown;
+  /** SAY-ENTRY-1: what it moves in all, for a limit that goes by an amount. */
+  readonly money?: { readonly currency: string; readonly total: string };
   /** What the run locks; null where it cannot be said beforehand, and then the
    * act runs for one thing at a time only. */
   readonly locks: readonly StepLock[] | null;
@@ -361,6 +368,14 @@ export interface StepOpens {
   readonly count?: { readonly field: string } & ScannedThing;
 }
 
+/** One of several things a person's words may mean. */
+export interface StepAlike {
+  readonly recordId: string;
+  readonly says: string;
+  /** What tells it from the others by itself: its number, amount, whole name. */
+  readonly tells: readonly string[];
+}
+
 /** The half an engine registers for its entry. */
 export interface StepEngine {
   readonly kind: string;
@@ -373,6 +388,14 @@ export interface StepEngine {
     thing: StepThing,
     answers: StepAnswers,
   ): Promise<boolean>;
+  /** SAY-ENTRY-1: what somebody who names this thing in words may mean as well:
+   * the others of its day the act is there for, and the thing itself first. A
+   * thing may have several days; `means` says which of them their words name. */
+  alike?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    means: (day: string) => boolean,
+  ): Promise<readonly StepAlike[]>;
   /** What it acts on is called, where the record it was pressed on has no name of
    * its own (goods that came in are their item and number). */
   called?(view: RequestRuntimeView, thing: StepThing): Promise<string | null>;

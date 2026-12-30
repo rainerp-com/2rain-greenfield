@@ -86,6 +86,9 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
     does: [],
     seenIn: 'test/postgres/returned-unit-assistant.test.ts',
   },
+  // By its engine, on a card, as the button does it (SAY-ENTRY-1).
+  turnBack: { does: [], seenIn: 'test/postgres/say-entry.test.ts' },
+  repeat: { does: [], seenIn: 'test/postgres/say-entry.test.ts' },
   // A person's own.
   approveRequest: THEIR_ANSWER,
   sendBackRequest: THEIR_ANSWER,
@@ -124,7 +127,6 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   countLine: ITS_VIEW,
   openCamera: ITS_VIEW,
   // Not yet, and whose it is.
-  turnBack: { cannot: 'SAY-ENTRY-1' },
   writeOff: { cannot: 'TAX-ENDS-1' },
   carryIn: { cannot: 'BOOKS-IN-1' },
   ledgerFile: { cannot: 'BOOKS-ASK-1' },

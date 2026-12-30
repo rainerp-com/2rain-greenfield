@@ -505,6 +505,7 @@ export const reachabilityProducers = [
     'test/unit/menu-count-memory.test.ts',
     'test/unit/file-rows.test.ts',
     'test/unit/bank-matched-customize.test.ts',
+    'test/unit/assistant-acts.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -567,6 +568,7 @@ export const reachabilityProducers = [
     'test/unit/starter-bill-first.test.ts',
     'test/unit/report-two.test.ts',
     'test/unit/choice-memory.test.ts',
+    'test/unit/divide-amount.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -637,6 +639,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
+    'test/unit/said-entry.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

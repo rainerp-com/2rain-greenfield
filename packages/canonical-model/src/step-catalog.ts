@@ -129,6 +129,7 @@ export type StepEngineKind =
   | 'sendBackRequest'
   | 'ledgerFile'
   | 'turnBack'
+  | 'repeat'
   | 'moveMoney'
   | 'nameStatementAccount'
   | 'bringInStatement'
@@ -301,6 +302,12 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /**
+   * SAY-ENTRY-1: the company's assistant may do it for a person, by the same
+   * engine as a button, on a card that the person says yes to. The closed list is
+   * this mark: each act gets it after a review of its own. Never with `ownerOnly`.
+   */
+  readonly byAssistant?: true;
 }
 
 const EFFECTS = {
@@ -1270,6 +1277,20 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       lifecycle !== 'retired' &&
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
+
+/** Where a company added journals that repeat: what writes one there. */
+const repeatsJournals = (index: DesignIndex): readonly StepOffer[] => {
+  const writes = writesJournal(index);
+  return writes
+    ? index
+        .part('monthlyBooks')
+        .filter(({ part }) => part === 'repeatingJournal')
+        .map(({ entityId }) => ({
+          entityId: String(entityId),
+          operationIds: writes.slice(0, 2),
+        }))
+    : [];
+};
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
@@ -4159,12 +4180,67 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'posts',
+    byAssistant: true,
     ticked: {
       by: 'row',
       together: ['each'],
       most: 20,
       says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
     },
+  },
+  // SAY-ENTRY-1: a journal that stands ready again each month (BOOKS-MONTH-1),
+  // where the company added that part to its journals.
+  repeat: {
+    ...engine('repeat', ['record', 'figures'], {
+      notAStep: 'a person says until when it repeats, and reads every line',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Repeat this journal',
+        does: 'Its lines stand ready again each month, until the last month a person names. It posts nothing.',
+        asks: [
+          {
+            id: 'first',
+            label: 'First day it repeats on',
+            type: 'day',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'last',
+            label: 'Not after this day',
+            type: 'day',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'prepared',
+            label: 'Prepare each draft by itself on its day',
+            type: 'yesNo',
+            required: false,
+            starts: 'empty',
+          },
+        ],
+        offered: { byDesign: repeatsJournals },
+        reads: ['the journal and every line of it, and what repeats already'],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'You need the right to read and make journals here. Nothing was set up.',
+          refused: 'The books refused it. Nothing was set up.',
+          already: 'This journal repeats already. Change or stop that one.',
+          days: 'Name a first day, and a last one after it.',
+        },
+        again: 'A second press finds it set up and says so.',
+        undo: 'Stop it on the page of the journals that repeat.',
+        compared: {
+          before:
+            'The lines are compared before the yes; the ledger checks accounts and sums again.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: true,
   },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.

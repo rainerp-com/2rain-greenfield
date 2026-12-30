@@ -105,7 +105,7 @@ const runsAll = new Proxy({} as ConfirmationSettings, {
 
 /** The assistant's own session, as the panel opens it, and its three moves. */
 export function assistantOf(
-  w: Pick<MonthlyBooksWorld, 'app'>,
+  w: { readonly app: Pick<MonthlyBooksWorld['app'], 'runtime'> },
   {
     actor = 'manager',
     company = COMPANY as string,

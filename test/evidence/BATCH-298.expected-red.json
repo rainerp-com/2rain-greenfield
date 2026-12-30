@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "BATCH-298",
+  "entries": [
+    {
+      "name": "b298-lines-without-proof",
+      "claim": "A record that the assistant makes with its lines at once is one act with one proof, tied in its own transaction. The mutant makes it without naming the proof.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "made = await (agentTrail ? agentTrail.during(key, make) : make());",
+      "replacement": "made = await make();",
+      "test": {
+        "files": ["test/postgres/record-with-lines-assistant.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-assistant.test.ts",
+          "name": "BATCH-298: it is one act of the assistant, with one proof",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-lines-are-its-own-word",
+      "claim": "The lines that the assistant made with a record are its own word and never count as said by a person. The mutant remembers the record alone.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        for (const id of line.recordIds) this.#noteWrote(id);",
+      "replacement": "        for (const id of line.recordIds) void id;",
+      "test": {
+        "files": ["test/postgres/record-with-lines-assistant.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-assistant.test.ts",
+          "name": "BATCH-298: its lines are its own word too, and no word of a person",
+          "expected": "a line it made counts as written by somebody else"
+        }
+      ]
+    },
+    {
+      "name": "b298-file-without-proof",
+      "claim": "A file that the assistant brings in, and its way back, are acts with their proof though they are written as a file is. The mutant ties only what is written as the assistant.",
+      "file": "db/migrations/0434_agent_trail.sql",
+      "original": "coalesce(did,'') NOT IN ('IMPORT','UI')",
+      "replacement": "coalesce(did,'') NOT IN ('nothing')",
+      "test": {
+        "files": ["test/postgres/file-jobs-assistant.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-jobs-assistant.test.ts",
+          "name": "the assistant sets the block up, and brings a workbook in for a person",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-half-a-report",
+      "claim": "A report that sets two lists side by side is never answered with one of them alone. The mutant answers with the first.",
+      "file": "packages/canonical-model/src/source-ask.ts",
+      "original": "  if (base?.beside)\n",
+      "replacement": "  if (base?.beside && false)\n",
+      "test": {
+        "files": ["test/unit/source-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-ask.test.ts",
+          "name": "BATCH-298: a report with two sides is never answered with one of them",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "b298-act-steps-unlimited",
+      "claim": "A limit on one of the operations that an act runs holds the act, not only one on the first. The mutant tells the limits of the first alone.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      ...(step.act?.operationIds ?? [step.operation.operationId]),\n",
+      "replacement": "      step.operation.operationId,\n",
+      "test": {
+        "files": ["test/postgres/say-entry-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "repeat, in a chat that goes on: never, and asks first",
+          "expected": "bookkeeping_draft_line_create"
+        },
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "repeat, in the panel: never, and asks first",
+          "expected": "bookkeeping_draft_line_create"
+        }
+      ]
+    },
+    {
+      "name": "b298-lines-at-once-twice",
+      "claim": "A cost that a bill made with its lines at once books over its months is not written a second time as journals. The mutant looks at the bill without its lines.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (!step.together) return [step];\n",
+      "replacement": "    if (step.step > 0) return [step];\n    if (!step.together) return [step];\n",
+      "test": {
+        "files": ["test/postgres/say-entry-spread.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "nor beside one that is made with its lines at once",
+          "expected": "begin"
+        }
+      ]
+    }
+  ]
+}
