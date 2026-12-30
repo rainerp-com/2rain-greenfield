@@ -751,11 +751,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RAISE EXCEPTION 'bank.postedLinesBound: %', (SELECT string_agg(p.statement_line::text, ', ' ORDER BY p.statement_line)
       FROM platform.bank_line_posts p
       WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live); END IF;
-  IF EXISTS (SELECT FROM north_star_internal.bank_matches_with(r) s WHERE north_star_internal.bank_match_posted(s)) THEN
+  IF EXISTS (SELECT FROM north_star_internal.bank_matches_with(r) s WHERE s.difference_entry IS NOT NULL) THEN
     RAISE EXCEPTION 'bank.postedLinesBound: %', (SELECT string_agg(DISTINCT h.line_number::text, ', ') FROM north_star_internal.bank_matches_with(r) s
       JOIN platform.bank_reconciliation_matches m ON (m.tenant_id, m.environment_id, m.match_set) = (t, e, s.match_set) AND m.live
       JOIN platform.bank_statement_lines h ON (h.tenant_id, h.environment_id, h.reconciliation_id, h.line_id) = (t, e, r.reconciliation_id, m.line_id)
-      WHERE north_star_internal.bank_match_posted(s)); END IF;
+      WHERE s.difference_entry IS NOT NULL); END IF;
   SELECT count(*) INTO released_matches FROM (SELECT north_star_internal.bank_match_undo(released, s, head.invocation)
     FROM north_star_internal.bank_matches_with(r) s) q;
   UPDATE platform.bank_reconciliations x SET state = 'discarded', completed_at = NULL, revision = x.revision + 1

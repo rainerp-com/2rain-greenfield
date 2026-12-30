@@ -106,6 +106,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
           "expected": "a completed reconciliation's match changed: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "an unfinished reconciliation is discarded with a reason; its matches are released",
+          "expected": "a discarded reconciliation's match changed"
         }
       ]
     },
@@ -189,6 +194,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit and its return on the same statement are matched together and the month completes",
           "expected": "a voided deposit was matched without its return"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
+          "expected": "bank\\\\.entryReversed"
         }
       ]
     },
@@ -329,7 +339,7 @@
         {
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a fee posted from a statement line posts at most once: its match is undone only by reversing it, and its statement is not discarded while it is bound",
-          "expected": "a matched statement line was posted again: duplicate key value violates unique constraint"
+          "expected": "a matched statement line was posted again: new row for relation"
         }
       ]
     },
