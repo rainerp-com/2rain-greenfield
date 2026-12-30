@@ -531,11 +531,20 @@ export function companyActEngines(options: {
             : null;
           // What is waiting, by name, where the act picks from it.
           const picked = company ? await pickedFor(company) : null;
+          const none = Object.entries(picked?.inputs ?? {}).find(
+            ([, { options: of }]) => !of.length,
+          )?.[0];
           const now: BooksAsked | null = company ? await known(company) : null;
           return {
             kind: 'ask',
             parts: [],
-            hints: [...(picked ? [picked.note] : []), ...(now?.hints ?? [])],
+            hints: [
+              ...(picked
+                ? // Beside the question it leaves without a choice.
+                  [none ? { ask: none, says: picked.note } : picked.note]
+                : []),
+              ...(now?.hints ?? []),
+            ],
             starts: { ...now?.starts, ...(company && { company }) },
             partly: [...(now?.partly ?? []), ...writtenToo(picked)],
             choices: {
@@ -648,7 +657,13 @@ export function companyActEngines(options: {
           )
             continue;
           const said = tickedIn(answers[id]).map((one) => {
-            const there = list.find((each) => each.id === one);
+            // An entry and its line may come apart, as two answers.
+            const { of, as } = act.splits ?? {};
+            const whole =
+              as && id === of && !one.includes(':')
+                ? `${one}:${answers[as] || '1'}`
+                : one;
+            const there = list.find((each) => each.id === whole);
             // What an account holds may move; what was picked did not.
             return there && (from ? there.label : pickWords(there));
           });
