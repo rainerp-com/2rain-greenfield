@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/totals-rule-press.test.ts",
           "name": "a busy record is not a refused starting value",
-          "expected": "sqlstate=55P03"
+          "expected": "\"kind\":\"changed\""
         },
         {
           "file": "test/postgres/totals-rule-press.test.ts",
