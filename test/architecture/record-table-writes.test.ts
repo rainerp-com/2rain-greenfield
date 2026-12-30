@@ -14,7 +14,8 @@ import test from 'node:test';
 const PROVIDER = 'packages/postgres-provider/src/';
 const INTERPRETER = `${PROVIDER}module-runtime-interpreter.ts`;
 const WRITE =
-  /(?:INSERT INTO|UPDATE|DELETE FROM)\s+(?:north_star_module\.|\$\{)/gu;
+  // COUNT-SPEED-1: a call of `writeRows` is such a statement, for many rows.
+  /(?:INSERT INTO|UPDATE|DELETE FROM)\s+(?:north_star_module\.|\$\{)|\bwriteRows\((?!\s*(?:client:|view\b))/gu;
 
 const ENGINE =
   'an engine writes its own records: `uncountableEntityIds` and `keptByPeople` refuse a limit on them';
@@ -26,7 +27,7 @@ const PASSES: Readonly<Record<string, readonly [number, string]>> = {
   'fulfillment-lifecycle.ts': [5, ENGINE],
   'fulfillment-projections.ts': [2, ENGINE],
   'goods-receipt.ts': [1, ENGINE],
-  'inventory-posting-service.ts': [11, ENGINE],
+  'inventory-posting-service.ts': [10, ENGINE],
   'line-stock-draft.ts': [5, ENGINE],
   'line-stock-hold.ts': [6, ENGINE],
   'line-stock-owed.ts': [
@@ -38,6 +39,10 @@ const PASSES: Readonly<Record<string, readonly [number, string]>> = {
     'a new design is put in place: rows of the platform, and an empty new field that gets its default',
   ],
   'open-item-capability-executor.ts': [6, ENGINE],
+  'posting-rows.ts': [
+    1,
+    'the statement of `writeRows` itself; each caller is counted in its own file',
+  ],
   'purchasing-order-lifecycle.ts': [2, ENGINE],
   'received-quantity-projection.ts': [2, ENGINE],
   'set-parts.ts': [
