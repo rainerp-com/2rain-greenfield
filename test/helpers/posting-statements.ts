@@ -110,7 +110,11 @@ async function incomplete(
   }
   assert.equal(await facts(), standing, `${what} was posted`);
   assert.equal(refusals.length, 1, `${what} was not refused: ${answer}`);
-  assert.match(refusals[0]!, /stockAccounting\.incomplete/u, what);
+  assert.match(
+    refusals[0]!,
+    /stockAccounting\.incomplete/u,
+    `${what}: ${refusals[0]!}`,
+  );
 }
 
 /** A document of which one line more is confirmed than it has: refused, whole. */

@@ -97,7 +97,7 @@
     },
     {
       "name": "count-speed-line-twice",
-      "claim": "As many movements as lines is not enough: the mutant posts a document of which one line moved twice and another not at all.",
+      "claim": "As many movements as lines is not enough: one line moved twice and another not at all is refused here. The mutant does not ask it; for a count or an adjustment the digest of what was read then still refuses, in other words, so nothing is posted either way.",
       "file": "db/migrations/0416_count_speed.sql",
       "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
       "replacement": "IF n=0 OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
@@ -109,7 +109,7 @@
         {
           "file": "test/postgres/count-speed.test.ts",
           "name": "a line moved twice beside one without a movement is refused",
-          "expected": "an adjustment was posted"
+          "expected": "stockDifference.changed"
         }
       ]
     },
