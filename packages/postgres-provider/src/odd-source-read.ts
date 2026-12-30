@@ -14,7 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { DatabaseError, type PoolClient } from 'pg';
+import { DatabaseError, escapeIdentifier as q, type PoolClient } from 'pg';
 
 import {
   comparedColumns,
@@ -52,7 +52,6 @@ import {
   type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
-import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { asRuntime } from './record-holds.js';
 import { recordNameSql } from './record-name-sql.js';
 
