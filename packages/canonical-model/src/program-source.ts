@@ -33,6 +33,7 @@ export const APP = {
   does: `${P}:column.does`,
   asks: `${P}:column.asks`,
   waits: `${P}:column.waits`,
+  aDay: `${P}:column.a_day`,
 } as const;
 export const REFUSED_CALL = {
   app: `${P}:column.app`,
@@ -40,6 +41,19 @@ export const REFUSED_CALL = {
   times: `${P}:column.times`,
   last: `${P}:column.last`,
   asked: `${P}:column.asked`,
+} as const;
+export const DID = {
+  app: `${P}:column.did_app`,
+  when: `${P}:column.did_when`,
+  act: `${P}:column.did_act`,
+  record: `${P}:column.did_record`,
+  title: `${P}:column.did_title`,
+  what: `${P}:column.did_what`,
+} as const;
+export const UNUSUAL = {
+  app: `${P}:column.unusual_app`,
+  today: `${P}:column.unusual_today`,
+  ordinary: `${P}:column.unusual_ordinary`,
 } as const;
 export const KIT = {
   app: `${P}:column.kit_app`,
@@ -70,6 +84,7 @@ export const CALL_REFUSED = {
   wrongKey: 'It came with a key that does not count',
   off: 'The app is turned off, or its key ended',
   tooMany: 'More calls at once than an app may make',
+  tooManyToday: 'More changes in one day than you allowed it',
   tooLarge: 'It sent more than a call may hold',
   origin: 'It came from the page of a browser',
   malformed: 'It asked in a form that is not understood',
@@ -116,6 +131,16 @@ registerEngineSourceProvider({
       ),
     );
     if (!stands) return [];
+    // Those of which an app can do something: the lists of one company.
+    const types = [
+      ...new Set(
+        designRows(revision, 'queries').flatMap((query) =>
+          query.legalEntityScope === undefined
+            ? []
+            : [designTarget(query.sourceEntity)],
+        ),
+      ),
+    ].sort();
     const base = {
       speaksOf: 'now' as const,
       companies: 'one' as const,
@@ -155,6 +180,7 @@ registerEngineSourceProvider({
           column(APP.dataGoes, 'What it reads goes to', TEXT),
           column(APP.reads, 'It may read', TEXT),
           column(APP.does, 'It does by itself', TEXT, true),
+          column(APP.aDay, 'How many changes a day', TEXT, true),
           column(APP.asks, 'It asks a person for', TEXT, true),
           column(APP.waits, 'It waits for', TEXT, true),
         ],
@@ -190,6 +216,85 @@ registerEngineSourceProvider({
               { label: 'Turn off', does: 'turnAppOff' },
               { label: 'Turn on again', does: 'turnAppOn' },
               { label: 'End', does: 'endApp' },
+            ],
+          },
+        ],
+      },
+      {
+        ...base,
+        sourceId: PROGRAM_SOURCES.unusual,
+        label: 'Apps that do far more than usual',
+        row: 'One app that made far more changes today than on its ordinary day.',
+        explains:
+          'An app stands here while it made more than 50 changes today by itself, and more than five times as many as on its ordinary day (the middle one of the last four weeks). A new app has no ordinary day yet, so for it 50 is enough. It goes on until somebody pauses it. The owner sees it, and whoever manages connections.',
+        columns: [
+          column(UNUSUAL.app, 'App', TEXT),
+          column(UNUSUAL.today, 'Changes today', { kind: 'count', unit: '' }),
+          column(UNUSUAL.ordinary, 'On an ordinary day', {
+            kind: 'count',
+            unit: '',
+          }),
+        ],
+        calls: true,
+        limits: { rows: 1_000 },
+        order: newest(UNUSUAL.today).order,
+        ready: [
+          {
+            label: 'Apps that do far more than usual',
+            views: [
+              {
+                label: 'Today',
+                columns: Object.values(UNUSUAL),
+                sort: newest(UNUSUAL.today).sort,
+              },
+            ],
+            buttons: [{ label: 'Pause', does: 'pauseApp' }],
+          },
+        ],
+      },
+      {
+        ...base,
+        sourceId: PROGRAM_SOURCES.did,
+        label: 'What apps did',
+        row: 'One change that an app made by itself.',
+        explains:
+          'The last 90 days, also of an app that is ended. Only the owner sees it. Undo puts a new record away, or puts the values back that stood there before.',
+        columns: [
+          column(DID.when, 'When', INSTANT),
+          column(DID.app, 'App', TEXT),
+          column(DID.act, 'What it did', TEXT),
+          {
+            columnId: DID.record,
+            label: 'Opens',
+            value: {
+              kind: 'record',
+              typeIds: types,
+              title: { columnId: DID.title },
+            },
+          },
+          column(DID.title, 'Record', TEXT),
+          column(DID.what, 'What it wrote', TEXT),
+        ],
+        standsFor: { columnId: DID.record },
+        limits: { rows: 50_000 },
+        order: newest(DID.when).order,
+        ready: [
+          {
+            label: 'What apps did',
+            views: [
+              {
+                label: 'All',
+                columns: [DID.when, DID.app, DID.act, DID.title, DID.what],
+                sort: newest(DID.when).sort,
+              },
+            ],
+            buttons: [
+              { label: 'Undo', does: 'undoAppAct' },
+              {
+                label: 'Undo the ticked ones',
+                does: 'undoAppAct',
+                together: 'each',
+              },
             ],
           },
         ],

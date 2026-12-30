@@ -60,6 +60,15 @@ export class AppActAsksError extends Error {
   override readonly name = 'AppActAsksError';
   readonly code = 'PROGRAM_ACT_ASKS' as const;
 }
+/** As many as the owner allowed for one day were done. */
+export class AppActTooManyError extends Error {
+  override readonly name = 'AppActTooManyError';
+  readonly code = 'PROGRAM_TOO_MANY_TODAY' as const;
+}
+export const appActTooMany = (error: unknown): AppActTooManyError | null =>
+  error instanceof Error && error.message === 'program.tooManyToday'
+    ? new AppActTooManyError(error.message)
+    : null;
 export const appActAsks = (error: unknown): AppActAsksError | null =>
   error instanceof Error &&
   ['program.asks', 'program.beyondTheAct'].includes(error.message)

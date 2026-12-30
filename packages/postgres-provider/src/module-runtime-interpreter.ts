@@ -112,6 +112,7 @@ import {
   type WorkRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
+import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
 import {
   appActAsks,
   AppActAsksError,
@@ -3985,6 +3986,18 @@ export class PostgresModuleRuntimeInterpreter
           request.view.projections.operation.payload,
         );
         for (const { definition: declared, recordId, pressing } of looked) {
+          // DOOR-2: an app made it, or wrote in it last, and nobody looked since.
+          const [unchecked] = await withModuleRuntimeRole(
+            client,
+            async () =>
+              (
+                await client.query<{ name: string; made: boolean }>(
+                  'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                  [declared.effect.entity.targetId, recordId],
+                )
+              ).rows,
+          );
+          if (unchecked) warnings.push(uncheckedWords(unchecked));
           const definition = saysWhoWaits(operations, declared);
           // BILLED-STANDS-1: what is billed, or not billed yet, where the
           // design does not say that this move closes it or takes it back.

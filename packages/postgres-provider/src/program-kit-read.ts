@@ -43,6 +43,8 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
   answerTooLarge: 'Ask again with a smaller “most”.',
   tooMany:
     'More than 2 calls at once or 120 in a minute, or 3 at once for all apps of the company. Wait as many seconds as “Retry-After” says.',
+  tooManyToday:
+    'The owner says how many changes a day this app may make by itself. Nothing was done. The day is that of the company.',
   failed: 'It went wrong on our side, and nothing was done. Try again later.',
   notNow:
     'The design is just being changed, or it is too busy. Try again in a moment.',

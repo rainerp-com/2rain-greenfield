@@ -35,7 +35,7 @@ import {
   BusinessWriteFenceError,
   holdBusinessWriteFence,
 } from '../write-fence.js';
-import { appActAsks } from '../runtime-logins.js';
+import { appActAsks, appActTooMany } from '../runtime-logins.js';
 import { assertTrustedActorEnvelope } from './trusted-actor-envelope.js';
 
 /** Trust services built by `forReleaseVerification` only (ruling A6). */
@@ -459,7 +459,7 @@ async function openActOfApp(
       ],
     )
     .catch((error: unknown) => {
-      throw appActAsks(error) ?? error;
+      throw appActAsks(error) ?? appActTooMany(error) ?? error;
     });
   return rows[0]?.opened === true;
 }

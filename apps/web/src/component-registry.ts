@@ -951,6 +951,8 @@ export type SurfaceDataRenderState =
         /** Several companies are shown: a yes is for one of them. */
         readonly chooseCompany?: true;
       };
+      /** DOOR-2: an app made this record, or wrote in it last. */
+      readonly unchecked?: string;
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
         readonly href: string;

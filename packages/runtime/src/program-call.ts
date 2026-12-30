@@ -52,6 +52,10 @@ export const PROGRAM_REFUSALS = {
   answerTooLarge: [422, 'The answer is too large. Ask for fewer records.'],
   malformed: [400, 'This call cannot be read.'],
   tooMany: [429, 'Too many calls.'],
+  tooManyToday: [
+    429,
+    'This app did as many changes today as the owner allows by itself. Send it again tomorrow, or ask for it.',
+  ],
   failed: [500, 'This did not work. Try again later.'],
   notNow: [503, 'No answer now. Try again later.'],
 } as const satisfies Readonly<Record<string, readonly [number, string]>>;

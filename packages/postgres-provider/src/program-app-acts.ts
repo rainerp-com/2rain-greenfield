@@ -84,6 +84,7 @@ interface App {
   readonly does: string | null;
   readonly asks: string | null;
   readonly waits: string | null;
+  readonly a_day: number | null;
 }
 
 export function programAppEngines({
@@ -125,7 +126,7 @@ export function programAppEngines({
       ? ((
           await reading<App>(
             view,
-            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, reads, does, asks, waits, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
+            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, reads, does, asks, waits, a_day, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
                FROM north_star_internal.program_apps_read($1) WHERE connection_id = $2`,
             [company, rowId],
           )
@@ -182,6 +183,7 @@ export function programAppEngines({
       ['How it stands', APP_STANDS[app.stands]],
       ['It may read', app.reads],
       ['It does by itself', app.does],
+      ['How many changes a day', app.does && aDayWords(app.a_day)],
       ['It asks a person for', app.asks],
       ['It waits for', app.waits],
       ['Since', utc(app.since)],
@@ -225,7 +227,7 @@ export function programAppEngines({
       ...more,
     });
   const turning = (
-    kind: 'turnAppOff' | 'turnAppOn' | 'endApp',
+    kind: 'pauseApp' | 'turnAppOff' | 'turnAppOn' | 'endApp',
     who: 'owner' | 'manages',
     next: 'paused' | 'active' | 'revoked',
     {
@@ -333,15 +335,23 @@ export function programAppEngines({
             says: 'There is no role for apps yet. Make one in Customize: give it “This role is for an app, not for a person” and the lists it may read.',
           };
         const chosen = roles.find(({ version }) => version === given.role);
-        if (!filled || !chosen)
+        const aDay = given.aDay?.trim() ? wholeOf(given.aDay.trim()) : null;
+        if (!filled || !chosen || aDay === undefined)
           return {
             kind: 'ask',
             parts: [ofApp(app)],
-            starts: {},
+            starts: app.a_day ? { aDay: String(app.a_day) } : {},
             choices: {
               role: roles.map(({ version, label }) => ({ id: version, label })),
             },
-            problem: filled ? 'Choose a role.' : null,
+            hints: [
+              'Leave the number of changes a day empty for no limit. A burst far above what the app usually does is told to you either way.',
+            ],
+            problem: !filled
+              ? null
+              : !chosen
+                ? 'Choose a role.'
+                : 'The number of changes a day is a whole number of 1 or more, or empty.',
           };
         return {
           kind: 'review',
@@ -350,6 +360,7 @@ export function programAppEngines({
             facts([
               ['Role for the app', chosen.label],
               ['It lets the app read', chosen.reads],
+              ['How many changes a day by itself', aDayWords(aDay)],
             ]),
             follows(
               'What is no more than you signed before holds at once. Anything more, a list or a confidential field, gives nothing until you sign it with your passkey.',
@@ -360,13 +371,14 @@ export function programAppEngines({
             revision: app.revision,
             role: chosen.version,
             reads: chosen.reads,
+            aDay,
           },
           locks: null,
           run: () =>
             write<string>(
               view,
-              'platform.program_app_role_put($1,$2,$3)',
-              [company, app.connection_id, chosen.version],
+              'platform.program_app_role_put($1,$2,$3,$4)',
+              [company, app.connection_id, chosen.version, aDay],
               (how) =>
                 how === 'holds'
                   ? said(`${app.name} reads by the role ${chosen.label} now.`)
@@ -407,7 +419,7 @@ export function programAppEngines({
               ...(app.old_key_ends_at
                 ? ['The older key that was still ending ends at once.']
                 : []),
-              'Whoever has the key reads what you signed for this app, until you end it.',
+              'Whoever has the key reads and does what you signed for this app, until you end it.',
             ),
           ],
           agreed: {
@@ -495,17 +507,19 @@ export function programAppEngines({
           : { kind: 'nothing', says: 'This app has no key.' },
       ),
     ),
-    turning('turnAppOff', 'manages', 'paused', {
-      already: ({ stands }) =>
-        stands === 'off'
-          ? 'It is turned off already.'
-          : stands === 'needsPasskey'
-            ? 'It was never turned on.'
-            : null,
-      tells:
-        'It reads nothing from now on, also in the middle of a call. Its key stays; only the owner turns it on again.',
-      done: 'It is turned off.',
-    }),
+    ...(['turnAppOff', 'pauseApp'] as const).map((kind) =>
+      turning(kind, 'manages', 'paused', {
+        already: ({ stands }) =>
+          stands === 'off'
+            ? 'It is turned off already.'
+            : stands === 'needsPasskey'
+              ? 'It was never turned on.'
+              : null,
+        tells:
+          'It reads and does nothing from now on, also in the middle of a call. Its key stays; only the owner turns it on again.',
+        done: 'It is turned off.',
+      }),
+    ),
     turning('turnAppOn', 'owner', 'active', {
       already: ({ stands }) =>
         stands === 'off'
@@ -514,7 +528,7 @@ export function programAppEngines({
             ? 'It waits for your passkey. Open Decisions and choose “Connect a provider account”.'
             : 'It is on already.',
       tells:
-        'It reads again what you signed for it, and no more. What was ticked for it since then waits for your passkey.',
+        'It reads and does again what you signed for it, and no more. What was ticked for it since then waits for your passkey.',
       done: 'It is on again.',
     }),
     turning('endApp', 'owner', 'revoked', {
@@ -524,5 +538,10 @@ export function programAppEngines({
     }),
   ];
 }
+const aDayWords = (most: number | null): string =>
+  most === null ? 'No limit' : `At most ${String(most)}`;
+/** A whole number above nothing; undefined for anything else. */
+const wholeOf = (text: string): number | undefined =>
+  /^[1-9]\d{0,8}(?:\.0+)?$/u.test(text) ? Number(text) : undefined;
 const KEY_MADE =
   'The key was made already. It was shown once and is kept nowhere: if you did not copy it, make a new one.';

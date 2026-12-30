@@ -71,6 +71,7 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { programAppEngines } from './program-app-acts.js';
+import { appUndoEngine } from './program-app-did.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
@@ -1209,6 +1210,7 @@ export function composeServingGateways(
     }),
     ...workflowEngines(workflowAnswers),
     ...programAppEngines({ pool: runtimePool }),
+    appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),

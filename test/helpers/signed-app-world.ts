@@ -196,11 +196,11 @@ async function open(
         ),
       )
     ).rows.map(({ version, label }) => [label, version] as const);
-  const choose = async (label = 'Yard app') =>
+  const choose = async (label = 'Yard app', aDay: number | null = null) =>
     (
       await world.byOwner<{ how: string }>(
-        'SELECT platform.program_app_role_put($1,$2,$3) AS how',
-        [company, connection, new Map(await roles()).get(label)],
+        'SELECT platform.program_app_role_put($1,$2,$3,$4) AS how',
+        [company, connection, new Map(await roles()).get(label), aDay],
       )
     )[0]!.how;
   const sign = async () =>

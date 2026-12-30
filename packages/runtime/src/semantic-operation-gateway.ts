@@ -3162,6 +3162,15 @@ export class SemanticOperationGateway {
     );
     if (
       (!ends &&
+        // DOOR-2: an app may make one of these by itself.
+        !catalog.some(
+          (op) =>
+            !isRegisteredCapabilityOperation(op) &&
+            op.alone?.entityId ===
+              (isRegisteredCapabilityOperation(definition)
+                ? undefined
+                : definition.effect.entity.targetId),
+        ) &&
         !billsWork(view) &&
         !takesUpCharged(view, catalog, definition) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(

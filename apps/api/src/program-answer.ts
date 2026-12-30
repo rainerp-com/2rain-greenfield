@@ -99,10 +99,11 @@ interface Call {
   readonly milliseconds: number;
 }
 
+type RefusedAs = 'malformed' | 'notAllowed' | 'failed' | 'off' | 'tooManyToday';
 class Refused extends Error {
   constructor(
     readonly refusal: ProgramRefusal,
-    readonly code: 'malformed' | 'notAllowed' | 'failed' | 'off',
+    readonly code: RefusedAs,
     /** One that the app may write. */
     readonly field?: string,
   ) {
@@ -513,12 +514,10 @@ function actRefusal(error: unknown, may: readonly string[]): Refused | null {
     : null;
 }
 const ACT_REFUSED: Readonly<
-  Record<
-    string,
-    readonly [ProgramRefusal, 'malformed' | 'notAllowed' | 'failed']
-  >
+  Record<string, readonly [ProgramRefusal, RefusedAs]>
 > = {
   PROGRAM_ACT_ASKS: ['needsAPerson', 'notAllowed'],
+  PROGRAM_TOO_MANY_TODAY: ['tooManyToday', 'tooManyToday'],
   // It is not in its first stage any more.
   MODULE_OPERATION_PRECONDITION_REFUSED: ['needsAPerson', 'notAllowed'],
   MODULE_RECORD_NOT_FOUND: ['notHere', 'notAllowed'],

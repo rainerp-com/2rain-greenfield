@@ -11,11 +11,16 @@ import {
   PROGRAM_PROVIDER,
   PROGRAM_SOURCES,
   REFUSED_CALL,
+  UNUSUAL,
 } from '../../canonical-model/src/program-source.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { withTrustedRequestRead } from './request-context.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { didRelation } from './program-app-did.js';
 import { kitRelation, refusalsRelation } from './program-kit-read.js';
 import { sqlOptions } from './engine-typed-rows.js';
 
@@ -27,6 +32,25 @@ const byKey = <K extends string>(
 
 registerEngineSourceReader({
   provider: PROGRAM_PROVIDER,
+  /** How many call for the person looking: said on every page. */
+  count: ({ view, company, pool, sourceId }) =>
+    sourceId === PROGRAM_SOURCES.unusual
+      ? withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            withModuleRuntimeRole(
+              client,
+              async () =>
+                (
+                  await client.query<{ n: number }>(
+                    'SELECT count(*)::int AS n FROM north_star_internal.program_unusual_read($1)',
+                    [company],
+                  )
+                ).rows[0]!.n,
+            ),
+        )
+      : Promise.resolve(null),
   source: async (at, sourceId, _partIds, only): Promise<EngineRelation> => {
     if (
       sourceId === PROGRAM_SOURCES.kit ||
@@ -43,14 +67,29 @@ registerEngineSourceReader({
           }
         : all;
     }
+    if (sourceId === PROGRAM_SOURCES.did)
+      return didRelation(at, only?.rowIds ?? null);
     const values = [at.companies[0]!.company, only?.rowIds ?? null];
+    if (sourceId === PROGRAM_SOURCES.unusual)
+      return {
+        kind: 'statement',
+        versioned: true,
+        text: `SELECT u.connection_id::text AS row_id, u.revision::text AS version, u.name, u.today, u.ordinary
+                 FROM north_star_internal.program_unusual_read($1::uuid) u WHERE $2::text[] IS NULL OR u.connection_id::text = ANY($2::text[])`,
+        values,
+        columns: {
+          name: UNUSUAL.app,
+          today: UNUSUAL.today,
+          ordinary: UNUSUAL.ordinary,
+        },
+      };
     return Promise.resolve(
       sourceId === PROGRAM_SOURCES.apps
         ? {
             kind: 'statement',
             versioned: true,
             text: `SELECT a.connection_id::text AS row_id, a.revision::text AS version, a.name, ${sqlOptions('a.stands', byKey(APP_STANDS, appState))} AS stands,
-                          a.since, a.key_made_at, a.key_used_at, a.old_key_ends_at, a.made_by, a.data_goes, a.reads, a.does, a.asks, a.waits
+                          a.since, a.key_made_at, a.key_used_at, a.old_key_ends_at, a.made_by, a.data_goes, a.reads, a.does, a.asks, a.waits, CASE WHEN a.does IS NOT NULL THEN coalesce('At most ' || a.a_day || ' a day', 'No limit') END AS a_day
                      FROM north_star_internal.program_apps_read($1::uuid) a WHERE $2::text[] IS NULL OR a.connection_id::text = ANY($2::text[])`,
             values,
             columns: {
@@ -66,6 +105,7 @@ registerEngineSourceReader({
               does: APP.does,
               asks: APP.asks,
               waits: APP.waits,
+              a_day: APP.aDay,
             },
           }
         : {

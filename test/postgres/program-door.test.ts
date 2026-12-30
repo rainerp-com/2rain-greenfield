@@ -1061,7 +1061,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
     );
 
     await t.test(
-      'the answering login writes four tables of the platform and no other, whatever function it runs',
+      'the answering login writes five tables of the platform and no other, whatever function it runs',
       () =>
         world.asMember(async () => {
           const open = {
@@ -1071,6 +1071,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'platform.connection_refusals': 'the count of what it refused',
             'platform.connection_acts':
               'its one act of a call, by functions alone',
+            'platform.connection_act_days':
+              'how many it did on a day, the same way',
           };
           const { rows: bare } = await pool.query<{ name: string }>(
             `SELECT c.oid::regclass::text AS name FROM pg_class c

@@ -113,6 +113,8 @@ export type StepEngineKind =
   | 'endAppKeys'
   | 'turnAppOff'
   | 'turnAppOn'
+  | 'pauseApp'
+  | 'undoAppAct'
   | 'endApp'
   | 'addCode'
   | 'makeCode'
@@ -1140,8 +1142,11 @@ const appAct = (
     reads,
     again,
     undo,
+    of = PROGRAM_SOURCES.apps,
   }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
     readonly on?: 'list';
+    /** The list whose rows it is on. */
+    readonly of?: string;
     readonly whoMay?: string;
     readonly asks?: readonly StepAsk[];
   },
@@ -1150,15 +1155,13 @@ const appAct = (
     notAStep: 'a person says it of one app at a time',
     button: {
       version: 1,
-      on: on ?? { row: PROGRAM_SOURCES.apps },
+      on: on ?? { row: of },
       label,
       does,
       asks,
       whoMay,
       offered: {
-        byDesign: () => [
-          { sourceId: PROGRAM_SOURCES.apps, operationIds: [], needs: 'any' },
-        ],
+        byDesign: () => [{ sourceId: of, operationIds: [], needs: 'any' }],
       },
       keys: 'derived',
       reads,
@@ -2245,8 +2248,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         required: true,
         starts: 'empty',
       },
+      {
+        id: 'aDay',
+        label: 'How many changes a day may it make by itself?',
+        type: 'quantity',
+        required: false,
+        starts: 'now',
+      },
     ],
-    reads: ['what the app reads now, and what the role lets it read'],
+    reads: [
+      'what the app reads now, and what the role lets it read',
+      'how many changes a day it may make by itself; left empty: no limit',
+    ],
     again: 'A second press chooses the same role and gives nothing more.',
     undo: { entry: 'chooseAppRole' },
   }),
@@ -2275,7 +2288,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   turnAppOff: appAct('turnAppOff', {
     label: 'Turn off',
-    does: 'The app reads nothing from now on, also in the middle of a call. Its keys stay.',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
     whoMay: 'The owner of the company, and who manages its connections.',
     reads: ['which app it is, and when its key was last used'],
     again: 'A second press finds it off and changes nothing.',
@@ -2288,6 +2301,36 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     again: 'A second press finds it on and changes nothing.',
     undo: { entry: 'turnAppOff' },
   }),
+  pauseApp: appAct('pauseApp', {
+    of: PROGRAM_SOURCES.unusual,
+    label: 'Pause',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  undoAppAct: {
+    ...appAct('undoAppAct', {
+      of: PROGRAM_SOURCES.did,
+      label: 'Undo',
+      does: 'A record that the app made is put away. Of a record that it changed, the fields get the values back that stood there before. It is done by the person, with their own right, and stands in the history as theirs.',
+      whoMay:
+        'The owner of the company, who also has to hold the right to do it by hand.',
+      reads: [
+        'what the app wrote, and what stands there now',
+        'whether somebody changed it since',
+      ],
+      again: 'What is undone already is not undone a second time.',
+      undo: 'A record that was put away can be restored on its own page. A value is typed again.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 50,
+      says: 'Each ticked change is undone by itself. One that somebody worked on since is left as it is, and you are told which.',
+    },
+  },
   endApp: appAct('endApp', {
     label: 'End',
     does: 'The app is ended for good, with all its keys. What was refused of it stays in the list.',

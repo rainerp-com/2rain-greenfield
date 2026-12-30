@@ -305,8 +305,8 @@
       "name": "door-1-books-nothing",
       "claim": "That login posts nothing in the books, though it may run the functions that do and names a person who may.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts']::regclass[])",
-      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
+      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.connection_act_days']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.connection_act_days', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
       "test": {
         "files": ["test/postgres/fixed-assets.test.ts"]
       },
@@ -322,15 +322,15 @@
       "name": "door-1-every-table-refuses-it",
       "claim": "A table of the platform that does not refuse that login is found.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts']::regclass[])",
-      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.document_tolerances']::regclass[])",
+      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.connection_act_days']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.connection_act_days', 'platform.document_tolerances']::regclass[])",
       "test": {
         "files": ["test/postgres/program-door.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/program-door.test.ts",
-          "name": "the answering login writes four tables of the platform and no other, whatever function it runs",
+          "name": "the answering login writes five tables of the platform and no other, whatever function it runs",
           "expected": "platform.document_tolerances"
         }
       ]
@@ -1164,7 +1164,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "taken further by a person, it is theirs",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1181,7 +1181,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "an order with its number and its price, as ours have",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1249,7 +1249,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "a field that came later waits for a yes",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1311,6 +1311,91 @@
           "file": "test/postgres/program-app-do.test.ts",
           "name": "it changes a draft at the revision it read",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-past-the-number",
+      "claim": "An app never makes more changes a day than the owner said.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "  IF today > (north_star_internal.program_last_yes(c.connection_id)).a_day THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "the yes asks how many a day, and says when there is no limit",
+          "expected": "200 !== 429"
+        }
+      ]
+    },
+    {
+      "name": "door-2-more-a-day-holds-at-once",
+      "claim": "More changes a day than were signed wait for the passkey.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " OR (last.a_day IS NOT NULL AND (y.a_day IS NULL OR y.a_day > last.a_day)) THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "the yes asks how many a day, and says when there is no limit",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-undo-over-a-person",
+      "claim": "What somebody worked on since is not undone.",
+      "file": "packages/postgres-provider/src/program-app-did.ts",
+      "original": "        if (!unchecked?.made) return refused(SINCE);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "what an app did stands in a list, with Undo beside it",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-draft-that-says-nothing",
+      "claim": "A draft of an app says so before a person takes it further.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (unchecked) warnings.push(uncheckedWords(unchecked));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "a draft of an app says so until a person worked on it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-burst-is-silent",
+      "claim": "A day far above the ordinary one is told.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "d.done > greatest(50, 5 * coalesce(o.ordinary, 0))",
+      "replacement": "d.done > greatest(50, 500 * coalesce(o.ordinary, 0))",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "a day far above its ordinary one is told, with Pause beside it",
+          "expected": "Cannot read properties of undefined"
         }
       ]
     }
