@@ -22088,7 +22088,8 @@ export async function loadSidePanel(
     title: page.title,
     company: rememberedCompany(view),
     parts: page.parts.flatMap((part): readonly SidePart[] => {
-      if (part.kind !== 'known') return [{ place: placeOnPage(sidePartKey(part)) }];
+      if (part.kind !== 'known')
+        return [{ place: placeOnPage(sidePartKey(part)) }];
       const declared = view.engines?.sources.find(
         ({ sourceId }) => sourceId === part.source,
       );

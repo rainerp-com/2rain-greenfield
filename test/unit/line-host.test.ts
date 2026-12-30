@@ -600,8 +600,6 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
-    // PAGES-1, in the family of pages.
-    OWN_PAGE_SURFACE_READER,
     FORM_PART_SURFACE_READER,
     SIDE_PAGE_SURFACE_READER,
     // BILL-FIRST-1.

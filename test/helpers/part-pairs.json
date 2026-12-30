@@ -671,7 +671,19 @@
     ["booking.tracked","booking.exchange","stage.plain","role.outside","page.outsideJobs"],
     ["stage.lines","approval.lines","stage.plain","role.outside","page.outside","page.outsideJobs"],
     ["booking.tracked","booking.stock","stage.plain","role.outside","page.outsideJobs"],
-    ["stage.plain","role.outside","due.reading","due.use","page.outside","page.outsideJobs"]
+    ["stage.plain","role.outside","due.reading","due.use","page.outside","page.outsideJobs"],
+    ["list.oddRule","time.job","time.day","time.dayStart","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.copy","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes"],
+    ["list.oddRule","stock.costPlan","stage.locked","rule.linkedHere","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.madePlan","stock.expected","count.delivered","rule.counted","time.order","time.task","time.taskNamed"],
+    ["books.overTime","list.oddRule","booking.scheduled","booking.set","stock.lines","time.log","raise.once","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.ownCompanies","owed.days","owed.payment","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","paper.readDays","auto.created"],
+    ["calc.amount","list.oddRule","stock.partBack","raise.lines","books.bill","raise.billTaken","owed.credit","calc.total","calc.totalPlain","calc.jobCount","calc.totalLinked","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","page.outside","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","rule.taken","form.farDates"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","list.oddRule","rule.partsTaken","rule.partsBilled","approval.edits","stock.plannedLeft","raise.perLine","books.order","books.orderEnds","auto.moved","role.outside","page.outsideJobs","stage.late","view.board","view.fileImport","record.codes","record.partnerCodes","record.newBeside","view.budget","view.books","view.arrange","step.unit","step.field","step.ownField","step.makes","step.bills","step.takes","record.starts"],
+    ["books.lineAccount","list.oddRule","role.own","record.links"],
+    ["list.oddRule","stage.plain","paper.template","paper.signature","rule.signed","stock.hold","paper.email","paper.consent","paper.sign","step.unitIfItCan","step.opens"],
+    ["stage.plain","approval.values","list.oddRule","role.new","approval.role","step.order","step.agree"],
+    ["list.oddRule","booking.tracked","booking.hours","view.plan","booking.stock","view.rows","step.handOver","step.return"],
+    ["list.oddRule","time.job","cost.job","cost.labour","rule.clocksStopped","time.jobCorrect","calc.totalTime","step.clock"],
+    ["stage.plain","paper.template","paper.decideDays","list.oddRule","paper.decide"],
+    ["list.oddRule","books.bill","booking.tracked","price.booked","view.charge"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2015,7 +2027,18 @@
     ["booking.late","role.outside"],
     ["rule.notBooked","role.outside"],
     ["time.log","page.outsideJobs"],
-    ["time.log","role.outside"]
+    ["time.log","role.outside"],
+    ["list.oddRule","view.map"],
+    ["list.oddRule","raise.credit"],
+    ["books.lineJob","list.oddRule"],
+    ["list.oddRule","time.jobStages"],
+    ["list.oddRule","due.use"],
+    ["paper.retired","list.oddRule"],
+    ["step.follows","list.oddRule"],
+    ["approval.lines","list.oddRule"],
+    ["list.oddRule","stock.cost"],
+    ["raise.billTime","list.oddRule"],
+    ["time.asks","list.oddRule"]
   ],
   "differs": [
     ["stage.plain","record.field"],
