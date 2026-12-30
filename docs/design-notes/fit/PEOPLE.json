@@ -1,0 +1,624 @@
+{
+ "lane": "PEOPLE",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "people.signin",
+   "name": "One person who signs in and owns the company",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Sign-in",
+     "words": "Enroll a spare passkey; Lost credential ID; Manage staff; Review a decision",
+     "at": "apps/api/src/staff-identity-http.ts:378",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "menu",
+     "page": "Account menu",
+     "words": "Diagnostics: Tenant, Environment, Principal, Pinned release, Release root, Fence",
+     "at": "apps/web/src/surface-runtime.ts:23181",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "It is there from the first day.",
+   "takeOff": "It is never taken off; the last owner cannot be removed.",
+   "oneWay": false
+  },
+  {
+   "id": "people.rights",
+   "name": "The menu, pages and presses follow the rights of the person",
+   "core": true,
+   "needs": [
+    "people.signin"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "A list the person may not open is left out",
+     "at": "apps/web/src/linked-records.ts:177",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page",
+     "words": "Warehouse (any start page of its own) stays for everybody",
+     "at": "apps/web/src/linked-records.ts:191",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Account menu",
+     "words": "Who owes us; What we owe",
+     "at": "apps/web/src/surface-runtime.ts:23107",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "search",
+     "page": "Every page",
+     "words": "Find by number or code",
+     "at": "apps/web/src/surface-runtime.ts:23303",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "first page",
+     "page": "Today",
+     "words": "Nothing here for your role yet. Use the menu.",
+     "at": "apps/web/src/surface-launcher.ts:742",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "It is there from the first day and works for every part by itself.",
+   "takeOff": "Never taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "people.customize",
+   "name": "Changing the application",
+   "core": true,
+   "needs": [
+    "people.signin"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "A location, More",
+     "words": "Customize",
+     "at": "packages/domain/src/app/builder.ts:490",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "Customize on a location",
+     "words": "New field; New record with lines; New supplier bills and payments; Bookings that move stock; New record with a booked period; Staff role; Approval of a move",
+     "at": "apps/web/src/component-registry.ts:5965",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "Customize on a location",
+     "words": "Not open here yet: 22 more steps",
+     "at": "apps/web/src/component-registry.ts:4242",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "link",
+     "page": "Customize on a location",
+     "words": "All your changes; Go-live settings; Lot and serial numbers",
+     "at": "apps/web/src/component-registry.ts:5229",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "Full Customize page, without the real sign-in",
+     "words": "39 forms in 6 groups on an empty company",
+     "at": "apps/web/src/customize-screen.ts:3559",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "All your changes, real sign-in",
+     "words": "Add fields",
+     "at": "apps/web/src/customize-screen.ts:3819",
+     "keptAwayBy": "switch",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "It is there from the first day.",
+   "takeOff": "Never taken off. It must never be hidden with the list it stands on.",
+   "oneWay": false
+  },
+  {
+   "id": "people.helpers",
+   "name": "More people",
+   "core": false,
+   "needs": [
+    "people.rights"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Manage staff",
+     "words": "Staff name; Verified recovery contact; Invite staff member; Staff ID; Recover staff account; Deactivate staff account",
+     "at": "apps/api/src/staff-identity-http.ts:382",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Review a decision",
+     "words": "Assign company staff role; Remove company staff role",
+     "at": "db/migrations/0118_staff_company_memberships.sql:200",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "Review a decision",
+     "words": "Target IDs; Company ID for a company-scoped decision",
+     "at": "apps/api/src/staff-identity-http.ts:448",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Role list of a company",
+     "words": "Mechanic/Driver",
+     "at": "packages/domain/src/app/builder.ts:401",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing changes for old records: they name the owner as who made them.",
+   "takeOff": "People are switched off one by one; their names stay on what they did.",
+   "oneWay": false
+  },
+  {
+   "id": "people.roles",
+   "name": "Roles of the company’s own",
+   "core": false,
+   "needs": [
+    "people.helpers"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Staff role",
+     "words": "Role name; Permissions (124 boxes on an empty company)",
+     "at": "apps/web/src/component-registry.ts:4482",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "message",
+     "page": "Customize, Staff role",
+     "words": "These permissions do nothing for this role ...",
+     "at": "packages/customization/src/role-choice-words.ts:64",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Drafting a change",
+     "words": "saveStaffRole",
+     "at": "packages/customization/src/ai-draft-kinds.ts:705",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A role is new; nobody holds it until the owner gives it. A changed role is a new version: nobody gains by it until it is given again.",
+   "takeOff": "Not possible today: a role can be changed and renamed, never removed.",
+   "oneWay": true
+  },
+  {
+   "id": "people.ticks",
+   "name": "What a role sees of the lists all companies share, files, papers and figures",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Customize, Staff role",
+     "words": "Sees customers and suppliers; Sees items without costs; Takes stock ...; Opens files; May send papers ...",
+     "at": "packages/customization/src/role-choice-words.ts:18",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    },
+    {
+     "kind": "form",
+     "page": "Customize, Staff role",
+     "words": "See the names every company shares",
+     "at": "apps/web/src/component-registry.ts:4482",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Each box is off until it is ticked; ticking one reaches a person when the role is given again.",
+   "takeOff": "Unticking takes it away on the day it goes live.",
+   "oneWay": false
+  },
+  {
+   "id": "people.hidden",
+   "name": "Fields a role does not see, and own records only",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Record types and fields",
+     "words": "What a role does not see",
+     "at": "packages/customization/src/change-kinds/declare-role-reads.ts:144",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Record page",
+     "words": "... not shown to you",
+     "at": "apps/web/src/component-registry.ts:10538",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Holds at once for everybody who has the role, in every version of it. Old records need nothing.",
+   "takeOff": "Choose nothing: the role sees everything again.",
+   "oneWay": false
+  },
+  {
+   "id": "people.byname",
+   "name": "Record types given by name only",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Record types and fields",
+     "words": "Who sees it",
+     "at": "packages/customization/src/change-kinds/declare-permission-by-name.ts:56",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "People with full roles lose it on the day it goes live.",
+   "takeOff": "Taking the mark off gives it to nobody who already has a full role; the role has to be given again.",
+   "oneWay": true
+  },
+  {
+   "id": "people.narrow",
+   "name": "An action kept from one role, or only its own lines",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Rules and permissions",
+     "words": "Restrict an action for a role",
+     "at": "apps/web/src/customize-screen.ts:4906",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "form",
+     "page": "Customize, Rules and permissions",
+     "words": "Let a role change only the lines it made itself",
+     "at": "apps/web/src/customize-screen.ts:4904",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "Drafting a change",
+     "words": "narrowPermission",
+     "at": "packages/customization/src/ai-draft-kinds.ts:695",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Holds at once.",
+   "takeOff": "“Draft removal” beside each one.",
+   "oneWay": false
+  },
+  {
+   "id": "people.firstpage",
+   "name": "The first page of a role",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Record types and fields",
+     "words": "A page of your own, or the first of a role",
+     "at": "packages/customization/src/change-kinds/declare-first-page.ts:122",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing of old records is touched; a role without one opens Today.",
+   "takeOff": "Choose no parts: the role opens Today again.",
+   "oneWay": false
+  },
+  {
+   "id": "people.secondyes",
+   "name": "Somebody else approves changes to the application",
+   "core": false,
+   "needs": [
+    "people.helpers"
+   ],
+   "notBeside": [
+    "approving alone"
+   ],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Review a decision",
+     "words": "Name design reviewer (appoint, remove); Name second approver (appoint, remove)",
+     "at": "apps/api/src/staff-identity-http.ts:436",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "settings page",
+     "page": "Go-live settings",
+     "words": "When a reviewed upgrade is approved by another person",
+     "at": "apps/web/src/customize-screen.ts:7902",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Customize",
+     "words": "Ask another person to review ...",
+     "at": "apps/web/src/component-registry.ts:5977",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From that day the owner cannot approve their own change alone.",
+   "takeOff": "Remove the approver: the owner approves alone again.",
+   "oneWay": false
+  },
+  {
+   "id": "people.contact",
+   "name": "A person of the company linked to their contact record",
+   "core": false,
+   "needs": [
+    "people.helpers"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Manage staff",
+     "words": "Record ID to link to this staff ID; Link record; Unlink record",
+     "at": "apps/api/src/staff-identity-http.ts:382",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Link the person once; records that name the contact are theirs from then on, old ones too.",
+   "takeOff": "Unlink record.",
+   "oneWay": false
+  },
+  {
+   "id": "people.companies",
+   "name": "The same person in several companies",
+   "core": false,
+   "needs": [
+    "people.helpers",
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Review a decision",
+     "words": "Company ID for a company-scoped decision",
+     "at": "apps/api/src/staff-identity-http.ts:448",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "One role is given in each company, each with a press of its own.",
+   "takeOff": "Take the role away in that company.",
+   "oneWay": false
+  },
+  {
+   "id": "people.severalroles",
+   "name": "Several roles for one person in one company",
+   "core": false,
+   "needs": [
+    "people.roles"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "never",
+   "C": "missing",
+   "D": "missing",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "Is not there: one role a person a company.",
+   "takeOff": "Is not there.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 19,
+ "handedOver": [
+  {
+   "lane": "SCREENS",
+   "what": "The menu, Today and the search box of the owner; hiding a list; the full Customize page as a page"
+  },
+  {
+   "lane": "STOCK",
+   "what": "“Lot and serial numbers” as a link at the foot of Customize"
+  },
+  {
+   "lane": "TRADE",
+   "what": "The ready-made set: 28 steps, 22 of them “not open here yet”; it brings no role"
+  },
+  {
+   "lane": "FLOW",
+   "what": "Approval of a move, and that a one-person company is offered it"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The assistant is told the kinds for roles before there is a second person"
+  },
+  {
+   "lane": "OWED",
+   "what": "“Who owes us” and “What we owe” are drawn by what the design has, not by the right of the person"
+  },
+  {
+   "lane": "BOOKS",
+   "what": "17 of the 124 boxes of the role form are acts of the books"
+  }
+ ],
+ "notChecked": [
+  "A real installation with the switches of a customer (only the shipped defaults were run)",
+  "A company with more than ten companies in one database (read, not run)",
+  "A phone or a narrow screen",
+  "The role form with a screen reader",
+  "What the assistant answers a real model about roles"
+ ]
+}
