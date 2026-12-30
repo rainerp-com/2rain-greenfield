@@ -13,6 +13,7 @@ import type { PoolClient } from 'pg';
 
 import { expectedOf } from '../../canonical-model/src/expected.js';
 import { endOfMonth } from '../../canonical-model/src/expected-work.js';
+import { monthsOn } from '../../canonical-model/src/monthly-books.js';
 import type {
   CurrentPolicyGateway,
   RequestRuntimeView,
@@ -20,7 +21,13 @@ import type {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { mayReadExpected } from './expected-action.js';
-import { noteWords, reachInside, readExpected } from './expected-read.js';
+import {
+  noteWords,
+  reachInside,
+  readExpected,
+  TOO_MUCH,
+  TOO_MUCH_WORDS,
+} from './expected-read.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { journalShapeOf } from './repeating-journals.js';
@@ -80,8 +87,15 @@ export async function expectedPostProblem(
       )
     : [];
   const last = endOfMonth(made.end);
-  if (!draft?.back || !draft.day || draft.day < made.end || draft.day > last)
-    return `This journal was drafted for something that is expected and not here. Its date has to be in the month that ends on ${last}, and “Reverse on” has to say when it is turned back. Reopen the draft and set that right, or archive it.`;
+  // On any later day the next month would carry the entry beside the paper.
+  const back = monthsOn(made.end, 1);
+  if (
+    draft?.back !== back ||
+    !draft.day ||
+    draft.day < made.end ||
+    draft.day > last
+  )
+    return `This journal was drafted for something that is expected and not here. Its date has to be in the month that ends on ${last}, and “Reverse on” has to be ${back}, the day after. Reopen the draft and set that right, or archive it.`;
   if (!made.newest)
     return 'This draft was made again since. Reopen and archive this one, and post the newer one.';
   // The opposite only takes out what stands: it rests on no paper.
@@ -98,9 +112,10 @@ export async function expectedPostProblem(
     target,
     company,
   );
+  if (all === TOO_MUCH) return TOO_MUCH_WORDS;
   const found = all?.rows.find(({ take }) => take?.draft === recordId);
   if (all && found?.row.state === 'drafted') return null;
   return found
     ? (noteWords(found, all!.kept) ?? EXPECTED_NOT_CHECKED)
-    : 'This is not expected any more: somebody said so, or its month is closed. Reopen the draft and archive it.';
+    : 'This is not expected any more, or its month is closed. Reopen the draft and archive it.';
 }

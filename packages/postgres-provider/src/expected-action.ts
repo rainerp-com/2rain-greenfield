@@ -23,6 +23,7 @@ import {
 import { restsTogether } from '../../canonical-model/src/engine-sources.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import {
+  monthOf,
   monthsOn,
   monthWords,
   repeatDayWords,
@@ -45,6 +46,7 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import {
+  alsoName,
   amountWords,
   canDraft,
   minorUnitOf,
@@ -61,6 +63,8 @@ import {
   type ExpectedReach,
   type ExpectedThing,
   type FoundRow,
+  TOO_MUCH,
+  TOO_MUCH_WORDS,
 } from './expected-read.js';
 import { postOf } from './journal-turn-back.js';
 import {
@@ -125,10 +129,18 @@ interface Draft {
   readonly memo: string;
   readonly part: 'entry' | 'opposite';
   readonly of: string | null;
+  /** What it is taken for, as the books of takes know it. */
+  readonly takes: {
+    readonly thing: string;
+    readonly month: string;
+    readonly end: string;
+  };
   readonly lines: readonly {
     readonly account: string;
     readonly side: 'D' | 'C';
     readonly amount: string;
+    /** Its job and its marks: an opposite carries those of its entry. */
+    readonly marks?: Readonly<Record<string, string>>;
   }[];
 }
 /** The one draft a press on this row makes, with the account that was chosen. */
@@ -142,6 +154,15 @@ function draftOf(
   const { thing, row, take } = found;
   const opposite = row.state === 'both';
   const part = opposite ? 'opposite' : 'entry';
+  // What is known by itself is taken once for a month-end, for whatever month it
+  // is said to be; the opposite goes to the very take of its entry.
+  const takes = opposite
+    ? { thing: take!.takenAs, month: take!.month, end: take!.end }
+    : {
+        thing: thing.key,
+        month: thing.one ? row.end : row.month,
+        end: row.end,
+      };
   const number =
     1 +
     Math.max(
@@ -150,9 +171,9 @@ function draftOf(
         .filter(
           (one) =>
             one.rule === thing.rule.id &&
-            one.thing === thing.key &&
-            one.month === row.month &&
-            one.end === row.end &&
+            one.takenAs === takes.thing &&
+            one.month === takes.month &&
+            one.end === takes.end &&
             one.part === part,
         )
         .map((one) => one.number),
@@ -167,9 +188,9 @@ function draftOf(
       JSON.stringify([
         LAST,
         thing.rule.id,
-        thing.key,
-        row.month,
-        row.end,
+        takes.thing,
+        takes.month,
+        takes.end,
         part,
         number,
       ]),
@@ -181,10 +202,11 @@ function draftOf(
     amount,
     // Whoever reads journals need not know whose bill is missing.
     memo: opposite
-      ? `Takes entry ${String(take!.entry)} out of ${monthWords(row.end)}: the paper is here`
+      ? `Takes entry ${String(take!.entry)} out of ${monthWords(row.end)}: ${row.paper ? 'the paper is here' : 'it is not owed there any more'}`
       : `Expected and not here: ${about}`,
     part,
     of: opposite ? take!.draft : null,
+    takes,
     lines: opposite
       ? take!.lines!.map((line) => ({
           ...line,
@@ -238,9 +260,12 @@ export function expectedEngines({
     { company, rowId }: StepThing,
   ) => {
     const all = await readExpected(reach, view, storage, company!);
+    if (all === TOO_MUCH) return TOO_MUCH;
     const found = all?.rows.find((one) => one.rowId === rowId);
     return all && found ? { all, found } : null;
   };
+  const notThere = (now: typeof TOO_MUCH | null) =>
+    now === TOO_MUCH ? refused('notNow', TOO_MUCH_WORDS) : refused('notFound');
   const facts = ({ thing, row }: FoundRow): StepPart => ({
     kind: 'facts',
     rows: [
@@ -353,6 +378,21 @@ export function expectedEngines({
     draft: Draft,
   ) => {
     const { roles, options } = shape;
+    const marks = marksOf(view, shape.entityId);
+    const ofLine = (one: Draft['lines'][number]) =>
+      Object.fromEntries(
+        marks.flatMap(({ kind, scope, relationId }) => {
+          const id = one.marks?.[kind];
+          return scope === 'line' && id ? [[relationId, id]] : [];
+        }),
+      );
+    // A mark of the whole journal is that of any line that has one.
+    const ofJournal = Object.fromEntries(
+      marks.flatMap(({ kind, scope, relationId }) => {
+        const id = draft.lines.find((one) => one.marks?.[kind])?.marks?.[kind];
+        return scope === 'header' && id ? [[relationId, id]] : [];
+      }),
+    );
     const part = (name: string) => openedRecordKey(draft.draftId, name);
     await create(view, company, shape.create, part('create'), {
       recordId: draft.draftId,
@@ -364,7 +404,7 @@ export function expectedEngines({
         [roles.memo]: draft.memo,
         [roles.reverseOn!]: draft.back,
       },
-      relations: {},
+      relations: ofJournal,
     });
     for (const [at, line] of draft.lines.entries())
       await create(
@@ -381,7 +421,7 @@ export function expectedEngines({
             [roles.side]: line.side === 'D' ? options.debit : options.credit,
             [roles.amount]: plainAmount(line.amount),
           },
-          relations: { [shape.relationId]: draft.draftId },
+          relations: { ...ofLine(line), [shape.relationId]: draft.draftId },
         },
       );
   };
@@ -416,7 +456,7 @@ export function expectedEngines({
             storage,
             thing,
           );
-          if (!now || !yes.stillAgreed(agreed(now)))
+          if (!now || now === TOO_MUCH || !yes.stillAgreed(agreed(now)))
             throw new ExpectedChanged();
           await word(client, now.found);
         },
@@ -436,15 +476,24 @@ export function expectedEngines({
     found: FoundRow,
     all: Expected,
   ): StepAsking | StepReading => {
-    const before = all.words.findLast(
-      (one) => one.kind === 'counted' && one.rule === found.thing.rule.id,
-    )?.words;
+    // What counts for this month-end: said of it, or of the last one before it.
+    const saidBefore = (words: Expected['words']) =>
+      words
+        .filter(
+          (one) =>
+            one.kind === 'counted' &&
+            one.rule === found.thing.rule.id &&
+            String(one.words.end) <= found.row.end,
+        )
+        .sort((a, b) => (String(a.words.end) < String(b.words.end) ? -1 : 1))
+        .at(-1)?.words;
+    const before = saidBefore(all.words);
     const { end } = found.row;
     const lastDay = endOfMonth(end);
     const said = {
       end,
       rate: (answers.rate ?? '').trim(),
-      currency: answers.currency || 'CAD',
+      currency: answers.currency || (all.kept.currency ?? ''),
       through: (answers.through ?? '').trim(),
     };
     const problem =
@@ -465,7 +514,7 @@ export function expectedEngines({
         closed: none,
         starts: {
           rate: String(before?.rate ?? ''),
-          currency: String(before?.currency ?? 'CAD'),
+          currency: String(before?.currency ?? all.kept.currency ?? ''),
           through: '',
         },
         choices: {
@@ -477,17 +526,13 @@ export function expectedEngines({
         hints: [
           `${whyWords(found)}.`,
           `“Paid up to” is asked for this month-end alone: up to which day the pay was in the books on ${repeatDayWords(lastDay)}. What was paid later belongs to the later month.`,
-          'It is one average for everybody. It names nobody, and whoever reads this list sees it.',
+          'It is one average for everybody. It names nobody, and whoever reads this list sees it. It counts from this month-end on, and changes none before it.',
         ],
         problem: filled ? problem : null,
       };
     const agreed = ({ all: one }: { all: Expected }) => ({
       said,
-      before:
-        one.words.findLast(
-          (word) =>
-            word.kind === 'counted' && word.rule === found.thing.rule.id,
-        )?.words ?? null,
+      before: saidBefore(one.words) ?? null,
     });
     return {
       kind: 'review',
@@ -587,7 +632,7 @@ export function expectedEngines({
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);
         const now = await find(reachOfPage(pool, view), view, storage, thing);
-        if (!now) return refused('notFound');
+        if (!now || now === TOO_MUCH) return notThere(now);
         const { all, found } = now;
         const { row } = found;
         const shape = journalShapeOf(view, storage)!;
@@ -672,6 +717,26 @@ export function expectedEngines({
                 ? 'Choose the account on the other side.'
                 : 'Choose the account of the cost.',
           };
+        // Written by hand on the account that was just chosen: looked at first.
+        const byHand = opposite ? [] : handOnAccount(found, cost!.code);
+        if (byHand.length)
+          return {
+            kind: 'ask',
+            parts: [facts(found)],
+            starts: { account: account ?? '', cost: cost!.code },
+            choices: {
+              cost: costs.map(({ code, label }) => ({
+                id: code,
+                label: `${code} ${label}`,
+              })),
+              account: owed.map(({ code, label }) => ({
+                id: code,
+                label: `${code} ${label}`,
+              })),
+            },
+            problem: `Look first: ${byHand.map((one) => `entry ${one.entry} of ${repeatDayWords(one.day)}, ${amountWords(one.amount, found.thing.currency)!}, by hand on account ${one.code}`).join('; ')} may be it. Say with “Say what it is” whether it is, then draft this.`,
+            problemAt: 'cost',
+          };
         if (opposite && !filled)
           return {
             kind: 'ask',
@@ -709,8 +774,10 @@ export function expectedEngines({
               sentences: [
                 `${whyWords(found)}.`,
                 ...[noteWords(found, all.kept) ?? []].flat(),
-                `The journal says that it is turned back on ${repeatDayWords(draft.back)}. When the paper comes later, only the difference is left in that month.`,
-                'No job or other mark is filled in. Add it on the draft where the cost belongs to one.',
+                `The journal says that it is turned back on ${repeatDayWords(draft.back)}.${opposite ? '' : ' When the paper comes later, only the difference is left in that month.'}`,
+                opposite
+                  ? 'Each line has the job and the other marks of the line it takes out.'
+                  : 'No job or other mark is filled in. Add it on the draft where the cost belongs to one.',
                 'It stays a draft. Nothing is in the books before a person posts it.',
               ],
             },
@@ -739,13 +806,18 @@ export function expectedEngines({
                       );
                       // Whoever was first has the draft: it is the same one.
                       if (
-                        again?.found.take &&
+                        again &&
+                        again !== TOO_MUCH &&
+                        again.found.take &&
                         again.found.row.state === 'drafted'
                       )
                         return again.found.take.draft;
                       if (
                         !again ||
+                        again === TOO_MUCH ||
                         !canDraft(again.found) ||
+                        (!opposite &&
+                          handOnAccount(again.found, cost!.code).length > 0) ||
                         !stillAgreed(
                           agreed(
                             draftOf(
@@ -762,14 +834,14 @@ export function expectedEngines({
                       const { rows } = await client.query<{
                         earlier: string | null;
                       }>(
-                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric,$13) AS earlier',
+                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric,$13,$14::date) AS earlier',
                         [
                           view.release.releaseId,
                           company,
                           found.thing.rule.id,
-                          found.thing.key,
-                          row.month,
-                          row.end,
+                          draft.takes.thing,
+                          draft.takes.month,
+                          draft.takes.end,
                           draft.part,
                           draft.number,
                           draft.draftId,
@@ -777,6 +849,8 @@ export function expectedEngines({
                           draft.currency,
                           draft.amount,
                           requestKey,
+                          // Never after the month of this one itself.
+                          [again.all.openFrom, draft.takes.month].sort()[0],
                         ],
                       );
                       if (
@@ -847,33 +921,52 @@ export function expectedEngines({
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);
         const now = await find(reachOfPage(pool, view), view, storage, thing);
-        if (!now) return refused('notFound');
+        if (!now || now === TOO_MUCH) return notThere(now);
         const { found } = now;
         const { row, papers } = found;
         const month = monthWords(row.month);
-        const near = [...papers.values()].filter(
+        const near: readonly {
+          readonly id: string;
+          readonly name: string;
+          readonly day: string;
+          readonly to?: string;
+        }[] = [...papers.values()].filter(
           ({ id, day }) =>
             !found.thing.one &&
             day >= row.month &&
             !row.why.came.some(({ paperIds }) => paperIds.includes(id)),
         );
         const options: readonly StepChoice[] = [
+          ...(row.state === 'came'
+            ? []
+            : row.state === 'dismissed'
+              ? [{ id: 'back', label: 'It is expected again' }]
+              : [
+                  { id: 'once', label: `It does not come for ${month}` },
+                  {
+                    id: 'good',
+                    label: `It does not come any more, from ${month} on`,
+                  },
+                ]),
           ...(row.state === 'dismissed'
-            ? [{ id: 'back', label: 'It is expected again' }]
-            : [
-                { id: 'once', label: `It does not come for ${month}` },
-                {
-                  id: 'good',
-                  label: `It does not come any more, from ${month} on`,
-                },
-              ]),
-          ...(row.hand ?? []).flatMap(({ entry }) => [
+            ? []
+            : (row.hand ?? found.maybe ?? [])
+          ).flatMap(({ entry }) => [
             { id: `is ${entry}`, label: `Entry ${entry} was it` },
             { id: `not ${entry}`, label: `Entry ${entry} is something else` },
           ]),
-          ...near.map(({ id, name, day }) => ({
-            id: `paper ${id}`,
-            label: `“${name}” of ${repeatDayWords(day)} is for ${month}`,
+          ...(row.placed
+            ? [{ id: 'right -', label: 'Each is taken for the right month' }]
+            : []),
+          ...(row.placed ? placedChoices(row.placed, papers) : near).map(
+            ({ id, name, day, to = row.month }) => ({
+              id: `paper ${id} ${to}`,
+              label: `“${name}” of ${repeatDayWords(day)} is for ${monthWords(to)}`,
+            }),
+          ),
+          ...(found.also ?? []).map((one, i) => ({
+            id: `apart ${String(i)}`,
+            label: `“${alsoName(one)}” is something else: both are owed`,
           })),
         ];
         const chosen = options.find(({ id }) => id === answers.answer);
@@ -893,10 +986,27 @@ export function expectedEngines({
                 : 'Choose what it is.',
             ...(filled && chosen && { problemAt: 'reason' }),
           };
-        const [kind = '', of = ''] = chosen.id.split(' ');
-        const words: readonly [string, object][] =
-          kind === 'paper'
-            ? [['paper', { paper: of, month: row.month }]]
+        const [kind = '', of = '', to = ''] = chosen.id.split(' ');
+        const apart = kind === 'apart' && found.also![Number(of)]!.thing;
+        const words: readonly [string, object][] = apart
+          ? [['apart', { rule: apart.rule.id, thing: apart.key }]]
+          : kind === 'paper' || kind === 'right'
+            ? // The others stay where they were taken for, so that one word does
+              // not move them.
+              [
+                ...(row.placed ?? []).flatMap(
+                  ({ paper, month: at }): [string, object][] =>
+                    paper.id === of
+                      ? []
+                      : [['paper', { paper: paper.id, month: at }]],
+                ),
+                ...(kind === 'paper'
+                  ? ([['paper', { paper: of, month: to }]] as [
+                      string,
+                      object,
+                    ][])
+                  : []),
+              ]
             : kind === 'is' || kind === 'not'
               ? [['hand', { entry: of, month: row.month, is: kind === 'is' }]]
               : kind === 'back'
@@ -914,6 +1024,7 @@ export function expectedEngines({
           rowId: one.rowId,
           state: one.row.state,
           answer: chosen.id,
+          words: words.map(([, said]) => ({ ...said })),
           reason,
         });
         return {
@@ -925,8 +1036,17 @@ export function expectedEngines({
               sentences: [
                 `${chosen.label}.${reason ? ` ${reason}` : ''}`,
                 'It is kept with your name. It counts for everybody in this company, until somebody says it another way.',
-                ...(row.take
-                  ? ['What was drafted or posted for it stays as it is.']
+                ...(kind === 'is'
+                  ? [
+                      'It counts as long as that entry is in the books. Once it is turned back, this is owed again until its paper comes.',
+                    ]
+                  : []),
+                ...(row.take && (kind === 'once' || kind === 'good')
+                  ? [
+                      row.take.state === 'draft'
+                        ? 'The draft that was made for it cannot be posted any more. Archive it.'
+                        : 'What was posted for it stays as it is.',
+                    ]
                   : []),
               ],
             },
@@ -967,7 +1087,7 @@ export function expectedEngines({
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);
         const now = await find(reachOfPage(pool, view), view, storage, thing);
-        if (!now) return refused('notFound');
+        if (!now || now === TOO_MUCH) return notThere(now);
         const { all, found } = now;
         const about = found.thing;
         if (about.one?.kind === 'counted')
@@ -980,7 +1100,7 @@ export function expectedEngines({
         const scopes = scopesChoices(about);
         const counts = (scope: string) => numbersFor(all, about, scope);
         const from = counts(about.key);
-        const currency = about.currency ?? 'CAD';
+        const currency = about.currency ?? all.kept.currency ?? '';
         const asked = {
           months: Number(answers.months),
           least: Number(answers.least),
@@ -1068,6 +1188,53 @@ export function expectedEngines({
         };
       },
     },
+  ];
+}
+/** The entries by hand on the account a person chose that may be it. */
+const handOnAccount = ({ maybe = [] }: FoundRow, code: string) =>
+  maybe.filter((one) => one.code === code);
+/** Each paper whose month was guessed, for each of the months it may be of. */
+const placedChoices = (
+  placed: NonNullable<FoundRow['row']['placed']>,
+  papers: FoundRow['papers'],
+) => {
+  const months = [
+    ...new Set(
+      placed.flatMap(({ month, paper }) => [month, monthOf(paper.day)]),
+    ),
+  ].sort();
+  return placed.flatMap(({ paper, month }) =>
+    months
+      .filter((to) => to !== month)
+      .map((to) => ({
+        id: paper.id,
+        name: papers.get(paper.id)!.name,
+        day: paper.day,
+        to,
+      })),
+  );
+};
+/** By which link of the journal, or of its lines, it says its job and each
+ * other mark. */
+function marksOf(view: RequestRuntimeView, journalType: string) {
+  const { documentPosting } = (postOf(view, journalType) ?? {}) as {
+    documentPosting?: {
+      costObject?: { scope: 'header' | 'line'; relationId: string };
+      dimensions?: readonly {
+        dimensionId: string;
+        scope: 'header' | 'line';
+        relationId: string;
+      }[];
+    };
+  };
+  return [
+    ...(documentPosting?.costObject
+      ? [{ kind: 'costObject', ...documentPosting.costObject }]
+      : []),
+    ...(documentPosting?.dimensions ?? []).map(({ dimensionId, ...link }) => ({
+      kind: dimensionId,
+      ...link,
+    })),
   ];
 }
 /** As the draft's own form stores it: no zeros at the end. */

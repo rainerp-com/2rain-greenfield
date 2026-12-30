@@ -59,17 +59,19 @@ export const EXPECTED_STATES: Readonly<Record<ExpectedState, string>> = {
   drafted: `${P}:state.s7_drafted`,
   stands: `${P}:state.s8_stands`,
   dismissed: `${P}:state.s9_dismissed`,
+  came: `${P}:state.t1_came`,
 };
 export const EXPECTED_STATE_WORDS: Readonly<Record<ExpectedState, string>> = {
   missing: 'Not here',
   both: 'Twice in this month',
-  overtaken: 'Came after it was drafted',
+  overtaken: 'Drafted, not needed any more',
   look: 'Look first',
   here: 'Here, not posted',
   soon: 'Late in a month that still runs',
   drafted: 'Drafted',
   stands: 'Posted for now',
   dismissed: 'Not expected',
+  came: 'Came, look for which month',
 };
 const local = (id: string) => id.split(':')[1]!.replaceAll('.', '_');
 export const expectedPartId = (ruleId: string) => `${P}:part.${local(ruleId)}`;
@@ -97,9 +99,19 @@ export function restsOfExpected({
     ]),
   ].sort();
   const links = [
+    // A line leads to its party by its own link, or by the record it is of.
     ...papers.flatMap(({ listQueryId, party, parent }) =>
-      party && !parent
-        ? [{ queryId: listQueryId, relationId: party.relationId }]
+      party
+        ? [
+            ...(parent
+              ? [{ queryId: listQueryId, relationId: parent.relationId }]
+              : []),
+            {
+              queryId:
+                party.onParent && parent ? parent.listQueryId : listQueryId,
+              relationId: party.relationId,
+            },
+          ]
         : [],
     ),
     ...(done
@@ -125,6 +137,8 @@ export function restsOfExpected({
                 ...(done.quantityFieldId ? [done.quantityFieldId] : []),
                 done.bill.dayFieldId,
                 done.bill.amountFieldId,
+                done.bill.currencyFieldId,
+                done.bill.stageFieldId,
                 ...(done.bill.quantityFieldId
                   ? [done.bill.quantityFieldId]
                   : []),
@@ -204,13 +218,16 @@ const record = (
         },
       ]
     : [];
-const notState = (...states: readonly ExpectedState[]): Condition => ({
+const states = (
+  operator: 'equal' | 'notEqual',
+  ...of: readonly ExpectedState[]
+): Condition => ({
   kind: 'all',
   schemaVersion: 'v6',
-  terms: states.map((state) => ({
+  terms: of.map((state) => ({
     kind: 'comparison',
     schemaVersion: 'v6',
-    operator: 'notEqual',
+    operator,
     left: { kind: 'engine', schemaVersion: 'v6', valueId: EXPECTED.state },
     right: {
       kind: 'literal',
@@ -364,21 +381,12 @@ registerEngineSourceProvider({
                   { column: EXPECTED.day, direction: 'ascending' },
                   { column: EXPECTED.state, direction: 'ascending' },
                 ],
-                conditions: notState('stands', 'dismissed'),
+                conditions: states('notEqual', 'stands', 'dismissed'),
               },
               {
                 label: 'Posted for now',
                 columns: shown,
-                conditions: notState(
-                  'missing',
-                  'both',
-                  'overtaken',
-                  'look',
-                  'here',
-                  'soon',
-                  'drafted',
-                  'dismissed',
-                ),
+                conditions: states('equal', 'stands'),
               },
               { label: 'Everything', columns: shown },
             ],

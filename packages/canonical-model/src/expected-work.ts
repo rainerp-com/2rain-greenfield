@@ -56,6 +56,41 @@ export interface CamePaper {
   readonly period?: { readonly from: string; readonly to: string };
   /** The month a person said it is for. */
   readonly said?: string;
+  readonly stood?: Stood;
+}
+/** What of it was in the books after each day something was booked on it, the
+ * oldest first; absent: all of it, from its day on. The ledger dates what takes
+ * a paper back on the day of the press, so until then the paper stood. */
+export type Stood = readonly {
+  readonly day: string;
+  readonly amount: bigint;
+}[];
+/** What stood at the end of a day; null: nothing was booked on it by then. */
+const stoodAt = (stood: Stood, day: string): bigint | null =>
+  stood.findLast((one) => one.day <= day)?.amount ?? null;
+/** Whether it is in the books at the end of a day. */
+export const standsAt = (
+  one: {
+    readonly day: string;
+    readonly posted?: boolean;
+    readonly stood?: Stood;
+  },
+  day: string,
+): boolean =>
+  one.posted !== false &&
+  (one.stood ? (stoodAt(one.stood, day) ?? 0n) !== 0n : one.day <= day);
+/** As the books say it at the end of a day: without what was taken back by then.
+ * One that is dated later is there as long as it stands today. */
+function asOf<T extends { readonly day: string; readonly stood?: Stood }>(
+  all: readonly T[],
+  day: string,
+): readonly T[] {
+  return all.flatMap((one) => {
+    if (!one.stood) return [one];
+    const amount =
+      one.day <= day ? stoodAt(one.stood, day) : one.stood.at(-1)?.amount;
+    return amount ? [{ ...one, amount }] : [];
+  });
 }
 /** An entry this engine drafted for one month of the thing at one month-end. */
 export interface ExpectedTake {
@@ -67,6 +102,8 @@ export interface ExpectedTake {
   readonly amount: bigint;
   /** What it was drafted for, whatever a person made of it. */
   readonly drafted?: bigint;
+  /** It is in another currency than what is owed today. */
+  readonly otherCurrency?: true;
   /** The opposite entry of the same day, which leaves nothing of it standing. */
   readonly opposite?: { readonly draftId: string; readonly posted: boolean };
   /** The way back of its last day is in the books. */
@@ -77,7 +114,11 @@ export interface HandEntry {
   readonly entry: string;
   readonly day: string;
   readonly amount: bigint;
+  /** It may be turned back, and counts for no month-end after that. */
+  readonly stood?: Stood;
 }
+/** The entries by hand a person said were it, by the month they said it of. */
+export type SaidByHand = ReadonlyMap<string, ReadonlySet<string>>;
 
 const days = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
@@ -114,12 +155,23 @@ const byDay = (a: CamePaper, b: CamePaper) =>
  * empty month before, where its own has more papers than usual; else its own.
  * A credit stands in its own month.
  */
-export function monthsOfPapers(
+export const monthsOfPapers = (
   papers: readonly CamePaper[],
   drafted: ReadonlySet<string>,
   /** Months that wait for no paper: a person said so. */
   settled: ReadonlySet<string> = new Set(),
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, string> => placedPapers(papers, drafted, settled).months;
+function placedPapers(
+  papers: readonly CamePaper[],
+  drafted: ReadonlySet<string>,
+  settled: ReadonlySet<string>,
+): {
+  readonly months: ReadonlyMap<string, string>;
+  /** More came in these months than usual, and one of them was taken for an
+   * earlier month: a guess, which a person may know better. */
+  readonly guessed: ReadonlyMap<string, readonly CamePaper[]>;
+} {
+  const guessed = new Map<string, readonly CamePaper[]>();
   const found = new Map<string, string>();
   const filled = new Set<string>();
   const place = (paper: CamePaper, month: string) => {
@@ -161,8 +213,10 @@ export function monthsOfPapers(
       );
       left -= 1;
     }
+    if (all.length > usual && all.some(({ id }) => found.get(id) !== month))
+      guessed.set(month, all);
   }
-  return found;
+  return { months: found, guessed };
 }
 
 /** What came in the months before one, and what it comes to on average. */
@@ -247,8 +301,10 @@ export type ExpectedState =
   | 'overtaken'
   /** Posted; it turns back the day after, or waits to be turned back. */
   | 'stands'
-  /** A person said that it is not expected. */
-  | 'dismissed';
+  /** A person said that it is not expected, or which entry by hand was it. */
+  | 'dismissed'
+  /** More came than usual, and which month each is for was guessed. */
+  | 'came';
 
 export interface ExpectedRow {
   /** The month it is for, and the month-end it is owed at. */
@@ -263,9 +319,19 @@ export interface ExpectedRow {
    * later than this month-end, which changes nothing here. */
   readonly paper?: CamePaper;
   readonly hand?: readonly HandEntry[];
+  /** All that is owed at this month-end, beside what was drafted for it; null:
+   * nobody can work it out. */
+  readonly owed?: bigint | null;
+  /** Drafted, and a person has said since that it does not come. */
+  readonly unwanted?: true;
+  /** `came`: the papers, each with the month it was taken for. */
+  readonly placed?: readonly {
+    readonly paper: CamePaper;
+    readonly month: string;
+  }[];
 }
 
-interface OpenMonths {
+export interface OpenMonths {
   readonly today: string;
   readonly closedThrough: string | null;
   readonly booksStart: string | null;
@@ -275,8 +341,9 @@ export interface ExpectedAsk extends OpenMonths {
   readonly papers: readonly CamePaper[];
   /** The newest take of each month and month-end whose draft is not archived. */
   readonly takes?: readonly ExpectedTake[];
-  /** Months a person said nothing comes for, or an entry by hand was for. */
+  /** Months a person said nothing comes for. */
   readonly dismissed?: ReadonlySet<string>;
+  readonly said?: SaidByHand;
   /** From this month on nothing is expected: "for good". */
   readonly never?: string;
   readonly hand?: readonly HandEntry[];
@@ -286,17 +353,45 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
   const { numbers, today, papers } = ask;
   const takes = ask.takes ?? [];
   const dismissed = ask.dismissed ?? new Set<string>();
-  const standing = takes.filter(({ opposite }) => !opposite?.posted);
-  const assigned = monthsOfPapers(
-    papers,
-    new Set(standing.map(({ month }) => month)),
-    dismissed,
-  );
-  const byMonth = new Map<string, CamePaper[]>();
-  for (const paper of [...papers].sort(byDay)) {
-    const month = assigned.get(paper.id)!;
-    byMonth.set(month, [...(byMonth.get(month) ?? []), paper]);
-  }
+  const said: SaidByHand = ask.said ?? new Map();
+  const taken = takes
+    .filter(({ opposite }) => !opposite?.posted)
+    .map(({ month }) => month);
+  /** Whose month each paper is, as the books stood at the end of a day. */
+  const at = (lastDay: string) => {
+    const byHand = [...said].map(([month, entries]) => ({
+      month,
+      entries: (ask.hand ?? []).filter(({ entry }) => entries.has(entry)),
+    }));
+    const settled = byHand.filter(({ entries }) =>
+      entries.some((one) => standsAt(one, lastDay)),
+    );
+    // Written by hand and turned back since: it is owed again, as what we
+    // drafted is.
+    const again = byHand
+      .filter(
+        (one) =>
+          !settled.includes(one) && !one.entries.some((e) => e.day > lastDay),
+      )
+      .map(({ month }) => month);
+    const here = asOf(papers, lastDay);
+    const { months, guessed } = placedPapers(
+      here,
+      new Set([...taken, ...again]),
+      new Set([...dismissed, ...settled.map(({ month }) => month)]),
+    );
+    const byMonth = new Map<string, CamePaper[]>();
+    for (const paper of [...here].sort(byDay)) {
+      const month = months.get(paper.id)!;
+      const all = byMonth.get(month);
+      if (all) all.push(paper);
+      else byMonth.set(month, [paper]);
+    }
+    return { months, guessed, byMonth, again: new Set(again) };
+  };
+  // Where nothing was ever taken back it is the same at every month-end.
+  const moves = said.size > 0 || papers.some(({ stood }) => stood);
+  const always = moves ? null : at(today);
   const now = monthOf(today);
   const begin = firstOpenMonth(ask);
   const rows: ExpectedRow[] = [];
@@ -304,14 +399,19 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
   for (let end = begin; end <= now; end = monthsOn(end, 1)) {
     const lastDay = endOfMonth(end);
     const ended = lastDay < today;
-    const own = new Set(takes.map(({ month }) => month));
+    const { months, guessed, byMonth, again } = always ?? at(lastDay);
+    const own = new Set([...takes.map(({ month }) => month), ...again]);
     for (let back = numbers.months; back >= 0; back -= 1)
       own.add(monthsOn(end, -back));
     for (const month of [...own].sort()) {
       if (month > end) continue;
       const { why, regular } = whyOf(month, numbers, byMonth);
-      const take = takes.find((one) => one.month === month && one.end === end);
-      const carried = takes.some((one) => one.month === month && one.end < end);
+      const mine = takes.filter(
+        (one) => one.month === month && one.end === end,
+      );
+      const carried =
+        again.has(month) ||
+        takes.some((one) => one.month === month && one.end < end);
       const never = ask.never !== undefined && month >= ask.never;
       const row = (
         state: ExpectedState,
@@ -323,26 +423,46 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
       const inTime = all.filter(({ day }) => day <= lastDay);
       const booked = inTime.find(({ posted }) => posted);
       const later = all.find(({ day }) => day > lastDay);
-      if (take && !take.opposite?.posted) {
+      const unwanted = dismissed.has(month) || never;
+      const live = mine.filter(({ opposite }) => !opposite?.posted);
+      for (const take of live) {
         // One that is here as a draft would stand in this month as well.
         const paper = booked ?? inTime[0] ?? later;
         row(
           take.state === 'draft'
-            ? inTime[0]
+            ? inTime[0] || unwanted
               ? 'overtaken'
               : 'drafted'
             : booked
               ? 'both'
               : 'stands',
-          { amount: take.amount, take, ...(paper && { paper }) },
+          {
+            amount: take.amount,
+            take,
+            ...(paper && { paper }),
+            ...(unwanted && { unwanted }),
+          },
         );
+      }
+      if (live.length) continue;
+      if (booked) {
+        const unsure = month === end && guessed.get(month);
+        if (unsure)
+          row('came', {
+            amount: all.some(({ amount }) => amount !== null)
+              ? all.reduce((sum, { amount }) => sum + (amount ?? 0n), 0n)
+              : null,
+            placed: unsure.map((paper) => ({
+              paper,
+              month: months.get(paper.id)!,
+            })),
+          });
         continue;
       }
-      if (booked) continue;
       // Before the first paper there was nothing to miss; what was drafted once
       // stays owed until its paper comes or a person says otherwise.
-      if (!carried && !take && !regular) continue;
-      if (dismissed.has(month) || never) {
+      if (!carried && !mine.length && !regular) continue;
+      if (unwanted) {
         if (ended) row('dismissed');
         continue;
       }
@@ -358,17 +478,43 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
         row('here', { paper: inTime[0] });
         continue;
       }
-      const hand = (ask.hand ?? []).filter(
-        ({ day, amount }) => amount > 0n && day >= month && day <= lastDay,
-      );
+      const was = standingWas(ask.hand, said.get(month), lastDay);
+      if (was) {
+        row('dismissed', { hand: [was] });
+        continue;
+      }
+      const hand = mayBe(ask.hand, month, lastDay, said);
       if (hand.length) row('look', { hand, ...(later && { paper: later }) });
       else row('missing', later && { paper: later });
     }
   }
   return rows;
 }
+/** The entry a person said was it, while it is in the books. */
+const standingWas = (
+  hand: readonly HandEntry[] | undefined,
+  entries: ReadonlySet<string> | undefined,
+  lastDay: string,
+) => hand?.find((one) => entries?.has(one.entry) && standsAt(one, lastDay));
+/** Entries by hand since a month that stand at a day and may be it. */
+export const mayBe = <T extends HandEntry>(
+  hand: readonly T[] | undefined,
+  since: string,
+  lastDay: string,
+  said: SaidByHand,
+) => {
+  const known = new Set([...said.values()].flatMap((all) => [...all]));
+  return asOf(hand ?? [], lastDay).filter(
+    ({ entry, day, amount }) =>
+      amount > 0n && day >= since && day <= lastDay && !known.has(entry),
+  );
+};
 /** The first month whose books are open, as far back as anything is looked at. */
-function firstOpenMonth({ today, closedThrough, booksStart }: OpenMonths) {
+export function firstOpenMonth({
+  today,
+  closedThrough,
+  booksStart,
+}: OpenMonths) {
   return [
     monthsOn(monthOf(today), -MOST_MONTHS_LOOKED_AT),
     ...(closedThrough === null ? [] : [monthOf(dayAfter(closedThrough))]),
@@ -398,17 +544,26 @@ function usualDayPassed(
 // ---- What the company did, and what a paper says of its period --------------
 
 /** What is owed for one thing at the last day of a month, by what stands in the
- * books by then; null: nothing any more. */
+ * books by then. */
 export interface OwedThing extends OpenMonths {
   readonly from: bigint;
-  /** The month it is owed for, at a month-end; null: not yet at that one. */
+  /** The month it is owed for, at a month-end; null: not at that one. */
   readonly monthAt: (end: string) => string | null;
-  readonly owedAt: (lastDay: string) => bigint;
+  /** Null: something was billed, and nobody can work out how much is left. */
+  readonly owedAt: (lastDay: string) => bigint | null;
   /** Its papers, for what a row says of one. */
   readonly papers: readonly CamePaper[];
+  /** By their month-end: an entry that stands keeps its row, whatever became of
+   * what it was made for. */
   readonly takes: readonly ExpectedTake[];
-  readonly dismissed: ReadonlySet<string>;
-  readonly never?: string;
+  /** Whether a person said that nothing comes, of a month. */
+  readonly dismissed: (month: string) => boolean;
+  /** Entries by hand that may be it, or were said to be, at a month-end. */
+  readonly hand?: (end: string) => readonly HandEntry[];
+  /** Since which month an entry by hand may be it, at a month-end. */
+  readonly handSince?: (end: string) => string;
+  /** The entries a person said were it, of a month. */
+  readonly said?: (month: string) => ReadonlySet<string> | undefined;
 }
 const NO_MONTHS: ExpectedWhy = {
   came: [],
@@ -425,50 +580,84 @@ export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
     endOfMonth(end) < ask.today;
     end = monthsOn(end, 1)
   ) {
-    const month = ask.monthAt(end);
-    if (month === null) continue;
     const lastDay = endOfMonth(end);
-    const owed = ask.owedAt(lastDay);
-    const take = ask.takes.find(
-      (one) => one.month === month && one.end === end,
+    const known = ask.monthAt(end);
+    const month = known ?? end;
+    const owed = known === null ? 0n : ask.owedAt(lastDay);
+    const live = ask.takes.filter(
+      (one) => one.end === end && !one.opposite?.posted,
     );
-    const inTime = ask.papers.filter(({ day }) => day <= lastDay).sort(byDay);
-    const later = ask.papers.filter(({ day }) => day > lastDay).sort(byDay)[0];
+    const papers = [...ask.papers].sort(byDay);
+    const inTime = papers.filter((one) =>
+      one.posted ? standsAt(one, lastDay) : one.day <= lastDay,
+    );
+    const later = asOf(papers, lastDay).find(({ day }) => day > lastDay);
     const add = (
       state: ExpectedState,
-      amount: bigint,
+      amount: bigint | null,
       more: Partial<ExpectedRow> = {},
     ) => {
       rows.push({ month, end, state, amount, why: NO_MONTHS, ...more });
     };
-    if (take && !take.opposite?.posted) {
+    const unwanted = ask.dismissed(month);
+    for (const take of live) {
+      const less =
+        owed === null ||
+        take.otherCurrency === true ||
+        owed < (take.drafted ?? take.amount);
       const paper =
-        inTime.findLast(({ posted }) => posted) ?? inTime[0] ?? later;
-      const less = owed < (take.drafted ?? take.amount);
+        inTime.findLast(({ posted }) => posted) ??
+        inTime[0] ??
+        (less ? undefined : later);
       add(
         take.state === 'draft'
-          ? less || inTime.some(({ posted }) => !posted)
+          ? less || unwanted || inTime.some(({ posted }) => !posted)
             ? 'overtaken'
             : 'drafted'
           : less
             ? 'both'
             : 'stands',
         take.amount,
-        { take, ...(paper && { paper }) },
+        {
+          take,
+          owed,
+          ...(paper && { paper }),
+          ...(unwanted && { unwanted }),
+        },
       );
-      continue;
     }
-    if (owed <= 0n || owed < ask.from) continue;
-    if (
-      ask.dismissed.has(month) ||
-      (ask.never !== undefined && month >= ask.never)
-    ) {
+    if (live.length) continue;
+    if (owed !== null && (owed <= 0n || owed < ask.from)) continue;
+    if (unwanted) {
       add('dismissed', owed);
       continue;
     }
+    const said = ask.said?.(month);
+    const byHand = ask.hand?.(end);
+    const was = standingWas(byHand, said, lastDay);
+    if (was) {
+      add('dismissed', owed, { hand: [was] });
+      continue;
+    }
+    if (owed === null) {
+      const paper = inTime.findLast(({ posted }) => posted);
+      add('look', null, paper && { paper });
+      continue;
+    }
     const waiting = inTime.find(({ posted }) => !posted);
-    if (waiting) add('here', owed, { paper: waiting });
-    else add('missing', owed, later && { paper: later });
+    if (waiting) {
+      add('here', owed, { paper: waiting });
+      continue;
+    }
+    const hand = mayBe(
+      byHand,
+      ask.handSince?.(end) ?? month,
+      lastDay,
+      new Map(said ? [[month, said]] : []),
+    );
+    const paper = later && { paper: later };
+    if (hand.length) add('look', owed, { hand, ...paper });
+    else add('missing', owed, paper);
   }
   return rows;
 }
@@ -510,9 +699,12 @@ export function lessQuantities(from: string, less: readonly string[]): string {
 export interface WorkBill extends CamePaper {
   readonly amount: bigint;
   readonly quantity?: string;
+  /** Its amount is of another currency than the work's. */
+  readonly otherCurrency?: true;
 }
 /** What is left of finished work after these papers: the quantity that is left
- * at its price where every paper says one, else its amount less theirs. */
+ * at its price where every paper says one, else its amount less theirs. Null: a
+ * paper in another currency says no quantity, so nobody can work it out. */
 export function leftOfWork(
   work: {
     readonly amount: bigint;
@@ -520,13 +712,14 @@ export function leftOfWork(
   },
   bills: readonly WorkBill[],
   minorUnit: number,
-): bigint {
+): bigint | null {
   const { priced } = work;
   const quantities = bills.flatMap(({ quantity }) => quantity ?? []);
   if (priced && quantities.length === bills.length) {
     const left = lessQuantities(priced.quantity, quantities);
     return left.startsWith('-') ? 0n : atPrice(left, priced.price, minorUnit);
   }
+  if (bills.some(({ otherCurrency }) => otherCurrency)) return null;
   const left = bills.reduce((sum, { amount }) => sum - amount, work.amount);
   return left > 0n ? left : 0n;
 }

@@ -103,6 +103,8 @@ export interface ExpectedPapers {
     readonly relationId: string;
     readonly entityId: string;
     readonly listQueryId: string;
+    /** The link stands on the record this one is a line of. */
+    readonly onParent?: true;
   };
   /** A cost, or income; absent for a type that posts to no books. */
   readonly side?: 'cost' | 'income';
@@ -144,6 +146,12 @@ export interface ExpectedDone {
     readonly dayFieldId: string;
     readonly amountFieldId: string;
     readonly quantityFieldId?: string;
+    /** The paper's own: it may be of another currency than the work. */
+    readonly currencyFieldId: string;
+    /** Where the paper stands: booked once, or taken back. */
+    readonly stageFieldId: string;
+    readonly bookedStageIds: readonly string[];
+    readonly voidStageId: string;
   };
 }
 export interface BoundExpected {
@@ -551,7 +559,10 @@ function boundDone(
         label,
         listQueryId,
         dayFieldId,
-        party,
+        party:
+          target(link.sourceEntity) === entityId
+            ? party
+            : { ...party, onParent: true as const },
         amount,
         ...(parent && { parent }),
       },
@@ -636,6 +647,10 @@ function billOf(
     return 'Choose how much of the work the bill says.';
   const lines = item.lines as
     { relationId: string; amountFieldId: string } | undefined;
+  const states = item.states as Json;
+  const machine = rows(def, 'stateMachines').find(
+    ({ machineId }) => machineId === states.machineId,
+  );
   return {
     relationId: done.billedRelationId,
     entityId: from,
@@ -650,6 +665,12 @@ function billOf(
     ...(done.billedQuantityFieldId !== undefined && {
       quantityFieldId: done.billedQuantityFieldId,
     }),
+    currencyFieldId: String(item.currencyFieldId),
+    stageFieldId: String((machine?.stateField as Json | undefined)?.fieldId),
+    bookedStageIds: ['open', 'partiallySettled', 'settled'].map((state) =>
+      String(states[state]),
+    ),
+    voidStageId: String(states.void),
   };
 }
 

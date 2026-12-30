@@ -321,7 +321,7 @@ const work = (
       ),
     papers: bills,
     takes,
-    dismissed: new Set(),
+    dismissed: () => false,
   }).map(
     ({ end, state, amount }) =>
       `${end.slice(0, 7)} ${state} ${(Number(amount) / 100).toFixed(2)}`,
@@ -394,7 +394,7 @@ void test('a paper of three months dated in the last of them: each month carries
       bill.day <= lastDay ? 0n : earnedThrough(period, lastDay),
     papers: [bill],
     takes: [],
-    dismissed: new Set(),
+    dismissed: () => false,
   });
   assert.deepEqual(
     rows.map(({ end, amount }) => [end, amount]),

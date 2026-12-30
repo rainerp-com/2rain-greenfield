@@ -85,7 +85,7 @@ test(
             const draft = await drafted(company);
             await bill.one(company, dayIn(-1), '432');
             assert.deepEqual(await states(company), [
-              'Came after it was drafted 410.00',
+              'Drafted, not needed any more 410.00',
             ]);
             assert.match(
               await x.post(draft, company),
