@@ -104,6 +104,11 @@
           "file": "test/postgres/odd-entries-books.test.ts",
           "name": "taken back and booked again is neither twice nor below zero",
           "expected": "what was taken back counts as booked"
+        },
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "what is taken back is first what the rule keeps to alike",
+          "expected": "one that was taken back still counts"
         }
       ]
     },

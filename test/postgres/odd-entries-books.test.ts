@@ -686,7 +686,11 @@ test(
                 [...ponds, back('4', 4)],
                 [marsh, ...ponds, back('4', 4), back('5', 3)],
               ])
-                assert.deepEqual((await ask(twice(2), rows, pond)).said, []);
+                assert.deepEqual(
+                  (await ask(twice(2), rows, pond)).said,
+                  [],
+                  'one that was taken back still counts',
+                );
             },
           );
           await tt.test('no more than fifty lines are named', async () => {
