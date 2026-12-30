@@ -128,7 +128,13 @@ test(
           const first = by(between).make(before);
           // The first has read all it needs; then a word changes, and the
           // second person agrees to something else.
-          while (!here) await new Promise((next) => setTimeout(next, 20));
+          let over = false;
+          void first.then(
+            () => (over = true),
+            () => (over = true),
+          );
+          while (!here && !over)
+            await new Promise((next) => setTimeout(next, 20));
           // One paper each, of another record: neither touches the other's.
           await hut('Hut of Ansel');
           await beritsHut('New hut');
@@ -347,6 +353,36 @@ test(
             `jsonb_set(rests,'{fieldIds}',(rests->'fieldIds')-'${GONE}')`,
           );
           assert.match(pdfWords(await print([ids[0]!])), /Hours/u);
+        },
+      );
+
+      await t.test(
+        'papers made before that rest on more than this person may see',
+        async () => {
+          const lists = (change: string) =>
+            withoutTriggers(
+              `UPDATE platform.report_paper_sets SET lists=${change}`,
+            );
+          await lists("lists||'{northstar.app:query.nobody_reads}'");
+          await assert.rejects(
+            at.look(),
+            /Something on the papers made before is not shown to you\. Nothing was made/u,
+          );
+          assert.equal((await read()).total, 0);
+          await lists("array_remove(lists,'northstar.app:query.nobody_reads')");
+          assert.ok((await read()).total > 0);
+        },
+      );
+
+      await t.test(
+        'a report that counts something else than before says so first',
+        async () => {
+          assert.equal((await at.look()).countsChanged, false);
+          await withoutTriggers(
+            `UPDATE platform.report_paper_sets SET counts=jsonb_set(counts,'{least}','{"figure":0}')`,
+          );
+          const look = await at.look();
+          assert.deepEqual([look.countsChanged, look.nothing], [true, false]);
         },
       );
 

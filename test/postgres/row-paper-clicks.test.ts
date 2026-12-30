@@ -9,9 +9,11 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
+import type { Pool } from 'pg';
 
 import { historyRelease, NS } from '../helpers/change-history-fixture.js';
 import { withHistoryWorld } from '../helpers/change-history-world.js';
+import { manyRows, tableOf } from '../helpers/many-rows.js';
 import { pdfWords } from '../helpers/row-papers-world.js';
 import { COMPILE_WAIT } from '../helpers/owner-clicks.js';
 
@@ -51,12 +53,19 @@ test(
   async () => {
     await withHistoryWorld(async (w) => {
       const { recordId } = await w.add('custom_warden', { name: 'Ansel' });
+      let firstRound = '';
       for (const [name, hours, of] of [
         ['R-1', '3.5', recordId],
         ['R-2', '4', recordId],
         ['R-3', '1', undefined],
-      ] as const)
-        await w.add('custom_round', { name, hours }, of ? { warden: of } : {});
+      ] as const) {
+        const { recordId: made } = await w.add(
+          'custom_round',
+          { name, hours },
+          of ? { warden: of } : {},
+        );
+        firstRound ||= made;
+      }
       const browser = await chromium.launch(
         existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' },
       );
@@ -138,14 +147,15 @@ test(
         // No record is asked for such a paper by itself.
         const record = await fetch(
           `${baseUrl}/?${new URLSearchParams({
-            surface: `${NS}:surface.custom_warden_record`,
+            surface: `${NS}:surface.custom_warden_detail`,
             record: recordId,
-            [`${NS}:parameter.custom_warden_list_legal_entity_scope`]:
-              w.f.scope,
+            [`${NS}:parameter.custom_warden_get_legal_entity_scope`]: w.f.scope,
           }).toString()}`,
           { headers: { cookie: 'northstar-demo-actor=manager' } },
         );
-        assert.doesNotMatch(await record.text(), /Hours of a warden/u);
+        const shown = await record.text();
+        assert.match(shown, /Ansel/u);
+        assert.doesNotMatch(shown, /Hours of a warden/u);
 
         // ---- the papers themselves: one press, a look, one yes
         const reportPage = `${baseUrl}/?${new URLSearchParams({
@@ -176,6 +186,26 @@ test(
         await expect(
           page.getByRole('button', { name: 'Make these papers' }),
         ).toHaveCount(0);
+
+        // More than one file: one press saves them all, one after the other.
+        const rounds = await tableOf(w.f.pool, firstRound);
+        const wardens = await tableOf(w.f.pool, recordId);
+        const id = `('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid`;
+        await manyRows(w.f.pool, wardens, 30, { record_id: id });
+        const link = Object.entries(rounds.row).find(
+          ([, value]) => value === recordId,
+        )![0];
+        await manyRows(w.f.pool, rounds, 30, { [link]: id });
+        await page.goto(reportPage);
+        await page.getByRole('link', { name: 'Make papers' }).click();
+        await page.getByRole('button', { name: 'Make these papers' }).click();
+        const saved: string[] = [];
+        page.on('download', (one) => saved.push(one.suggestedFilename()));
+        await page.getByRole('button', { name: /^Save all/u }).click();
+        await expect(page.locator('[data-print-said]')).toHaveText(
+          'All 2 files are saved.',
+        );
+        assert.deepEqual(saved, ['Papers 1 to 25.pdf', 'Papers 26 to 31.pdf']);
 
         // It opens in its own form again, as it was, and is changed there.
         await layouts();
@@ -214,7 +244,7 @@ test(
         ).toHaveCount(0);
         assert.equal(
           (await w.f.pool.query('SELECT FROM platform.report_papers')).rowCount,
-          1,
+          31,
         );
         await editReport();
         await expect(page.locator('[data-row-papers]')).toContainText(
@@ -228,7 +258,7 @@ test(
 );
 
 /** Where the one report of this company has its page. */
-async function reportSurface(pool: import('pg').Pool) {
+async function reportSurface(pool: Pool) {
   const { rows } = await pool.query<{ id: string }>(
     `SELECT s->>'surfaceId' AS id FROM platform.active_release_pointers p
        JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)

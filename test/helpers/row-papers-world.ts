@@ -10,8 +10,14 @@ import {
   recordColumnId,
   recordSourceId,
 } from '../../packages/canonical-model/src/record-sources.js';
-import { ROW_PAPERS_SOURCE } from '../../packages/canonical-model/src/row-paper-source.js';
+import {
+  ROW_PAPERS,
+  ROW_PAPERS_SOURCE,
+} from '../../packages/canonical-model/src/row-paper-source.js';
 import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
+import { layoutCommand } from '../../packages/customization/src/layout-revision.js';
 import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
 import { PostgresRowPapers } from '../../packages/postgres-provider/src/row-papers.js';
 import type {
@@ -102,7 +108,37 @@ export function wardenDesign(
   );
   const withReport = [...withLayout, report];
   const list = readyList(ROW_PAPERS_SOURCE)(authoredWith(withReport));
-  return { layout, report, all: [...withReport, list] };
+  const withList = [...withReport, list];
+  // And beside each warden, on the page of the warden.
+  const page = customizationTargets(
+    normalizeApplicationPackage(
+      structuredClone(authoredWith(withList)) as never,
+    ) as never,
+  ).layouts!.find(
+    ({ body }) =>
+      body.surfaceId === `${NS}:surface.custom_warden_detail` &&
+      body.mode === 'detail',
+  );
+  assert.ok(page, 'the page of a warden cannot be arranged');
+  const part = layoutCommand(page, {
+    action: 'addPart',
+    part: {
+      label: 'Papers of this warden',
+      entries: [
+        {
+          source: ROW_PAPERS_SOURCE,
+          show: 'table',
+          columns: [
+            ROW_PAPERS.version,
+            ROW_PAPERS.figure,
+            ROW_PAPERS.quantity,
+            ROW_PAPERS.open,
+          ].map((columnId) => ({ columnId })),
+        },
+      ],
+    },
+  } as never) as unknown as Json;
+  return { layout, report, all: [...withList, part] };
 }
 export const wardenRelease = (
   design: ReturnType<typeof wardenDesign> = wardenDesign(),
@@ -193,10 +229,19 @@ export function papersWith(
         : bound;
     },
   });
-  return new PostgresRowPapers(own.pool, queries, own.release, own.brand, {
-    issue: async (...asked) => {
+  const actors = {
+    issue: async (
+      ...asked: Parameters<typeof own.actors.issue>
+    ): ReturnType<typeof own.actors.issue> => {
       await beforeKeeping?.();
       return own.actors.issue(...asked);
     },
-  });
+  } as unknown as typeof own.actors;
+  return new PostgresRowPapers(
+    own.pool,
+    queries,
+    own.release,
+    own.brand,
+    actors,
+  );
 }

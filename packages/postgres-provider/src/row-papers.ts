@@ -662,7 +662,6 @@ export class PostgresRowPapers implements RowPapersGateway {
       const papers: NewPaper[] = [];
       const count = { fresh: 0, figures: 0, words: 0, same: 0 };
       const every: unknown[] = [];
-      let kept = 0;
       for (const [at, row] of rows.papers.entries()) {
         const content = drawn.papers[at]!;
         const id = `${row.record.typeId} ${row.record.recordId}`;
@@ -684,7 +683,6 @@ export class PostgresRowPapers implements RowPapersGateway {
           } else count.words += 1;
         else if (old) count.figures += 1;
         else count.fresh += 1;
-        kept += size;
         papers.push({
           id: randomUUID(),
           type: row.record.typeId,

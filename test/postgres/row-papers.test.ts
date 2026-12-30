@@ -58,7 +58,7 @@ test(
         );
       await round('10', '01', ansel.recordId);
       const second = await round('5.5', '02', ansel.recordId);
-      await round('7', '01', other.recordId);
+      const others = await round('7', '01', other.recordId);
       const beritRound = await round('3', '03', berit.recordId);
       await round('1', '03', cato.recordId);
       await round('0.5', '04');
@@ -233,11 +233,23 @@ test(
       assert.deepEqual([less.gone, less.below, less.same], [['Berit'], [], 2]);
       assert.deepEqual(await at.make(less), { kind: 'made' });
 
+      // ---- and one of whom too little is left
+      const smaller = await w.edit(
+        'custom_round',
+        others,
+        { hours: '1.5' },
+        'buyer',
+      );
+      const under = await at.look();
+      assert.deepEqual([under.gone, under.below], [['Ansel'], ['Ansel']]);
+      await w.edit('custom_round', smaller, { hours: '7' }, 'buyer');
+      assert.equal((await at.look()).nothing, true);
+
       // ---- the ordinary list over the source
       const read = (
         label: string,
         actor: 'manager' | 'buyer' = 'manager',
-        company = scope,
+        company: string = scope,
       ) =>
         w.as(actor, (view) =>
           readSourceView(
@@ -297,6 +309,26 @@ test(
         )
       ).text();
       assert.match(listed, /href="\/documents\?mode=report-papers&amp;[^"]+"/u);
+
+      // ---- on the page of a record: its own papers, and nobody else's
+      const beside = async (recordId: string, actor = 'manager') =>
+        (
+          await fetch(
+            `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.custom_warden_detail`, record: recordId, [`${NS}:parameter.custom_warden_get_legal_entity_scope`]: scope }).toString()}`,
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          )
+        ).text();
+      const papersOn = (html: string) =>
+        new Set(
+          [...html.matchAll(/&amp;paper=([0-9a-f-]{36})/gu)].map(([, p]) => p!),
+        );
+      const anselPage = await beside(ansel.recordId);
+      assert.match(anselPage, /Papers of this warden/u);
+      assert.deepEqual(
+        [...papersOn(anselPage)].sort(),
+        both.rows.map(({ paper_id: p }) => p).sort(),
+      );
+      assert.equal(papersOn(await beside(cato.recordId)).size, 0);
 
       // ---- who may not see all that a paper shows is told nothing of it
       const give = await w.rolesFor('buyer');
