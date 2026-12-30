@@ -294,16 +294,16 @@
       "name": "c4-whoever-came-first",
       "claim": "In a rush that lasts whoever asks all they may does not keep the others from their page.",
       "file": "apps/api/src/site-limits.ts",
-      "original": "by: [Number(others), network, own, came]",
-      "replacement": "by: [came]",
+      "original": "by: [others, network, own, others2, guest, came]",
+      "replacement": "by: [0, 0, 0, 0, 0, came]",
       "test": {
         "files": ["test/unit/site-limits.test.ts"],
-        "namePattern": "^(?:beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer)$"
+        "namePattern": "^(?:beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer)$"
       },
       "kills": [
         {
           "file": "test/unit/site-limits.test.ts",
-          "name": "beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer",
+          "name": "beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer",
           "expected": "only \\d+ of 60 were answered"
         }
       ]
