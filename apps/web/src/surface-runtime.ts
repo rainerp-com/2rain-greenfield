@@ -18756,21 +18756,34 @@ function renderConfirmationTransition(
   });
 }
 
-/** CLOSE-LIST-1: what is still open, before there is a yes to give. */
-function renderReadyBefore(
+/** What a step asks before its yes: the question itself, and a way on where there
+ * is one. Nothing is confirmed by it. */
+function renderStepQuestion(
   surface: CompiledSurfaceDefinition,
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
-  open: string,
-  goesOn: boolean,
+  {
+    question,
+    nothing,
+    answers,
+    mark = '',
+    goesOn = true,
+  }: {
+    readonly question: string;
+    readonly nothing: string;
+    /** The fields this question fills itself, so they are not carried along. */
+    readonly answers: (name: string) => boolean;
+    readonly mark?: string;
+    readonly goesOn?: boolean;
+  },
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        !['confirmationGrant', 'confirmed'].includes(key) && !isReadyField(key),
+        !['confirmationGrant', 'confirmed'].includes(key) && !answers(key),
     )
     .map(
       ([key, value]) =>
@@ -18779,43 +18792,42 @@ function renderReadyBefore(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>Nothing has been done yet.</p><form method="post" action="${action}">${preserved}${open}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"${mark}><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: goesOn ? 200 : 422,
   });
 }
 
+/** CLOSE-LIST-1: what the step waits for; no way on where nobody goes past it. */
+const renderReadyBefore = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  goesOn: boolean,
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing: 'Nothing has been done yet.',
+    answers: isReadyField,
+    goesOn,
+  });
+
 /** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
-function renderVoidQuestion(
+const renderVoidQuestion = (
   surface: CompiledSurfaceDefinition,
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   question: string,
   nothing = 'Nothing is voided yet.',
-): SurfaceRuntimeResponse {
-  const at = new URL(requestUrl, 'http://surface-runtime.local');
-  const action = escapeHtml(`${at.pathname}${at.search}`);
-  const preserved = Object.entries(submission)
-    .filter(
-      ([key]) =>
-        ![
-          'confirmationGrant',
-          'confirmed',
-          VOID_REASON_FIELD,
-          VOID_AGAIN_FIELD,
-        ].includes(key),
-    )
-    .map(
-      ([key, value]) =>
-        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
-    )
-    .join('');
-  const label = escapeHtml(operation.label);
-  return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
-    statusCode: 200,
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing,
+    answers: (name) => [VOID_REASON_FIELD, VOID_AGAIN_FIELD].includes(name),
+    mark: ' data-void-question',
   });
-}
 
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
