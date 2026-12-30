@@ -31,3 +31,24 @@ Branch `packet/OUTSIDE-1-B1` from main `f8fca1f721`. Design: `OUTSIDE-1-SITE.md`
 ## Test it yourself (in the local demo; the real sign-in keeps it closed)
 Customize, "A page of your own", New page: a name, who sees it, under "Question 1" choose "Is it free: …", write your three sentences, place "Question 1", save and activate. Open the page, choose a thing that is booked and one that is not, press "Ask".
 
+## Times, in the sandbox, over HTTP (ten readings each; half under, and the longest)
+| Page of the company | Time |
+|---|---|
+| words only (before: no page could ask) | 60, 69 ms |
+| with the form of one question | 68, 74 ms |
+| one thing asked | 100, 115 ms |
+| ten things asked, the most there can be | 276, 311 ms |
+
+A page that asks nothing makes no read more; the pinned numbers of `own-pages-speed` stand.
+
+## What ran, on the last tree of the files it touches
+- **PostgreSQL, 20 files, each green, at most three at once:** new `try-it` (12), `try-it-clicks` (2, in a browser, once without any script), `try-it-count` (3: with three free and with two, the same answer to the byte); `outside-door` (34, one new), `outside-preview`, `own-pages`, `own-pages-clicks`, `own-pages-talk`, `own-pages-speed`, `first-page`, `booking-availability`, `role-choices`, `approval-steps-closed`, `staff-finished-goods-closed`, `staff-open-kinds`, `staff-open-sets`, `staff-signin`, `application-grants`, `migrations`, `trust-substrate`. `own-pages-talk` was red once beside the controls (15 seconds ran out) and green with two others beside it.
+- **Unit, compiler, integration, web:** 145 files that name what changed and all of `test/compiler`, with `try-it` (8), the language coverage and its ledger: green. The compile budget wants an idle machine and is green alone.
+- **Architecture, whole:** green but for five cases this sandbox cannot run: the three "matrix ..." in `dependency-boundaries`, "matrix lock and legacy-process waits" in `repository-hygiene` (a real Docker), and "a job whose tests name an older commit" in `ci-checkout` (this clone is shallow).
+- Both type projects, eslint and prettier of changed files, document names, `regen-shared --check`, `check-expected-red.sh`; the schema picture made anew: two texts differ; that of a fresh installation came out the same.
+
+## Not done, not checked
+- Whether a door that closes by a trigger may be told by `engine-facts`: left for a piece of its own, as the design says.
+- A thing asked by its name and one of its kind in the same question are two things here; the order's own booking decides under its lock.
+- For C6 and C7: `try` needs its own kinds of part for outside; the highest number and the one door are ready, the limits by guest are not here.
+- `scripts/check-records.sh` wants older commits than this shallow clone has. The full run is GitHub's.
