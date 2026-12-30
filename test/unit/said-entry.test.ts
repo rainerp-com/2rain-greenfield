@@ -202,6 +202,32 @@ test('what the assistant came to by itself is told from what was said', () => {
     3: { whole: true },
     4: { amount: true },
   });
+  // Over how many months: said as a number, in years, or from one to another.
+  const months = (count: number, words: string) =>
+    own(`${words}, 850, shop and bank`, [line(2, '1', 'in', '70')], {
+      divided: new Map([
+        [2, { amount: '70', whole: '850', count, months: true as const }],
+      ]),
+    });
+  for (const [count, words] of [
+    [12, 'over 12 months'],
+    [12, 'over twelve months'],
+    [12, 'over the year'],
+    [24, 'over two years'],
+    [24, 'over 2 years'],
+    [6, 'over half a year'],
+    [3, 'for the quarter'],
+    [12, 'from April to March'],
+    [6, 'April until Sept.'],
+  ] as const)
+    assert.deepEqual(months(count, words), {}, words);
+  for (const [count, words] of [
+    [12, 'spread it'],
+    [10, 'over the year'],
+    [5, 'from April to March'],
+    [12, 'over 2 years'],
+  ] as const)
+    assert.deepEqual(months(count, words), { 2: { months: true } }, words);
   // From a record it is somebody's.
   assert.deepEqual(own(said, made, { ...nine, values: new Set(['900']) }), {});
   // What somebody else wrote on the paper is not marked.

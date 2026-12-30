@@ -224,6 +224,40 @@ function sharesSaid(
   );
 }
 
+const NUMBERS =
+  'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+/** Whether the person said over how many months: as a number, in years, or from
+ * one month to another. */
+function monthsSaid(
+  count: number,
+  words: string,
+  given: (amount: string) => boolean,
+): boolean {
+  const number = (of: number, unit: string) =>
+    (given(String(of)) && (!unit || new RegExp(unit, 'u').test(words))) ||
+    (NUMBERS[of - 1] !== undefined &&
+      new RegExp(String.raw`\b${NUMBERS[of - 1]!}\b.*${unit}`, 'u').test(
+        words,
+      ));
+  const named = [
+    ...words.matchAll(new RegExp(String.raw`\b${MONTH}`, 'gu')),
+  ].map(([name]) =>
+    MONTHS.findIndex((one) => one.startsWith(name.slice(0, 3))),
+  );
+  return (
+    count < 2 ||
+    number(count, '') ||
+    (count % 12 === 0 && number(count / 12, String.raw`\byears?\b`)) ||
+    (count === 12 &&
+      /\b(?:a|the|whole|full|per) year\b|\bannual/u.test(words)) ||
+    (count === 6 && /\bhalf(?: a|-| )+year\b/u.test(words)) ||
+    (count === 3 && /\bquarter\b/u.test(words)) ||
+    named.some((first, at) =>
+      named.slice(at + 1).some((last) => (count - 1 - last + first) % 12 === 0),
+    )
+  );
+}
+
 /** What of a line nobody said and no record or division gave. */
 export interface OwnChoice {
   readonly amount?: true;
@@ -231,6 +265,8 @@ export interface OwnChoice {
   readonly whole?: true;
   /** Nobody said how it is shared. */
   readonly shares?: true;
+  /** Nobody said over how many months. */
+  readonly months?: true;
   readonly account?: true;
 }
 /**
@@ -294,8 +330,10 @@ export function ownChoices(
           ...(!given(divided.whole) && { whole: true }),
           ...(divided.shares &&
             !sharesSaid(divided, words, given) && { shares: true }),
+          ...(divided.months &&
+            !monthsSaid(divided.count, words, given) && { months: true }),
         };
-        if (own.whole ?? own.shares) {
+        if (own.whole ?? own.shares ?? own.months) {
           found.set(step, { ...found.get(step), ...own });
           doubted.add(of);
         }
@@ -340,6 +378,7 @@ export const choiceWords = ({
   amount,
   whole,
   shares,
+  months,
   account,
 }: OwnChoice): string =>
   [
@@ -350,6 +389,7 @@ export const choiceWords = ({
       ? ['the whole that was divided came from the assistant: nobody named it']
       : []),
     ...(shares ? ['the shares were chosen by the assistant'] : []),
+    ...(months ? ['the number of months was chosen by the assistant'] : []),
     ...(account
       ? ['the account was picked by the assistant: nobody named it']
       : []),

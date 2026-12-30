@@ -166,14 +166,20 @@ test(
             );
             const ids = made.filter((_, at) => at % 3 === 0);
             await a.does(...ids.map(ready));
-            const said = await a.refused({
-              operationId: op(`${DRAFT}_post`),
-              selection: {
-                queryId: `${NS}:query.${DRAFT}_list`,
-                recordIds: ids,
-              },
-            });
-            assert.match(said, /once for each record.*in one plan/u);
+            // A word too many opens no way round it.
+            for (const more of [{}, { turn: 'undo' }, { turn: 'rest' }])
+              assert.match(
+                await a.refused({
+                  operationId: op(`${DRAFT}_post`),
+                  selection: {
+                    queryId: `${NS}:query.${DRAFT}_list`,
+                    recordIds: ids,
+                  },
+                  ...more,
+                }),
+                /once for each record.*in one plan/u,
+                JSON.stringify(more),
+              );
             await a.planned(...ids.map(post));
             const { steps } = a.cards.at(-1)!;
             assert.deepEqual(
@@ -284,6 +290,32 @@ test(
             await a.does(ready(second!));
             await a.planned(post(second!));
             assert.deepEqual(notes(a), [worked, worked, '']);
+            // What a person typed over its figures is theirs, field by field.
+            const [third, upper, lower] = await a.does(
+              ...three(['6010', '6500'], ['425', '425', '850'], 'Typed over'),
+            );
+            const typedOver = async (recordId: string, values: Json) => {
+              const done = await w.world.invoke(`${DRAFT}_line_update`, {
+                recordId,
+                expectedRevision: 1,
+                patch: Object.fromEntries(
+                  Object.entries(values).map(([key, value]) => [
+                    `${NS}:field.${DRAFT}_line_${key}`,
+                    value,
+                  ]),
+                ),
+              } as never);
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            };
+            await typedOver(upper!, { amount: '500' });
+            await typedOver(lower!, { amount: '350' });
+            await a.does(ready(third!));
+            await a.planned(post(third!));
+            assert.deepEqual(notes(a), [
+              '',
+              'The account was picked by the assistant: nobody named it',
+              '',
+            ]);
             // What a person typed stays theirs where only the rest is changed.
             const typed = await w.journal(firstOf(0), 'Typed', [
               ['6010', 'D', '61'],

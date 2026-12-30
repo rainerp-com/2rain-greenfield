@@ -121,6 +121,7 @@ import {
   ownChoices,
   saysDay,
   sidedPaper,
+  type MonthsOnLine,
   sidesRefused,
   totalOf,
   withNotes,
@@ -747,6 +748,12 @@ interface StoredPlan {
 class ToolInputError extends Error {
   override name = 'ToolInputError';
 }
+
+const COST_UNREAD =
+  'whether this cost is booked over its months already could not be checked: a bill or a paper that this rests on could not be read just now. It may be there, and then the cost would count twice. Try once more; if it stays so, tell the person which bill or paper to open and look at. Nothing was planned.';
+/** One name for a record or for the step that makes it. */
+const keyOf = (ref: unknown): string =>
+  isRecord(ref) ? `step ${String(ref.fromStep)}` : String(ref);
 
 type TargetIssueBinding = Extract<
   OpenItemOperationBinding,
@@ -3339,10 +3346,12 @@ export class OperationsAgentSession {
             note: 'nothing was written; the plan was not created',
           };
       }
+      /** What the card says of a bill that a group names, by the bill. */
+      const beside = new Map<string, string>();
       const unsupported = personsUndo
         ? null
         : ((await this.#unsupportedValue(view, steps)) ??
-          (await this.#entryRefused(view, catalog, steps, groups)));
+          (await this.#entryRefused(view, catalog, steps, groups, beside)));
       if (unsupported)
         return {
           outcome: 'refused',
@@ -3606,7 +3615,12 @@ export class OperationsAgentSession {
                 ...group,
                 sentence: `${group.sentence}. No bill was named. If a bill books these months by itself, the cost counts twice`,
               }
-            : group,
+            : beside.has(group.paper ?? '')
+              ? {
+                  ...group,
+                  sentence: `${group.sentence}. ${beside.get(group.paper!)!}`,
+                }
+              : group,
         ]),
       );
       const presentation: PlanForApproval = {
@@ -4564,6 +4578,7 @@ export class OperationsAgentSession {
     catalog: PinnedCatalog,
     steps: readonly PlanStep[],
     groups: readonly DividedGroup[],
+    beside: Map<string, string>,
   ): Promise<string | null> {
     for (const { currency, first, last, parents } of groups)
       for (const step of steps) {
@@ -4584,7 +4599,13 @@ export class OperationsAgentSession {
             return `step ${String(step.step)} is in ${code}, and the amount is divided in ${currency}. Both are in one currency: ask the person which.`;
         }
       }
-    const twice = await this.#countedTwice(view, catalog, steps, groups);
+    const twice = await this.#countedTwice(
+      view,
+      catalog,
+      steps,
+      groups,
+      beside,
+    );
     if (twice) return twice;
     const papers = catalog.operations.flatMap(
       (operation) => sidedPaper(operation) ?? [],
@@ -4657,6 +4678,118 @@ export class OperationsAgentSession {
       : null;
   }
 
+  /** The same where not knowing is not the same as not there: a read that
+   * fails is said, and nothing is planned. It names the record it hangs on. */
+  async #surelyStands(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    entity: string,
+    recordId: StepRef,
+    relationId?: string,
+  ): Promise<SemanticRecordDto | null> {
+    if (typeof recordId !== 'string') return null;
+    const get = pinnedRecordReadQuery(view, entity);
+    const read =
+      get &&
+      (await recordRead(
+        this.#options.runtime,
+        view,
+        catalog,
+        get.queryId,
+        recordId,
+        this.#options.companyId,
+        false,
+        relationId,
+      ).catch(() => null));
+    const [record] = read?.records ?? [];
+    if (read?.outcome === 'exact' && record?.recordId === recordId)
+      return record;
+    if (read?.outcome === 'not-found') return null;
+    throw new ToolInputError(COST_UNREAD);
+  }
+
+  /** The lines of a bill now, or it is said that they could not be read. */
+  async #surelyLines(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { line, relation, start, amount }: MonthsOnLine,
+    bill: string,
+  ): Promise<readonly SemanticRecordDto[]> {
+    return this.#linesOf(
+      view,
+      catalog,
+      { entityId: line, relationId: relation },
+      [start, amount],
+      bill,
+    ).catch(() => {
+      throw new ToolInputError(COST_UNREAD);
+    });
+  }
+
+  /**
+   * The amounts that bills book over months once these steps are done, by bill:
+   * those of each bill that a step puts months on, with the lines that have them
+   * already.
+   */
+  async #monthsPlanned(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    steps: readonly PlanStep[],
+    kind: MonthsOnLine,
+  ): Promise<readonly (readonly unknown[])[]> {
+    const { line, relation, start, amount } = kind;
+    const bills = new Map<string, Map<string, unknown>>();
+    /** Of every line that a step writes: its bill and its amount. */
+    const known = new Map<string, { bill: string; amount: unknown }>();
+    for (const step of steps) {
+      if (step.entity !== line) continue;
+      const id = keyOf(
+        steps.find(
+          ({ step: at }) =>
+            isRecord(step.recordId) && at === step.recordId.fromStep,
+        )?.recordId ?? step.recordId,
+      );
+      const written = step.values ?? step.patch ?? {};
+      if (!known.has(id)) {
+        const now = step.values
+          ? null
+          : await this.#surelyStands(
+              view,
+              catalog,
+              line,
+              step.recordId,
+              relation,
+            );
+        known.set(id, {
+          bill: keyOf(
+            step.relations?.[relation] ??
+              now?.relationLabels?.[relation]?.recordId,
+          ),
+          amount: now?.values[amount],
+        });
+      }
+      const row = known.get(id)!;
+      if (written[amount] !== undefined) row.amount = written[amount];
+      const { bill } = row;
+      let dated = bills.get(bill);
+      if (!dated) {
+        dated = new Map(
+          (uuidPattern.test(bill)
+            ? await this.#surelyLines(view, catalog, kind, bill)
+            : []
+          ).flatMap(({ recordId, values }) =>
+            values[start] ? [[recordId, values[amount]]] : [],
+          ),
+        );
+        bills.set(bill, dated);
+      }
+      if (written[start]) dated.set(id, row.amount);
+      else if (written[start] !== undefined) dated.delete(id);
+      else if (dated.has(id)) dated.set(id, row.amount);
+    }
+    return [...bills.values()].map((dated) => [...dated.values()]);
+  }
+
   /**
    * SAY-ENTRY-1: months written as papers of their own, for a cost that a bill
    * books by itself: then it would count twice. Whichever of the two came first.
@@ -4666,6 +4799,7 @@ export class OperationsAgentSession {
     catalog: PinnedCatalog,
     steps: readonly PlanStep[],
     groups: readonly DividedGroup[],
+    beside: Map<string, string>,
   ): Promise<string | null> {
     const over = groups.filter(({ months }) => months);
     const own =
@@ -4673,90 +4807,75 @@ export class OperationsAgentSession {
     const kinds = catalog.operations.flatMap(
       (operation) => monthsOnLine(operation) ?? [],
     );
+    /** The amount of one line, or of all of them together. */
+    const among = (amounts: readonly unknown[], whole: string) =>
+      [...amounts, totalOf(amounts)].some(
+        (one) => typeof one === 'string' && sameValue(one, whole),
+      );
     const earlier = this.#donePlans().flat();
-    for (const { line, start, amount } of kinds) {
+    for (const kind of kinds) {
+      const { line, relation, start, amount } = kind;
       const dated = (step: PlanStep) =>
         step.entity === line && Boolean((step.values ?? step.patch)?.[start]);
       if (over.length && steps.some(dated)) return own;
+      const bills = new Set<string>();
       if (over.length)
         for (const step of earlier.filter(dated)) {
           // As the line stands now: a step that filled in the months alone says
           // no amount, and what was filled in may have been taken out again.
-          const now = await this.#asItStands(
+          const now = await this.#surelyStands(
             view,
             catalog,
             line,
             step.recordId,
+            relation,
           );
-          if (
-            now?.values[start] &&
-            over.some(({ whole }) => sameValue(now.values[amount], whole))
-          )
-            return own;
+          if (!now?.values[start]) continue;
+          const bill = now.relationLabels?.[relation]?.recordId;
+          if (bill && bills.has(bill)) continue;
+          if (bill) bills.add(bill);
+          const all = bill
+            ? (await this.#surelyLines(view, catalog, kind, bill)).filter(
+                ({ values }) => values[start],
+              )
+            : [now];
+          const amounts = all.map(({ values }) => values[amount]);
+          if (over.some(({ whole }) => among(amounts, whole))) return own;
         }
       // The other order: the papers of the months are there already.
-      for (const step of steps.filter(dated)) {
-        const said =
-          (step.values ?? step.patch)?.[amount] ??
-          steps.find(
-            ({ step: at }) =>
-              isRecord(step.recordId) && at === step.recordId.fromStep,
-          )?.values?.[amount] ??
-          (await this.#asItStands(view, catalog, line, step.recordId))?.values[
-            amount
-          ];
-        for (const { divided, entity, recordId, values } of earlier)
-          if (
-            divided?.months &&
-            values &&
-            sameValue(said, divided.whole) &&
-            (await this.#asItStands(view, catalog, entity, recordId))
-          )
-            return `this chat wrote the months of ${moneyWords(divided.whole)} as papers of their own already, and they are still there. With the first day and the number of months on its line this bill would book them again, and the cost would count twice. Ask the person which of the two stays: leave the months off the bill, or take those papers away first.`;
-      }
+      const papers = earlier.filter(
+        ({ divided, values }) => divided?.months && values,
+      );
+      if (!papers.length || !steps.some(dated)) continue;
+      const planned = await this.#monthsPlanned(view, catalog, steps, kind);
+      for (const { divided, entity, recordId } of papers)
+        if (
+          divided &&
+          planned.some((amounts) => among(amounts, divided.whole)) &&
+          (await this.#surelyStands(view, catalog, entity, recordId))
+        )
+          return `this chat wrote the months of ${moneyWords(divided.whole)} as papers of their own already, and they are still there. With the first day and the number of months on its line this bill would book them again, and the cost would count twice. Ask the person which of the two stays: leave the months off the bill, or take those papers away first.`;
     }
     for (const { paper } of over) {
       if (!paper) continue;
-      for (const {
-        header,
-        line,
-        relation,
-        start,
-        amount,
-        state,
-        draft,
-      } of kinds) {
+      for (const kind of kinds) {
+        const { header, start, amount, state, draft } = kind;
         if (!(await this.#hasExactIdentity(view, paper, header))) continue;
-        const get = pinnedRecordReadQuery(view, header);
-        const record =
-          get &&
-          (await readRecord(
-            this.#options.runtime,
-            view,
-            catalog,
-            get.queryId,
-            paper,
-            this.#options.companyId,
-          ));
+        const record = await this.#surelyStands(view, catalog, header, paper);
         if (!record) continue;
-        const lines = await this.#linesOf(
-          view,
-          catalog,
-          { entityId: line, relationId: relation },
-          [start, amount],
-          paper,
-        );
+        const lines = await this.#surelyLines(view, catalog, kind, paper);
         const parts = Map.groupBy(lines, ({ values }) =>
           Boolean(values[start]),
         );
-        const fits = (some: readonly SemanticRecordDto[] = []) => {
-          const each = some.map(({ values }) => values[amount]);
-          return over.some(
+        const fits = (some: readonly SemanticRecordDto[] = []) =>
+          over.some(
             ({ paper: of, whole }) =>
               of === paper &&
-              [...each, totalOf(each)].some((one) => sameValue(one!, whole)),
+              among(
+                some.map(({ values }) => values[amount]),
+                whole,
+              ),
           );
-        };
         const rest = parts.get(false);
         if (parts.has(true) && !fits(rest))
           return !rest || fits(parts.get(true))
@@ -4764,6 +4883,20 @@ export class OperationsAgentSession {
             : 'some lines of that bill book their months by themselves, and the others do not. Divide the amount of the lines without months, as they stand on the bill, and nothing of the others.';
         if (record.values[state] === draft)
           return `that bill is not issued yet: fill in the first day and the number of months on its line (${localName(start)}) instead, and it books its months by itself.`;
+        if (parts.has(true))
+          beside.set(
+            paper,
+            `On that bill these lines have no months of their own, and only they are meant: ${rest!
+              .map((one) =>
+                [
+                  numberAndName(view, one),
+                  moneyWords(String(one.values[amount])),
+                ]
+                  .filter(Boolean)
+                  .join(', '),
+              )
+              .join('; ')}. The others book theirs by themselves`,
+          );
       }
     }
     return null;
@@ -5049,16 +5182,36 @@ export class OperationsAgentSession {
         return last?.divided ? [[at + 1, last.divided] as const] : [];
       }),
     );
-    /** What this chat never wrote on a line that somebody else had made. */
+    /** Steps of which nobody knows how they ended: they may have written. */
+    const perhaps = [...this.#plans.values()].flatMap((plan) => {
+      if (plan.status === 'waiting' || plan.status === 'declined') return [];
+      const ended = plan.execution?.results ?? plan.known ?? [];
+      return plan.steps.filter(({ step }) => {
+        const how = ended.find((one) => one.step === step)?.outcome;
+        return how !== 'succeeded' && how !== 'not-run';
+      });
+    });
+    /** What somebody else wrote: on a line of theirs, or over what this chat had
+     * written there. */
     const theirs = new Set<string>();
-    for (const [at, { recordId }] of lines.entries()) {
-      const kept =
-        !own.has(recordId) ||
-        (wrote.some((step) => step.theirs && step.recordId === recordId) &&
-          !(await this.#wroteByJob(view, recordId)));
-      for (const field of [paper.account, paper.amount])
-        if (kept && !writing(recordId, field))
+    for (const [at, { recordId, values: now }] of lines.entries()) {
+      const mine = own.has(recordId);
+      // What a job wrote is not kept here, so it may be any value.
+      if (mine && (await this.#wroteByJob(view, recordId))) continue;
+      const lineOfTheirs = wrote.some(
+        (step) => step.theirs && step.recordId === recordId,
+      );
+      for (const field of [paper.account, paper.amount]) {
+        const last = writing(recordId, field);
+        const stands = (step: PlanStep) =>
+          step.recordId === recordId &&
+          sameValue(now[field], (step.values ?? step.patch)?.[field] ?? null);
+        if (
+          !mine ||
+          (last ? !stands(last) && !perhaps.some(stands) : lineOfTheirs)
+        )
           theirs.add(`${String(at + 1)} ${field}`);
+      }
     }
     const values = new Set(await this.#sources(view, catalog, wrote));
     if (!(await this.#isOwn(view, head.recordId)))
@@ -6060,7 +6213,7 @@ export class OperationsAgentSession {
         'An AI employee cannot begin a change to many records yet; a person or their own AI can.',
       );
     // SAY-ENTRY-1: the yes to a job is given to a few examples.
-    if (sidedPaper(operation) && intent.turn !== 'undo')
+    if (sidedPaper(operation))
       throw new ToolInputError(
         'What is posted by hand is read before it is posted: its day, accounts and amounts. A job over many records shows none of them. Plan this step once for each record, all of them together in one plan; it may be as long as it has to be. Nothing was planned.',
       );
@@ -7008,6 +7161,27 @@ function booksByRule(
 }
 
 async function readRecord(
+  ...[runtime, view, catalog, queryId, recordId, ...more]: Parameters<
+    typeof recordRead
+  >
+): Promise<SemanticRecordDto | null> {
+  const result = await recordRead(
+    runtime,
+    view,
+    catalog,
+    queryId,
+    recordId,
+    ...more,
+  );
+  return result?.outcome === 'exact' &&
+    result.records.length === 1 &&
+    result.records[0]?.recordId === recordId
+    ? result.records[0]
+    : null;
+}
+
+/** The read itself, for who has to tell "not there" from "not read". */
+async function recordRead(
   runtime: AgentRuntime,
   view: RequestRuntimeView,
   catalog: PinnedCatalog,
@@ -7017,10 +7191,10 @@ async function readRecord(
   /** Archived records too: an archive's read-back finds what it archived. */
   includeArchived = false,
   relationTarget?: string,
-): Promise<SemanticRecordDto | null> {
+) {
   const query = catalog.query(queryId);
   if (!query || query.queryType !== 'get') return null;
-  const result = await runtime.queryGateway.invoke(view, {
+  return runtime.queryGateway.invoke(view, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     queryId,
     arguments: withScope(
@@ -7033,11 +7207,6 @@ async function readRecord(
       companyId,
     ),
   });
-  return result.outcome === 'exact' &&
-    result.records.length === 1 &&
-    result.records[0]?.recordId === recordId
-    ? result.records[0]
-    : null;
 }
 
 function withScope(

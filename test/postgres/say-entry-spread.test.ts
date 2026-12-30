@@ -172,6 +172,89 @@ test(
         await a.planned(journals('2640', 12));
       });
 
+      /** A bill of two lines, each with its months. */
+      const twoLines = (one: string, other: string): Json[] => {
+        const [top, first] = bill(one, '12') as [Json, Json];
+        const [, second] = bill(other, '12') as [Json, Json];
+        return [
+          top,
+          first,
+          {
+            ...second,
+            values: { ...(second.values as Json), line_number: '2' },
+          },
+        ];
+      };
+      await t.test('the lines of one bill count together', async () => {
+        const b = assistantOf({ app: { runtime: w.app } }, { company });
+        b.session.noteRequest('Spread 4,800 over 12 months, in CAD');
+        await b.look('custom_account', w.supplier);
+        await b.does(journals('4800', 12));
+        const there = /4,800\.00 as papers of their own already/u;
+        assert.match(await b.refused(...twoLines('3000', '1800')), there);
+        await b.planned(...twoLines('3000', '1900'));
+        // One line first, and the other in a plan after it.
+        const [top] = await b.does(...bill('3000', '12'));
+        const second = (amount: string): Json => ({
+          ...twoLines('1', amount)[2]!,
+          relations: { parent: top },
+        });
+        assert.match(await b.refused(second('1800')), there);
+        await b.planned(second('1700'));
+        // The bill first, and the journals after it.
+        const c = assistantOf({ app: { runtime: w.app } }, { company });
+        c.session.noteRequest('Enter the bill of 5,200, in CAD');
+        await c.look('custom_account', w.supplier);
+        await c.does(...twoLines('3000', '2200'));
+        assert.match(
+          await c.refused(journals('5200', 12)),
+          /would count the cost twice/u,
+        );
+        await c.planned(journals('5300', 12));
+      });
+
+      await t.test('what cannot be read is not taken for away', async () => {
+        let away = '';
+        const { queryGateway } = w.app;
+        const b = assistantOf(
+          {
+            app: {
+              runtime: {
+                ...w.app,
+                queryGateway: new Proxy(queryGateway, {
+                  get(target, key) {
+                    const own: unknown = Reflect.get(target, key, target);
+                    if (typeof own !== 'function') return own;
+                    return (...asked: unknown[]) => {
+                      const { queryId } = (asked[1] ?? {}) as Json;
+                      if (key === 'invoke' && away && queryId === away)
+                        return Promise.reject(new Error('the read failed'));
+                      return Reflect.apply(own, target, asked) as unknown;
+                    };
+                  },
+                }),
+              },
+            },
+          },
+          { company },
+        );
+        b.session.noteRequest('Spread 7,200 over 12 months, in CAD');
+        await b.look('custom_account', w.supplier);
+        await b.does(journals('7200', 12));
+        const unread = /could not be read just now.*count twice/u;
+        away = op(`${DRAFT}_get`).replace(':operation.', ':query.');
+        assert.match(await b.refused(...bill('7200', '12')), unread);
+        away = '';
+        await b.does(...bill('8400', '12'));
+        away = op(`${BILL}_lines_get`).replace(':operation.', ':query.');
+        assert.match(await b.refused(journals('8400', 12)), unread);
+        away = '';
+        assert.match(
+          await b.refused(journals('8400', 12)),
+          /would count the cost twice/u,
+        );
+      });
+
       await t.test('nor a bill with months beside such journals', async () => {
         const b = assistantOf({ app: { runtime: w.app } }, { company });
         b.session.noteRequest('Spread 3,600 over 12 months, in CAD');
@@ -251,6 +334,13 @@ test(
         // Its whole stands on the paper, and nobody has to say it.
         assert.doesNotMatch(card(), whole);
         assert.doesNotMatch(card(), /No bill was named/u);
+        // Of two lines, the card says which one is meant.
+        assert.match(
+          card(),
+          /these lines have no months of their own, and only they are meant: [^;]*500\.00\. The others book theirs/u,
+        );
+        // Nobody said over how many months.
+        assert.match(card(), /number of months was chosen by the assistant/u);
         await b.planned(journals('510', 5));
         assert.match(card(), whole);
       });
