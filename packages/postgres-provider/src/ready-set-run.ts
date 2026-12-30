@@ -30,6 +30,7 @@ import {
   LEFT_OUT,
   LIST_GIVEN,
   plannedSteps,
+  postsList,
   READY_SET_STEPS,
   readySetProblem,
   readySetsOf,
@@ -342,6 +343,8 @@ export interface ReadySetAt {
   readonly revision: number;
 }
 
+const some = (all: readonly string[]) =>
+  `${all.slice(0, 6).join(' ')}${all.length > 6 ? ` And ${String(all.length - 6)} more.` : ''}`;
 /** What a list's page kept of it; null where it is no such thing. */
 const givenOf = (text: string | undefined): FileListGiven | null => {
   if (!text) return null;
@@ -712,9 +715,7 @@ export function createReadySetGateway(options: {
     const act = steps.find((one) => one.key === key)?.act;
     const back = act && buttonEntry(act)?.inSet?.takenBack;
     if (back && 'act' in back && back.until) return `, ${back.until}`;
-    const by =
-      act &&
-      steps.find((one) => keptBy(one.act).includes(act as StepEngineKind));
+    const by = act && steps.find((one) => keptBy(one.act).includes(act));
     return by ? `, and only when “${by.label}” goes` : '';
   };
   /** How each of these goes back if all of them are done: one that stays may
@@ -994,33 +995,39 @@ export function createReadySetGateway(options: {
             const way = other.get(step.key) ?? step;
             if (way === 'pass') break;
             const { list } = way;
-            const read = list
-              ? async () => {
-                  const seen = await listRead(view, company, way, (one, here) =>
-                    one.foresee(view, here, coming, true),
-                  );
-                  if ('asks' in seen) {
-                    asks.set(way.key, seen.page);
-                    throw new Stopped(way.key, seen.asks);
-                  }
-                  if (seen.problems.length)
-                    throw new Stopped(way.key, seen.problems.join(' '));
-                  const { mark, records, moves, parts } = seen;
-                  coming =
-                    seen.untried || !coming
-                      ? null
-                      : [...coming, ...seen.coming];
-                  return {
-                    digest: mark,
-                    parts,
-                    list: {
-                      ...list,
-                      ...(seen.act && { act: true as const }),
-                      seen: { mark, records, moves },
-                    },
-                  };
-                }
-              : () => act(view, company, way, randomUUID());
+            const read =
+              list && way.undoes
+                ? () => listGoes(view, company, way.undoes!, true)
+                : list
+                  ? async () => {
+                      const seen = await listRead(
+                        view,
+                        company,
+                        way,
+                        (one, here) => one.foresee(view, here, coming, true),
+                      );
+                      if ('asks' in seen) {
+                        asks.set(way.key, seen.page);
+                        throw new Stopped(way.key, seen.asks);
+                      }
+                      if (seen.problems.length)
+                        throw new Stopped(way.key, seen.problems.join(' '));
+                      const { mark, records, moves, parts } = seen;
+                      coming =
+                        seen.untried || !coming
+                          ? null
+                          : [...coming, ...seen.coming];
+                      return {
+                        digest: mark,
+                        parts,
+                        list: {
+                          ...list,
+                          ...(seen.act && { act: true as const }),
+                          seen: { mark, records, moves },
+                        },
+                      };
+                    }
+                  : () => act(view, company, way, randomUUID());
             // Its rows may be acts, each with a savepoint of its own; the list
             // itself makes nothing, so none is needed around it.
             const posts =
@@ -1088,6 +1095,49 @@ export function createReadySetGateway(options: {
     readonly review: ReadySetReview;
     readonly plan: readonly (KeptStep | BackStep)[];
   }
+  /** The page and kind of a list, for the step that takes it back. */
+  const backList = (list: KeptList | undefined) =>
+    list
+      ? {
+          list: {
+            entityId: list.entityId,
+            page: list.page,
+            ...(list.act && { act: true as const }),
+          },
+        }
+      : {};
+  /** What is there still of a list, as its own page would take it back. */
+  const listGoes = async (
+    view: RequestRuntimeView,
+    company: string,
+    { key, request }: KeptStep,
+    /** What rests on it is asked for: not where that goes before it. */
+    held: boolean,
+  ): Promise<Pick<KeptStep, 'digest' | 'parts'>> => {
+    const now = await options.lists?.()?.stands(view, company, request, held);
+    if (!now || now.stays)
+      throw new Stopped(key, now?.stays ?? 'It cannot be taken back here now.');
+    const parts: StepPart[] = [
+      {
+        kind: 'facts',
+        rows: [{ label: 'Records', value: String(now.count) }],
+      },
+      ...(now.moves.length
+        ? [
+            {
+              kind: 'totals' as const,
+              rows: now.moves.map(({ currency, total }) => ({
+                label: 'Together',
+                amount: total,
+                currency,
+              })),
+            },
+          ]
+        : []),
+      { kind: 'follows', sentences: [now.how] },
+    ];
+    return { digest: hash(parts), parts };
+  };
   /** What taking back comes to where lists were brought in. Each rests on all
    * that was done before it, so the last goes first, and the first that has to
    * stay keeps all that is left. What is behind them cannot be tried while they
@@ -1099,7 +1149,6 @@ export function createReadySetGateway(options: {
     kept: (step: Wanted, told: Pick<KeptStep, 'digest' | 'parts'>) => KeptStep,
   ): Promise<readonly BackStep[]> => {
     const standing = found.stored.run?.standing ?? [];
-    const lists = options.lists?.();
     const plan: BackStep[] = [];
     let first = true;
     let by: string | null = null;
@@ -1121,13 +1170,7 @@ export function createReadySetGateway(options: {
         act: back.act,
         answers: back.answers,
         undoes,
-        ...(list && {
-          list: {
-            entityId: list.entityId,
-            page: list.page,
-            ...(list.act && { act: true as const }),
-          },
-        }),
+        ...backList(list),
       };
       if (!found.operations.has(pressedBy(wanted))) {
         stay(
@@ -1137,33 +1180,15 @@ export function createReadySetGateway(options: {
         continue;
       }
       if (list) {
-        const now = await lists?.stands(view, company, undoes.request, first);
-        first = false;
-        if (!now || now.stays) {
-          stay(now?.stays ?? 'It cannot be taken back here now.');
-          by = label;
-          continue;
+        try {
+          const told = await listGoes(view, company, undoes, first);
+          plan.push({ ...kept(wanted, told), undoes });
+        } catch (error) {
+          if (!(error instanceof Stopped)) throw error;
+          stay(error.sentence);
+          if (postsList(undoes)) by = label;
         }
-        const parts: StepPart[] = [
-          {
-            kind: 'facts',
-            rows: [{ label: 'Records', value: String(now.count) }],
-          },
-          ...(now.moves.length
-            ? [
-                {
-                  kind: 'totals' as const,
-                  rows: now.moves.map(({ currency, total }) => ({
-                    label: 'Together',
-                    amount: total,
-                    currency,
-                  })),
-                },
-              ]
-            : []),
-          { kind: 'follows', sentences: [now.how] },
-        ];
-        plan.push({ ...kept(wanted, { digest: hash(parts), parts }), undoes });
+        first = false;
         continue;
       }
       const act = undoes.act as StepEngineKind;
@@ -1249,18 +1274,22 @@ export function createReadySetGateway(options: {
       request: randomUUID(),
     });
     if (way === 'back') {
-      const over = standing.some(({ list }) => list)
+      const over = standing.some(postsList)
         ? await backOverLists(view, found, at.company, kept)
         : null;
-      const all = (over ? [] : backOf(standing)).map(({ key, back }) => ({
-        undoes: standing.find((one) => one.key === key)!,
-        back:
-          'act' in back && !operations.has(back.act)
-            ? {
-                stays: `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
-              }
-            : back,
-      }));
+      const all = (over ? [] : backOf(standing)).map(({ key, back }) => {
+        const undoes = standing.find((one) => one.key === key)!;
+        return {
+          undoes,
+          back:
+            'act' in back &&
+            !operations.has(pressedBy({ ...undoes, act: back.act, undoes }))
+              ? {
+                  stays: `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
+                }
+              : back,
+        };
+      });
       // What somebody changed since, or uses, stays, and it says which and why.
       const { said, refusals } = await rehearsed(
         view,
@@ -1268,15 +1297,21 @@ export function createReadySetGateway(options: {
         all.flatMap(({ undoes, back }) =>
           'stays' in back
             ? []
-            : [{ key: undoes.key, label: undoes.label, ...back, undoes }],
+            : [
+                {
+                  key: undoes.key,
+                  label: undoes.label,
+                  ...back,
+                  undoes,
+                  ...backList(undoes.list),
+                },
+              ],
         ),
         () => 'pass',
         ({ undoes }, passed) => {
           const by = standing.find(
             ({ key, act }) =>
-              passed.has(key) &&
-              !!undoes &&
-              keptBy(act).includes(undoes.act as StepEngineKind),
+              passed.has(key) && !!undoes && keptBy(act).includes(undoes.act),
           );
           return by ? staysWith(by.label) : null;
         },
@@ -1291,7 +1326,13 @@ export function createReadySetGateway(options: {
         const { key, label } = undoes;
         return 'stays' in back
           ? { key, label, undoes, stays: back.stays }
-          : { ...kept({ key, label, ...back }, said.get(key)!), undoes };
+          : {
+              ...kept(
+                { key, label, ...back, undoes, ...backList(undoes.list) },
+                said.get(key)!,
+              ),
+              undoes,
+            };
       });
       const plan = over ?? each;
       return {
@@ -1646,6 +1687,7 @@ export function createReadySetGateway(options: {
       if (!personHere(view))
         return refused(readySetSentence('readySet.onlyAPerson')!);
       const until = now() + ONE_PRESS_MS;
+      const notes: string[] = [];
       for (;;) {
         const found = await find(view, at.company, at.setId, true);
         if (!opened(found)) return found;
@@ -1717,9 +1759,12 @@ export function createReadySetGateway(options: {
             ),
           });
           const shown = shownOf(after);
-          if (left.length) {
+          // Accounts that are used stay, as was said before that yes.
+          if (left.length && step.list?.act && run.state === 'back')
+            notes.push(...left);
+          else if (left.length) {
             // Whoever gave the yes reads what stayed before anything follows.
-            const stop = `“${step.label}” is done, but not whole: ${left.slice(0, 6).join(' ')}${left.length > 6 ? ` And ${String(left.length - 6)} more.` : ''}`;
+            const stop = `“${step.label}” is done, but not whole: ${some(left)}`;
             const next = shown.steps.find(({ state }) => state === 'todo');
             if (next)
               await go(view, at, found.needs, 'stop', {
@@ -1728,7 +1773,8 @@ export function createReadySetGateway(options: {
               });
             return { ...shown, stop };
           }
-          if (shown.state === 'takenBack') return shown;
+          if (shown.state === 'takenBack')
+            return notes.length ? { ...shown, stop: some(notes) } : shown;
         } catch (error) {
           if (!(error instanceof Stopped)) {
             // The same yes was pressed twice at once and the other press was

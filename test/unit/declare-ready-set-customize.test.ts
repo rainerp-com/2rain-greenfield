@@ -10,18 +10,29 @@ import test from 'node:test';
 import { readySetPage } from '../../apps/web/src/ready-set-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
+  isStep,
+  rowStepsOf,
+} from '../../packages/canonical-model/src/row-step.js';
+import {
+  actOnList,
   actsForSets,
   answersKept,
   backOf,
+  LIST_GIVEN,
   plannedSteps,
   readySetProblem,
   readySetsOf,
+  setIn,
   setOfActs,
   type ReadySet,
 } from '../../packages/canonical-model/src/ready-set.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { readySetKind } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  fileImportOffers,
+  pageChange,
+} from '../../packages/customization/src/change-kinds/declare-file-import.js';
 import { readySetSentences } from '../../packages/customization/src/change-kinds/declare-ready-set.js';
 import { asSaved } from '../helpers/as-saved.js';
 import {
@@ -53,8 +64,26 @@ const targetsOf = (design: Json) =>
   );
 
 test('every act that may stand in a set leaves a receipt under its own key and says how it goes back', () => {
-  assert.deepEqual(actsForSets(), ['setBooksStart', 'putAccount']);
+  assert.deepEqual(actsForSets(), [
+    'carryIn',
+    'postJournal',
+    'openBooks',
+    'oldBooks',
+    'putAccounts',
+    'setBooksStart',
+    'putAccount',
+  ]);
   for (const act of actsForSets()) {
+    // One on the rows of a list is known by its job, and goes back as from its
+    // own page: each page of such rows has a way back.
+    if (actOnList(act)) {
+      const steps = LISTS.flatMap((entityId) =>
+        rowStepsOf(base, entityId).filter(({ kind }) => kind === act),
+      );
+      for (const { undo, undoes, undoneBy } of steps)
+        assert.ok(undo && (undoes ?? undoneBy ?? undo), act);
+      continue;
+    }
     const { button, inSet } = STEP_CATALOG[act];
     assert.ok(typeof button === 'object');
     assert.equal(button.keys, 'form', act);
@@ -64,6 +93,136 @@ test('every act that may stand in a set leaves a receipt under its own key and s
     assert.ok(back, act);
     if ('act' in back) assert.ok(STEP_CATALOG[back.act].inSet, act);
   }
+});
+
+const LISTS = [
+  'northstar.app:entity.legal_entity',
+  'northstar.app:entity.bookkeeping_draft',
+];
+const listStep = (act: string, more: object = {}) => ({
+  stepId: act,
+  label: act,
+  act,
+  lists: true as const,
+  answers: [],
+  ...more,
+});
+const withPages = (): Json => {
+  const pages = fileImportOffers(base).filter(
+    ({ entityId, step, page, off }) =>
+      step &&
+      !page &&
+      !off &&
+      rowStepsOf(base, entityId).some(
+        (one) =>
+          ['putAccounts', 'openBooks', 'oldBooks'].includes(one.kind) &&
+          isStep(one, step.operationId, step.kind),
+      ),
+  );
+  return pages.reduce<Json>(
+    (design, { entityId, starts }) =>
+      asSaved(design, pageChange(entityId, starts!)),
+    base,
+  );
+};
+
+test('a step with a list takes one for each page of files whose rows do its act', () => {
+  const design = withPages();
+  const { offered: _offered, ...yard } = YARD;
+  void _offered;
+  const set: ReadySet = {
+    ...yard,
+    questions: [
+      ...YARD.questions,
+      { questionId: 'money', label: 'Currency', type: 'text' },
+      {
+        questionId: 'held',
+        label: 'Held',
+        type: 'rows',
+        most: 3,
+        asks: [
+          { questionId: 'of', label: 'Account', type: 'text' },
+          { questionId: 'in', label: 'In', type: 'amount' },
+          { questionId: 'out', label: 'Out', type: 'amount' },
+        ],
+      },
+    ],
+    steps: [
+      ...YARD.steps,
+      listStep('putAccounts'),
+      listStep('openBooks', {
+        typed: {
+          each: 'held',
+          of: 'of',
+          sides: ['in', 'out'],
+          currency: 'money',
+        },
+      }),
+      listStep('oldBooks'),
+    ] as ReadySet['steps'],
+  };
+  assert.equal(readySetProblem(set, design), null);
+  const here = setIn(set, design);
+  assert.deepEqual(
+    here.lists!.map(({ stepId }) => stepId),
+    ['putAccounts', 'openBooks', 'oldBooks'],
+  );
+  // Without its page a step waits for nobody, and the set can still be used.
+  assert.equal(readySetProblem(set, base), null);
+  assert.deepEqual(setIn(set, base).lists, []);
+
+  const [accounts, opening, months] = here.lists!;
+  const answers = {
+    day: '2026-01-15',
+    'accounts.0.code': '1010',
+    'accounts.0.name': 'Bank',
+    'held.0.of': '1010',
+    'held.0.in': '40',
+    money: 'CAD',
+    [LIST_GIVEN + accounts!.key]: '{"job":"a"}',
+    [LIST_GIVEN + months!.key]: '{"job":"b"}',
+    'list:nobody': 'gone',
+  };
+  const kept = answersKept(here, answers);
+  assert.equal(kept['list:nobody'], undefined);
+  const steps = plannedSteps(here, kept);
+  assert.deepEqual(
+    steps.map(({ act }) => act),
+    ['setBooksStart', 'putAccount', 'putAccounts', 'openBooks', 'oldBooks'],
+  );
+  assert.deepEqual(steps[3]!.list, {
+    entityId: opening!.entityId,
+    page: opening!.page,
+    typed: { currency: 'CAD', rows: [{ of: '1010', sides: ['40', ''] }] },
+  });
+  // Back: the lists last first, then the day, then what it keeps.
+  assert.deepEqual(
+    backOf(steps).map(({ key }) => key.split(':')[0]),
+    ['oldBooks', 'openBooks', 'start', 'putAccounts', 'accounts'],
+  );
+  for (const [step, says] of [
+    [{ ...listStep('oldBooks'), lists: undefined }, /done with a list/u],
+    [listStep('oldBooks', { each: 'accounts' }), /done with a list/u],
+    [
+      listStep('openBooks', {
+        typed: {
+          each: 'held',
+          of: 'no',
+          sides: ['in', 'out'],
+          currency: 'money',
+        },
+      }),
+      /asked by no question/u,
+    ],
+    [{ ...YARD.steps[0], lists: true }, /not done with a list/u],
+  ] as const)
+    assert.match(
+      readySetProblem(
+        { ...set, steps: [step] as unknown as ReadySet['steps'] },
+        design,
+      ) ?? '',
+      says,
+    );
 });
 
 test('a set is saved, changed and taken off, and nothing else of the design moves', () => {

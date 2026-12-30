@@ -24,6 +24,7 @@ import {
   STEP_CATALOG,
   type StepAsk,
   type StepEngineKind,
+  type StepKind,
   type StepRowKind,
 } from './step-catalog.js';
 
@@ -460,15 +461,18 @@ export type SetStepBack =
   | { readonly act: SetActKind; readonly answers: SetAnswers }
   | { readonly stays: string };
 /** The acts whose work cannot go while the work of this one stands. */
-export const keptBy = (act: SetActKind): readonly StepEngineKind[] =>
+export const keptBy = (act: SetActKind): readonly StepKind[] =>
   inSetOf(act)?.takenBack.keeps ?? [];
+/** A list that posts: it rests on all that was done before it. */
+export const postsList = ({ act, list }: Pick<SetStepPlan, 'act' | 'list'>) =>
+  list !== undefined && STEP_CATALOG[act].posts === true;
 /** Why a step stays with another one that stays. */
 export const staysWith = (label: string): string =>
   `It stays, because “${label}” stays and needs it.`;
 /**
- * How the done steps of a set are taken back: first the lists, last first,
- * because each rests on all that was done before it; then those that others wait
- * for (`keeps`), then the rest, last first. What stays keeps with it what it
+ * How the done steps of a set are taken back: first the lists that post, last
+ * first, because each rests on all that was done before it; then those that
+ * others wait for (`keeps`), then the rest, last first. What stays keeps with it what it
  * cannot stand without.
  */
 export function backOf(
@@ -484,17 +488,22 @@ export function backOf(
       for (const kept of keptBy(act)) held.set(kept, label);
   }
   const back = [...done].reverse();
-  const own = back.filter(({ list }) => !list);
+  const own = back.filter((one) => !postsList(one));
   return [
-    ...back.filter(({ list }) => list),
+    ...back.filter(postsList),
     ...own.filter(({ act }) => keptBy(act).length),
     ...own.filter(({ act }) => !keptBy(act).length),
   ].map(({ key, act, answers, list }) => {
-    if (list) return { key, back: { act, answers: {} } };
+    const by = held.get(act);
+    if (list)
+      return {
+        key,
+        back:
+          by === undefined ? { act, answers: {} } : { stays: staysWith(by) },
+      };
     const back = inSetOf(act)?.takenBack;
     if (!back) return { key, back: { stays: 'It cannot be taken back.' } };
     if ('stays' in back) return { key, back: { stays: back.stays } };
-    const by = held.get(act);
     if (by !== undefined) return { key, back: { stays: staysWith(by) } };
     return {
       key,

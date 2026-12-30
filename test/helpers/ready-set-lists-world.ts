@@ -187,12 +187,21 @@ async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
     const page = await at.press({ ...form, setThen: `list ${key}` });
     assert.equal(page.status, 200, page.text.slice(0, 600));
     assert.match(page.html, /name="artifact"/u, page.text.slice(0, 600));
+    return giveAt(page.url!, rows, more, actor);
+  };
+  /** The same on the page of a list whose address is known. */
+  const giveAt = async (
+    url: string,
+    rows: readonly (readonly string[])[],
+    more: Readonly<Record<string, string>> = {},
+    actor = 'manager',
+  ) => {
     const body = new FormData();
     body.set('importAction', 'upload');
     body.set('artifact', new Blob([new Uint8Array(listOf(rows))]), 'old.xlsx');
-    const looked = await post(page.url!, body, actor);
+    const looked = await post(url, body, actor);
     return looked.html.includes('name="column-1"')
-      ? say(looked, page.url!, more, actor)
+      ? say(looked, url, more, actor)
       : looked;
   };
   /** The columns as they are proposed, every amount in CAD, and what is said. */
@@ -233,6 +242,7 @@ async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
     set: (actor?: string, company: string = COMPANY) =>
       pages.at(LISTS_ID, company, actor),
     give,
+    giveAt,
     say,
     toEnd,
     firstDay: async () =>

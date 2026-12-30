@@ -33,6 +33,31 @@ export const SMALL_SHOP_STARTER = {
       ],
     },
     {
+      id: 'old_books',
+      kind: 'parts',
+      about:
+        'For a company that moves over from other books: its accounts from a file, the balances of the day before the books start, and what the old books said month by month. “Start the books” takes these lists too, under its one yes.',
+      name: 'Old books',
+      needs: ['books'],
+      parts: [
+        {
+          form: 'filePage',
+          on: { type: 'legal_entity' },
+          does: 'putAccounts',
+        },
+        {
+          form: 'filePage',
+          on: { type: 'bookkeeping_draft' },
+          does: 'openBooks',
+        },
+        {
+          form: 'filePage',
+          on: { type: 'bookkeeping_draft' },
+          does: 'oldBooks',
+        },
+      ],
+    },
+    {
       id: 'bank',
       kind: 'parts',
       about: 'Deposits, and a bank account checked against its statement.',

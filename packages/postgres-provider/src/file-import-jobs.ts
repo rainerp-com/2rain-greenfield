@@ -854,6 +854,8 @@ export function fileImportJobs(parts: FileJobParts): {
     view: RequestRuntimeView,
     t: Target,
     head: PlanHead,
+    /** False: what the engine of the step asks is left for its turn. */
+    ofStep: boolean,
   ): Promise<readonly FileWordAsk[]> {
     const { step } = t.part;
     const asks: FileWordAsk[] = [];
@@ -869,6 +871,7 @@ export function fileImportJobs(parts: FileJobParts): {
         asks.push(...words.map((one) => ({ ...one, fieldId, label, choices })));
         continue;
       }
+      if (!ofStep) continue;
       const found = await parts.engines.of(step.kind)?.words?.(
         view,
         {
@@ -1029,9 +1032,7 @@ export function fileImportJobs(parts: FileJobParts): {
       const words =
         head.asks.length || stops.length
           ? []
-          : (await wordsAsked(view, t, head)).filter(
-              ({ fieldId }) => now.words || fieldId !== t.part.step?.once,
-            );
+          : await wordsAsked(view, t, head, now.words);
       if (
         head.asks.length ||
         words.length ||

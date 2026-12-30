@@ -137,7 +137,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
           'until something is booked that is not an opening which was taken back, and never once stock is kept in the books',
         answers: { date: { says: '' }, expectedPrior: { same: 'date' } },
         // Without accounts every issue from that day on would be refused.
-        keeps: ['putAccount'],
+        keeps: ['putAccount', 'putAccounts'],
       },
     },
   },

@@ -288,11 +288,11 @@ export interface StepInSet {
         readonly unlessUsed?: true;
         /** Until when it goes, in words that follow "Taken back by …". */
         readonly until?: string;
-        readonly keeps?: readonly StepEngineKind[];
+        readonly keeps?: readonly StepKind[];
       }
     /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
      * whose work cannot go while this stands. It is tried before them. */
-    | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
+    | { readonly stays: string; readonly keeps?: readonly StepKind[] };
 }
 
 const EFFECTS = {
