@@ -268,7 +268,7 @@
         {
           "file": "test/postgres/workflow-papers.test.ts",
           "name": "its words go with the words of its email, and after a year; that it was read stays",
-          "expected": "another bank account|3|paper_look"
+          "expected": "did not match the regular expression"
         }
       ]
     },
