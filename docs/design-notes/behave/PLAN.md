@@ -5,8 +5,9 @@
 - **What is proved.** Two real actions, stock correction and booking, were taken apart like blocks and gave the same results as today. A whole setup can be checked. Cures work.
 - **What is not good enough yet.** An independent reader made 28 wrong setups; the check called 18 of them fine. It lacks words for some things, such as a box that stands on another record. That is cured first. Until then nobody sees the word "works", only "nothing found".
 - **How large.** 99 actions in eight engines, 3 of them proved, 88 about money, stock, bookings or rights. 59 kinds of block still have to say what they need. 22 pieces of work.
-- **How long.** About **two to three weeks** after your yes, with lanes working day and night. The calculation says 11, 13 or 16 days, and up to 25 when writing is slow and other work fills the merge queue. It has no room for a rejected review. Most of it is waiting for merges, not writing.
-- **When you notice something:** after about 1 day own code can no longer empty a needed box; after 3 to 4 days Customize warns; after about 8 days every engine action is described; after about 13 days the choices are open and a setup with a fault is stopped.
+- **How long.** Plan on about **three weeks** after your yes, with lanes working day and night. The calculation says 13, 15 or 19 days, and up to about 26 when writing is slow and more work stands in front. It has no room for a rejected review, nor for waiting for an answer.
+- **Why not faster.** Most of it is waiting for merges. The books and the bank go first: some 30 pieces that are ready change the same files, and this work gets one small batch between two of those.
+- **When you notice something:** after about 1 day own code can no longer empty a needed box; after 5 to 6 days Customize warns; after about 8 days every engine action is described; after about 14 days the choices are open; about a day later a setup with a fault is stopped.
 
 **For you to decide** (what I would do stands first)
 1. May we build this? Nothing here is on main.
@@ -54,8 +55,9 @@ Steps 1 to 5 run side by side everywhere. Steps 6 to 9 stand in line where acts 
 | WORD | The two contracts become one (READ.md, "The two contracts as one"), with M1 to M9, R1 to R3, B1 to B4 and the words `atLeast`, `atMost`, `neededWhen`, `right`; the 28 designs and 10 acts of the reader become its tests | - | no: new files alone |
 | GATE | The check in Customize, warning only, and "nothing found" as its best word | WORD, CURRENCY-1 | no |
 | CHANGE | Rule 5. First the three that cure most: a live action asks for a value itself, a live box becomes a must (together 20 of the 27 faults without a cure), a rule or condition comes off | WORD, CURRENCY-1 | yes |
-| SAY1 to SAY3 | All acts say what they need, **as they work today**. First one act of each engine, then two halves | WORD, CURRENCY-1 | yes |
-| KIND1, KIND2 | The 59 kinds of block: 14 easy ones and one of each hard group first | GATE | the money, time and rights ones |
+| SAY1, SAY2 | Five engines whose files nobody holds (booking, billing, settlement, making papers, workflow) say what they need, **as they work today**: first one act of each, then the other 43 | WORD | yes |
+| SAY3 | The same for stock, ledger and open papers: 48 acts | SAY1, CURRENCY-1 | yes |
+| KIND1, KIND2 | The 59 kinds of block: 14 easy ones and one of each hard group first | WORD | the money, time and rights ones |
 | RING | The ring in the host; going on without a program | WORD, CURRENCY-1, answer 4 | yes |
 | STAR | Forms drawn from the contract: every must marked, no unused box | WORD, BOOKS-START-1 | no |
 | PEOPLE | The check when somebody leaves, or a role or right changes; roles for each company (M7) | WORD, BOOKS-START-1 | yes |
@@ -65,40 +67,40 @@ Steps 1 to 5 run side by side everywhere. Steps 6 to 9 stand in line where acts 
 | STOP | A fault stops an approval; small cures go in alone | all above, answers 2 and 5 | yes |
 
 **Why describing comes before choosing.** Describing an engine as it works today needs no new storage. So the check becomes useful days before the first choice opens, and each choice then stands on a proved description.
-**In front, from other work:** BOOKS-PARTS-1, CURRENCY-1, COMPANY-2 with ADOPT-1 and BOOKS-WORDS-1, BOOKS-START-1. They hold the same files. The rest of the 48 packets of `WHOLE.md` go beside this and are not in this timeline.
+**In front, from other work:** BOOKS-PARTS-1, CURRENCY-1, COMPANY-2 with ADOPT-1 and BOOKS-WORDS-1 (nobody builds these three yet; they are of `WHOLE.md` E), BOOKS-START-1. They hold the same files. The rest of the 48 packets of `WHOLE.md` go beside this and are not in this timeline.
 
 ## 4. The timeline
-`node timeline.mjs`: days after the yes until it is on main.
+Corrected on 30 December, 20:08 UTC, after the session that runs the main program told where it stands. The first version (11, 13, 16 days) took half of the merge queue for ours and CURRENCY-1 for nearly there; both were wrong.
+`node timeline.mjs`: days until it is on main. (CURE is later in the best case than in the middle one: there it stands behind more pieces that are ready at the same time.)
 
-| | Best | Middle | Slow |
+| Days after the yes | Best | Middle | Slow |
 |---|---|---|---|
-| Faults of today (FAULTS) | 1 | 1 | 1 |
-| The contract, cured (WORD) | 1.5 | 2 | 2 |
-| Customize warns (GATE) | 2.5 | 3 | 4.5 |
-| Changing and taking off (CHANGE) | 4 | 5 | 6 |
-| Cures are proposed (CURE) | 6 | 6.5 | 8 |
-| All 99 acts described (SAY3) | 7 | 7.5 | 9 |
-| Every must marked (STAR) | 7.5 | 8 | 9.5 |
-| First choices open (PICK1) | 9.5 | 11 | 13.5 |
-| All choices open (PICK2) | 10.5 | 12 | 15 |
-| A fault stops an approval (STOP) | 11 | 13 | 16 |
+| The contract, cured (WORD) | 1.3 | 1.5 | 1.9 |
+| Booking, billing, settlement, papers made, workflow described (SAY2) | 3.3 | 3.8 | 5.0 |
+| Customize warns (GATE) | 4.6 | 5.6 | 7.8 |
+| Changing and taking off (CHANGE) | 6.5 | 7.5 | 9.7 |
+| All 99 acts described (SAY3) | 7.2 | 8.2 | 10.4 |
+| Cures are proposed (CURE) | 9.8 | 8.9 | 11.2 |
+| Every must marked (STAR) | 7.9 | 9.5 | 11.8 |
+| First choices open (PICK1) | 11.2 | 12.9 | 16.3 |
+| All choices open (PICK2) | 11.9 | 14.0 | 17.9 |
+| A fault stops an approval (STOP) | 12.6 | 14.9 | 19.2 |
 
-**From what.** MEASURED: a batch takes 14, 19 or 26 hours from join to merge (last eight, red runs included); 8 batches in 42 hours; two acts with their contract 62 minutes, 8 to 10 minutes an act on PostgreSQL; an independent read 36 minutes. ASSUMED: hours of writing for each piece (in the script), and that half of the merge queue is ours.
-**What it hangs on** (middle): writing takes twice as long, or only a quarter of the queue is ours: see the lines below, from the script.
+**From what.** MEASURED: a batch takes 14, 19 or 26 hours from join to merge (last eight, red runs included); 8 batches in 42 hours; two acts with their contract 62 minutes, 8 to 10 minutes an act on PostgreSQL; an independent read 36 minutes. TOLD: one small batch of ours between two of theirs; about 30 pieces in front. ASSUMED: that these 30 are 6, 9 or 12 batches, and the hours of writing for each piece (in the script).
+**What it hangs on** (best / middle / slow):
 
 | | All acts described | The end |
 |---|---|---|
-| as above | 6.9 / 7.5 / 8.8 | 11.0 / 12.9 / 16.2 |
-| writing takes twice as long | 7.0 / 7.9 / 11.1 | 11.5 / 14.1 / 18.5 |
-| three times | 8.4 / 9.5 / 12.5 | 11.6 / 14.9 / 21.6 |
-| a quarter of the queue is ours | 12.8 / 13.2 / 14.0 | 19.0 / 19.9 / 22.8 |
-| both | 12.8 / 13.5 / 14.5 | 19.0 / 21.0 / 25.0 |
+| as above | 7.2 / 8.2 / 10.4 | 12.6 / 14.9 / 19.2 |
+| writing takes twice as long | 7.3 / 8.5 / 11.0 | 13.1 / 16.0 / 22.1 |
+| twice as many batches in front | 8.4 / 11.2 / 14.3 | 13.8 / 17.8 / 23.2 |
+| both | 8.5 / 11.4 / 14.9 | 14.3 / 18.9 / 26.1 |
 
-**Not in it:** a rejected review with a second round, waiting for an answer, a day without lanes. Hence "two to three weeks".
+**Not in it:** a rejected review with a second round; the owner's yes that BATCH-293, CURRENCY-1 and BOOKS-START-1 each need before they join; that the last two are still being built; a day without lanes. Hence "about three weeks", not 15 days.
 **The longest chain** is nine merges: BOOKS-PARTS-1, CURRENCY-1, COMPANY-2, BOOKS-START-1, PARTS-1, PARTS-2, PICK1, PICK2, STOP. More lanes do not shorten it; fewer merges do. So acts and kinds that are ready go together into one batch.
 
 ## 5. How we know, and when we stop
-- **Measured again after SAY1** (eight acts, one an engine). If an act takes more than twice the time assumed, the timeline is worked out anew and told.
+- **Measured again after SAY1** (five acts, one an engine). If an act takes more than twice the time assumed, the timeline is worked out anew and told.
 - **A new false "fine"** found by anybody becomes a test first, then a cure. Two reads in a row that each find more than two: the wave stops and the contract is looked at again.
 - **One fresh read** for each wave of critical acts, with designs the lane did not see. No other extra rounds.
 - **The word "works"** is shown only for a design in which nothing is "not known".
