@@ -9,8 +9,8 @@ import {
 import type { PressSentence } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { briefName } from './docgen-bill.js';
-import { fulfillmentTable } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { recordTable } from './record-table.js';
 import { fieldLabel } from './supplied-line-words.js';
 
 /**
@@ -98,7 +98,7 @@ export async function blankBillables(
                  s.${source.state}::text AS state,
                  ${source.currency ? `s.${source.currency}::text` : 'NULL::text'} AS currency,
                  ${String(nobody)} AS nobody, ${noDay} AS no_day, ${noCurrency} AS no_currency
-            FROM ${fulfillmentTable(entity)} s
+            FROM ${recordTable(entity)} s
            WHERE s.tenant_id=$1 AND s.environment_id=$2 AND s.archived_at IS NULL
              AND s.${source.company} = $3
              AND ${which}
