@@ -56,3 +56,15 @@ Left out: whole-dollar rounding, a quick method, sending to an office, tax in ot
 
 ## Questions for the accountant (nothing waits)
 The day a paper counts (its entry's day here); whether a late paper belongs in the next return; class 8 at 1.5; the claimed share of tax a company owes itself.
+
+## Paused on 2026-12-30: where it stands
+
+- Tested, green: the wear table (`test/unit/cca-pool.test.ts`, 24); boxes and "Filed" on PostgreSQL: `tax-boxes` (8 cases, last run before two small edits to the step's refusal), `tax-boxes-cases` (7), `tax-boxes-part` (6), `tax-boxes-size` (2). Types were clean then.
+- Both musts of `reviews/TAX-BOXES-1-code-1.md` are cured and tested: the step reads a form for the one office only (`within`), and filed days are read for late or held entries alone. In ms: 10,000 papers: form 574, review 1805, filing 2443; three weeks after twelve filed quarters of 500: 156, 645, 739.
+- Its shoulds, done: "brought over" is named on the review, the fingerprint orders by amount too, the ready form speaks of two taxes, the wear list says whose law; tests of a closed month, a credit, a hidden paper, two codes, "when paid", off and on again.
+- Written, NOT tested, types not checked: the mark "the company owes it itself" on the sales tax page (`tax-settings.ts`, `component-registry.ts`), its words, two refusals. The SQL of the two-sided code in 0408 has no test at all.
+- Red: nothing known in this packet's own files. Not run on the last migration: `tax-report*`, `supplier-tax*`, `sales-tax*`, `tax-settings`, the wide unit tests, lint of all touched files.
+- 0408 is now edited by hand in `db/migrations/0408_tax_boxes.sql`; the scripts it was put together with are gone.
+- Next, two-sided code: the old tax report still says "Tax on sales" for the owed side (`collected` in `tax_report_page`, `apps/web/src/tax-report.ts`): give it a figure of its own. The preview in `open-item-capability-executor.ts` shows no mark. Tests: 100.00/5.00/40 % gives 103.00, 2.00, 5.00, 100.00; credit of half; void after filing; goods that came first; no tax number; another printed tax.
+- Next, shared: `db/schema.snapshot.json`, `tenant-completeness.manifest.json` (`tax_returns`, `tax_return_entries`), `scripts/regen-shared.mjs`, step and source unit tests, controls with their red run.
+- Next, record: new functions, owner's list as the review gives it, limits (kept boxes count, not the live form, once a new tax is taken up), what the real sign-in keeps closed. Then CODE FINAL TAX-BOXES-1.
