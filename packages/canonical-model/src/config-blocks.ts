@@ -65,12 +65,21 @@ const parentOf = (design: unknown, entityId: string) =>
       r.ownership === 'parentScopedChild' &&
       target(r.sourceEntity) === entityId,
   );
-const person = (op: Json, narrowed: readonly Json[], more: string[] = []) => ({
+/** What a press changed is read back in its company, or in none: then every
+ * company shares it (`idleRoleRights`, ROLE-SHARED-1). */
+const sharedOp = (design: unknown, op: Json): boolean => {
+  const query = rows(design, 'queries').find(
+    (q) => q.queryId === target(op.readBack),
+  );
+  return query !== undefined && !query.legalEntityScope;
+};
+const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
   kind: 'person' as const,
-  permissionIds: [...new Set([target(op.permission), ...more].filter(Boolean))],
+  permissionIds: [target(op.permission)].filter(Boolean),
   notRoles: narrowed
     .filter((one) => one.operationId === op.operationId && !one.own)
     .map((one) => String(one.roleKey)),
+  ...(sharedOp(design, op) ? { shared: true as const } : {}),
 });
 const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
 
@@ -300,7 +309,7 @@ registerConfigBlock({
         block: 'record',
         label: String(op.label ?? `${verb} ${labelOf(design, entityId)}`),
         entityId,
-        by: person(op, narrowed),
+        by: person(design, op, narrowed),
         ...(making ? { makes: true as const } : {}),
         ...(making || editing ? {} : { unasked: true as const }),
         ...(kind === 'restoreRecordEffect'
@@ -419,6 +428,13 @@ registerConfigBlock({
         ].map(target);
         for (const op of ops) {
           const own = effectOf(op).kind === 'transitionStateEffect';
+          if (!own && !open.some((one) => one.subject === `engine ${entityId}`))
+            open.push({
+              block: 'stage',
+              entityId,
+              subject: `engine ${entityId}`,
+              why: `${labelOf(design, entityId)}: an engine makes some of its moves, such as “${String(t.label)}”; what it asks for inside is stated by no declaration yet.`,
+            });
           acts.push({
             actId: own
               ? String(op.operationId)
@@ -426,7 +442,7 @@ registerConfigBlock({
             block: 'stage',
             label: String(t.label),
             entityId,
-            by: person(op, narrowed),
+            by: person(design, op, narrowed),
             from: [target(t.fromState)],
             to: target(t.toState),
             ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
@@ -521,10 +537,12 @@ registerConfigBlock({
         (one) => one.operationId === op.operationId,
       );
       if (generation) continue;
-      const key = ENGINE_KEYS.find((one) => op[one] !== undefined);
+      const key: string =
+        ENGINE_KEYS.find((one) => op[one] !== undefined) ??
+        target(effectOf(op).capability);
       const label = String(op.label ?? op.operationId);
       const of = String(booking?.ownerEntity ?? entityId);
-      if (key) {
+      {
         const at = `${key} ${of}`;
         const known = inside.get(at) ?? {
           key,
@@ -539,7 +557,7 @@ registerConfigBlock({
         block: 'engine act',
         label,
         entityId: of,
-        by: person(op, narrowed),
+        by: person(design, op, narrowed),
         ...(state ? { from: [String(state.from)], to: String(state.to) } : {}),
         shows: [],
         fills: [],
@@ -551,7 +569,7 @@ registerConfigBlock({
       open: [...inside.values()].map(({ key, entityId, labels }) => ({
         block: 'engine act',
         entityId,
-        subject: `operations.${key} ${entityId}`,
+        subject: `${key} ${entityId}`,
         why: `${labelOf(design, entityId)}: what ${String(labels.size)} acts of the engine “${key}” ask for inside (${[...labels].slice(0, 3).join(', ')}${labels.size > 3 ? ', …' : ''}) is stated by no declaration yet.`,
       })),
     };
@@ -589,6 +607,8 @@ const eachMove = <T>(
 type Kind = MoveConditionDefinition['kind'];
 type Of<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 interface Asks {
+  /** A link it cannot be asked without. */
+  readonly over?: string;
   readonly where: Where;
   readonly want: Want;
   readonly says: string;
@@ -767,6 +787,7 @@ export const CONDITION_ASKS: {
     cure: 'Let the record be corrected in that stage.',
   }),
   creditLimit: (design, _entityId, c) => ({
+    over: c.relationId,
     where: OWN,
     want: {
       kind: 'settled',
@@ -796,19 +817,31 @@ for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
         rows(t, 'conditions')
           .filter((c) => c.kind === kind)
           .flatMap((c) => {
-            const asks = CONDITION_ASKS[kind](
+            const { over, ...asks } = CONDITION_ASKS[kind](
               design,
               target(machine.entity),
               c as never,
             );
-            return actIds.map((actId) => ({
-              actId,
-              need: {
-                ...asks,
-                block: `condition ${kind}`,
-                otherwise: c.otherwise as 'refuse' | 'warn',
-              },
-            }));
+            const link: Asks[] = over
+              ? [
+                  {
+                    where: OWN,
+                    want: { kind: 'filled', id: over },
+                    says: `“${fieldLabel(design, over)}” has to be filled in, because the rule looks there`,
+                    cure: `Make “${fieldLabel(design, over)}” a must, or let the rule only warn.`,
+                  },
+                ]
+              : [];
+            return actIds.flatMap((actId) =>
+              [asks, ...link].map((one) => ({
+                actId,
+                need: {
+                  ...one,
+                  block: `condition ${kind}`,
+                  otherwise: c.otherwise as 'refuse' | 'warn',
+                },
+              })),
+            );
           }),
       ),
     }),
@@ -909,7 +942,36 @@ registerConfigBlock({
 registerConfigBlock({
   block: 'linked step',
   reads: ['stateMachines.transitions.linkedSteps'],
-  states: () => ({}),
+  states: (design): Statement => {
+    const merged = mergedSteps(design);
+    const made = new Set(
+      rows(design, 'documentGenerations')
+        .filter((one) => (one.target as Json).kind === 'create')
+        .map((one) => String(one.operationId)),
+    );
+    return {
+      open: live(merged, 'stateMachines').flatMap((machine) =>
+        rows(machine, 'transitions').flatMap((t) => {
+          const step = stepsOfMove(merged, t).find(
+            (one) =>
+              one.operationKind !== 'move' &&
+              !one.setField &&
+              !made.has(one.operationId),
+          );
+          return step
+            ? [
+                {
+                  block: 'linked step',
+                  entityId: target(machine.entity),
+                  subject: String(t.transitionId),
+                  why: `“${String(t.label)}” also presses a button of an engine; what that asks for inside is stated by no declaration yet.`,
+                },
+              ]
+            : [];
+        }),
+      ),
+    };
+  },
 });
 /** The steps of every action, for the walk (`also`). */
 export function alsoOf(
@@ -1032,7 +1094,7 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: person(op, narrowed),
+        by: person(design, op, narrowed),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
           : {}),
@@ -1155,7 +1217,7 @@ registerConfigBlock({
         label: 'Send by email',
         entityId,
         by: op
-          ? person(op, narrowings(design))
+          ? person(design, op, narrowings(design))
           : { kind: 'person', permissionIds: [] },
         ...(from ? { from } : {}),
         shows: [],

@@ -161,6 +161,10 @@ export class ConfigDriver {
   revision = 1;
   readonly #fields: ReadonlyMap<string, Row>;
   readonly #relations: ReadonlyMap<string, Row>;
+  readonly #shared: ReadonlySet<string>;
+  readonly #moments: ReadonlySet<string>;
+  /** Currencies and moments: texts that take only certain words. */
+  readonly #words: ReadonlyMap<string, string | undefined>;
   readonly #acts: ReadonlyMap<string, ConfigReport['can'][number]>;
   /** What was made with a link to a record: by that record and link. */
   readonly #linking = new Map<string, { type: string; recordId: string }[]>();
@@ -180,6 +184,31 @@ export class ConfigDriver {
       );
     this.#fields = by('fields', 'fieldId');
     this.#relations = by('relations', 'relationId');
+    this.#words = new Map([
+      ...((design.logicalFields as Row[] | undefined) ?? [])
+        .filter(
+          (one) =>
+            (this.#fields.get(String(one.fieldId))?.fieldType as Row)?.kind ===
+            'textFieldType',
+        )
+        .map(
+          (one) =>
+            [
+              String(one.fieldId),
+              (one.allowedValues as string[] | undefined)?.[0],
+            ] as const,
+        ),
+    ]);
+    this.#moments = new Set(
+      ((design.dateTimeFields as Row[] | undefined) ?? []).map((one) =>
+        String(one.fieldId),
+      ),
+    );
+    this.#shared = new Set(
+      (design.entities as Row[])
+        .filter((one) => one.companyOwnership !== 'entityOwned')
+        .map((one) => String(one.entityId)),
+    );
     this.#acts = new Map(report.can.map((one) => [one.act.actId, one]));
   }
   target(value: unknown): string {
@@ -188,6 +217,15 @@ export class ConfigDriver {
   /** A value of the field's own type; `asked` where a condition wants one. */
   value(fieldId: string, asked?: string): ImmutableJsonValue | undefined {
     if (asked === 'empty') return undefined;
+    // Each a day after the one before, so that an end follows its start.
+    if (this.#moments.has(fieldId))
+      return {
+        schemaVersion: 'northstar.date-time-value/v1',
+        civil: `${new Date(Date.UTC(2027, 0, 1 + (this.#count += 1)))
+          .toISOString()
+          .slice(0, 10)}T09:00`,
+      };
+    if (this.#words.has(fieldId)) return asked ?? this.#words.get(fieldId);
     const type = this.#fields.get(fieldId)?.fieldType as Row;
     switch (type.kind) {
       case 'textFieldType':
@@ -200,6 +238,10 @@ export class ConfigDriver {
         return asked === undefined ? true : asked === 'true';
       case 'dateFieldType':
         return asked ?? '2026-12-01';
+      case 'dateTimeFieldType':
+        return new Date(
+          Date.UTC(2027, 0, 1 + (this.#count += 1), 9),
+        ).toISOString();
       case 'integerFieldType':
       case 'exactDecimalFieldType':
         return asked ?? '3';
@@ -278,9 +320,18 @@ export class ConfigDriver {
     entityId: string,
     stage: string | null,
     linked: Readonly<Record<string, string>> = {},
+    /** What is done with it there, whose conditions its values have to meet. */
+    then?: Act,
   ): Promise<string> {
     const make = this.#maker(entityId);
-    const recordId = await this.make(make, this.owner(), linked);
+    const wanted = this.#wanted(entityId, stage, then);
+    const recordId = await this.make(
+      make,
+      this.owner(),
+      linked,
+      undefined,
+      wanted,
+    );
     if (stage === null) return recordId;
     const first = await this.stage(entityId, recordId);
     if (first === null || first === stage) return recordId;
@@ -289,6 +340,31 @@ export class ConfigDriver {
       assert.ok(isDone(said), `on the way to ${stage}: ${act.label}: ${said}`);
     }
     return recordId;
+  }
+  /** The examples the check gives for the acts on the way, put together. */
+  #wanted(
+    entityId: string,
+    stage: string | null,
+    then?: Act,
+  ): Readonly<Record<string, string>> {
+    const first = this.#first(entityId);
+    const way =
+      stage === null || first === null || stage === first
+        ? []
+        : this.#way(entityId, first, stage);
+    let at = first;
+    const wanted: Record<string, string> = {};
+    for (const act of [...way, ...(then ? [then] : [])]) {
+      Object.assign(wanted, this.#acts.get(act.actId)?.with.get(at) ?? {});
+      at = act.to ?? at;
+    }
+    return wanted;
+  }
+  #first(entityId: string): string | null {
+    const machine = (this.design.stateMachines as Row[]).find(
+      (one) => this.target(one.entity) === entityId,
+    );
+    return machine ? this.target(machine.initialState) : null;
   }
   owner(): Run {
     return this.at.people.get('the owner')!;
@@ -325,16 +401,21 @@ export class ConfigDriver {
     who: Run,
     linked: Readonly<Record<string, string>> = {},
     says?: (said: string) => void,
+    wanted: Readonly<Record<string, string>> = {},
   ): Promise<string> {
     const recordId = randomUUID();
     const values: Values = {};
     const relations: Values = {};
-    const asked = this.#acts.get(act.actId)?.with.get(null) ?? {};
+    const asked = {
+      ...(this.#acts.get(act.actId)?.with.get(null) ?? {}),
+      ...wanted,
+    };
     for (const { id, marked } of act.shows) {
       const relation = this.#relations.get(id);
       if (relation) {
+        const filled = asked[id] !== undefined && asked[id] !== 'empty';
         if (linked[id]) relations[id] = linked[id];
-        else if (marked)
+        else if (marked || filled)
           relations[id] = await this.standing(
             this.target(relation.targetEntity),
             null,
@@ -347,7 +428,13 @@ export class ConfigDriver {
     const said = await this.invoke(
       who,
       act.actId,
-      { recordId, legalEntityId: COMPANY, values, relations },
+      {
+        recordId,
+        // A record that every company shares names none.
+        ...(this.#shared.has(act.entityId) ? {} : { legalEntityId: COMPANY }),
+        values,
+        relations,
+      },
       false,
     );
     if (isDone(said))
@@ -523,6 +610,8 @@ export class ConfigDriver {
               const recordId = await this.standing(
                 act.entityId,
                 stage === '*' ? null : stage,
+                {},
+                act.shows.length && !act.to ? undefined : act,
               );
               const restoring = act.actId.endsWith('_restore');
               if (restoring) {

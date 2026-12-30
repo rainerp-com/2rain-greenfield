@@ -52,6 +52,8 @@ export async function helperDesigns(
   files: readonly string[],
   take: (name: string, design: Design) => void,
   miss: (name: string, why: string) => void,
+  /** This export alone. */
+  only?: string,
 ): Promise<void> {
   for (const file of files) {
     let exported: Record<string, unknown>;
@@ -64,6 +66,7 @@ export async function helperDesigns(
       continue;
     }
     for (const [key, value] of Object.entries(exported)) {
+      if (only !== undefined && key !== only) continue;
       const name = `${file.replace(/\.ts$/u, '')}#${key}`;
       try {
         if (isSteps(value)) take(name, composeSteps(value).authored);

@@ -68,8 +68,6 @@ export interface Finding {
   /** The shortest way to stand before it, in plain words. */
   readonly story: string;
   readonly cure: string;
-  /** What cannot be done either because of it. */
-  readonly stops?: readonly string[];
 }
 export interface ConfigReport {
   readonly verdict: 'holds' | 'doesNotHold' | 'notKnown';
@@ -81,6 +79,9 @@ export interface ConfigReport {
   readonly takes: readonly string[];
   /** The same three answers for each record type by itself. */
   readonly types: ReadonlyMap<string, ConfigReport['verdict']>;
+  /** Acts that wait for something that is wrong elsewhere, by record type: the
+   * fault is told once, where it is, and these are not good either. */
+  readonly waiting: ReadonlyMap<string, readonly string[]>;
   /** The acts it calls possible: in which stages, and by whom. */
   readonly can: readonly PossibleAct[];
 }
@@ -265,8 +266,10 @@ class Rights {
   whoDoes(act: Act) {
     const { by } = act;
     if (by.kind === 'step') return null;
-    return this.who.filter((one) =>
-      by.permissionIds.every((id) => this.holds(one, id, by.notRoles)),
+    return this.who.filter(
+      (one) =>
+        (!by.shared || one.owner === true) &&
+        by.permissionIds.every((id) => this.holds(one, id, by.notRoles)),
     );
   }
   mayApprove(approver: Approver, permissionId: string) {
@@ -896,6 +899,23 @@ class Walk {
       (need) => need.want.kind === 'holds' && need.otherwise === 'refuse',
     );
   }
+  /** Those, and the checks at every save: a record that stands there passed
+   * them, so an action can ask only what they leave open. */
+  readonly #atSave = new Map<string, readonly Need[]>();
+  together(act: Act): readonly Need[] {
+    const own = this.conditionsOf(act);
+    if (!own.length || act.makes || (!act.to && act.shows.length)) return own;
+    let saved = this.#atSave.get(act.entityId);
+    if (!saved) {
+      const acts = this.whole.of.get(act.entityId) ?? [];
+      const edit = acts.find(
+        (one) => !one.makes && !one.to && one.shows.length,
+      );
+      saved = edit ? this.conditionsOf(edit) : [];
+      this.#atSave.set(act.entityId, saved);
+    }
+    return [...own, ...saved];
+  }
   domain(act: Act, stage: string | null, operand: Json): ValueDomain {
     const id = String(operand.fieldId ?? operand.relationId ?? '');
     if (operand.kind === 'path') {
@@ -1013,7 +1033,7 @@ class Walk {
     });
   }
   #conditions(act: Act, stage: string | null) {
-    const needs = this.conditionsOf(act);
+    const needs = this.together(act);
     if (!needs.length) return null;
     const answer = this.ask(act, stage, needs);
     if (answer.can !== 'never') return null;
@@ -1275,6 +1295,7 @@ export function checkConfig(
       held: 0,
       takes,
       types: new Map(),
+      waiting: new Map(),
       can: [],
     };
   }
@@ -1554,14 +1575,11 @@ function walked(
       cure: 'Let the block state it.',
     });
   const bad = findings.some(({ answer }) => answer === 'doesNotHold');
-  const stopped = [...new Set([...follows.values()].flat())];
   return {
     verdict: bad ? 'doesNotHold' : findings.length ? 'notKnown' : 'holds',
-    findings: findings.map((one, at) =>
-      at === findings.findIndex(({ answer }) => answer === 'doesNotHold') &&
-      stopped.length
-        ? { ...one, stops: stopped }
-        : one,
+    findings,
+    waiting: new Map(
+      [...follows].map(([id, labels]) => [id, [...new Set(labels)]]),
     ),
     asked,
     held,
@@ -1575,6 +1593,8 @@ function walked(
           );
           return [
             String(entityId),
+            // Its own acts wait for something that is wrong elsewhere.
+            follows.has(String(entityId)) ||
             own.some(({ answer }) => answer === 'doesNotHold')
               ? 'doesNotHold'
               : own.length
@@ -1590,9 +1610,9 @@ function walked(
         stages: [...stages],
         by: (rights.whoDoes(act) ?? []).map(({ name }) => name),
         with: new Map(
-          real.conditionsOf(act).length
+          real.together(act).length
             ? [...stages].flatMap((stage) => {
-                const said = real.ask(act, stage, real.conditionsOf(act));
+                const said = real.ask(act, stage, real.together(act));
                 return said.can !== 'tooMany' && said.example
                   ? [[stage, said.example] as const]
                   : [];

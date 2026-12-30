@@ -92,6 +92,9 @@ export type By =
       readonly permissionIds: readonly string[];
       /** Roles this act is taken from, whatever else they hold. */
       readonly notRoles?: readonly string[];
+      /** It changes what every company shares. A role is held in one company, so
+       * it gives nobody this act; the owner's seat does. */
+      readonly shared?: true;
     }
   /** A step of the platform or of an engine; nobody presses it. Nobody asked
    * for it either: where it cannot happen that is no fault of its own, only of

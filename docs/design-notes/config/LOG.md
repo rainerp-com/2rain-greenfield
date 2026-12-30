@@ -9,3 +9,7 @@
 - 2026-12-30 16:35 section 6.2 first run: 29 faults, 24 noticed by the right name, 5 not (4: an action that was taken off was taken for an engine's; 1: noticed under another name)
 - 2026-12-30 16:36 section 6.2 done: 30 faults, all noticed by the right name. Section 4 begins: the ring around own code
 - 2026-12-30 16:40 section 4 done but for the table: ring for one calculation and one rule, 12 misbehaviours in the real isolate
+- 2026-12-30 16:55 section 6.1 on PostgreSQL: four true findings met as a person meets them (a link no box tells of, an approval in a company of one, a program that stops every save, a program that empties a must)
+- 2026-12-30 16:55 section 6.3 goes on with ten designs the repository has itself
+- 2026-12-30 17:02 ten real designs, first run: 664 presses, 64 refused. Four errors of the check found by the application: a role works in one company, so it cannot write a record all companies share; a credit limit needs its customer link; an action's condition and the checks at every save have to hold together; an engine's act without a key was not told as not known
+- 2026-12-30 17:15 section 6.3 done: ten designs of the repository and ten small ones, no press refused

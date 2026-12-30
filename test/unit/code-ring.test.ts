@@ -273,11 +273,17 @@ test('8. no, until something is done that nobody can do: found before approval',
   (design.permissions as Row[]).find(
     (one) => one.permissionId === permission('cooper_create'),
   )!.lifecycle = 'retired';
+  // The root is told once, at the act nobody can do; what waits for it is not
+  // good either.
+  const report = checkConfig(design);
   assert.ok(
-    about(design).some(
-      ({ block, question }) => block === 'own code' && question === 'who',
+    report.findings.some(
+      ({ subject, question }) =>
+        subject === operation('cooper_create') && question === 'who',
     ),
   );
+  assert.ok(report.waiting.get(entity('cask'))?.includes('New Cask'));
+  assert.equal(report.types.get(entity('cask')), 'doesNotHold');
   assert.ok(
     about(casks(GOOD, ring(operation('cask_wave_a_flag')))).some(
       ({ block, question }) => block === 'own code' && question === 'what',
