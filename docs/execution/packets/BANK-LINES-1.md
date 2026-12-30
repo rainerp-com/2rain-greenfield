@@ -1,6 +1,6 @@
 # BANK-LINES-1: bank lines as a list, and any statement file
 
-Status: BUILDING SLICE 1 (built; the last gates run)
+Status: CODE FINAL SLICE 1; slices 2 and 3 are being built
 CI tier: pull request
 Branch `packet/BANK-LINES-1` from 8533dff33 (BATCH-288), with EXCEL-IN-1 at 8af1042caf merged as ordered. Critical: money, migration. Design read at 07742d6866: REVISE, six musts, all built (below). Migration **0412** (0420 was named; the stream refuses a gap; EXCEL-IN-1's are 0408 to 0411 here).
 
@@ -64,8 +64,8 @@ Found 0.1 s, written 0.2 s, the same file found again 0.6 s, listed 0.1 s, a rec
 - The review of matches returns every line with its proposals: with 5,000 lines it is not measured. BANK-MATCH-1 replaces it.
 
 ## Checked, and not
-**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 10; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler and unit tests, types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
-**Red, and not of this branch, for whoever joins:** `test-reachability` and `pack-postgres-shards` (shards 745 and 850 to 855 over their time: numbers of BATCH-288 and EXCEL-IN-1 meet; `node scripts/pack-postgres-shards.mjs`, then `regen-shared`, moves 9 files of others); four lists do not name parts of EXCEL-IN-1: `record-names` (`record-with-lines.ts`), `g16-linked-reads-s2` (`file-row-records.ts`), `staff-review-kinds` (four fields of the import), `role-shared-tables` (`bulk_job_records`). They guard who may read what, whether another company uses a record, and what opens in the real sign-in, so the maker of those parts gives the reason, not this lane.
+**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 10; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler, unit and architecture tests but the reds named below; types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
+**Red, and not of this branch, for whoever joins:** `test-reachability` and `pack-postgres-shards` (shards 745 and 850 to 855 over their time: numbers of BATCH-288 and EXCEL-IN-1 meet; `node scripts/pack-postgres-shards.mjs`, then `regen-shared`, moves 9 files of others) and `unit-parts` (17 unit files of theirs have no time); four lists do not name parts of EXCEL-IN-1: `record-names` (`record-with-lines.ts`), `g16-linked-reads-s2` (`file-row-records.ts`), `staff-review-kinds` (four fields of the import), `role-shared-tables` (`bulk_job_records`). They guard who may read what, whether another company uses a record, and what opens in the real sign-in, so the maker of those parts gives the reason, not this lane.
 **Red here for want of a real Docker, the full history or a login other than root:** `dependency-boundaries` (3), `repository-hygiene` (1), `ci-checkout` (1), `test-lock-observability` (1).
 **Changed on purpose:** the pinned texts of `company-rule`: three acts, two sources and longer lists are offered; no design changed.
 **Not run:** the other database shards, the browser suites, GitHub's own run.
