@@ -167,7 +167,7 @@ test('a filled database keeps every posted entry, fingerprint and figure', async
         (
           await client.query<{ told: string }>(
             `SELECT jsonb_build_object(
-              'entries', (SELECT jsonb_agg(to_jsonb(x) - ARRAY['rate','rate_day','rate_factor_id','rate_from'] ORDER BY x.entry_id) FROM platform.ledger_entries x),
+              'entries', (SELECT jsonb_agg(to_jsonb(x) - ARRAY['rate','rate_day','rate_factor_id','rate_from','follows_entry'] ORDER BY x.entry_id) FROM platform.ledger_entries x),
               'lines', (SELECT jsonb_agg(to_jsonb(l) - ARRAY['converted','home_amount'] ORDER BY l.entry_id, l.line_number) FROM platform.ledger_lines l),
               'balances', (SELECT jsonb_agg(to_jsonb(b) - ARRAY['home_debit_total','home_credit_total'] ORDER BY b.company_id, b.account_id, b.currency_code, b.accounting_month) FROM platform.ledger_balances b),
               'companies', (SELECT jsonb_agg(to_jsonb(c) - ARRAY['home_currency','home_currency_from'] ORDER BY c.company_id) FROM platform.ledger_companies c)
@@ -200,7 +200,7 @@ test('a filled database keeps every posted entry, fingerprint and figure', async
       );
       assert.equal(
         await count(
-          'platform.ledger_entries WHERE rate IS NOT NULL OR rate_from IS NOT NULL',
+          'platform.ledger_entries WHERE rate IS NOT NULL OR rate_from IS NOT NULL OR follows_entry IS NOT NULL',
         ),
         0,
       );
