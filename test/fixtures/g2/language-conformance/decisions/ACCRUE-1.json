@@ -1,10 +1,20 @@
 {
   "packet": "ACCRUE-1",
   "rationale": {
-    "unobserved": "ACCRUE-1 adds expectedRules, what a company says comes every month. No first-party package declares it, so the coverage packages do not observe it. expectedProblem is its one check, called by Customize apply and the compiler; test/unit/declare-expected-customize.test.ts observes the block present, absent and refused, and test/postgres/expected.test.ts, expected-twice.test.ts and expected-carry.test.ts what it does on PostgreSQL."
+    "unobserved": "ACCRUE-1 adds expectedRules, what a company says comes every month. No first-party package declares it, so the coverage packages do not observe it. expectedProblem is its one check, called by Customize apply and the compiler; test/unit/declare-expected-customize.test.ts observes the block present, absent and refused, and test/postgres/expected.test.ts, expected-twice.test.ts and expected-carry.test.ts what it does on PostgreSQL; finished work, its parts that may be left out and the period of a paper are observed by the same unit test and expected-done.test.ts and expected-corrected.test.ts, what is counted and paid by expected-hours.test.ts and expected-lists.test.ts."
   },
   "obligationKinds": [
     "authoredLanguage:$.expectedRules.$presence",
-    "authoredLanguage:$.expectedRules[].records.$presence"
+    "authoredLanguage:$.expectedRules[].counted.$presence",
+    "authoredLanguage:$.expectedRules[].counted.paid.$presence",
+    "authoredLanguage:$.expectedRules[].period.$presence",
+    "authoredLanguage:$.expectedRules[].records.$presence",
+    "authoredLanguage:$.expectedRules[].records.amountFieldId.$presence",
+    "authoredLanguage:$.expectedRules[].records.done.$presence",
+    "authoredLanguage:$.expectedRules[].records.done.billedQuantityFieldId.$presence",
+    "authoredLanguage:$.expectedRules[].records.done.priceFieldId.$presence",
+    "authoredLanguage:$.expectedRules[].records.done.quantityFieldId.$presence",
+    "authoredLanguage:$.expectedRules[].records.done.stateIds.$presence",
+    "authoredLanguage:$.expectedRules[].records.partyRelationId.$presence"
   ]
 }
