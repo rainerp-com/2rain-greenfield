@@ -78,3 +78,20 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 - Door 5: see must 6. Door 9: true, but its cure needs must 3 first.
 - Door 14: say which day belongs to the old version when both name the same one: the first day of the new belongs to the new.
 - Door 26: "compared by what they cover" needs its list: action, record as read, amount, approver and steps, the rights asked, the paper's bytes. Without the list a builder decides what a yes means.
+
+**Point 4, the order**
+- **The check of shared files is blind to the branches.** The four branch packets have `"files": []`, so "none waits for a branch" was never tested. RAN, lines added: CURRENCY-1 writes 178 in `open-item-capability-executor.ts` (ADOPT-1) and 122 in `composed-application-runtime.ts` (COMPANY-2); BATCH-291 writes 128 in `module-runtime-interpreter.ts` (PROBES-OUT-1) and 70 in `inventory-posting-service.ts` (STOCK-ADD-1, PARTS-2, RESTATE-1). Fill in the files; let ADOPT-1 name CURRENCY-1, and STOCK-ADD-1 name BATCH-291.
+- BATCH-291 also brings holds on lots (`0416_stock_holds.sql`), one more reader of batches. RESTATE-1 must know it.
+- **FIT-GATE-1 cannot read its words from `PARTS.json`:** 631 of 841 stand there, 102 of them cut off at about 70 letters (RAN), and the file is not on main. It also needs a list of ordinary words that prove nothing ("Name", "Number", "Unit"). Take the words from the sixteen reports.
+- ENDS-1 is too big for one lane: ten doors and twelve files, over money, stock, tax and roles. Cut it now: (a) field, type, card, log; (b) stage, action, role; (c) stock, limit, tax, posting.
+- ADOPT-1 is three packets: older papers; money held and paid back without books; no word of books where there are none. The last touches no money and could go tomorrow.
+- INVOICE-ALONE-1 cannot reach the walk "6 pages, 9 clicks": its first line, asking on Today, is built by PARTS-2, and the filled-in currency by ONE-ANSWER-1. Give it a figure of its own.
+
+**Which of step 1 a builder could start tomorrow**
+| Packet | Start? | What they would have to ask |
+|---|---|---|
+| CLOCK-OUT-1 | yes | What is kept when the rules and the block are gone too: `time_apply` also refuses at `0398:795-799`, so the way out must need neither |
+| FIT-GATE-1 | after one answer | Where the words come from (above) |
+| PROBES-OUT-1 | after must 8 | Which reads in SQL are meant: the packet says it "lists each" and names none |
+| COMPANY-2 | after must 7 | Which login sets up stock; who may add a company until question 7 is answered |
+| ADOPT-1 | the third part only | Questions 1 and 2, and whether CURRENCY-1 comes first |
