@@ -1,0 +1,1249 @@
+/**
+ * CONFIG-1 (proof, reachable from tests alone): what the blocks there are today
+ * state about themselves, one entry each, read from what they already declare.
+ * In a build each entry stands beside its own block; here they stand together,
+ * because this proof changes no existing file.
+ *
+ * What a block cannot say from its declaration it says as `open`, and the
+ * check then answers "not known": the inside of an engine (BEHAVE-1), a
+ * company's own code without a ring (`code-ring.ts`).
+ */
+import {
+  OWN,
+  registerConfigBlock,
+  type Act,
+  type Approver,
+  type Need,
+  type Statement,
+  type Want,
+  type Where,
+} from './config-contract.js';
+import { mutualWaits, mutualWaitUnchecked } from './record-hold.js';
+import {
+  active,
+  linkedHereBy,
+  rows,
+  stateFieldIdOf,
+  takenBillingOf,
+  takeOperationOf,
+  target,
+  type Json,
+} from './record-fact.js';
+import type { MoveConditionDefinition } from './move-condition.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { guardRefusesState } from './document-posting.js';
+
+const NODE = { schemaVersion: 'v6' } as const;
+const live = (design: unknown, section: string) =>
+  rows(design, section).filter(active);
+const labelOf = (design: unknown, entityId: string) =>
+  String(
+    rows(design, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+const fieldLabel = (design: unknown, id: string): string => {
+  const field = rows(design, 'fields').find((f) => f.fieldId === id);
+  if (field) return String(field.label);
+  const link = rows(design, 'relations').find((r) => r.relationId === id);
+  return link ? labelOf(design, target(link.targetEntity)) : id;
+};
+const effectOf = (op: Json) => op.effect as Json;
+const entityOfOp = (design: unknown, op: Json): string =>
+  target(effectOf(op).entity) ||
+  target(
+    rows(design, 'queries').find((q) => q.queryId === target(op.readBack))
+      ?.sourceEntity,
+  );
+const machineOf = (design: unknown, entityId: string) =>
+  live(design, 'stateMachines').find((m) => target(m.entity) === entityId);
+/** A line table's link to the record its lines stand on. */
+const parentOf = (design: unknown, entityId: string) =>
+  live(design, 'relations').find(
+    (r) =>
+      r.ownership === 'parentScopedChild' && target(r.sourceEntity) === entityId,
+  );
+const person = (op: Json, narrowed: readonly Json[], more: string[] = []) => ({
+  kind: 'person' as const,
+  permissionIds: [
+    ...new Set([target(op.permission), ...more].filter(Boolean)),
+  ],
+  notRoles: narrowed
+    .filter((one) => one.operationId === op.operationId && !one.own)
+    .map((one) => String(one.roleKey)),
+});
+const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
+
+/** Values no person types: worked out, numbered, looked up or moved. */
+function keptFields(design: unknown): ReadonlyMap<string, string> {
+  const kept = new Map<string, string>();
+  for (const [section, key] of [
+    ['rollups', 'fieldId'],
+    ['derivedTotals', 'fieldId'],
+    ['derivedDecimals', 'fieldId'],
+    ['calculatedDisplayFields', 'fieldId'],
+    ['resolvedValues', 'referenceValueFieldId'],
+    ['resolvedValues', 'basisFieldId'],
+  ] as const)
+    for (const one of live(design, section))
+      if (one[key]) kept.set(String(one[key]), section);
+  for (const field of live(design, 'fields'))
+    if (field.numbering) kept.set(String(field.fieldId), 'numbering');
+  for (const machine of live(design, 'stateMachines'))
+    kept.set(stateFieldIdOf(machine), 'stage');
+  // An open item's own columns are written by its engine alone.
+  for (const item of live(design, 'openItems'))
+    for (const key of [
+      'numberFieldId',
+      'subtotalFieldId',
+      'totalFieldId',
+      'appliedFieldId',
+      'balanceFieldId',
+    ])
+      if (item[key]) kept.set(String(item[key]), 'openItems');
+  return kept;
+}
+
+/** Fields a form of the type leaves out. */
+function omitted(design: unknown, entityId: string): ReadonlySet<string> {
+  const queries = new Set(
+    live(design, 'queries')
+      .filter((q) => target(q.sourceEntity) === entityId)
+      .map((q) => String(q.queryId)),
+  );
+  return new Set(
+    live(design, 'surfaces').flatMap((s) =>
+      s.form && queries.has(target(s.dataSource))
+        ? (((s.form as Json).omit as string[] | undefined) ?? [])
+        : [],
+    ),
+  );
+}
+
+/** Records, fields and links: what the forms of a type show and fill in. */
+registerConfigBlock({
+  block: 'record',
+  reads: [
+    'entities',
+    'fields',
+    'relations',
+    'operations',
+    'surfaces',
+    'createOnlyFields',
+    'operations.effect',
+    'operations.precondition',
+  ],
+  states: (design): Statement => {
+    const kept = keptFields(design);
+    const narrowed = narrowings(design);
+    const createOnly = new Set(
+      rows(design, 'createOnlyFields').map((one) => String(one.fieldId)),
+    );
+    const entities = new Set(
+      live(design, 'entities').map((e) => String(e.entityId)),
+    );
+    const byEntity = new Map<string, Json[]>();
+    for (const f of live(design, 'fields')) {
+      const of = target(f.entity);
+      byEntity.set(of, [...(byEntity.get(of) ?? []), f]);
+    }
+    const links = new Map<string, Json[]>();
+    for (const r of live(design, 'relations')) {
+      const of = target(r.sourceEntity);
+      links.set(of, [...(links.get(of) ?? []), r]);
+    }
+    const acts: Act[] = [];
+    for (const op of live(design, 'operations')) {
+      const { kind } = effectOf(op) as { kind: string };
+      if (
+        ![
+          'createRecordEffect',
+          'updateRecordEffect',
+          'archiveRecordEffect',
+          'restoreRecordEffect',
+        ].includes(kind)
+      )
+        continue;
+      const entityId = target(effectOf(op).entity);
+      if (!entities.has(entityId)) continue;
+      const making = kind === 'createRecordEffect';
+      const editing = kind === 'updateRecordEffect';
+      const machine = machineOf(design, entityId);
+      const hidden = omitted(design, entityId);
+      const boxes =
+        making || editing
+          ? [
+              ...(byEntity.get(entityId) ?? [])
+                .filter(
+                  (f) =>
+                    !kept.has(String(f.fieldId)) &&
+                    !hidden.has(String(f.fieldId)) &&
+                    (making || !createOnly.has(String(f.fieldId))),
+                )
+                .map((f) => ({
+                  id: String(f.fieldId),
+                  marked: f.presence === 'required',
+                })),
+              ...(links.get(entityId) ?? [])
+                .filter(
+                  (r) =>
+                    !hidden.has(String(r.relationId)) &&
+                    (making || r.ownership !== 'parentScopedChild'),
+                )
+                .map((r) => ({
+                  id: String(r.relationId),
+                  marked: r.required === true,
+                })),
+            ]
+          : [];
+      const needs: Need[] = making
+        ? [
+            ...(byEntity.get(entityId) ?? [])
+              .filter((f) => f.presence === 'required')
+              .map((f) => ({ id: String(f.fieldId), label: String(f.label) })),
+            ...(links.get(entityId) ?? [])
+              .filter((r) => r.required === true)
+              .map((r) => ({
+                id: String(r.relationId),
+                label: labelOf(design, target(r.targetEntity)),
+              })),
+          ].map(({ id, label }) => ({
+            block: 'record',
+            says: `“${label}” has to be filled in`,
+            where: OWN,
+            want: { kind: 'filled', id },
+            otherwise: 'refuse',
+            cure: `Show “${label}” on the form of ${labelOf(design, entityId)}, give it a starting value, or make it optional.`,
+          }))
+        : [];
+      // A required link asks for a record to choose.
+      if (making)
+        for (const r of links.get(entityId) ?? [])
+          if (r.required === true)
+            needs.push({
+              block: 'record',
+              says: `there has to be a ${labelOf(design, target(r.targetEntity))} to choose`,
+              where: { at: 'linked', relationId: String(r.relationId) },
+              want: { kind: 'some' },
+              otherwise: 'refuse',
+              cure: `Let somebody make a ${labelOf(design, target(r.targetEntity))}, or make the link optional.`,
+            });
+      // The stages in which the platform lets the record be edited; a line is
+      // edited wherever its record is (`opened-stages.ts`).
+      let from: string[] | undefined;
+      if (editing && machine && op.precondition) {
+        const stateField = stateFieldIdOf(machine);
+        from = rows(machine, 'states')
+          .map((s) => String(s.stateId))
+          .filter((s) => !guardRefusesState(op.precondition, stateField, s));
+      }
+      const parent = parentOf(design, entityId);
+      const over = parent && target(parent.targetEntity);
+      const head = over ? machineOf(design, over) : undefined;
+      const headUpdate =
+        head &&
+        live(design, 'operations').find(
+          (one) =>
+            effectOf(one).kind === 'updateRecordEffect' &&
+            target(effectOf(one).entity) === over,
+        );
+      if ((making || editing) && head && headUpdate?.precondition) {
+        const stateField = stateFieldIdOf(head);
+        const open = rows(head, 'states')
+          .map((s) => String(s.stateId))
+          .filter(
+            (s) => !guardRefusesState(headUpdate.precondition, stateField, s),
+          );
+        needs.push({
+          block: 'record',
+          says: `the lines of ${labelOf(design, over!)} can be written only while it can be edited`,
+          where: { at: 'linked', relationId: String(parent!.relationId) },
+          want: { kind: 'stage', stateIds: open },
+          otherwise: 'refuse',
+          cure: `Open one more stage of ${labelOf(design, over!)} for editing.`,
+        });
+      }
+      const verb = making
+        ? 'New'
+        : editing
+          ? 'Edit'
+          : kind === 'archiveRecordEffect'
+            ? 'Archive'
+            : 'Restore';
+      acts.push({
+        actId: String(op.operationId),
+        block: 'record',
+        label: String(op.label ?? `${verb} ${labelOf(design, entityId)}`),
+        entityId,
+        by: person(op, narrowed),
+        ...(making ? { makes: true as const } : {}),
+        ...(from ? { from } : {}),
+        shows: boxes,
+        fills: making
+          ? (byEntity.get(entityId) ?? [])
+              .filter((f) => f.defaultValue !== undefined)
+              .map((f) => String(f.fieldId))
+          : [],
+        needs,
+      });
+    }
+    return {
+      acts,
+      keeps: [...kept].flatMap(([id]) => {
+        const field = rows(design, 'fields').find((f) => f.fieldId === id);
+        return field
+          ? [{ entityId: target(field.entity), id, only: true as const }]
+          : [];
+      }),
+    };
+  },
+});
+
+/** Values that start by themselves, are worked out, numbered or looked up. */
+registerConfigBlock({
+  block: 'filler',
+  reads: [
+    'rollups',
+    'derivedTotals',
+    'derivedDecimals',
+    'calculatedDisplayFields',
+    'resolvedValues',
+    'quantityEntries',
+    'dateTimeFields',
+    'logicalFields',
+    'fields.numbering',
+    'fields.defaultValue',
+  ],
+  states: (design): Statement => ({
+    keeps: live(design, 'resolvedValues')
+      .filter((one) => one.fieldId !== undefined)
+      .flatMap((one) =>
+        typeof one.entityId === 'string'
+          ? [{ entityId: one.entityId, id: String(one.fieldId) }]
+          : [],
+      ),
+  }),
+});
+
+/** Which act makes a move of a lifecycle: its own, or an engine's. */
+function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
+  const by = new Map<string, Json[]>();
+  const add = (transitionId: string, op: Json) =>
+    by.set(transitionId, [...(by.get(transitionId) ?? []), op]);
+  const operations = live(design, 'operations');
+  for (const op of operations) {
+    const effect = effectOf(op);
+    if (target(effect.transition)) add(target(effect.transition), op);
+    for (const one of rows(effect, 'transitions')) add(target(one), op);
+  }
+  for (const item of live(design, 'openItems'))
+    for (const act of [item.issue, item.void] as (Json | undefined)[]) {
+      const op = operations.find((o) => o.operationId === act?.operationId);
+      if (op && !by.get(String(act!.transitionId))?.includes(op))
+        add(String(act!.transitionId), op);
+    }
+  return by;
+}
+
+/** Stages and the actions between them, with the values an action asks for. */
+registerConfigBlock({
+  block: 'stage',
+  reads: ['stateMachines', 'stateMachines.transitions.argumentFields'],
+  states: (design): Statement => {
+    const by = movers(design);
+    const narrowed = narrowings(design);
+    const acts: Act[] = [];
+    const open: NonNullable<Statement['open']>[number][] = [];
+    for (const machine of live(design, 'stateMachines')) {
+      const entityId = target(machine.entity);
+      for (const t of rows(machine, 'transitions')) {
+        const id = String(t.transitionId);
+        const ops = by.get(id) ?? [];
+        if (!ops.length) {
+          // Something moves it, or the stage would not be there: it helps.
+          acts.push({
+            actId: id,
+            block: 'stage',
+            label: String(t.label),
+            entityId,
+            by: { kind: 'step', says: 'an engine' },
+            from: [target(t.fromState)],
+            to: target(t.toState),
+            shows: [],
+            fills: [],
+            needs: [],
+          });
+          open.push({
+            block: 'stage',
+            entityId,
+            subject: id,
+            why: `Nothing of the design says who or what does “${String(t.label)}” on ${labelOf(design, entityId)}.`,
+          });
+        }
+        const asks = [
+          ...rows(t, 'argumentFields'),
+          ...rows(t.approval, 'argumentFields'),
+        ].map(target);
+        for (const op of ops) {
+          const own = effectOf(op).kind === 'transitionStateEffect';
+          acts.push({
+            actId: own ? String(op.operationId) : `${String(op.operationId)} ${id}`,
+            block: 'stage',
+            label: String(t.label),
+            entityId,
+            by: person(op, narrowed),
+            from: [target(t.fromState)],
+            to: target(t.toState),
+            ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
+            shows: [...new Set(asks)].map((one) => ({ id: one, marked: true })),
+            fills: [],
+            needs: [],
+          });
+        }
+      }
+    }
+    // The stages an open item goes through when it is paid.
+    for (const item of live(design, 'openItems')) {
+      const states = item.states as Record<string, string>;
+      const applies = [
+        ...live(design, 'openItemApplications').flatMap((one) =>
+          [one.applyOperationId].filter(Boolean).map(String),
+        ),
+      ];
+      for (const [from, to] of [
+        ['open', 'partiallySettled'],
+        ['open', 'settled'],
+        ['partiallySettled', 'settled'],
+        ['partiallySettled', 'open'],
+        ['settled', 'open'],
+      ] as const)
+        if (states[from] && states[to])
+          acts.push({
+            actId: `${String(item.entityId)} ${from} ${to}`,
+            block: 'stage',
+            label: 'Paid',
+            entityId: String(item.entityId),
+            by: { kind: 'step', says: 'a payment that is used for it' },
+            from: [states[from]],
+            to: states[to],
+            shows: [],
+            fills: [],
+            needs: [
+              {
+                block: 'stage',
+                says: 'a payment has to be used for it',
+                where: OWN,
+                want: { kind: 'settled', by: applies },
+                otherwise: 'refuse',
+                cure: 'Add the record that uses a payment for it.',
+              },
+            ],
+          });
+    }
+    return {
+      acts,
+      open,
+      stages: live(design, 'stateMachines').map((machine) => ({
+        entityId: target(machine.entity),
+        initial: target(machine.initialState),
+        states: rows(machine, 'states').map((s) => ({
+          stateId: String(s.stateId),
+          label: String(s.label),
+          ...(s.terminal === true ? { end: true as const } : {}),
+        })),
+      })),
+    };
+  },
+});
+
+/** Acts of engines: whose they are is said here, what they ask inside is not. */
+const ENGINE_KEYS = [
+  'booking',
+  'documentPosting',
+  'timeClock',
+  'lineStock',
+  'stockCost',
+  'gatheredCost',
+  'structure',
+] as const;
+registerConfigBlock({
+  block: 'engine act',
+  reads: ENGINE_KEYS.map((key) => `operations.${key}`),
+  states: (design): Statement => {
+    const narrowed = narrowings(design);
+    const acts: Act[] = [];
+    const inside = new Map<
+      string,
+      { key: string; entityId: string; labels: Set<string> }
+    >();
+    for (const op of live(design, 'operations')) {
+      if (effectOf(op).kind !== 'registeredCapabilityEffect') continue;
+      const entityId = entityOfOp(design, op);
+      const booking = op.booking as Json | undefined;
+      const posting = op.documentPosting as Json | undefined;
+      const state = posting?.state as Json | undefined;
+      const generation = rows(design, 'documentGenerations').some(
+        (one) => one.operationId === op.operationId,
+      );
+      if (generation) continue;
+      const key = ENGINE_KEYS.find((one) => op[one] !== undefined);
+      const label = String(op.label ?? op.operationId);
+      const of = String(booking?.ownerEntity ?? entityId);
+      if (key) {
+        const at = `${key} ${of}`;
+        const known = inside.get(at) ?? {
+          key,
+          entityId: of,
+          labels: new Set<string>(),
+        };
+        known.labels.add(label);
+        inside.set(at, known);
+      }
+      acts.push({
+        actId: String(op.operationId),
+        block: 'engine act',
+        label,
+        entityId: of,
+        by: person(op, narrowed),
+        ...(state
+          ? { from: [String(state.from)], to: String(state.to) }
+          : {}),
+        shows: [],
+        fills: [],
+        needs: [],
+      });
+    }
+    return {
+      acts,
+      open: [...inside.values()].map(({ key, entityId, labels }) => ({
+        block: 'engine act',
+        entityId,
+        subject: `operations.${key} ${entityId}`,
+        why: `${labelOf(design, entityId)}: what ${String(labels.size)} acts of the engine “${key}” ask for inside (${[...labels].slice(0, 3).join(', ')}${labels.size > 3 ? ', …' : ''}) is stated by no declaration yet.`,
+      })),
+    };
+  },
+});
+
+/** The operations that make this move, as acts of the walk. */
+const actsOfMove = (design: unknown, transitionId: string): string[] =>
+  (movers(design).get(transitionId) ?? []).map((op) =>
+    effectOf(op).kind === 'transitionStateEffect'
+      ? String(op.operationId)
+      : `${String(op.operationId)} ${transitionId}`,
+  );
+const eachMove = <T>(
+  design: unknown,
+  each: (machine: Json, transition: Json, actIds: readonly string[]) => T[],
+): T[] => {
+  const by = movers(design);
+  return live(design, 'stateMachines').flatMap((machine) =>
+    rows(machine, 'transitions').flatMap((t) =>
+      each(
+        machine,
+        t,
+        (by.get(String(t.transitionId)) ?? []).map((op) =>
+          effectOf(op).kind === 'transitionStateEffect'
+            ? String(op.operationId)
+            : `${String(op.operationId)} ${String(t.transitionId)}`,
+        ),
+      ),
+    ),
+  );
+};
+
+/** One entry for each condition of an action: a new one is one line here. */
+type Kind = MoveConditionDefinition['kind'];
+type Of<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
+interface Asks {
+  readonly where: Where;
+  readonly want: Want;
+  readonly says: string;
+  readonly cure: string;
+}
+const operationsWith = (
+  design: unknown,
+  test: (op: Json) => boolean,
+): string[] =>
+  live(design, 'operations').filter(test).map((op) => String(op.operationId));
+const stageNames = (design: unknown, stateIds: readonly string[]) =>
+  stateIds
+    .map((id) =>
+      String(
+        rows(design, 'stateMachines')
+          .flatMap((m) => rows(m, 'states'))
+          .find((s) => s.stateId === id)?.label ?? id,
+      ),
+    )
+    .join(' or ');
+const updateOf = (design: unknown, entityId: string) =>
+  operationsWith(
+    design,
+    (op) =>
+      effectOf(op).kind === 'updateRecordEffect' &&
+      target(effectOf(op).entity) === entityId,
+  );
+const linkTo = (design: unknown, relationId: string) =>
+  target(
+    rows(design, 'relations').find((r) => r.relationId === relationId)
+      ?.targetEntity,
+  );
+export const CONDITION_ASKS: {
+  readonly [K in Kind]: (design: unknown, entityId: string, c: Of<K>) => Asks;
+} = {
+  linkedIn: (design, _entityId, c) => ({
+    where: { at: 'linked', relationId: c.relationId },
+    want: { kind: 'stage', stateIds: c.stateIds },
+    says: `the linked ${labelOf(design, linkTo(design, c.relationId))} has to be ${stageNames(design, c.stateIds)}`,
+    cure: 'Ask for a stage the linked record can reach, or let the rule only warn.',
+  }),
+  linkedHereIn: (design, entityId, c) => {
+    const from = linkedHereBy(design, entityId, c);
+    return {
+      where: {
+        at: 'here',
+        relationId: c.throughLines
+          ? `${c.relationId} ${from?.throughLines?.parentRelationId ?? ''}`
+          : c.relationId,
+        ...(c.whenNone ? { none: 'meets' as const } : {}),
+      },
+      want: { kind: 'stage', stateIds: c.stateIds },
+      says: `every ${from?.label ?? 'record'} that links to it has to be ${stageNames(design, c.stateIds)}`,
+      cure: 'Ask for a stage those records can reach, or let the rule only warn.',
+    };
+  },
+  linesIn: (design, _entityId, c) => ({
+    where: {
+      at: 'here',
+      relationId: c.relationId,
+      ...(c.whenNone || c.whenFieldId ? { none: 'meets' as const } : {}),
+    },
+    want: { kind: 'answer', id: c.fieldId, values: c.values },
+    says: `every line needs one of the asked answers in “${fieldLabel(design, c.fieldId)}”`,
+    cure: `Let “${fieldLabel(design, c.fieldId)}” be filled in on the lines while the record stands there, or let the rule only warn.`,
+  }),
+  hasLine: (_design, _entityId, c) => ({
+    where: { at: 'here', relationId: c.relationId },
+    want: { kind: 'some' },
+    says: 'it needs at least one line',
+    cure: 'Let lines be added in that stage, or in one before it.',
+  }),
+  textGiven: (design, _entityId, c) => ({
+    where: OWN,
+    want: { kind: 'filled', id: c.fieldId },
+    says: `“${fieldLabel(design, c.fieldId)}” has to be filled in`,
+    cure: `Show “${fieldLabel(design, c.fieldId)}” where the record can still be edited, open that stage for editing, or let the action ask for it itself.`,
+  }),
+  notBooked: (design, entityId) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: operationsWith(design, (op) => {
+        const b = op.booking as Json | undefined;
+        return (
+          (b?.resourceEntity === entityId || b?.memberEntity === entityId) &&
+          ['cancel', 'return'].includes(String(b.operation))
+        );
+      }),
+    },
+    says: 'nothing may have it booked',
+    cure: 'Give somebody the action that returns or cancels the booking.',
+  }),
+  partsTaken: (design, entityId) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: [takeOperationOf(design, entityId)].filter((one) => one !== null),
+    },
+    says: 'what its lines ask for has to be taken from stock',
+    cure: 'Give somebody the action that takes the lines from stock.',
+  }),
+  partsBack: (design, entityId) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: live(design, 'operations').flatMap((op) => {
+        const stock = op.lineStock as Json | undefined;
+        const back = (stock?.return as Json | undefined)?.returnOperation;
+        return (stock?.host as Json | undefined)?.entity === entityId && back
+          ? [String(back)]
+          : [];
+      }),
+    },
+    says: 'nothing taken from stock may still be out',
+    cure: 'Give somebody the action that puts it back.',
+  }),
+  partsBilled: (design, entityId) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: rows(design, 'documentGenerations')
+        .filter(
+          (one) =>
+            one.sourceEntityId === entityId &&
+            takenBillingOf(design, entityId).some(
+              ({ label }) => label === one.label,
+            ),
+        )
+        .map((one) => String(one.operationId)),
+    },
+    says: 'what was taken from stock has to be billed',
+    cure: 'Give somebody the button that bills it.',
+  }),
+  clocksStopped: (design, entityId) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: operationsWith(design, (op) => {
+        const clock = op.timeClock as Json | undefined;
+        return clock?.operation === 'clockOut' && clock.entityId === entityId;
+      }),
+    },
+    says: 'nobody may be clocked in on it',
+    cure: 'Give somebody the action that clocks out.',
+  }),
+  countedInFull: (design, _entityId, c) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: rows(design, 'progressLinks')
+        .filter((l) => l.measureId === c.measureId && l.kind !== 'reduce')
+        .flatMap((l) => actsOfMove(design, String(l.applyTransition))),
+    },
+    says: 'its lines have to be counted in full',
+    cure: 'Give somebody the action that counts them.',
+  }),
+  linkedActive: (design, _entityId, c) => ({
+    where: { at: 'linked', relationId: c.relationId },
+    want: { kind: 'some' },
+    says: `the linked ${labelOf(design, linkTo(design, c.relationId))} has to be there still`,
+    cure: 'Let another record be chosen, or let the rule only warn.',
+  }),
+  linksAgree: (design, entityId, c) => ({
+    where: OWN,
+    want: { kind: 'settled', by: updateOf(design, entityId) },
+    says: `“${fieldLabel(design, c.ownRelationId)}” has to be the one that “${fieldLabel(design, c.relationId)}” names`,
+    cure: 'Let the link be changed in that stage.',
+  }),
+  noOther: (design, entityId) => ({
+    where: OWN,
+    want: { kind: 'settled', by: updateOf(design, entityId) },
+    says: 'no other record may say the same',
+    cure: 'Let the record be corrected in that stage.',
+  }),
+  creditLimit: (design, _entityId, c) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: updateOf(design, linkTo(design, c.relationId)),
+    },
+    says: 'the customer has to stay within the credit limit',
+    cure: 'Let somebody change the limit, or let the rule only warn on one action.',
+  }),
+  billsPaid: (design) => ({
+    where: OWN,
+    want: {
+      kind: 'settled',
+      by: live(design, 'openItemApplications').map((one) =>
+        String(one.applyOperationId),
+      ),
+    },
+    says: 'its bills have to be paid',
+    cure: 'Add the record that uses a payment for a bill.',
+  }),
+};
+for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
+  registerConfigBlock({
+    block: `condition ${kind}`,
+    reads: [`stateMachines.transitions.conditions.${kind}`],
+    states: (design): Statement => ({
+      needs: eachMove(design, (machine, t, actIds) =>
+        rows(t, 'conditions')
+          .filter((c) => c.kind === kind)
+          .flatMap((c) => {
+            const asks = CONDITION_ASKS[kind](
+              design,
+              target(machine.entity),
+              c as never,
+            );
+            return actIds.map((actId) => ({
+              actId,
+              need: {
+                ...asks,
+                block: `condition ${kind}`,
+                otherwise: c.otherwise as 'refuse' | 'warn',
+              },
+            }));
+          }),
+      ),
+    }),
+  });
+
+/** A check of the owner's own, at a save or before an action. */
+registerConfigBlock({
+  block: 'rule',
+  reads: ['formulaRules'],
+  states: (design): Statement => {
+    const moves = new Set(
+      live(design, 'operations')
+        .filter((op) => effectOf(op).kind === 'transitionStateEffect')
+        .map((op) => String(op.operationId)),
+    );
+    return {
+      needs: live(design, 'formulaRules').flatMap((rule) =>
+        ((rule.boundOperationIds as string[] | undefined) ?? []).map(
+          (actId) => ({
+            actId,
+            need: {
+              block: 'rule',
+              says: `the check “${String(rule.message)}” has to pass`,
+              where: OWN,
+              want: {
+                kind: 'holds' as const,
+                predicate: rule.predicate,
+                // X3: a check before an action takes a plain yes alone.
+                strict: moves.has(actId),
+              },
+              otherwise:
+                rule.effect === 'refuse'
+                  ? ('refuse' as const)
+                  : ('warn' as const),
+              cure: 'Change the check so that a record can pass it, or take it off.',
+            },
+          }),
+        ),
+      ),
+    };
+  },
+});
+
+const stepsOf = (approval: Json): readonly Approver[] => {
+  const own = [
+    ...(approval.lines ? [(approval.lines as Json).approver as Approver] : []),
+    ...rows(approval, 'steps').map((one) => one.approver as Approver),
+  ];
+  if (own.length) return own;
+  return [(approval.approver as Approver | undefined) ?? { kind: 'anybody' }];
+};
+/** Somebody else says yes first. */
+registerConfigBlock({
+  block: 'approval',
+  reads: ['stateMachines.transitions.approval', 'operations.changeApproval'],
+  states: (design): Statement => {
+    const need = (approval: Json, label: string): Need => ({
+      block: 'approval',
+      says: `“${label}” needs a yes from somebody who may give it`,
+      where: OWN,
+      want: {
+        kind: 'yes',
+        permissionId: target(approval.decider),
+        steps: stepsOf(approval),
+        alone: approval.requesterMayDecide === true,
+      },
+      otherwise: 'refuse',
+      cure: 'Give the right to approve to a role that somebody else holds, name another approver, or let whoever asks approve as well.',
+    });
+    return {
+      needs: [
+        ...eachMove(design, (_machine, t, actIds) =>
+          t.approval
+            ? actIds.map((actId) => ({
+                actId,
+                need: need(t.approval as Json, String(t.label)),
+              }))
+            : [],
+        ),
+        // Edits that need a yes only in some stages stand open: there a change
+        // is proposed, so an edit of its own is another act of that stage.
+        ...live(design, 'operations').flatMap((op) =>
+          op.changeApproval
+            ? [
+                {
+                  actId: String(op.operationId),
+                  need: need(op.changeApproval as Json, 'Changes'),
+                },
+              ]
+            : [],
+        ),
+      ],
+    };
+  },
+});
+
+/** What an action does as well, its own steps and those a rule may ask for. */
+registerConfigBlock({
+  block: 'linked step',
+  reads: ['stateMachines.transitions.linkedSteps'],
+  states: () => ({}),
+});
+/** The steps of every action, for the walk (`also`). */
+export function alsoOf(
+  design: unknown,
+): ReadonlyMap<string, NonNullable<Act['also']>> {
+  const merged = mergedSteps(design);
+  return new Map(
+    eachMove(design, (machine, t, actIds) => {
+      const own = rows(merged, 'stateMachines')
+        .find((m) => m.machineId === machine.machineId)!;
+      const move = rows(own, 'transitions').find(
+        (one) => one.transitionId === t.transitionId,
+      );
+      const steps = stepsOfMove(merged, move);
+      return steps.length
+        ? actIds.map(
+            (actId) =>
+              [
+                actId,
+                steps.map((step) => ({
+                  actId: step.operationId,
+                  where: step.relationId
+                    ? { at: 'linked' as const, relationId: step.relationId }
+                    : OWN,
+                  ...(step.whenRefused === 'goOn' || step.rule || step.madeBy
+                    ? { mayStay: true as const }
+                    : {}),
+                })),
+              ] as const,
+          )
+        : [];
+    }),
+  );
+}
+registerConfigBlock({
+  block: 'step over a link',
+  reads: ['stateMachines.transitions.linkedSteps.whenLinkEmpty'],
+  states: (design): Statement => ({
+    needs: eachMove(design, (_machine, t, actIds) =>
+      rows(t, 'linkedSteps')
+        .filter((step) => step.relationId && step.whenLinkEmpty === 'stop')
+        .flatMap((step) =>
+          actIds.map((actId) => ({
+            actId,
+            need: {
+              block: 'step over a link',
+              says: `“${fieldLabel(design, String(step.relationId))}” has to be filled in, because the action also does something there`,
+              where: OWN,
+              want: { kind: 'filled' as const, id: String(step.relationId) },
+              otherwise: 'refuse' as const,
+              cure: 'Let the link be filled in where the record can still be edited, or let the step be left out when it is empty.',
+            },
+          })),
+        ),
+    ),
+  }),
+});
+
+/** A button that makes a record out of this one. */
+registerConfigBlock({
+  block: 'button',
+  reads: ['documentGenerations'],
+  states: (design): Statement => {
+    const narrowed = narrowings(design);
+    const acts: Act[] = [];
+    const open: NonNullable<Statement['open']>[number][] = [];
+    for (const one of live(design, 'documentGenerations')) {
+      const op = live(design, 'operations').find(
+        (o) => o.operationId === one.operationId,
+      );
+      if (!op) continue;
+      const goal = one.target as Json;
+      const entityId = String(one.sourceEntityId);
+      const facts = rows(one.gateWhen, 'facts').map((fact): unknown => {
+        const field = {
+          ...NODE,
+          kind: 'field',
+          fieldId: fact.field,
+          select: 'value',
+        };
+        const asked =
+          fact.kind === 'link'
+            ? { ...NODE, kind: 'link', relationId: fact.link }
+            : field;
+        const given = { ...NODE, kind: 'required', operand: asked };
+        const is = (value: unknown, kind: string) => ({
+          ...NODE,
+          kind: 'comparison',
+          operator: 'equal',
+          left: field,
+          right: { ...NODE, kind: 'literal', scalar: { kind, value } },
+        });
+        return fact.kind === 'choice'
+          ? {
+              ...NODE,
+              kind: 'any',
+              terms: (fact.options as string[]).map((id) => is(id, 'text')),
+            }
+          : fact.kind === 'yes'
+            ? is(true, 'boolean')
+            : fact.is === 'filled'
+              ? given
+              : { ...NODE, kind: 'not', term: given };
+      });
+      const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
+      // One record for each that links here: their values are copied then.
+      const each = goal.perLinked as Json | undefined;
+      const copiedFrom: Where = each
+        ? { at: 'here', relationId: String(each.relationId), none: 'meets' }
+        : OWN;
+      const required = (id: string) =>
+        rows(design, 'fields').find((f) => f.fieldId === id)?.presence ===
+          'required' ||
+        rows(design, 'relations').find((r) => r.relationId === id)?.required ===
+          true;
+      acts.push({
+        actId: String(one.operationId),
+        block: 'button',
+        label: String(one.label),
+        entityId,
+        by: person(op, narrowed),
+        ...(one.gateStateIds
+          ? { from: [...(one.gateStateIds as string[])] }
+          : {}),
+        shows: [],
+        fills: [],
+        needs: [
+          ...(facts.length
+            ? [
+                {
+                  block: 'button',
+                  says: `the button “${String(one.label)}” is there only when its own condition holds`,
+                  where: OWN,
+                  want: {
+                    kind: 'holds' as const,
+                    strict: true,
+                    predicate:
+                      facts.length === 1
+                        ? facts[0]
+                        : { ...NODE, kind: 'all', terms: facts },
+                  },
+                  otherwise: 'refuse' as const,
+                  cure: 'Change when the button is there, or let the record get those values.',
+                },
+              ]
+            : []),
+          // What the new record has to have is copied from here, so it has to
+          // be filled in here first, wherever that is.
+          ...rows(goal, 'header')
+            .filter((pair) => required(String(pair.to)))
+            .map((pair) => ({
+              block: 'button',
+              says: `“${fieldLabel(design, String(pair.from))}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
+              where: copiedFrom,
+              want: { kind: 'filled' as const, id: String(pair.from) },
+              otherwise: 'refuse' as const,
+              cure: `Let “${fieldLabel(design, String(pair.from))}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
+            })),
+        ],
+        ...(makes ? { alsoMakes: [makes] } : {}),
+      });
+      if (goal.kind !== 'create')
+        open.push({
+          block: 'button',
+          entityId,
+          subject: String(one.operationId),
+          why: `“${String(one.label)}” reads what an engine keeps (“${String(goal.kind)}”); what it asks for inside is stated by no declaration yet.`,
+        });
+    }
+    return { acts, open };
+  },
+});
+
+/** Workflows: what starts one, and what it may do or propose. */
+registerConfigBlock({
+  block: 'workflow',
+  reads: ['workflows'],
+  states: (design): Statement => ({
+    runs: rows(design, 'workflows').map((one) => {
+      const trigger = one.trigger as Json | string;
+      const grants = one.grants as {
+        operations: string[];
+        proposes?: string[];
+      };
+      const at = typeof trigger === 'string' ? undefined : trigger;
+      return {
+        runId: String(one.workflowId),
+        block: 'workflow',
+        label: String(one.workflowId),
+        startedBy:
+          at?.kind === 'recordCreated'
+            ? { makes: String(at.recordTypeId) }
+            : at?.kind === 'recordTransitioned'
+              ? {
+                  entersStage: String(at.toStateId),
+                  entityId: String(at.recordTypeId),
+                }
+              : { other: at ? String(at.kind) : String(trigger) },
+        does: grants.operations,
+        proposes: grants.proposes ?? [],
+        decides: true,
+      };
+    }),
+    open: rows(design, 'workflows')
+      .filter((one) => (one.grants as Json).proposes !== undefined)
+      .map((one) => ({
+        block: 'workflow',
+        subject: String(one.workflowId),
+        why: `The workflow “${String(one.workflowId)}” may wait for an answer; for how long stands in its own code and in no declaration.`,
+      })),
+  }),
+});
+
+/** A paper that goes out by email: to whom, and which paper. */
+registerConfigBlock({
+  block: 'sent paper',
+  reads: ['documentEmails'],
+  states: (design): Statement => ({
+    acts: rows(design, 'documentEmails').map((one): Act => {
+      const entityId = String(one.entityId);
+      const issue = live(design, 'openItems').find(
+        (item) => item.entityId === entityId,
+      )?.issue as Json | undefined;
+      const final = one.final as Json | undefined;
+      const op = live(design, 'operations').find(
+        (o) => o.operationId === (final?.operationId ?? issue?.operationId),
+      );
+      const states = live(design, 'openItems').find(
+        (item) => item.entityId === entityId,
+      )?.states as Json | undefined;
+      const from = final
+        ? (final.stateIds as string[])
+        : states
+          ? ['open', 'partiallySettled', 'settled']
+              .map((key) => states[key])
+              .filter((id): id is string => typeof id === 'string')
+          : undefined;
+      return {
+        actId: `send ${String(one.templateId)} ${entityId}`,
+        block: 'sent paper',
+        label: 'Send by email',
+        entityId,
+        by: op
+          ? person(op, narrowings(design))
+          : { kind: 'person', permissionIds: [] },
+        ...(from ? { from } : {}),
+        shows: [],
+        fills: [],
+        needs: one.customerRelationId
+          ? [
+              {
+                block: 'sent paper',
+                says: `“${fieldLabel(design, String(one.customerRelationId))}” has to be filled in, because the paper goes there`,
+                where: OWN,
+                want: { kind: 'filled', id: String(one.customerRelationId) },
+                otherwise: 'refuse',
+                cure: 'Make the link to the customer required, or let it be filled in before the paper is final.',
+              },
+            ]
+          : [],
+      };
+    }),
+  }),
+});
+
+/** A company's own code at a save: what it reads has to be there. */
+registerConfigBlock({
+  block: 'own code',
+  reads: ['logicBlocks'],
+  states: (design): Statement => {
+    const needs: NonNullable<Statement['needs']>[number][] = [];
+    const keeps: NonNullable<Statement['keeps']>[number][] = [];
+    const open: NonNullable<Statement['open']>[number][] = [];
+    for (const block of rows(design, 'logicBlocks'))
+      for (const use of rows(block, 'uses')) {
+        const entityId = String(use.entityId);
+        const actIds = use.proposes
+          ? actsOfMove(design, String((use.proposes as Json).transitionId))
+          : operationsWith(
+              design,
+              (op) =>
+                ['createRecordEffect', 'updateRecordEffect'].includes(
+                  String(effectOf(op).kind),
+                ) && target(effectOf(op).entity) === entityId,
+            );
+        for (const input of rows(use, 'inputs')) {
+          const port = rows(block, 'inputs').find((p) => p.key === input.port);
+          if (!port || port.optional === true || input.link) continue;
+          for (const actId of actIds)
+            needs.push({
+              actId,
+              need: {
+                block: 'own code',
+                says: `“${fieldLabel(design, String(input.fieldId))}” has to be filled in, because “${String(block.label)}” reads it`,
+                where: OWN,
+                want: { kind: 'filled', id: String(input.fieldId) },
+                otherwise: 'refuse',
+                cure: `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
+              },
+            });
+        }
+        for (const set of rows(use, 'sets'))
+          keeps.push({
+            entityId,
+            id: String(set.fieldId),
+            ...(set.when === 'always' ? { only: true as const } : {}),
+          });
+        if (rows(use, 'guards').length || rows(use, 'sets').length)
+          open.push({
+            block: 'own code',
+            entityId,
+            subject: String(block.logicBlockId),
+            why: `“${String(block.label)}” can refuse a save, and it does not say what helps then.`,
+          });
+      }
+    return { needs, keeps, open };
+  },
+});
+
+/** Records of two types that wait for each other: the walk there is already. */
+registerConfigBlock({
+  block: 'waits for each other',
+  reads: ['stateMachines.transitions.conditions'],
+  states: (design): Statement => ({
+    open: mutualWaitUnchecked(design)
+      ? [
+          {
+            block: 'waits for each other',
+            subject: 'stateMachines',
+            why: 'The design has more rules and steps between its record types than are followed.',
+          },
+        ]
+      : [],
+  }),
+});
+export const waitsFound = (design: unknown) => mutualWaits(design);
+
+/** Rights and roles are read by the walk itself (WHO). */
+registerConfigBlock({
+  block: 'role',
+  reads: ['permissions', 'staffRoles', 'operationRoleNarrowings', 'modules'],
+  states: () => ({}),
+});
+
+/**
+ * Sections that ask nobody for anything: they show, name or arrange. Each is
+ * here by its own decision; one that is in neither list is "not known".
+ */
+export const ASKS_NOTHING: Readonly<Record<string, string>> = {
+  assertions: 'tests of the release',
+  catalogPricing: 'which list a price is read from',
+  capabilityRequirements: 'which engines the release needs',
+  hashAlgorithm: 'how it is written down',
+  impactAnalyses: 'what a release changed',
+  kind: 'how it is written down',
+  languageVersion: 'how it is written down',
+  normalizationProfileVersion: 'how it is written down',
+  canonicalizationProfileVersion: 'how it is written down',
+  package: 'its name',
+  schemaVersion: 'how it is written down',
+  queries: 'reads; who may read is a right',
+  storageMappings: 'where it is kept',
+  companyLook: 'colours',
+  firstPages: 'which page a role sees first',
+  groupedReports: 'shows figures',
+  recordCodes: 'shows a code',
+  farDates: 'warns about a date',
+  changeHistories: 'shows what changed',
+  newBeside: 'a second way to an act that states itself',
+  documentTemplateRevisions: 'how a paper looks',
+  documentTemplatePointers: 'which paper is in use',
+  documentCategories: 'names of kinds of files',
+};
