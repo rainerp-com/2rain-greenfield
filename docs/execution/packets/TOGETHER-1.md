@@ -1,19 +1,18 @@
 # TOGETHER-1: several companies as one
 
-Status: BUILDING (paused by a note on 30 December 2026; slice 1 is built, its last gates are not run; slice 2 is not begun)
+Status: BUILDING (slice 1 is built and its gates are green in the lane; slice 2 is being built)
 CI tier: pull request
 Branch `packet/TOGETHER-1` from b4d5630f7b. Critical: money and company separation. Slice 1 is the brief's 1 to 4, slice 2 its 5. Invented names and amounts only.
 
-## Paused: for whoever takes over
-The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1-design`. Where it differs from the text below, it wins: sections 3, 4 and 6 are **not rewritten** yet.
-- **Built, musts 1 to 4:** `together-sources.ts`, `together-source-read.ts`, `whole-list-rows.ts`, `seenInEach` in `source-report-run.ts`, four ready-made reports; the split in `docgen-bill.ts` (`pressForEach`) with `own-company-stop.ts` and surface reader 293. No migration, grant or right.
-- **Green on PostgreSQL:** `together-reports` 7 cases, `-papers` 4, `-split` 6, and 18 older files (billing, shares, reports on sources, own bills, moves, `companies-together`, `when-paid-real`). Unit: `together-sources` 5. The split ran before its last small edit to `everyRow` and once after it.
-- **Speed:** 3 companies with 10,000 entries each, with a comparison: 1.5 s; the entries behind it 0.5 s. No limit raised.
-- **Controls:** red and restored: `b282-unread-is-not-nothing`, `b282-linked-papers-taken-out`, `ir1-owed-taken-out`. **Stopped before a result:** `ir1-fee-taken-out` and all six `t1-`. In `t1-each-customer-its-own-lines` and `t1-tax-refused-before-a-draft` the expected text is still a placeholder (`x`): put the real message in.
-- **Not run:** types and lint after the last commits (green before them); the whole unit, compiler, integration and architecture suites; `many-makers`, `ready-lines`, `stage-bills-*` but `-sections`; a browser. `scripts/check-records.sh` fails here on a commit this clone lacks. `matrix lock and legacy-process waits` was red here; nothing of this lane touches it.
-- **Red once, changed since, not run again:** `record-names` (`grouped-report.ts` is admitted now) and `source-report-choice` (one answer is a choice now).
-- **Known limits:** the assistant can name a list only once it stands in the design (the choice's ID is made of its fields). Changing the set-up and taking it off through the assistant has no test of its own.
-- **Next:** (1) rewrite sections 3, 4 and 6 by the review; (2) the controls and gates above, then `CODE FINAL TOGETHER-1 SLICE 1`; (3) slice 2 with must 5, one reading function, provisional 0434, on the owner's list first. What ties goods to papers: `open_item_supplied_lines.quantity_line_id` to the movement in the selling company, `bill_clearing_settlements` in the buying one.
+## Where this stands: slice 1 is closed
+The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1-design`; sections 3, 4 and 6 follow it now.
+- **Green on PostgreSQL:** `together-reports` 8 cases (new: without any one list the sources rest on, no figure), `-papers` 4, `-split` 6; `many-makers` 4 files, `ready-lines`, `stage-bills-*` 6 files; the 18 older files of the record before this one were not run again.
+- **Green besides:** types, lint, format; every unit, compiler, walkthrough and integration file. Six ran out of time or memory beside others and are green alone.
+- **Architecture:** green but for `matrix pre-lock guard` (3), `matrix lock and legacy-process waits`, and two of `test-lock-observability`: they need Docker, or a user that is not root. `preflight` ran out of time here.
+- **Controls, all red and restored:** all `t1-`, `ir1-owed-taken-out`, `ir1-fee-taken-out`, `b282-unread-is-not-nothing`, `b282-linked-papers-taken-out`.
+- **Speed:** 3 companies with 10,000 entries each, with a comparison: 1.5 s. No limit raised.
+- **Known limits:** the assistant can name a list only once it stands in the design. Changing the set-up and taking it off through the assistant has no test of its own. No browser was run; the pages are read as the server sends them.
+- **Next:** slice 2 with must 5; one reading function, on the owner's list first.
 
 **A company adds this by** making a list of its own (account number, shared line) and a report in Customize that reads "Several companies as one" and names that list; **sees then** one income statement and one balance sheet of its companies, what was taken out and what could not be; **and without it** no screen, list or question says anything of it.
 
