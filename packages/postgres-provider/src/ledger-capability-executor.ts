@@ -930,8 +930,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !UUID.test(request.company)
     )
       return refused();
+    if (request.turnBackOn !== undefined) return this.#turnBackReview(request);
     let notReady: unknown;
-    const plan = await withTrustedRequestTransaction(
+    // Inside the one transaction of a list it reads what the list just made.
+    const plan = await withRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -999,6 +1001,56 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ...dimensionColumns(request.definition, resultKinds(request.view)),
       ],
       rows: plan.rows,
+    };
+  }
+
+  /** BANK-RULES-1: the exact opposite of a posted journal on a day, for the yes
+   * of the act that turns it back (`journal-turn-back.ts`). */
+  async #turnBackReview(request: IssueReviewRequest): Promise<OperationReview> {
+    const day = request.turnBackOn!;
+    const { rows } = await withRecordWrite(
+      this.service.pool,
+      request.context,
+      (client) =>
+        client.query<{
+          told: {
+            readonly state: string;
+            readonly revision: number;
+            readonly currency: string;
+            readonly digest: string | null;
+            readonly rows: readonly (readonly string[])[];
+          } | null;
+        }>(
+          'SELECT platform.ledger_turn_back_review($1,$2,$3,$4,$5::date) AS told',
+          [
+            request.view.release.releaseId,
+            request.definition.operationId,
+            request.company,
+            request.recordId,
+            day,
+          ],
+        ),
+    );
+    const told = rows[0]?.told;
+    if (told?.state !== 'open' || !told.digest)
+      return refused('ledger.previewChanged');
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: told.revision,
+        arguments: {
+          [REVERSAL_DIGEST]: told.digest,
+          [TURNED_BACK_ON]: day,
+        },
+      },
+      summary: `Turned back on ${day}`,
+      columns: [
+        'Account',
+        `Debit ${told.currency}`,
+        `Credit ${told.currency}`,
+        ...dimensionColumns(request.definition, resultKinds(request.view)),
+      ],
+      rows: told.rows.map((row) => [...row]),
     };
   }
 

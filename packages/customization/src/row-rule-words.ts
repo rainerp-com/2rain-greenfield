@@ -53,8 +53,8 @@ export function hasWordsAnd(
       kind: 'dayOfMonth',
       schemaVersion,
       operand: column(carries.day!.columnId),
-      from: Number(said.fromDay),
-      to: Number(said.toDay),
+      first: Number(said.fromDay),
+      last: Number(said.toDay),
     });
   }
   if (said.when) terms.push(said.when);
@@ -89,7 +89,7 @@ export function shortOf(
   ) as Extract<Condition, { kind: 'dayOfMonth' }> | undefined;
   return {
     ...(words && { words: words.words }),
-    ...(days && { fromDay: String(days.from), toDay: String(days.to) }),
+    ...(days && { fromDay: String(days.first), toDay: String(days.last) }),
     ...(terms.length && {
       when:
         terms.length === 1

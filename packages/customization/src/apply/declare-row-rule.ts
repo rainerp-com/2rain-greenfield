@@ -32,13 +32,19 @@ import {
 } from './shared.js';
 
 type Patch = Extract<SingleCustomizationPatch, { kind: 'declareRowRule' }>;
+/** What an entry, or one line of it, is for. */
+interface PartLink {
+  readonly scope: string;
+  readonly relationId: string;
+}
 type Binding = {
   readonly header: { readonly entity: string };
   readonly lines: { readonly relation: string };
   readonly state: { readonly from: string };
   readonly roles: Readonly<Record<string, string>>;
   readonly options: Readonly<Record<string, string>>;
-  readonly dimensions?: readonly { readonly relationId: string }[];
+  readonly dimensions?: readonly PartLink[];
+  readonly costObject?: PartLink;
 };
 class Wrong extends Error {}
 
@@ -187,6 +193,11 @@ function makeOf(
     fieldId: roles.side!,
     value: { from: 'direction', out: options[out]!, in: options[into]! },
   });
+  // What one line can be for; what is for the whole entry is no answer to a part.
+  const linkIds = [
+    ...(binding.dimensions ?? []),
+    ...(binding.costObject ? [binding.costObject] : []),
+  ].flatMap(({ scope, relationId }) => (scope === 'line' ? [relationId] : []));
   const ready = list(authored, 'operations').find((op) => {
     const transition = list(authored, 'stateMachines')
       .flatMap((one) => (one.transitions ?? []) as readonly Json[])
@@ -198,7 +209,6 @@ function makeOf(
     );
   });
   if (!ready) throw new Wrong('This journal cannot be marked ready.');
-  const [first] = binding.dimensions ?? [];
   return {
     entityId,
     fields: [
@@ -262,7 +272,7 @@ function makeOf(
       ...(asked && {
         asks: {
           fieldId: roles.account!,
-          ...(first && { linkId: first.relationId }),
+          ...(linkIds.length && { linkIds }),
         },
       }),
     },

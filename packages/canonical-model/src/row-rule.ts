@@ -85,8 +85,11 @@ export interface RowMake {
     readonly whole?: readonly RowField[];
     readonly parts: readonly RowPart[];
     /** What a person says of each part, where they put them together: a field,
-     * and a link beside it. */
-    readonly asks?: { readonly fieldId: string; readonly linkId?: string };
+     * and beside it one record, by the link of its type. */
+    readonly asks?: {
+      readonly fieldId: string;
+      readonly linkIds?: readonly string[];
+    };
   };
   /** The type's own acts, in order; each has its own right and its own undo. */
   readonly then: readonly string[];
@@ -194,7 +197,12 @@ export const RowRuleSchema = z.strictObject({
         numberFieldId: id.optional(),
         whole: fields.optional(),
         parts,
-        asks: z.strictObject({ fieldId: id, linkId: id.optional() }).optional(),
+        asks: z
+          .strictObject({
+            fieldId: id,
+            linkIds: z.array(id).min(1).max(100).optional(),
+          })
+          .optional(),
       })
       .optional(),
     then: z.array(id).max(6),
@@ -253,7 +261,7 @@ export function neverAlone(rule: RowRule, signed: boolean): string | null {
 
 /** How an act of a rule is taken back: its own opposite in the books, or with
  * the record, which is archived. */
-export type RowActUndo = 'turnBack' | 'archive';
+export type RowActUndo = 'reverse' | 'archive';
 export interface RowAct {
   readonly operationId: string;
   readonly label: string;
@@ -328,7 +336,7 @@ export function rowActs(
       | undefined;
     if (posting)
       return posting.engine === JOURNAL && posting.header?.entity === entityId
-        ? [{ ...named, undo: 'turnBack', posts: true }]
+        ? [{ ...named, undo: 'reverse', posts: true }]
         : [];
     const move = moveOf(op);
     if (!move) return [];
@@ -393,7 +401,7 @@ export function rowRuleProblem(
       operations.find((op) => op.operationId === unknown)?.label ?? unknown,
     )}” cannot be taken back by one press, so a rule does not do it.`;
   if (
-    !make.then.some((one) => acts.get(one)!.undo === 'turnBack') &&
+    !make.then.some((one) => acts.get(one)!.undo === 'reverse') &&
     !archiveOf(operations, make.entityId)
   )
     return `${label} cannot be removed again, so the undo of a rule would not run. Give the type a Remove first.`;

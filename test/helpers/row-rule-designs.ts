@@ -146,8 +146,19 @@ export function engineButton(
     yes: 'Yes',
   });
 }
-export const rowRuleChain = (rules: readonly Json[]): readonly Json[] => {
-  const types = [...harbour, papers, ...rules];
+/** A line of an entry can be for one log: what it cost there. */
+export const LOG_COSTS: Json = {
+  kind: 'declareJournalCostObject',
+  entityId: typeOf(LOG),
+  operationId: `${NS}:operation.bookkeeping_draft_post`,
+  relationId: `${NS}:relation.custom_bookkeeping_draft_line_log`,
+  scope: 'line',
+};
+export const rowRuleChain = (
+  rules: readonly Json[],
+  costs: readonly Json[] = [],
+): readonly Json[] => {
+  const types = [...harbour, papers, ...costs, ...rules];
   const authored = booksAuthored(types);
   const lists = [BANK_LINES_SOURCE, ROW_MAKES_SOURCE].map((source) =>
     readyList(source)(authored as never),

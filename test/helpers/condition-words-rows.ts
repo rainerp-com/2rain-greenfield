@@ -10,12 +10,12 @@ export const hasWords = (words: string): Condition => ({
   operand: value(NOTE),
   words,
 });
-export const dayOfMonth = (from: number, to: number): Condition => ({
+export const dayOfMonth = (first: number, last: number): Condition => ({
   ...v6,
   kind: 'dayOfMonth',
   operand: value(DUE),
-  from,
-  to,
+  first,
+  last,
 });
 const not = (term: Condition): Condition => ({ ...v6, kind: 'not', term });
 

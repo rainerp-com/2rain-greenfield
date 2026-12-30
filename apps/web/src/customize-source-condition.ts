@@ -126,7 +126,7 @@ function rowOf(source: EngineSourceDeclaration, one: Condition): Typed | null {
       return {
         of: operandKey(one.operand),
         is: 'daysOfMonth',
-        answers: `${String(one.from)}, ${String(one.to)}`,
+        answers: `${String(one.first)}, ${String(one.last)}`,
       };
     case 'not': {
       const { term } = one;

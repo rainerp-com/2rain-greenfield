@@ -46,6 +46,15 @@ import {
   type CanonicalValidationScalars,
 } from './formula-validation-schema.js';
 
+/** An older runtime does not know the two leaves of BANK-RULES-1 (provisional). */
+export const CONDITION_WORDS_OPERATION_READER = 306;
+/** Whether a page of a design asks for words or for days of the month. A key in
+ * quotes stands nowhere in a text somebody typed: there each quote is escaped. */
+export const declaresConditionWords = (revision: unknown): boolean =>
+  /"kind":"(?:hasWords|dayOfMonth)"/u.test(
+    JSON.stringify((revision as { surfaces?: unknown }).surfaces ?? []),
+  );
+
 type Node = { readonly schemaVersion: typeof VALIDATION_NODE_VERSION };
 export type TodayOperand = Node & {
   readonly kind: 'today';
@@ -81,9 +90,9 @@ export type Condition = Node &
     | {
         readonly kind: 'dayOfMonth';
         readonly operand: ConditionOperand;
-        readonly from: number;
+        readonly first: number;
         /** 31 is the last day of any month. */
-        readonly to: number;
+        readonly last: number;
       }
     | { readonly kind: 'not'; readonly term: Condition }
     | { readonly kind: 'all' | 'any'; readonly terms: readonly Condition[] }
@@ -126,10 +135,10 @@ export function conditionSchema(
       kind: z.literal('dayOfMonth'),
       schemaVersion,
       operand,
-      from: z.int().min(1).max(31),
-      to: z.int().min(1).max(31),
+      first: z.int().min(1).max(31),
+      last: z.int().min(1).max(31),
     })
-    .refine(({ from, to }) => from <= to);
+    .refine(({ first, last }) => first <= last);
   const leaves = [required, comparison, hasWords, dayOfMonth] as const;
   const at = (depth: number): z.ZodType => {
     if (depth === CONDITION_DEPTH) return z.discriminatedUnion('kind', leaves);
@@ -435,7 +444,7 @@ export function conditionTruth(
             : 'false';
       if (scalar.kind !== 'date') return 'unknown';
       const day = Number(scalar.value.slice(8, 10));
-      return day >= one.from && day <= one.to ? 'true' : 'false';
+      return day >= one.first && day <= one.last ? 'true' : 'false';
     }
     // One leaf at a time: two amounts in two currencies are not compared, and
     // that says nothing of the other terms.
@@ -574,7 +583,7 @@ export function conditionProblem(
         if (!dated(value.kind))
           return `${value.label} is not a date, so it is no day of a month.`;
         // A form may bring what the schema never lets in.
-        if (!(one.from >= 1 && one.from <= one.to && one.to <= 31))
+        if (!(one.first >= 1 && one.first <= one.last && one.last <= 31))
           return `Say from which day of the month to which, from 1 to 31, for ${value.label}.`;
         return value.kind === 'moment' && !at.ofCompany
           ? `${at.rowLabel} belongs to every company, and each has its own day. ${value.label} cannot be compared with a day of the month.`
@@ -746,9 +755,9 @@ export function conditionWords(
       case 'hasWords':
         return `${label(one.operand)} has “${one.words}”`;
       case 'dayOfMonth':
-        return one.from === one.to
-          ? `${label(one.operand)} is day ${String(one.from)} of its month`
-          : `${label(one.operand)} is from day ${String(one.from)} to ${one.to === 31 ? 'the last' : String(one.to)} of its month`;
+        return one.first === one.last
+          ? `${label(one.operand)} is day ${String(one.first)} of its month`
+          : `${label(one.operand)} is from day ${String(one.first)} to ${one.last === 31 ? 'the last' : String(one.last)} of its month`;
       case 'not':
         return one.term.kind === 'required'
           ? `${label(one.term.operand)} is empty`

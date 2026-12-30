@@ -99,6 +99,7 @@ import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from './amount-matching.js';
+import { CONDITION_WORDS_OPERATION_READER } from './condition.js';
 import { ROW_RULE_OPERATION_READER } from './row-rule.js';
 import {
   FAR_DATES_OPERATION_READER,
@@ -671,6 +672,7 @@ import {
 } from './quantity-entry-schema.js';
 export const OPERATION_READER_RUNGS = rungTable({
   AMOUNT_MATCHING_OPERATION_READER,
+  CONDITION_WORDS_OPERATION_READER,
   ROW_RULE_OPERATION_READER,
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,

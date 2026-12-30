@@ -176,10 +176,10 @@ function rowCondition(
     case 'betweenDays':
       return both(day(a), day(b || a));
     case 'daysOfMonth': {
-      const from = days;
-      const to =
-        b === '' ? from : /^\d{1,2}$/u.test(b) ? Number(b) : Number.NaN;
-      return { kind: 'dayOfMonth', schemaVersion, operand, from, to };
+      const first = days;
+      const last =
+        b === '' ? first : /^\d{1,2}$/u.test(b) ? Number(b) : Number.NaN;
+      return { kind: 'dayOfMonth', schemaVersion, operand, first, last };
     }
     case 'hasWords':
       return { kind: 'hasWords', schemaVersion, operand, words: a };
@@ -223,7 +223,7 @@ function rowOf(
       typed.push(String(scalar.value));
       currency = scalar.currency ?? currency;
     }
-    if (key === 'words' || key === 'from' || key === 'to')
+    if (key === 'words' || key === 'first' || key === 'last')
       typed.push(String(one));
     if (key === 'add' && one !== 0) typed.push(String(Math.abs(Number(one))));
     return one;

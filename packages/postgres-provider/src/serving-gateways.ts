@@ -1346,7 +1346,7 @@ export function composeServingGateways(
       queryGateway,
       rowsOf: sourceLists.rowsOfRecord,
       hosts: [bankLineHost({ ...acting, pool: runtimePool })],
-      engineOf: (kind) => engines.of(kind),
+      reverses: () => engines.of('turnBack'),
     }),
     ...statementEngines({
       ...acting,

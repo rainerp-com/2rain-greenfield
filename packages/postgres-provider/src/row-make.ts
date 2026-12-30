@@ -220,15 +220,15 @@ export function rowMakeEngines(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
   readonly rowsOf: SourceRowsOfRecord;
   readonly receipts: FormReceipts;
   readonly hosts: readonly RowHost[];
-  /** The engine of a kind of the catalogue: the undo of a posted record. */
-  readonly engineOf: (kind: string) => StepEngine | null;
+  /** The act that writes the opposite of a posted record. */
+  readonly reverses: () => StepEngine | null;
 }): readonly StepEngine[] {
   const { pool, operationGateway, mediation, queryGateway, rowsOf } = options;
   type View = Parameters<typeof operationGateway.invoke>[0];
@@ -527,12 +527,24 @@ export function rowMakeEngines(options: {
       inputOf: (
         child: RequestRuntimeView,
       ) => Promise<Readonly<Record<string, unknown>>>,
+      /** The record whose own review gives the input and its yes. */
+      reviewed: string | null = null,
     ): Promise<number> =>
       withConfirmedStepRequest(
         view,
         openedRecordKey(key, `${part} request`),
         async (child) => {
-          const input = (await inputOf(child)) as unknown as ImmutableJsonValue;
+          const issue =
+            reviewed === null
+              ? null
+              : await operationGateway.prepareIssueConfirmation(
+                  child as View,
+                  operationId,
+                  reviewed,
+                  company,
+                );
+          const input = (issue?.review.input ??
+            (await inputOf(child))) as unknown as ImmutableJsonValue;
           const { confirmation } = catalogOf(child).find(
             (one) => one.operationId === operationId,
           )!;
@@ -547,11 +559,13 @@ export function rowMakeEngines(options: {
               confirmationGrant:
                 confirmation === 'none'
                   ? null
-                  : mediation.issueConfirmationGrant(
-                      child as View,
-                      operationId,
-                      input as never,
-                    ),
+                  : issue
+                    ? issue.grant
+                    : mediation.issueConfirmationGrant(
+                        child as View,
+                        operationId,
+                        input as never,
+                      ),
             },
             mediation.issueInvocation(child as View, 'UI', company),
           );
@@ -670,36 +684,20 @@ export function rowMakeEngines(options: {
           revision = await step(
             `row act ${String(at + 1)}`,
             act.operationId,
-            async (child) => {
-              const operation = catalog.find(
-                (one) => one.operationId === act.operationId,
-              )!;
-              if (!act.posts || !declaresJournalCostObject(operation as never))
-                return { recordId: made.recordId, expectedRevision: revision };
-              // Its Post wants the digest of what it posts.
-              const { rows } = await withRecordWrite(
-                pool,
-                trustedContextForRequestRuntimeView(child),
-                (client) =>
-                  client.query<{
-                    plan: { revision: number; postingDigest: string };
-                  }>(
-                    'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
-                    [
-                      view.release.releaseId,
-                      act.operationId,
-                      company,
-                      made.recordId,
-                    ],
-                  ),
-              );
-              const seen = rows[0]!.plan;
-              return {
+            () =>
+              Promise.resolve({
                 recordId: made.recordId,
-                expectedRevision: seen.revision,
-                arguments: { postingDigest: seen.postingDigest },
-              };
-            },
+                expectedRevision: revision,
+              }),
+            // Its Post wants the digest of what it posts, worked out by itself.
+            act.posts &&
+              declaresJournalCostObject(
+                catalog.find(
+                  (one) => one.operationId === act.operationId,
+                )! as never,
+              )
+              ? made.recordId
+              : null,
           );
         // What posts nothing leaves the row to who books it.
         if (host && posts)
@@ -761,39 +759,37 @@ export function rowMakeEngines(options: {
   };
   const partsOf = async (
     view: RequestRuntimeView,
+    company: string,
     row: RowRead,
     plan: RowPlan,
   ): Promise<readonly StepPart[]> => {
     const { lines, entityId } = plan.rule.make;
     const names = new Map<string, string>();
+    const { relations } = await storageOf(pool, view);
+    const types = [
+      entityId,
+      ...relations.flatMap(({ relationId, sourceEntityId }) =>
+        relationId === lines?.relationId ? [sourceEntityId] : [],
+      ),
+    ];
     const labelOf = (id: string) =>
       isLink(id)
         ? linkLabel(view, entityId, id)
-        : (fieldLabel(view, id) ??
-          id
-            .replace(/^.*:field\./u, '')
-            .replace(/^custom_/u, '')
-            .replaceAll('_', ' '));
+        : (fieldLabel(view, id) ?? plainName(id, types));
     const linked = plan.lines
       .flatMap(({ fields }) => Object.entries(fields))
       .concat(Object.entries(plan.fields))
       .filter(([id]) => isLink(id));
-    if (linked.length) {
-      const storage = await storageOf(pool, view);
-      for (const [id, record] of linked) {
-        const to = storage.relations.find(
-          ({ relationId }) => relationId === id,
-        )?.targetEntityId;
-        const [named] = to
-          ? await recordChoices(queryGateway, view, to, [], [record])
-          : [];
-        names.set(
-          record,
-          named?.id === record
-            ? named.label
-            : 'A record that is not shown to you',
-        );
-      }
+    for (const [id, record] of linked) {
+      const to = relations.find(
+        ({ relationId }) => relationId === id,
+      )?.targetEntityId;
+      const named = to
+        ? (
+            await recordChoices(queryGateway, view, to, [], [record], company)
+          ).find(({ id: one }) => one === record)
+        : undefined;
+      names.set(record, named?.label ?? 'A record that is not shown to you');
     }
     const shown = (value: string) =>
       names.get(value) ??
@@ -1012,14 +1008,38 @@ export function rowMakeEngines(options: {
         ({ ruleId }) => ruleId === (answers.rule ?? starts),
       );
       const asks = rule?.make.lines?.asks;
-      const linkTo = asks?.linkId
-        ? (await storageOf(pool, view)).relations.find(
-            ({ relationId }) => relationId === asks.linkId,
-          )?.targetEntityId
-        : undefined;
       const chosen = Object.entries(answers)
         .filter(([id, value]) => /^parts\.\d+\.beside$/u.test(id) && value)
         .map(([, value]) => value);
+      // Everything of any type a part can be for, and by which link.
+      const beside = new Map<string, { linkId: string; label: string }>();
+      if (asks?.linkIds) {
+        const { relations } = await storageOf(pool, view);
+        const searched = Object.entries(search)
+          .filter(([id]) => /^parts\.\d+\.beside$/u.test(id))
+          .map(([, words]) => words);
+        for (const linkId of asks.linkIds) {
+          const to = relations.find(
+            ({ relationId }) => relationId === linkId,
+          )?.targetEntityId;
+          if (!to) continue;
+          for (const { id, label } of await recordChoices(
+            queryGateway,
+            view,
+            to,
+            searched,
+            chosen,
+            company,
+          ))
+            beside.set(id, {
+              linkId,
+              label:
+                asks.linkIds.length > 1
+                  ? `${typeLabel(view, to)}: ${label}`
+                  : label,
+            });
+        }
+      }
       const asking: StepAsking = {
         kind: 'ask',
         parts: [{ kind: 'facts', rows: factsOf(row) }],
@@ -1031,18 +1051,7 @@ export function rowMakeEngines(options: {
             { id: 'share', label: 'Percent of it' },
             { id: 'rest', label: 'What is left' },
           ],
-          ...(linkTo && {
-            'parts.beside': await recordChoices(
-              queryGateway,
-              view,
-              linkTo,
-              Object.entries(search)
-                .filter(([id]) => /^parts\.\d+\.beside$/u.test(id))
-                .map(([, words]) => words),
-              chosen,
-              company,
-            ),
-          }),
+          'parts.beside': [...beside].map(([id, { label }]) => ({ id, label })),
         },
         hints: [...(said ? [said] : [])],
         closed: {
@@ -1061,7 +1070,16 @@ export function rowMakeEngines(options: {
       if (!filled) return asking;
       if (!rule)
         return { ...asking, problem: 'Choose what it is, from the list.' };
-      const parts = asks ? partsTyped(rule, answers) : null;
+      // What stands beside a part was typed as an ID: it has to be one of the
+      // records this person was offered.
+      if (chosen.some((one) => !beside.has(one)))
+        return {
+          ...asking,
+          problem: 'Choose what a part is for from the list.',
+        };
+      const parts = asks
+        ? partsTyped(rule, answers, (id) => beside.get(id)?.linkId)
+        : null;
       if (parts && 'problem' in parts)
         return { ...asking, problem: parts.problem };
       const of = rows.get(rule.sourceId);
@@ -1123,7 +1141,7 @@ export function rowMakeEngines(options: {
         return {
           kind: 'review',
           parts: [
-            ...(await partsOf(view, of, plan)),
+            ...(await partsOf(view, company, of, plan)),
             {
               kind: 'follows',
               sentences: [
@@ -1222,10 +1240,10 @@ export function rowMakeEngines(options: {
     const acts = rowActs(asJson(view), recordTypeId);
     const posted = rule.make.then.some(
       (id) =>
-        acts.find(({ operationId }) => operationId === id)?.undo === 'turnBack',
+        acts.find(({ operationId }) => operationId === id)?.undo === 'reverse',
     );
     return posted
-      ? ({ how: 'turnBack' } as const)
+      ? ({ how: 'reverse' } as const)
       : ({
           how: 'archive',
           operationId: archiveOf(asJson(view), recordTypeId),
@@ -1331,7 +1349,7 @@ export function rowMakeEngines(options: {
           view,
           openedRecordKey(key, 'row undo request'),
           async (child) => {
-            const engine = options.engineOf('turnBack');
+            const engine = options.reverses();
             const on: StepThing = { ...made, company, rowId: null };
             if (!engine || !(await engine.may(child, on, {})))
               throw new RowRefusal('notAllowed');
@@ -1481,6 +1499,20 @@ export function rowMakeEngines(options: {
   return Object.freeze([Object.freeze(book), Object.freeze(undo)]);
 }
 
+/** A field that no page names: the last part of its ID, without its type's. */
+function plainName(id: string, types: readonly string[]): string {
+  const words = id.replace(/^.*:field\./u, '');
+  const own = types
+    .map((type) => `${type.replace(/^.*:entity\./u, '')}_`)
+    .filter((type) => words.startsWith(type))
+    .sort((a, b) => b.length - a.length)[0];
+  const said = words
+    .slice(own?.length ?? 0)
+    .replace(/^custom_/u, '')
+    .replaceAll('_', ' ');
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+}
+
 /** A row as its source told it, in what a rule goes by. */
 export function readRow(
   source: ProvidedSource,
@@ -1571,14 +1603,15 @@ function factsOf(row: RowRead) {
 function partsTyped(
   { make }: RowRule,
   answers: StepAnswers,
+  linkOf: (recordId: string) => string | undefined,
 ):
   | { readonly parts: NonNullable<RowRule['make']['lines']>['parts'] }
   | { readonly problem: string } {
   const lines = make.lines!;
-  const { fieldId, linkId } = lines.asks!;
+  const { fieldId } = lines.asks!;
   const pattern = lines.parts
     .at(-1)!
-    .fields.filter((one) => one.fieldId !== fieldId && one.fieldId !== linkId);
+    .fields.filter((one) => one.fieldId !== fieldId);
   const numbers = [
     ...new Set(
       Object.keys(answers).flatMap((id) => {
@@ -1618,10 +1651,10 @@ function partsTyped(
         fields: [
           ...pattern,
           { fieldId, value: { from: 'fixed' as const, value: to } },
-          ...(linkId && beside
+          ...(beside
             ? [
                 {
-                  fieldId: linkId,
+                  fieldId: linkOf(beside)!,
                   value: { from: 'fixed' as const, value: beside },
                 },
               ]

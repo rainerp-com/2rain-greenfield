@@ -205,7 +205,7 @@ export function conditionSql(
         const day = side(one.operand);
         if (day.as !== 'day' && day.as !== 'moment')
           return refuse('a day of the month is asked of a day');
-        return `(extract(day FROM ${dayOf(day)}) BETWEEN ${bind(one.from)}::int AND ${bind(one.to)}::int)`;
+        return `(extract(day FROM ${dayOf(day)}) BETWEEN ${bind(one.first)}::int AND ${bind(one.last)}::int)`;
       }
       case 'not':
         return `(NOT ${walk(one.term)})`;

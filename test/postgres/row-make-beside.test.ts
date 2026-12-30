@@ -7,12 +7,14 @@
  * and stands beside the booking.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   firstOf,
+  NS,
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
@@ -23,6 +25,8 @@ import {
   engineButton,
   LINES,
   LOAN,
+  LOG,
+  LOG_COSTS,
   MADE,
   PAPER,
   RENT,
@@ -33,7 +37,7 @@ test(
   'what stands beside a row when something is made of it',
   { timeout: 900_000 },
   async (t) => {
-    const chain = rowRuleChain([RENT, LOAN, BY_HAND, ASK_PAPER]);
+    const chain = rowRuleChain([RENT, LOAN, BY_HAND, ASK_PAPER], [LOG_COSTS]);
     const book = engineButton(chain, LINES, 'makeFromRow');
     const undo = engineButton(chain, MADE, 'undoMake');
     const wanted = engineButton(
@@ -219,6 +223,73 @@ test(
             });
             assert.equal((await entries()).length, 1);
             assert.equal((await makes(row)).length, 2);
+          },
+        );
+
+        await t.test(
+          'a record answer that could not have been offered is refused',
+          async () => {
+            const row = await line(may, -5_500, 'SHOP 14');
+            const other = await f.company('ROWS3', 'Third company');
+            const log = async (company: string, place: string) => {
+              const recordId = randomUUID();
+              const done = await w.world.invoke(`${LOG}_create`, {
+                recordId,
+                legalEntityId: company,
+                relations: {},
+                values: { [`${NS}:field.${LOG}_place`]: place },
+              } as never);
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              return recordId;
+            };
+            const mine = await log(COMPANY, 'South pier 1');
+            const theirs = await log(other, 'South pier 2');
+            const beside = (record: string) => ({
+              'parts.0.to': '6100',
+              'parts.0.how': 'rest',
+              'parts.0.beside': record,
+            });
+            for (const record of [theirs, randomUUID()]) {
+              const forged = await review(row, {
+                rule: ruleId('something_else'),
+                day: may,
+                ...beside(record),
+              });
+              assert.doesNotMatch(forged.html, /data-step-review/u);
+              assert.match(
+                forged.text,
+                /Choose what a part is for from the list/u,
+                forged.text.slice(-1500),
+              );
+            }
+            const { seen } = await bookAs(
+              row,
+              'something_else',
+              may,
+              beside(mine),
+            );
+            assert.match(seen.text, /South pier 1/u);
+            const legs = () =>
+              w.asOwner<{ side: string; amount: string }>(
+                `SELECT l.side, l.amount::text FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets d ON d.set_id=l.dimension_set_id
+                  WHERE d.members::text LIKE '%'||$1||'%' ORDER BY l.side DESC`,
+                [mine],
+              );
+            assert.deepEqual(await legs(), [{ side: 'D', amount: '5500' }]);
+            // Its undo takes that cost back as well.
+            const [make] = await makes(row);
+            const back = await p.undoOf({ rowId: make!.id });
+            assert.match(
+              await yes(made, back.html),
+              /The booking is undone/u,
+              back.text.slice(-1500),
+            );
+            assert.deepEqual(await legs(), [
+              { side: 'D', amount: '5500' },
+              { side: 'C', amount: '5500' },
+            ]);
+            assert.equal(await p.matched(row), 'No');
+            await entries();
           },
         );
 
