@@ -190,7 +190,7 @@
         {
           "file": "test/postgres/row-make-beside.test.ts",
           "name": "once in a month: the other line is named, whatever it was booked by",
-          "expected": "for one line in a month"
+          "expected": "RENT UNIT 4"
         }
       ]
     },
@@ -207,7 +207,7 @@
         {
           "file": "test/postgres/row-make-beside.test.ts",
           "name": "a part of a balance: the earlier line is named, and the figure is asked again behind the lock",
-          "expected": "changed since"
+          "expected": "It is made and booked"
         }
       ]
     },

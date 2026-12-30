@@ -144,13 +144,22 @@ test('what the database holds of a make', { timeout: 900_000 }, async (t) => {
       await t.test(
         'a make is kept only for a record that was made just now',
         async () => {
+          // One that a person made on its own page.
+          const before = randomUUID();
+          const created = await w.world.invoke(`${PAPER}_create`, {
+            recordId: before,
+            legalEntityId: COMPANY,
+            relations: {},
+            values: { [`${NS}:field.${PAPER}_for_what`]: 'SHOP 23' },
+          } as never);
+          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
           const made = {
             makeId: randomUUID(),
             thing: 'northstar.bank:thing.line',
             rowKey: await line(day, -3_300, 'SHOP 23'),
             sourceId: 'northstar.bank:source.lines',
             recordTypeId: `${NS}:entity.${PAPER}`,
-            recordId: loose.record,
+            recordId: before,
             books: false,
             ruleId: null,
             rule: {},
