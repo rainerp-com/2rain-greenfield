@@ -19,7 +19,7 @@ Migrations 0408 to 0411 (the stream has no gaps, so they cannot be 0426 yet; the
 
 **Not to be landed before slice 2 is whole:** until then a USD paper that is paid leaves its gain or loss standing on the account of what is owed, and the month's end books it and turns it back every time.
 
-**Tests (PostgreSQL):** `home-currency`, `currency-acts`, `currency-money`, `currency-uses`, `currency-readers`, `currency-month-end`. **The wall of readers:** `test/architecture/books-readers.test.ts` names all 107 functions that read the books, each with what it does with another currency; a new one fails. Controls: `CURRENCY-1.expected-red.json`, 20, each run red and put back.
+**Tests (PostgreSQL):** `home-currency`, `currency-acts`, `currency-money`, `currency-uses`, `currency-readers`, `currency-month-end`. **The wall of readers:** `test/architecture/books-readers.test.ts` names all 107 functions that read the books, each with what it does with another currency; a new one fails. Controls: `CURRENCY-1.expected-red.json`, 20, each run red and put back; the first 16 of them, and older ones of the ledger, stand in newer migrations since and are run again when the numbers are final.
 **Tests that held another currency in books at home in CAD** set it up first, or prove its refusal: goods, equipment and tax in USD are refused now (`company-moves-refused`, `asset-lines`, `sales-tax-amounts`, `tax-report`). Seven report tests keep their old expectations on a company without a home currency.
 
 **Otherwise than the design says**
@@ -29,7 +29,13 @@ Migrations 0408 to 0411 (the stream has no gaps, so they cannot be 0426 yet; the
 - The month's end is refused where nothing is left to work out ("Nothing is left to work out through 31 May 2026"), and where the figures are not those that were shown.
 - One press books at most what its day holds: a rate corrected for an older month moves money and loans of the later months too, so those are worked out again; Close asks for it.
 
-**Red here, not of this lane:** `block-pairs` 1 and 4 (the kind `declareEnginePart`), `preflight` (the key `placedThings` has no decision on how it is covered), `engine-sources` 4 (a design is walked twice, by `engine-part-plan.ts`): all three of BOOKS-PARTS-1, told there. In this machine only: tests that need Docker, the full history of the repository, or a user who is not root.
+- "What is owed, beside the books" and the page of who owes what compare each currency by itself (`open-accounts.ts` read the statement before, which adds up at home now).
+
+**What ran** (at the last commit of code before this record). PostgreSQL: the six files of this part; every file that has another currency and touches the books (39), the reports, `ledger-journal-core`, `ledger-close`, `bank-reconciliation`, `role-shared-month`, `own-company-bills`, `engine-grants-explicit`: all green. The whole unit suite once, what it found cured; both type checks; lint and format of the touched files; `check-expected-red.sh`; `regen-shared`. The architecture suite once, what it found cured.
+**Did not run:** the PostgreSQL files that hold home money only and are not named here; the browser; a filled database of a real size.
+**Red here, not of this lane.** Of BOOKS-PARTS-1's slice 1, which is merged here; the lane is asked to look at each: `block-pairs` 1 and 4, `preflight` 8, `language-coverage-recursion` 5 and `merge-points-at` 3 (the key `placedThings`), `engine-sources` 4 (a design is walked twice, by `engine-part-plan.ts`), `staff-review-kinds` 2, `link-start` 1 and `new-change-kind` 1 (the kind `declareEnginePart`), `link-set-later` 7 (`company-act-step.ts` mints a grant), `line-host` 4 (the number 293), `fab-gaps-3-s1` 1 (`ledger_${name}`). `unit-parts` 2: eleven unit files have no time yet, none of them of this lane. In this machine only: tests that need Docker, the full history of the repository, the pinned Node, or a user who is not root.
+
+**Next, in this order:** (1) when BANK-MATCH-1's slice 1 is accepted, merge it with BANK-LINES-1, number 0408 to 0411 behind theirs and write the functions both change anew over their text (`ledger_write_entry`, `ledger_entry_planned`, `bank_open_lines`, `bank_source_not_matched`, `bank_apply_deposit_void`, `bank_reverse_post`); (2) the rest of slice 2 in THE ONE PLACE; (3) what reads the uses; (4) BOOKS-PARTS-1 again, when its cures are done; (5) all controls and the full run.
 
 ## For the owner's list (nothing is taken as given)
 **One new right**, `currency_rates_write` ("type exchange rates"). No role has it until a company ticks it. **No new login, no table grant.** Two permanent names of accounts (section 5).

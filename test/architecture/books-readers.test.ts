@@ -36,7 +36,7 @@ const READERS: Readonly<Record<Way, string>> = {
     bank_resolve bank_source_not_matched cost_ways_read currency_apply_account
     currency_setup_read intercompany_bill_facts ledger_cash_papers ledger_cash_parts
     ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
-    ledger_read_lines ledger_stock_setup_read line_cost_read tax_report_page`,
+    ledger_read_lines ledger_stock_setup_read stock_finish_lines line_cost_read tax_report_page`,
   oneEntry: `
     bank_reverse_post currency_apply_exchange_void ledger_account_taxes ledger_cash_sound
     ledger_companies_together ledger_entry_balanced ledger_hand_tax_line_agrees
@@ -54,7 +54,7 @@ const READERS: Readonly<Record<Way, string>> = {
     stock_books_reconcile_additions stock_books_reconcile_movements stock_books_return_part
     stock_books_write stock_company_move_plan stock_cost_sources stock_cost_taken_keep
     stock_cost_undo stock_difference_preview stock_enrol_company stock_finish_company_move
-    stock_finish_lines stock_finish_plan stock_finish_plan_of_parts stock_finish_unbook stock_opening_preview
+    stock_finish_plan stock_finish_plan_of_parts stock_finish_unbook stock_opening_preview
     supplier_credit_complete supplier_credit_void`,
 };
 
