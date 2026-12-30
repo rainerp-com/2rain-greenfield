@@ -290,6 +290,11 @@
           "file": "test/postgres/expected-hours.test.ts",
           "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/expected-hours.test.ts",
+          "name": "the pay record is archived and entered again: last month is not offered 1,200.00 a second time; where nobody can know it, it is looked at first",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
