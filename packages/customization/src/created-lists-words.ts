@@ -56,6 +56,9 @@ export function changedAnswerSentences(
   before: DocumentGenerationDeclaration,
   after: DocumentGenerationDeclaration,
 ): string[] {
+  // Nothing changed of the button, and it copies no choice: nothing to say.
+  if (!JSON.stringify([before.target, after.target]).includes('"options"'))
+    return [];
   const said = choiceWords(to, pairsOf(after));
   const open = withoutPartner(to, after);
   return [
