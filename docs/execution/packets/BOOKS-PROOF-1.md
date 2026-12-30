@@ -39,7 +39,7 @@ Base: packet/AI-JOIN-1 at c6267798e0, merged again at f97f08017a, on BOOKS-ASK-1
   - a job: "undo that" in its chat;
   - none is named for: stock counts and movements without a posting rule, reservations, periods, bank matching, fixed assets, intercompany and recognition runs, and a Void. The row says to open the record and correct it there.
 - **M5.** The list above.
-- **“Now” goes by the record**, whose ID the proof keeps beside the answer (never said to the AI); where a name stands twice without one, it says “Cannot be told apart”.
+- **“Now” goes by the record**, whose ID the proof keeps beside the answer (never said to the AI); where a name stands twice without one, it says “Cannot be told apart”. The proof keeps a digest of what a report asked, too: where its conditions, rows or sums are others now, “Changed by” says “The report was changed since” and gives no difference. A chart or a file more changes nothing in that.
 - **Shoulds.** An answer is written down before the assistant has it; if that fails, it says so. A report that is gone: the old figure, and "Cannot be asked again".
 
 ## Done when, and where it is proven
@@ -48,7 +48,7 @@ Base: packet/AI-JOIN-1 at c6267798e0, merged again at f97f08017a, on BOOKS-ASK-1
 - Each right to a list taken away in turn, over both lists: less, never another value (`oneListAway`, in the same file).
 - An act behind 5,001 newer rows, told and taken back; two makers of one name; a report by a linked record, with a second person who may not read it; two reports that read something else after the answer: the same file. Without a database: `source-ask.test.ts`.
 - Who is kept to their own records: `books-proof-own.test.ts`. Placed and taken off in Customize, a chat erased, what takes each step back: `books-proof-back.test.ts`. A journal turned back from its proof: `books-gaps-money.test.ts`. One proof for a job: `bulk-agent.test.ts`.
-- Controls: `bp1-figure-for-all`, `bp1-any-record`, `bp1-any-value`, `bp1-answer-for-all`, `bp1-other-company`, `bp1-act-without`, `bp1-changed-after`; for the code read `bp1-newest-only`, `bp1-hidden-link`, `bp1-other-source`, `bp1-same-name`.
+- Controls: `bp1-figure-for-all`, `bp1-any-record`, `bp1-any-value`, `bp1-answer-for-all`, `bp1-other-company`, `bp1-act-without`, `bp1-changed-after`; for the code read `bp1-newest-only`, `bp1-hidden-link`, `bp1-other-source`, `bp1-same-name`; for the last note `bp1-other-question`.
 
 ## What ran
 On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service was called.
@@ -56,8 +56,8 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - Neighbours green: `bulk-jobs`, `person-ask`, `ai-five-together`, `agent-limits-amount`, `agent-run-store`, `ai-employee`, `trust-substrate`, `source-rights-everywhere`, `role-choices-source-report`, `open-documents`, `ai-limits-button`, `source-list-clicks`; without a database the lists that ask for every new step, table, source or offer, and the drafter; the architecture tests, less those of GitHub and Docker; `regen-shared --check`; `check-expected-red`; the schema snapshot.
 - Pins taken again for the new offers in Customize: `company-rule-pins.json` (`targets`, `prompt`); the drafter keeps its size.
 - Types: no error in the whole tree.
-- After the code read, on Node 22.24.0 and Docker's PostgreSQL 16: `books-proof` (12 cases), `books-proof-own`, `books-proof-back`, `books-ask`, `books-ask-rights`, `books-gaps-money`, `person-ask` green; `bulk-agent` red in the one case named below; `source-ask`, `report-authorization`, `ask-figures` and the lists of tables green; the architecture tests of blocks, tables and controls; types, lint, `regen-shared --check`; the four new controls and the five older ones on `books-proof` red as declared (`bp1-figure-for-all` and `bp1-answer-for-all` now turn two cases red each); `bp1-any-record` and `bp1-any-value` not run again.
-- Not run: `check-records.sh` (this machine has a part of the history only); the full run, which is GitHub's, and the matrix tests that need Docker.
+- After the code read, on Node 22.24.0 and Docker's PostgreSQL 16: `books-proof` (12 cases), `books-proof-own`, `books-proof-back`, `books-ask`, `books-ask-rights`, `books-gaps-money`, `person-ask` green; `bulk-agent` red in the one case named below, green since; `source-ask`, `report-authorization`, `ask-figures` and the lists of tables green; the architecture tests of blocks, tables and controls; types, lint, `regen-shared --check`; the four new controls and the five older ones on `books-proof` red as declared (`bp1-figure-for-all` and `bp1-answer-for-all` now turn two cases red each); `bp1-any-record` and `bp1-any-value` not run again. After the last note, on Node 22.22.2: `books-proof` (13 cases), `-own`, `-back`, `books-ask`, `books-ask-rights`, `books-gaps-money`, `bulk-agent` (at both hours) and `source-ask` green; types, lint, `regen-shared --check`, `check-expected-red`; `bp1-other-question` and `bp1-other-source` red as declared.
+- `check-records.sh` ran with the whole history and names nothing of this packet. Not run: the full run, which is GitHub's, and the matrix tests that need Docker.
 
 ## Open after the code read
 - The other shoulds of the code read were not asked for. So an answer by a kept link, or of a source that judges its rows, reads “Not shown to you” to whoever asked it too.
@@ -68,7 +68,7 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - **"Turn back" on a journal is refused at its yes where journals carry a job or shop mark** (`journal-turn-back.ts`: `issueConfirmationGrant` wants a review of the gateway for those). Not a figure is wrong; the press fails. The trail's button meets the same there.
 - `standing-authority`: `person_works_in` of migration 0410 (ASK-PERSON-1) has no test with a robot yet.
 - `agent-run-worker`, "Undo, after a restart too", is red on the base alone as well: an earlier case gives the party another name, and its lookup by the first name seems to find nothing then.
-- `bulk-agent`, "a status with money", failed here after midnight UTC with `openItemPost.forwardDate`: it seems to date its bills by UTC, a day ahead of the company.
+- **Cured here:** `bulk-agent`, “a status with money”, was red after midnight UTC. A day was taken twice, in the test alone: it dated its bills by the UTC day, and the books go by the company's day, which is the day before until its own midnight; a bill of tomorrow is refused, rightly. The bills are now dated a day back, as in `ae2833660d` on packet/AI-SEND-1. Red at 01:30 UTC before; green there and at 01:30 UTC on 1 January after.
 
 ## Decisions, one line each
 - Migration 0413, provisional, after the four of AI-JOIN-1 and 0412.

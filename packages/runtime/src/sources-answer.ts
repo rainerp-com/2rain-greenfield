@@ -15,7 +15,10 @@ import {
   effectiveMeasures,
   reportColumnFor,
 } from '../../canonical-model/src/declared-report.js';
-import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  canonicalize,
+  canonicalizeAndHash,
+} from '../../canonical-model/src/canonicalize.js';
 import {
   restsTogether,
   type EngineColumnDeclaration,
@@ -168,6 +171,8 @@ export interface SourceAnswer {
   readonly rowIds?: readonly (string | null)[];
   /** BOOKS-PROOF-1: what it was worked out from, as the design has it now. */
   readonly from?: readonly string[];
+  /** BOOKS-PROOF-1: what a report asks of it, in short; none without one. */
+  readonly asks?: string;
 }
 
 const local = (id: string) =>
@@ -376,19 +381,23 @@ export async function seesWhole(
   readonly whole: boolean;
   /** What it is worked out from today; empty: it is not there any more. */
   readonly from: readonly string[];
+  /** What a report asks today, in short; absent: it is no report. */
+  readonly asks?: string;
 }> {
   const found = lookedUp(host, id);
   // What is not there any more can be asked of nobody.
   if (!found)
     return { label: 'something that was read', whole: false, from: [] };
   const from = workedOutFrom(found);
+  const asks = reportAsks(found);
   if (found.report && !(await host.mayReport(found.report.queryId)))
-    return { label: 'a report', whole: false, from };
+    return { label: 'a report', whole: false, from, ...asks };
   if (found.kind === 'grouped')
     return {
       label: found.report.label,
       whole: await host.mayWhole(found.report.queryId),
       from,
+      ...asks,
     };
   const { source, label } = found;
   for (const { rests } of [...source.parts, ...source.columns]) {
@@ -399,11 +408,28 @@ export async function seesWhole(
       may.hidden.size > 0 ||
       [...may.own.values()].some((plans) => plans.length > 0)
     )
-      return { label, whole: false, from };
+      return { label, whole: false, from, ...asks };
   }
   // One that judges its rows itself, or gives each person their own, is told
   // to nobody else.
-  return { label, whole: !source.judged && source.rows !== 'mine', from };
+  return {
+    label,
+    whole: !source.judged && source.rows !== 'mine',
+    from,
+    ...asks,
+  };
+}
+/** The conditions, rows and sums of a report, in short: where they are others
+ * than an old figure had, “now” answers another question. How it is drawn, and
+ * whether it can be taken along as a file, changes no figure. */
+export function reportAsks({ report }: Found): { readonly asks?: string } {
+  if (!report) return {};
+  const body = { ...report.revision.body, outputs: null };
+  const asks =
+    'engine' in body
+      ? { ...body, engine: { ...body.engine, csv: null } }
+      : body;
+  return { asks: canonicalizeAndHash(asks).contentHash };
 }
 /** What a figure of it is worked out from: the list or the source, and every
  * field, link and right that is asked before it is told. Kept with an old
@@ -577,6 +603,7 @@ export async function answerSource(
     found && {
       ...(await answerFound(host, found, question)),
       from: workedOutFrom(found),
+      ...reportAsks(found),
     }
   );
 }
