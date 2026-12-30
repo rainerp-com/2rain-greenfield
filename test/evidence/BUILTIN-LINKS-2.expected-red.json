@@ -118,8 +118,8 @@
       "name": "bl2-line-unit-declared",
       "claim": "Wrong quantity (review S1): a declaration that copies a line quantity into a line counting in the item's own unit must carry the unit check both modules declare; a hand-made one that copies the bare number never compiles.",
       "file": "packages/canonical-model/src/document-generation.ts",
-      "original": "  if (\n    canonicalize(unitNeed.unit ?? null) !==\n    canonicalize(create.lines?.unit ?? null)\n  )\n",
-      "replacement": "  if (false)\n",
+      "original": "    if (\n      canonicalize(unitNeed.unit ?? null) === canonicalize(list?.unit ?? null)\n    )\n",
+      "replacement": "    if (unitNeed)\n",
       "kills": [
         {
           "file": "test/unit/builtin-links-2.test.ts",
