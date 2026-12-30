@@ -107,7 +107,7 @@ export function assistantOf(
   w: Pick<MonthlyBooksWorld, 'app'>,
   {
     actor = 'manager',
-    company = COMPANY,
+    company = COMPANY as string,
     yes = () => true,
     kept = false,
   }: {
@@ -206,7 +206,7 @@ export function byHand(w: MonthlyBooksWorld) {
       amounts: readonly string[],
       {
         currency = 'CAD',
-        company = COMPANY,
+        company = COMPANY as string,
         issued = true,
         type = DOCKET,
       } = {},
@@ -238,7 +238,7 @@ export function byHand(w: MonthlyBooksWorld) {
       supplier: string,
       amount: string,
       account: string | null,
-      { currency = 'CAD', company = COMPANY } = {},
+      { currency = 'CAD', company = COMPANY as string } = {},
     ) {
       const recordId = randomUUID();
       await made(`${PAID}_create`, {

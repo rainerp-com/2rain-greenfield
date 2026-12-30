@@ -7,7 +7,7 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: A
 ## For the owner
 - The assistant now books a bill, a journal, a payment from a named bank account, and that payment on several bills, equal to the cent to a person's clicks. Your yes is asked where it was asked before.
 - **Of the 42 operations on papers that post: 38 it does, 4 stay with a person** (three voids and "bill it again": their page shows what becomes due), **0 are missing.**
-- **Of the 67 acts a button or a step can have: 9 it does, 15 stay with a person** (an answer they are asked for, what an owner alone may do, access for somebody, what opens on their own screen), **43 it cannot yet.**
+- **Of the 67 acts a button or a step can have: 10 it does, 15 stay with a person** (an answer they are asked for, what an owner alone may do, access for somebody, what opens on their own screen), **42 it cannot yet.**
 
 **RULE ZERO.** Which blocks make this: none is new. The five tools read what kind of act an operation is, never a type, page or trade. The proof runs on types made up in the test.
 
@@ -38,9 +38,9 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: A
 | Bill at the other company, own company | TOGETHER-1 |
 | Prepare what is due | BOOKS-RUN-1 |
 | Send a paper or a reminder | AI-SEND-1 |
-| The other 34: stock, bookings, time, codes, billing from work | **no piece has them**: the assistant pressing a company's own button (BUTTON-FORMS-1 left that open) |
+| The other 33: stock, bookings, time, codes, billing from work | **no piece has them**: the assistant pressing a company's own button (BUTTON-FORMS-1 left that open) |
 
-**A question for the plan:** should those 34 get a piece of their own?
+**A question for the plan:** should those 33 get a piece of their own?
 
 ## Limits
 - Whether what a credit takes back whole is billed again stays on its page, as with a void. The assistant issues such a credit as before: the lines stay billed, and the card says so.
@@ -48,11 +48,12 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: A
 - The currency of the bank account is known only after something was booked on it.
 - Two uses of the same payment are two plans: the second needs the payment as the first left it.
 - The balance sheet is read for the currency only by who may not post journals; above 500 lines it says nothing.
+- The operations of the company's own page (bank, close, assets, accounts) are not in the walk: they stand on no paper that posts. `ai-coverage-reachability` holds them.
 - `session.ts` is also changed by BOOKS-ASK-1. Here `#query` has one line more (`archived`).
 - The test takes the currency choices off the order forms of this base; on main those forms are gone.
 
 ## Controls (`test/evidence/BOOKS-HANDS-1.expected-red.json`)
-`bh1-account-picked`, `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reason and green again.
+`bh1-account-picked`, `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reasons and green again, on 278284d90d.
 
 ## Gates (sandbox, 4 cores, PostgreSQL 16)
 GATES
