@@ -206,6 +206,7 @@ test(
         await t.test(
           'a record that books nothing holds its line and stands beside the booking',
           async () => {
+            await entries();
             const row = await line(may, -3_300, 'SHOP 12');
             const asked = await paper(row);
             assert.match(asked.text, /SHOP 12/u);
