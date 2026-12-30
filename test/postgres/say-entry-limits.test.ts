@@ -376,7 +376,7 @@ test(
             ];
             const a = assistantOf(w);
             for (const id of [one, two]) await a.look(DRAFT, id);
-            a.session.noteRequest('Take back the one from Tuesday');
+            a.session.noteRequest(`Take back the one from ${day}`);
             assert.match(
               await a.refused(act('turnBack', one)),
               /fit 2 records/u,

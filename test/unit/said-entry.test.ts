@@ -8,7 +8,10 @@ import {
   dayWithWeekday,
   mayMean,
   ownChoices,
+  saysDay,
   sidesRefused,
+  totalOf,
+  withNotes,
 } from '../../packages/operations-agent/src/said-entry.js';
 
 const one = (recordId: string, ...tells: string[]) => ({
@@ -35,6 +38,11 @@ test('only a number, an amount or a whole memo says which record is meant', () =
   assert.deepEqual(means('entry 16'), ['c']);
   assert.deepEqual(means('16'), ['c']);
   assert.deepEqual(means('from the 16th'), ['a', 'b', 'c']);
+  // A number that is part of a day is no amount: it asks, and never pushes to
+  // the one whose amount the day happens to be.
+  for (const day of ['16 November', 'Nov 16', '16/11', 'the 16', '2026-11-16'])
+    assert.deepEqual(means(`the one from ${day}`), ['a', 'b', 'c'], day);
+  assert.deepEqual(means('the one of 350 from 16 November'), ['a', 'c']);
   // What contradicts itself decides nothing.
   assert.deepEqual(means('the fuel of 1,350.00'), ['a', 'b', 'c']);
   assert.equal(mayMean('anything', [all[0]!]).length, 1);
@@ -134,14 +142,71 @@ test('what the assistant came to by itself is told from what was said', () => {
     2: { amount: true },
     3: { amount: true },
   });
-  // The same from a division is not, nor when the person said it.
+  // Written as a group of amounts nothing was divided: they are its own still.
+  const divided = (
+    whole: string,
+    parts: readonly string[],
+    more: { shares?: string[]; stated?: true },
+  ) => ({
+    divided: new Map(
+      parts.map(
+        (amount, at) =>
+          [at + 2, { amount, whole, count: parts.length, ...more }] as const,
+      ),
+    ),
+  });
   assert.deepEqual(
-    own(words, split, {
-      divided: new Map([
-        [2, '500.00'],
-        [3, '350.00'],
-      ]),
-    }),
+    own(
+      words,
+      split,
+      divided('850.00', ['500.00', '350.00'], { stated: true }),
+    ),
+    { 2: { amount: true }, 3: { amount: true } },
+  );
+  // By shares the program worked them out; that nobody said them is marked.
+  const shared = [
+    line(2, '1', 'in', '510'),
+    line(3, '2', 'in', '340'),
+    line(4, '9', 'out', '850'),
+  ];
+  const sixty = divided('850.00', ['510.00', '340.00'], {
+    shares: ['60', '40'],
+  });
+  const chosen = { 2: { shares: true }, 3: { shares: true } };
+  assert.deepEqual(own(words, shared, sixty), chosen);
+  assert.deepEqual(own(`${words}, 60 % and 40 %`, shared, sixty), {});
+  // What is left of the whole is said with the others.
+  assert.deepEqual(own(`${words}, 60 % and the rest`, shared, sixty), {});
+  const halves = [
+    line(2, '1', 'in', '425'),
+    line(3, '2', 'in', '425'),
+    line(4, '9', 'out', '850'),
+  ];
+  const equal = divided('850.00', ['425.00', '425.00'], { shares: [] });
+  assert.deepEqual(own(words, halves, equal), chosen);
+  for (const said of ['half each', 'evenly', '50/50'])
+    assert.deepEqual(own(`${words}, ${said}`, halves, equal), {}, said);
+  assert.deepEqual(own(`${words}, in thirds`, halves, equal), chosen);
+  // A whole that nobody said: every line is marked, the other side as well.
+  const made = [
+    line(2, '1', 'in', '540'),
+    line(3, '2', 'in', '360'),
+    line(4, '9', 'out', '900'),
+  ];
+  const nine = divided('900.00', ['540.00', '360.00'], {
+    shares: ['60', '40'],
+  });
+  const said = 'Rent from the bank, 60 % shop, 40 % office';
+  assert.deepEqual(own(said, made, nine), {
+    2: { whole: true },
+    3: { whole: true },
+    4: { amount: true },
+  });
+  // From a record it is somebody's.
+  assert.deepEqual(own(said, made, { ...nine, values: new Set(['900']) }), {});
+  // What somebody else wrote on the paper is not marked.
+  assert.deepEqual(
+    own(words, split, { theirs: new Set(['2 sum', '3 sum']) }),
     {},
   );
   assert.deepEqual(own(`${words}: 500 and 350`, split), {});
@@ -158,4 +223,56 @@ test('what the assistant came to by itself is told from what was said', () => {
     4: { account: true },
   });
   assert.deepEqual(own('850, 500, 350: 1, 2 and 9', split), {});
+});
+
+test('a day in words, as people write it', () => {
+  const day = '2026-11-10';
+  for (const text of [
+    'from 2026-11-10',
+    'the one from Tuesday',
+    '10 November',
+    'the 10th of November 2026',
+    'Nov. 10',
+    'November 10, 2026',
+    '10/11',
+    'from the 10th',
+    'on the 10',
+  ])
+    assert.ok(saysDay(text, day, undefined), text);
+  for (const text of [
+    '2026-11-11',
+    'from Monday',
+    '10 October',
+    '10 November 2025',
+    'the one of 10',
+    '110 November',
+    'today',
+  ])
+    assert.ok(!saysDay(text, day, '2026-11-12'), text);
+  assert.ok(saysDay('from today', day, day));
+  assert.ok(saysDay("yesterday's", day, '2026-11-11'));
+});
+
+test('amounts together, and a note beside each line or in a sentence', () => {
+  assert.equal(totalOf(['10000.10', '8000']), '18000.1');
+  assert.equal(totalOf(['1', null]), null);
+  const lines = [
+    { name: '6010 35.00', note: 'Its own' },
+    { name: '1010 35.00', note: '' },
+  ];
+  const rows = [['6010'], ['1010']];
+  assert.deepEqual(withNotes(['Account'], rows, lines), {
+    columns: ['Account', 'Note'],
+    rows: [
+      ['6010', 'Its own'],
+      ['1010', ''],
+    ],
+    says: null,
+  });
+  // The ledger shows other rows than the paper has lines: said all the same.
+  assert.deepEqual(withNotes(['Account'], [['all']], lines), {
+    columns: ['Account'],
+    rows: [['all']],
+    says: 'Of its lines: 6010 35.00: Its own',
+  });
 });

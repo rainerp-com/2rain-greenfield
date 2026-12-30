@@ -299,7 +299,7 @@ test(
           ['1010', 'C', '350'],
         ]);
         await a.look(DRAFT, one);
-        session.noteRequest('Take back the one from Tuesday');
+        session.noteRequest(`Take back the one from ${day}`);
         const before = await count();
         await a.does(act('turnBack', one));
         const step = card().steps[0]!;
@@ -343,7 +343,7 @@ test(
           ];
           for (const id of [fuel, tyres]) await a.look(DRAFT, id);
           const before = await count();
-          session.noteRequest('Take back the lorry one from Tuesday');
+          session.noteRequest(`Take back the lorry one from ${day}`);
           for (const id of [fuel, tyres]) {
             const said = await a.refused(act('turnBack', id));
             assert.match(said, /fit 2 records\. Ask which one/u);
@@ -353,7 +353,7 @@ test(
           // The words name the other one, and are held to.
           const fresh = assistantOf(w);
           await fresh.look(DRAFT, fuel);
-          fresh.session.noteRequest('Take back the lorry tyres from Tuesday');
+          fresh.session.noteRequest(`Take back the lorry tyres from ${day}`);
           assert.match(
             await fresh.refused(act('turnBack', fuel)),
             /fit another record: .*“Lorry tyres”/u,
@@ -500,6 +500,31 @@ test(
             JSON.stringify(done),
           );
           assert.equal(await count(), before + 2);
+        },
+      );
+
+      await t.test(
+        'nor for an AI employee whose owner lets it do everything',
+        async () => {
+          const e = assistantOf(w, { employee: true });
+          e.session.noteRequest('Rent 850.00 from the bank, book it now');
+          const by = () => e.session.approvals.at(-1)!.by;
+          // Its drafts are made by the setting, and nobody is asked.
+          const [id] = await e.does(...rent(shares));
+          await e.does({ operationId: op(`${DRAFT}_ready`), target: id });
+          assert.equal(by(), 'setting');
+          assert.equal(e.cards.length, 0);
+          await e.planned({ operationId: op(`${DRAFT}_post`), target: id });
+          assert.equal(by(), 'person', 'a Post by hand went by the setting');
+          const back = await g.posted(firstOf(-3), 'Employee', [
+            ['6000', 'D', '13'],
+            ['1010', 'C', '13'],
+          ]);
+          await e.look(DRAFT, back);
+          e.session.noteRequest('Take back “Employee”');
+          await e.planned(act('turnBack', back));
+          assert.equal(by(), 'person', 'an act went by the setting');
+          assert.equal(e.cards.length, 2);
         },
       );
 

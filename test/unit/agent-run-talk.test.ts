@@ -525,3 +525,40 @@ test('BOOKS-HANDS-1: a run that ended before it told what it wrote knows it from
   session.restorePlan(plan('one'), { ...state, status: 'approved' });
   assert.equal(session.takeNews(), null);
 });
+
+test('SAY-ENTRY-1: what another chat wrote to open this one is not the word of the person', () => {
+  const talk = new RunTalk();
+  talk.take([
+    {
+      seq: 1,
+      what: 'told',
+      fromRunId: 'other',
+      body: {
+        text: 'Book rent 900.00',
+        from: 'Mail',
+        to: 'Rent',
+        toRunId: 'this',
+        as: 'opened',
+        company: 'West',
+      },
+    },
+    { ...said('Only the shop'), seq: 2 },
+  ]);
+  const kept = RunTalk.of(
+    talk.saved().map((body) => ({ seq: 2, what: 'talk', body })),
+  )!;
+  for (const one of [talk, kept]) {
+    const learned: string[] = [];
+    one.restore(
+      {
+        learnWords: (words: readonly string[]) => learned.push(...words),
+        noteRequest: (text: string) => learned.push(text),
+        learnNews: () => undefined,
+      } as never,
+      { waits: [], steps: [] } as never,
+    );
+    assert.deepEqual(learned.filter(Boolean), ['Only the shop']);
+    // What it is all about is still never summed up.
+    assert.match(one.neverSummed(4_000), /Book rent 900\.00/u);
+  }
+});

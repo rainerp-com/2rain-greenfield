@@ -150,6 +150,111 @@ test(
         );
       });
 
+      const spreadLine = (target: string, months: string): Json => ({
+        operationId: op(`${BILL}_lines_update`),
+        target,
+        patch: { recognize_from: '2024-04-01', recognition_periods: months },
+      });
+      await t.test('nor where its months were filled in later', async () => {
+        const [, row] = await a.does(...bill('2640'));
+        await a.does(spreadLine(row!, '12'));
+        // Expense 5,280.00 instead of 2,640.00.
+        assert.match(
+          await a.refused(journals('2640', 12)),
+          /would count the cost twice/u,
+        );
+        // Taken out again, the journals are the only ones.
+        await a.does({
+          operationId: op(`${BILL}_lines_update`),
+          target: row,
+          patch: { recognize_from: null, recognition_periods: null },
+        });
+        await a.planned(journals('2640', 12));
+      });
+
+      await t.test('nor a bill with months beside such journals', async () => {
+        const b = assistantOf({ app: { runtime: w.app } }, { company });
+        b.session.noteRequest('Spread 3,600 over 12 months, in CAD');
+        await b.look('custom_account', w.supplier);
+        const ids = await b.does(journals('3600', 12));
+        assert.match(
+          b.cards.at(-1)!.steps[0]!.effect,
+          /No bill was named\. If a bill books these months by itself, the cost counts twice/u,
+        );
+        // Another session of the same chat knows it as well.
+        const next = assistantOf({ app: { runtime: w.app } }, { company });
+        next.session.learnNews(b.session.takeNews()!);
+        for (const { planId, results } of b.session.executedPlans())
+          next.session.restorePlan(
+            JSON.parse(
+              JSON.stringify(b.session.keptPlan(planId)),
+            ) as NonNullable<ReturnType<typeof b.session.keptPlan>>,
+            {
+              status: 'approved',
+              byPerson: true,
+              results,
+              over: true,
+              verified: true,
+            },
+          );
+        next.session.noteRequest('And enter the bill of 3,600, in CAD');
+        const there = /3,600\.00 as papers of their own already/u;
+        for (const one of [b, next])
+          assert.match(await one.refused(...bill('3600', '12')), there);
+        // The bill first, and its months in a plan after it.
+        const [, row] = await b.does(...bill('3600'));
+        assert.match(await b.refused(spreadLine(row!, '12')), there);
+        // Another amount is another cost; and with the journals away it goes.
+        await b.planned(...bill('3700', '12'));
+        const heads = ids.filter((_, at) => at % 3 === 0);
+        await b.does(
+          ...ids
+            .filter((id) => !heads.includes(id))
+            .map((target) => ({
+              operationId: op(`${DRAFT}_line_archive`),
+              target,
+            })),
+          ...heads.map((target) => ({
+            operationId: op(`${DRAFT}_archive`),
+            target,
+          })),
+        );
+        await b.planned(spreadLine(row!, '12'));
+      });
+
+      await t.test('a bill with months on one of its lines alone', async () => {
+        const mixed = await w.bill(company, '2024-04-02', [
+          {
+            amount: '1200',
+            from: '2024-04-01',
+            months: 12,
+            account: '6000',
+          },
+          { amount: '500', account: '6000' },
+        ]);
+        await mixed.issue('1700');
+        const paper = mixed.recordId;
+        const b = assistantOf({ app: { runtime: w.app } }, { company });
+        b.session.noteRequest('Spread the rest of that bill, in CAD');
+        await b.look(BILL, paper);
+        assert.match(
+          await b.refused(journals('1200', 12, { paper })),
+          /would count the cost twice/u,
+        );
+        assert.match(
+          await b.refused(journals('1700', 12, { paper })),
+          /the others do not\. Divide the amount of the lines without months/u,
+        );
+        const whole = /whole that was divided came from the assistant/u;
+        await b.planned(journals('500', 5, { paper }));
+        const card = () => JSON.stringify(b.cards.at(-1)!.steps);
+        // Its whole stands on the paper, and nobody has to say it.
+        assert.doesNotMatch(card(), whole);
+        assert.doesNotMatch(card(), /No bill was named/u);
+        await b.planned(journals('510', 5));
+        assert.match(card(), whole);
+      });
+
       await t.test(
         'issued without months: the same days and cents by journals',
         async () => {

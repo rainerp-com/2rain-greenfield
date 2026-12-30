@@ -13,6 +13,7 @@ import {
   assistantActs,
   assistantStands,
 } from '../../packages/postgres-provider/src/assistant-acts.js';
+import { journalRepeatEngine } from '../../packages/postgres-provider/src/journal-repeat-step.js';
 import {
   stepEngines,
   type StepEngine,
@@ -167,4 +168,58 @@ test('nobody without the right reads anything of it', async () => {
       /You need the right to post journals here/u,
     );
   }
+});
+
+test('a repeat says what it does not copy, to a person and on the card', async () => {
+  const thing = { entityId: DRAFT, company: 'c', recordId: 'one', rowId: null };
+  const line = (side: 'D' | 'C') => ({ account: '6000', side, amount: '20' });
+  const says = async (leftOut: readonly string[]) => {
+    const seen = await journalRepeatEngine({
+      repeats: {
+        beside: () => Promise.resolve({ entityId: DRAFT }),
+        read: () => Promise.resolve({ repeats: [] }),
+        journal: () =>
+          Promise.resolve({
+            date: '2027-04-01',
+            opening: false,
+            reverses: false,
+            leftOut,
+            journal: {
+              currency: 'CAD',
+              memo: 'Rent',
+              lines: [line('D'), line('C')],
+            },
+          }),
+      } as never,
+    }).read(
+      {
+        projections: {
+          surface: {
+            payload: {
+              surfaces: [
+                {
+                  form: {
+                    fields: [{ fieldId: 'a:field.cost_place', label: 'Site' }],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      } as never,
+      thing,
+      { first: '2027-05-01', last: '2027-07-01' },
+      { search: {}, byButton: [], filled: true },
+    );
+    assert.ok(seen.kind === 'review', JSON.stringify(seen));
+    return seen.parts
+      .flatMap((part) => (part.kind === 'follows' ? part.sentences : []))
+      .map(String)
+      .join(' ');
+  };
+  assert.match(
+    await says(['a:field.cost_place', 'a:field.other']),
+    /Not copied, so fill it in on each draft: Site, Field other\./u,
+  );
+  assert.doesNotMatch(await says([]), /Not copied/u);
 });

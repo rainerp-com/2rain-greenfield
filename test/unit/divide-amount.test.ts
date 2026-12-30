@@ -35,6 +35,7 @@ const refused = (each: Json, step?: Json) => {
   return said;
 };
 const CAD = { currency: 'CAD' };
+const shares = (...all: string[]) => all.map((share) => ({ share }));
 
 test('over months: twelve equal ones, and what does not divide ends right', () => {
   const year = run({ ...CAD, divide: '18000', months: 12, from: '2027-04' });
@@ -73,7 +74,6 @@ test('over months: twelve equal ones, and what does not divide ends right', () =
 });
 
 test('over shares, equal parts and amounts, to the cent', () => {
-  const shares = (...all: string[]) => all.map((share) => ({ share }));
   assert.deepEqual(
     amounts({ ...CAD, divide: '850.00', parts: shares('60', '40 %') }),
     ['510.00', '340.00'],
@@ -187,7 +187,7 @@ test('the steps of a part keep to their part, and the others to theirs', () => {
   ]);
   const { amounts, parts, ...group } = groups[0]!;
   assert.deepEqual(
-    [...amounts],
+    [...amounts].map(([step, { amount }]) => [step, amount]),
     [
       [2, '5.00'],
       [3, '5.00'],
@@ -257,4 +257,59 @@ test('a step that forgets the amount, the day or a word is refused', () => {
   // Without a group nothing is touched.
   const plain = [{ operationId: 'y' }] as never;
   assert.equal(writtenOut(plain).intents, plain);
+});
+
+test('what stands behind each step is kept with it', () => {
+  const behind = (each: Json) => [...run(each).groups[0]!.amounts.values()];
+  assert.deepEqual(
+    behind({ ...CAD, divide: '850', parts: shares('60', '40 %') }),
+    [
+      { amount: '510.00', whole: '850.00', count: 2, shares: ['60', '40'] },
+      { amount: '340.00', whole: '850.00', count: 2, shares: ['60', '40'] },
+    ],
+  );
+  assert.deepEqual(behind({ ...CAD, divide: '1', parts: [{ amount: '1' }] }), [
+    { amount: '1.00', whole: '1.00', count: 1, stated: true },
+  ]);
+  const paper = '00000000-0000-4000-8000-00000000000A';
+  assert.deepEqual(
+    behind({ ...CAD, divide: '1', months: 1, from: '2027-04', paper }),
+    [
+      {
+        amount: '1.00',
+        whole: '1.00',
+        count: 1,
+        months: true,
+        paper: paper.toLowerCase(),
+      },
+    ],
+  );
+});
+
+test('a word of a part may name a step, counted as it was written', () => {
+  const step = {
+    values: { a: { each: 'amount' } },
+    relations: { of: { each: 'of' } },
+  };
+  const group = (of: unknown) => ({
+    each: { ...CAD, divide: '2', parts: [{ of }, { of }] },
+    steps: [step],
+  });
+  // The second group is written behind two steps that were one entry.
+  const { intents, groups } = writtenOut([
+    { operationId: 'y' },
+    { each: { ...CAD, divide: '2', parts: [{}, {}] }, steps: [line] },
+    { operationId: 'z' },
+    group({ fromStep: 3 }),
+  ] as never);
+  assert.deepEqual(
+    intents.slice(4).map((one) => (one as { relations: Json }).relations),
+    [{ of: { fromStep: 4 } }, { of: { fromStep: 4 } }],
+  );
+  assert.deepEqual(groups[1]!.parents, [4]);
+  for (const other of [{ inStep: 1 }, { each: 'of' }, [{ fromStep: 1 }]])
+    assert.throws(
+      () => writtenOut([{ operationId: 'y' }, group(other)] as never),
+      /The "of" of part 1 is a text, a number or/u,
+    );
 });

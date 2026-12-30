@@ -8,7 +8,9 @@
       "file": "packages/operations-agent/src/divide.ts",
       "original": "    const minor = now - before;",
       "replacement": "    const minor = (whole * share) / sum;",
-      "test": { "files": ["test/unit/divide-amount.test.ts"] },
+      "test": {
+        "files": ["test/unit/divide-amount.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/divide-amount.test.ts",
@@ -28,7 +30,9 @@
       "file": "packages/operations-agent/src/divide.ts",
       "original": "  if (!equal && sum !== full)",
       "replacement": "  if (!equal && sum > full * 1000n)",
-      "test": { "files": ["test/unit/divide-amount.test.ts"] },
+      "test": {
+        "files": ["test/unit/divide-amount.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/divide-amount.test.ts",
@@ -43,7 +47,9 @@
       "file": "packages/operations-agent/src/session.ts",
       "original": "      alike.length > 1 &&",
       "replacement": "      alike.length > 99 &&",
-      "test": { "files": ["test/postgres/say-entry.test.ts"] },
+      "test": {
+        "files": ["test/postgres/say-entry.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/say-entry.test.ts",
@@ -58,7 +64,9 @@
       "file": "packages/operations-agent/src/session.ts",
       "original": "        steps.some((step) => step.act ?? sidedPaper(step.operation));",
       "replacement": "        steps.some((step) => step.act && !step.act);",
-      "test": { "files": ["test/postgres/say-entry.test.ts"] },
+      "test": {
+        "files": ["test/postgres/say-entry.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/say-entry.test.ts",
@@ -73,7 +81,9 @@
       "file": "packages/postgres-provider/src/assistant-acts.ts",
       "original": "      entry.byAssistant && !entry.button.ownerOnly && offer.entityId",
       "replacement": "      !entry.button.ownerOnly && offer.entityId",
-      "test": { "files": ["test/unit/assistant-acts.test.ts"] },
+      "test": {
+        "files": ["test/unit/assistant-acts.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/assistant-acts.test.ts",
@@ -88,7 +98,9 @@
       "file": "packages/postgres-provider/src/assistant-acts.ts",
       "original": "      if (read.digest !== digest)",
       "replacement": "      if (read.digest === '')",
-      "test": { "files": ["test/unit/assistant-acts.test.ts"] },
+      "test": {
+        "files": ["test/unit/assistant-acts.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/assistant-acts.test.ts",
@@ -103,7 +115,9 @@
       "file": "packages/operations-agent/src/session.ts",
       "original": "      ...(step.act?.writes ?? []),",
       "replacement": "      ...[],",
-      "test": { "files": ["test/postgres/say-entry-limits.test.ts"] },
+      "test": {
+        "files": ["test/postgres/say-entry-limits.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/say-entry-limits.test.ts",
@@ -131,9 +145,11 @@
       "name": "se1-cost-twice",
       "claim": "No journals are written for the months of a bill that books them by itself. The mutant writes them.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "    if (!over.length) return null;",
-      "replacement": "    if (over.length >= 0) return null;",
-      "test": { "files": ["test/postgres/say-entry-spread.test.ts"] },
+      "original": "      if (over.length && steps.some(dated)) return own;",
+      "replacement": "      if (over.length > 99 && steps.some(dated)) return own;",
+      "test": {
+        "files": ["test/postgres/say-entry-spread.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/say-entry-spread.test.ts",
@@ -144,11 +160,13 @@
     },
     {
       "name": "se1-own-sum-unmarked",
-      "claim": "An amount that the assistant worked out itself is marked on the card. The mutant takes it for one the program divided.",
+      "claim": "An amount that the assistant worked out itself is marked on the card, also where it wrote it as a group. The mutant takes every amount of a group for one the program divided.",
       "file": "packages/operations-agent/src/said-entry.ts",
-      "original": "        (divided !== undefined && bare(divided) === bare(amount))",
-      "replacement": "        divided !== null",
-      "test": { "files": ["test/unit/said-entry.test.ts"] },
+      "original": "if (divided && !divided.stated && bare(divided.amount) === bare(amount)) {",
+      "replacement": "if (divided && bare(divided.amount) === bare(amount)) {",
+      "test": {
+        "files": ["test/unit/said-entry.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/said-entry.test.ts",
@@ -163,12 +181,133 @@
       "file": "packages/operations-agent/src/session.ts",
       "original": "|| !get || this.#wrote.has(id)) continue;",
       "replacement": "|| !get || this.#touched.get(id)?.wrote) continue;",
-      "test": { "files": ["test/postgres/say-entry-limits.test.ts"] },
+      "test": {
+        "files": ["test/postgres/say-entry-limits.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/say-entry-limits.test.ts",
           "name": "what it wrote itself is no source, however much it read since",
           "expected": "deepStrictEqual|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "se1-posts-as-job",
+      "claim": "Journals are not posted by a job over many records, whose card shows no amount, account or day. The mutant lets the job through.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (sidedPaper(operation) && intent.turn !== 'undo')",
+      "replacement": "    if (sidedPaper(operation) && intent.turn === 'undo')",
+      "test": {
+        "files": ["test/postgres/say-entry-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-card.test.ts",
+          "name": "many journals are posted by a step each, never by a job",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "se1-invented-whole",
+      "claim": "A division proves only what it worked out: a whole that nobody said is marked. The mutant takes every whole as said.",
+      "file": "packages/operations-agent/src/said-entry.ts",
+      "original": "          ...(!given(divided.whole) && { whole: true }),",
+      "replacement": "          ...(!divided.whole && { whole: true }),",
+      "test": {
+        "files": ["test/unit/said-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/said-entry.test.ts",
+          "name": "what the assistant came to by itself is told from what was said",
+          "expected": "whole"
+        }
+      ]
+    },
+    {
+      "name": "se1-changed-line-unmarked",
+      "claim": "A line that was changed is judged at the Post as it stands then. The mutant looks only at lines that were not changed since.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (await this.#isOwn(view, recordId)) own.add(recordId);",
+      "replacement": "      if (\n        (await this.#isOwn(view, recordId)) &&\n        !this.#donePlans()\n          .flat()\n          .some((step) => step.patch && step.recordId === recordId)\n      )\n        own.add(recordId);",
+      "test": {
+        "files": ["test/postgres/say-entry-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-card.test.ts",
+          "name": "a line that was changed is judged as it stands at the Post",
+          "expected": "deepStrictEqual|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "se1-opening-words",
+      "claim": "What another chat wrote to open this one is not the word of the person. The mutant hands it on as theirs.",
+      "file": "packages/operations-agent/src/run-talk.ts",
+      "original": "this.#words.filter((text) => !text.startsWith(OPENED))",
+      "replacement": "this.#words.filter((text) => text !== OPENED)",
+      "test": {
+        "files": ["test/unit/agent-run-talk.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/agent-run-talk.test.ts",
+          "name": "SAY-ENTRY-1: what another chat wrote to open this one is not the word of the person",
+          "expected": "Book rent"
+        }
+      ]
+    },
+    {
+      "name": "se1-cost-twice-later",
+      "claim": "The months of a bill that were filled in later count as well. The mutant knows only an amount that the same step wrote.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "            over.some(({ whole }) => sameValue(now.values[amount], whole))",
+      "replacement": "            over.some(({ whole }) => sameValue(step.values?.[amount], whole))",
+      "test": {
+        "files": ["test/postgres/say-entry-spread.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "nor where its months were filled in later",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "se1-cost-twice-turned",
+      "claim": "A bill gets no months where this chat wrote them as papers already. The mutant does not look.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "            divided?.months &&\n            values &&",
+      "replacement": "            divided?.months &&\n            !values &&",
+      "test": {
+        "files": ["test/postgres/say-entry-spread.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "nor a bill with months beside such journals",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "se1-employee-books",
+      "claim": "An AI employee books nothing by hand and does no act without a yes, whatever its owner lets it do. The mutant goes by the setting.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        !byWord &&\n        // Nor past an account that nobody named.",
+      "replacement": "        // Nor past an account that nobody named.",
+      "test": {
+        "files": ["test/postgres/say-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry.test.ts",
+          "name": "nor for an AI employee whose owner lets it do everything",
+          "expected": "a Post by hand went by the setting"
         }
       ]
     }
