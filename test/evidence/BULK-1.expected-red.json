@@ -221,7 +221,7 @@
         {
           "file": "test/postgres/bulk-stock-days.test.ts",
           "name": "twenty counts of one shelf, and a piece that was missing once",
-          "expected": "-   '19',"
+          "expected": "This was counted again later"
         }
       ]
     }
