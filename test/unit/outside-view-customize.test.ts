@@ -975,11 +975,11 @@ test('the approver and the form name every amount that goes out, by its type', (
   };
   assert.match(
     page(chosen, 'What we rent'),
-    /<p>Amounts that go out: “Sell price”, “Margin”\. Check that none of them is a cost\. Amounts you can choose: “Purchase price”\./u,
+    /<p data-offer-note>Amounts that go out: “Sell price”, “Margin”\. Check that none of them is a cost\. Amounts you can choose: “Purchase price”\./u,
   );
   assert.match(
     page(plain, undefined),
-    /<p>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
+    /<p data-offer-note>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
   );
   // Where fields are chosen it says which text of them stays in.
   for (const form of [page(chosen, 'What we rent'), page(plain, undefined)])
