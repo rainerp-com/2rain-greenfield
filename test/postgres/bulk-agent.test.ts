@@ -423,7 +423,9 @@ test('the AI changes many records at once', async (t) => {
               {
                 name: `Bill of ${price ?? 'nothing'}`,
                 currency: 'CAD',
-                document_date: new Date().toISOString().slice(0, 10),
+                document_date: new Date(Date.now() - 86_400_000)
+                  .toISOString()
+                  .slice(0, 10),
               },
               { supplier: cascade },
             );
