@@ -351,15 +351,21 @@ test(
               [await payment(three[0]!), COMPANY, w.releaseId],
             );
             assert.equal(plain!.found, '0');
-            const [receipt] = await w.asOwner<{ entry: string }>(
-              `SELECT x.entry_id AS entry FROM platform.pay_payments y JOIN platform.ledger_entries x ON x.record_id = y.booked_record WHERE y.payment_id = $1`,
+            const [receipt] = await w.asOwner<{
+              entry: string;
+              line: number;
+            }>(
+              `SELECT x.entry_id AS entry, l.line_number AS line FROM platform.pay_payments y JOIN platform.ledger_entries x ON x.record_id = y.booked_record
+                 JOIN platform.ledger_lines l ON l.entry_id = x.entry_id AND l.side = 'D' WHERE y.payment_id = $1`,
               [await payment(three[0]!)],
             );
             await assert.rejects(
               step('bookkeeping_bank_deposit', {
                 date: today(),
                 bankAccountId: bank,
-                receipts: [{ entryId: receipt!.entry, lineNumber: 1 }],
+                receipts: [
+                  { entryId: receipt!.entry, lineNumber: receipt!.line },
+                ],
                 expectedTotal: 50000,
               }),
               (error) => {
