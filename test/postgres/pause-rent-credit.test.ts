@@ -163,6 +163,8 @@ test(
             // the 60.00, because no bill counts a credit.
             const byHand =
               '60.00 of the earlier bills was credited, and no later bill counts a credit. If it was for time that was marked as down, bill 60.00 by hand';
+            const review = await on.generate();
+            assert.ok(review.includes(byHand), review.slice(-900));
             // OUTSIDE-1: no amount for who may not read the invoices.
             for (const unseen of await withoutInvoices({ pool }, async () =>
               on.prepare().then(({ shown }) => shown),
@@ -170,8 +172,6 @@ test(
               assert.ok(unseen.includes(CREDITED_BESIDE_UNSEEN), unseen);
               assert.doesNotMatch(unseen, /60\.00/u);
             }
-            const review = await on.generate();
-            assert.ok(review.includes(byHand), review.slice(-900));
             assert.ok(words(await on.get()).includes(byHand));
             assert.deepEqual(await cents(on), ['21000']);
           },

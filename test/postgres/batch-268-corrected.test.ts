@@ -260,6 +260,7 @@ test(
             await done((await put(on, 'never')).press());
             await step(on, TOOLS, 'start', at(5));
             await on.elapsed(14 * DAY + HOUR);
+            says((await on.prepare()).shown, AGAIN);
             for (const unseen of await withoutInvoices({ pool }, async () =>
               on.prepare().then(({ shown }) => shown),
             )) {
