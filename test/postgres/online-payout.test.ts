@@ -425,6 +425,7 @@ test(
         await t.test(
           'it goes back after its payout: the paper is open again, and the next payout takes it off',
           async () => {
+            const before = await waiting();
             const one = await paid(at, 50000, 1480);
             const first = await payout(at, at.there.payOut([one]));
             await press(paths.payouts, acts.bring, first, { account: bank });
@@ -438,12 +439,12 @@ test(
             await w.work(at.there);
             await press(paths.payments, acts.back, await payment(one));
             assert.equal(await paper(one.invoice), 50000);
-            assert.equal(await waiting(), 20000 - 50000);
+            assert.equal((await waiting()) - before, 20000 - 50000);
             const says = await press(paths.payouts, acts.bring, next, {
               account: bank,
             });
             assert.match(says, /The service takes 300\.00 CAD back/u);
-            assert.equal(await waiting(), 0);
+            assert.equal((await waiting()) - before, 0);
             const of = await line(-30000);
             await press(paths.lines, acts.match, of, {
               entries: await entryOf(next),
@@ -455,6 +456,7 @@ test(
         await t.test(
           'it goes back before its payout is brought, whole and in part; and a charge of no payment',
           async () => {
+            const before = await waiting();
             const whole = await paid(at, 50000, 1480);
             const part = await paid(at, 50000, 1480);
             const gone = [
@@ -468,13 +470,13 @@ test(
             await press(paths.payments, acts.back, await payment(part));
             assert.equal(await paper(whole.invoice), 50000);
             assert.equal(await paper(part.invoice), 20000);
-            assert.equal(await waiting(), 30000);
+            assert.equal((await waiting()) - before, 30000);
             const says = await press(paths.payouts, acts.bring, id, {
               account: bank,
             });
             // 500 + 500 - 500 - 200 = 300; kept 14.80 + 14.80 + 9.00.
             assert.match(says, /300\.00 CAD goes from .* The 38\.60 CAD/u);
-            assert.equal(await waiting(), 0);
+            assert.equal((await waiting()) - before, 0);
             await press(paths.lines, acts.match, await line(30000 - 3860), {
               entries: await entryOf(id),
             });
@@ -484,6 +486,7 @@ test(
         await t.test(
           'as much back as came: nothing is written, and its payments are done',
           async () => {
+            const before = await waiting();
             const one = await paid(at, 7000, 0);
             const id = await payout(
               at,
@@ -497,7 +500,7 @@ test(
             });
             assert.match(says, /nothing is written into the books/u);
             assert.equal(await w.entries(), entries);
-            assert.equal(await waiting(), 0);
+            assert.equal((await waiting()) - before, 0);
             assert.deepEqual(await row(id), ['Brought to the bank', null]);
             const again = await look(paths.payouts, acts.bring, id, {
               account: bank,
@@ -548,6 +551,7 @@ test(
         await t.test(
           'a payment in a deposit is made void by nobody, unless the service gave it back',
           async () => {
+            const before = await waiting();
             const one = await paid(at, 6000, 0);
             const id = await payout(at, at.there.payOut([one]));
             await press(paths.payouts, acts.bring, id, { account: bank });
@@ -599,7 +603,7 @@ test(
             await w.work(at.there);
             assert.notEqual(await voidIt(), 'succeeded');
             await press(paths.payments, acts.back, await payment(one));
-            assert.equal(await waiting(), -6000);
+            assert.equal((await waiting()) - before, -6000);
             const next = await payout(
               at,
               at.there.payOut(
@@ -615,7 +619,7 @@ test(
               ),
             );
             await press(paths.payouts, acts.bring, next, { account: bank });
-            assert.equal(await waiting(), 0);
+            assert.equal((await waiting()) - before, 0);
           },
         );
       },
