@@ -582,7 +582,17 @@
         {
           "file": "test/postgres/ready-set-lists.test.ts",
           "name": "a paper since the yes stops a list that was typed",
-          "expected": "does not say what was agreed to any more"
+          "expected": "6,540\\.00 CAD"
+        },
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "one yes does all of it",
+          "expected": "6,540\\.00 CAD"
+        },
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "it goes back last first, and the day with it",
+          "expected": "balances"
         }
       ]
     },
@@ -595,7 +605,38 @@
       "test": {
         "files": ["test/postgres/ready-set-lists-edges.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "the list knows the accounts of the list before it",
+          "expected": "Open with old lists"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "what no list names is a row the person sees",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "a sum that differs is known before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "a step that fails stops, and is read again",
+          "expected": "was typed before"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "what is left is changed and agreed to anew",
+          "expected": "no form for edit"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "back: the first that has to stay stops it",
+          "expected": "no form for reviewBack"
+        }
+      ]
     },
     {
       "name": "bs3-back-in-part-is-back",
@@ -606,7 +647,13 @@
       "test": {
         "files": ["test/postgres/ready-set-lists-edges.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "back: the first that has to stay stops it",
+          "expected": "deep-equal"
+        }
+      ]
     },
     {
       "name": "bs3-one-yes-two-keys",
@@ -617,7 +664,28 @@
       "test": {
         "files": ["test/postgres/ready-set-lists-people.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "the months wait for the balances in the review",
+          "expected": "tried too often under one yes"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "all of it goes back, the months first",
+          "expected": "balances"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "taken back, another first day, started again",
+          "expected": "tried too often under one yes"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "a second person, with all rights and with one less",
+          "expected": "tried too often under one yes"
+        }
+      ]
     }
   ]
 }
