@@ -24,7 +24,11 @@ import {
   BulkRefusal,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
-import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
+import {
+  FILE_JOB_MILLISECONDS,
+  meansOf,
+  FILE_JOB_PRESSES,
+} from './file-job-page.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -8414,6 +8418,7 @@ export async function renderFileImport(
             ),
           }
         : undefined;
+    const means = form && meansOf(form);
     const currencies = choices.map(
       (_, i) => form?.['currency-' + String(i + 1)] || null,
     );
@@ -8458,6 +8463,7 @@ export async function renderFileImport(
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
       ...(joined ? { joined } : {}),
+      ...(means ? { means } : {}),
       ...(style ? { style } : {}),
       typed,
     };
@@ -8473,6 +8479,7 @@ export async function renderFileImport(
       ...(style ? { style } : {}),
       ...(repeats ? { repeats } : {}),
       ...(joined ? { joined } : {}),
+      ...(means ? { means } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>

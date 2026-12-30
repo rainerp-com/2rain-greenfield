@@ -75,30 +75,117 @@ function stepFrom(operationId: string, posting: Posting): RowStep {
   };
 }
 
+/** The old trial balance of the day before the books start: one journal of the
+ * kind Opening for each currency, with a line for each row. */
+function openingFrom(operationId: string, posting: Posting): RowStep {
+  const { roles = {} } = posting;
+  const { undoesLater: _later, ...base } = stepFrom(operationId, posting);
+  void _later;
+  return {
+    ...base,
+    kind: 'openBooks',
+    byKind: true,
+    label: STEP_CATALOG.openBooks.onRow!.label,
+    known: 'byEngine',
+    mostLines: OPENING_LINES,
+    ...(roles.account && { once: roles.account }),
+    ...(roles.date && { dated: roles.date }),
+    asks: STEP_CATALOG.openBooks.onRow!.asks.map((ask) => ({
+      name: ask.id,
+      column: askedColumn(ask.id),
+      label: ask.label,
+      kind: 'textFieldType' as const,
+      ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      fills: [],
+      optional: true as const,
+      ...(roles.memo && { ofLine: roles.memo }),
+    })),
+    // The day is that before the books start, whatever the list says.
+    needs: base.needs.filter((id) => id !== roles.date),
+    writes: [...base.writes, ...(roles.date ? [roles.date] : [])],
+    key: roles.currency ? [roles.currency] : [],
+    undoneBy: { kind: 'openBooks', answers: { way: 'back' } },
+    undoes:
+      'The exact opposite of the balances is posted on the same day, the day before the books start. Both entries stay in the books, the second names the first, and a corrected list can come in.',
+    says: `The whole list is posted as one entry of the day before the books start, once for each currency. Accounts of open papers and of stock are not posted again: they must hold what the list says already. Taking it back posts the exact opposite on the same day.`,
+  };
+}
+/** As many lines as one entry of balances has (`ledger_opening_plan`, 0413). */
+export const OPENING_LINES = 1500;
+
+const stepsFrom = (operationId: string, posting: Posting): RowStep[] => [
+  stepFrom(operationId, posting),
+  ...(posting.options?.opening ? [openingFrom(operationId, posting)] : []),
+];
+
 export const journalRowSteps = (def: unknown, entityId: string): RowStep[] =>
   rows(def, 'operations').flatMap((operation) => {
     const posting = postingOf(operation);
     return active(operation) &&
       posting?.header?.entity === entityId &&
       posting.lines?.relation
-      ? [
-          {
-            ...stepFrom(String(operation.operationId), posting),
-            starts: () => journalPage(def, posting, operation),
-          },
-        ]
+      ? stepsFrom(String(operation.operationId), posting).map((step) => ({
+          ...step,
+          starts: () =>
+            step.kind === 'openBooks'
+              ? balancesPage(def, posting, operation)
+              : journalPage(def, posting, operation),
+        }))
       : [];
   });
 
 /** The same of an operation a release was pinned with. */
-export function pinnedJournalStep(
+export function pinnedJournalSteps(
   operation: { readonly operationId: string },
   entityId: string,
-): RowStep | undefined {
+): readonly RowStep[] {
   const posting = postingOf(operation);
   return posting?.header?.entity === entityId && posting.lines?.relation
-    ? stepFrom(operation.operationId, posting)
-    : undefined;
+    ? stepsFrom(operation.operationId, posting)
+    : [];
+}
+
+const lineTypeOf = (def: unknown, lines: Posting['lines']) =>
+  ((def as { lineKinds?: () => readonly Kind[] }).lineKinds?.() ?? []).find(
+    (one) => one.relationId === lines?.relation,
+  );
+
+/** A trial balance: an account, and what stands on either side of it. */
+function balancesPage(
+  def: unknown,
+  { roles = {}, options = {}, lines }: Posting,
+  operation: Json,
+): FileImportDesign | null {
+  const { kind, account, side, amount, currency } = roles;
+  const lineType = lineTypeOf(def, lines);
+  const [what] = STEP_CATALOG.openBooks.onRow!.asks.map(({ id }) =>
+    askedColumn(id),
+  );
+  return !lineType ||
+    !what ||
+    !kind ||
+    !account ||
+    !side ||
+    !amount ||
+    !currency
+    ? null
+    : {
+        title: 'Balances when the books start',
+        button: 'Bring in',
+        columns: [
+          { column: account, label: 'Account' },
+          { column: what },
+          { column: side, label: 'Debit or credit' },
+          { column: amount, label: 'Amount' },
+          { column: currency },
+        ],
+        totals: [{ column: amount }],
+        same: { columns: [currency], then: 'refuse' },
+        fixed: [{ column: kind, value: options.opening! }],
+        sides: { amount, side },
+        lines: { entityId: lineType.entityId },
+        step: { operationId: String(operation.operationId), kind: 'openBooks' },
+      };
 }
 
 /** Entries as most programs write them out: a row for each line, with what
@@ -109,9 +196,7 @@ function journalPage(
   operation: Json,
 ): FileImportDesign | null {
   const { kind, date, memo, account, side, amount, currency } = roles;
-  const lineType = (
-    (def as { lineKinds?: () => readonly Kind[] }).lineKinds?.() ?? []
-  ).find((one) => one.relationId === lines?.relation);
+  const lineType = lineTypeOf(def, lines);
   if (!kind || !date || !account || !side || !amount || !options.manual)
     return null;
   const [number] = STEP_CATALOG.postJournal.onRow!.asks.map(

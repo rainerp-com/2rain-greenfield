@@ -2401,22 +2401,27 @@ export class SemanticOperationMediationAuthority {
     return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
   }
 
-  /** BOOKS-IN-1: the yes to one journal whose lines carry marks, inside a press
-   * whose own yes covers it. Its review is `ledger_manual_review`: the digest over
-   * its lines and marks is the whole of the input, and the ledger compares it
-   * before it posts. Reading that review gives no grant and stores none. */
+  /** BOOKS-IN-1: the yes to one journal whose lines carry marks, or to balances
+   * that are brought in or taken back, inside a press whose own yes covers it. Its
+   * review is the ledger's (`ledger_manual_review`, `ledger_opening_review`): the
+   * digest over its lines and all they were held against is the whole of the
+   * input, and the ledger compares it before it posts. Reading a review gives no
+   * grant and stores none. */
   issueJournalGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,
     input: ImmutableJsonValue,
   ): string {
     const given = isRecord(input) ? input.arguments : undefined;
-    const { postingDigest, ...more } = isRecord(given) ? given : {};
+    const [[name, digest] = ['', ''], ...more] = Object.entries(
+      isRecord(given) ? given : {},
+    );
     if (
       !this.#postsJournal(view, operationId) ||
-      Object.keys(more).length > 0 ||
-      typeof postingDigest !== 'string' ||
-      !/^[0-9a-f]{64}$/u.test(postingDigest)
+      more.length > 0 ||
+      !['postingDigest', 'openingDigest', 'openingBackDigest'].includes(name) ||
+      typeof digest !== 'string' ||
+      !/^[0-9a-f]{64}$/u.test(digest)
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
     return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);

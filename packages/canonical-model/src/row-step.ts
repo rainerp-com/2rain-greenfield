@@ -1,5 +1,6 @@
 import type { FileImportDesign } from './file-import.js';
-import { journalRowSteps, pinnedJournalStep } from './journal-row-step.js';
+import { accountRowSteps, pinnedAccountStep } from './account-row-step.js';
+import { journalRowSteps, pinnedJournalSteps } from './journal-row-step.js';
 import { linkableMove } from './linked-step.js';
 import {
   openItemRowSteps,
@@ -22,7 +23,12 @@ export interface RowStepAsk {
   /** Stands beside the fields wherever columns are chosen. */
   readonly column: string;
   readonly label: string;
-  readonly kind: 'textFieldType' | 'moneyFieldType';
+  readonly kind: 'textFieldType' | 'moneyFieldType' | 'enumFieldType';
+  /** The choices of a list. */
+  readonly options?: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
   readonly maximumLength?: number;
   /** Money: the field of the record that names its currency. */
   readonly currencyFieldId?: string;
@@ -35,6 +41,9 @@ export interface RowStepAsk {
   /** The text of the record it stands in front of, where that is all that is
    * kept of it. */
   readonly before?: string;
+  /** BOOKS-IN-1: said of a line and not of the record: it stands behind the text
+   * of the record, with the number of its line. */
+  readonly ofLine?: string;
 }
 export interface RowStep {
   readonly kind: StepKind;
@@ -48,6 +57,21 @@ export interface RowStep {
   readonly lines?: string;
   /** Its engine takes rows for a type of ours as for a company's own. */
   readonly builtIn?: true;
+  /** Its operation has another step beside this one, so a page names its kind. */
+  readonly byKind?: true;
+  /** It makes no record: each row is an act on the company itself. */
+  readonly act?: true;
+  /** A list is one record, or one for each value of its key. The same value of
+   * this column on two rows of one record is asked about by name, never added up
+   * in silence; that its rows stand apart says nothing. */
+  readonly once?: string;
+  /** Whether such a record is there is the engine's to say, not that of its key:
+   * others of the type have the same values in it. */
+  readonly known?: 'byEngine';
+  /** The date the engine gives the record (`starts.day` of its first reading). */
+  readonly dated?: string;
+  /** So many lines one record may have. */
+  readonly mostLines?: number;
   /** Numbers of the record or its lines that are money, with the field that
    * names their currency. */
   readonly amounts?: readonly {
@@ -183,6 +207,7 @@ export const rowStepsOf = (
   [
     ...openItemRowSteps(def, entityId),
     ...journalRowSteps(def, entityId),
+    ...accountRowSteps(def, entityId),
     ...moveRowSteps(def, entityId),
     ...codeRowSteps(def, entityId),
   ].filter(({ kind }) => STEP_CATALOG[kind].onRow);
@@ -190,8 +215,18 @@ export const rowStepOf = (
   def: unknown,
   entityId: string,
   operationId: string,
+  kind?: string,
 ): RowStep | undefined =>
-  rowStepsOf(def, entityId).find((one) => one.operationId === operationId);
+  rowStepsOf(def, entityId).find((one) => isStep(one, operationId, kind));
+/** An operation with one step is named by itself; of several, those beside the
+ * first by their kind too. */
+export const isStep = (
+  one: Pick<RowStep, 'operationId' | 'kind' | 'byKind'>,
+  operationId: string | undefined,
+  kind: string | undefined,
+): boolean =>
+  one.operationId === operationId &&
+  (one.byKind ? one.kind === kind : kind === undefined);
 
 /**
  * The same of a pinned release, whose bytes name the operation and nothing of
@@ -209,13 +244,18 @@ export function pinnedRowStep(
   entityId: string,
   operationId: string,
   isText: (fieldId: string) => boolean,
+  kind?: string,
 ): RowStep | undefined {
   const op = operations.find((one) => one.operationId === operationId);
   if (op?.lifecycle !== 'active') return undefined;
   if (op.openItem)
     return pinnedOpenItemStep(operations, entityId, operationId, isText);
-  const journal = pinnedJournalStep(op, entityId);
-  if (journal) return journal;
+  const own = [
+    ...pinnedJournalSteps(op, entityId),
+    ...pinnedAccountStep(op, entityId),
+  ];
+  if (own.length || kind !== undefined)
+    return own.find((one) => isStep(one, operationId, kind));
   if (
     op.effect.kind === 'updateRecordEffect' &&
     op.effect.entity?.targetId === entityId

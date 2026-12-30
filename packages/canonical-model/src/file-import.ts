@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
+import { isCompanyEntity } from './role-choices.js';
 import { ASKED, rowStepOf, type RowStep } from './row-step.js';
 import { rowsTakenOf, type RowsTaken } from './rows-taken.js';
 
@@ -23,6 +24,9 @@ export const FILE_IMPORT_LINES_OPERATION_READER = 290;
 /** BOOKS-IN-1: a runtime below it would leave out what every record has, take
  * two columns for one, or make a record with its lines and not do its step. */
 export const FILE_IMPORT_ENTRIES_OPERATION_READER = 291;
+/** BOOKS-IN-1, part 2: a runtime below it would take a list of balances for
+ * journals somebody posts, or an account for a new company. */
+export const FILE_IMPORT_MOVING_OPERATION_READER = 292;
 
 /**
  * IMPORT-BOOKS-1: what a company says of the rows, each only when it says it.
@@ -59,7 +63,13 @@ export interface FileImportDesign {
       }
     | undefined;
   /** The one entry of the step catalogue that runs on each record made. */
-  readonly step?: { readonly operationId: string } | undefined;
+  readonly step?:
+    | {
+        readonly operationId: string;
+        /** Which one, where the operation has several (`RowStep.byKind`). */
+        readonly kind?: string | undefined;
+      }
+    | undefined;
   /** EXCEL-IN-1: rows that agree in `same` are one record, and each of them one
    * line of this kind. A column is then the record's or the line's own. */
   readonly lines?: { readonly entityId: string } | undefined;
@@ -128,7 +138,15 @@ export const fileImportDesignShape = (id: z.ZodType<string>) => ({
       then: z.enum(['refuse', 'replace']),
     })
     .optional(),
-  step: z.strictObject({ operationId: id }).optional(),
+  step: z
+    .strictObject({
+      operationId: id,
+      kind: z
+        .string()
+        .regex(/^[a-z][A-Za-z]{0,39}$/u)
+        .optional(),
+    })
+    .optional(),
   lines: z.strictObject({ entityId: id }).optional(),
   fixed: z
     .array(
@@ -182,6 +200,13 @@ export const declaresFileImportEntries = (def: unknown): boolean =>
       row.fixed !== undefined ||
       row.sides !== undefined ||
       (row.lines !== undefined && row.step !== undefined),
+  );
+/** Whether a page brings in balances or accounts. */
+export const declaresFileImportMoving = (def: unknown): boolean =>
+  rows(def, 'fileImports').some(
+    (row) =>
+      (row.step as Json | undefined)?.kind !== undefined ||
+      isCompanyEntity(String(row.entityId)),
   );
 export const fileImportsOf = (def: unknown): readonly string[] => [
   ...new Set(rows(def, 'fileImports').map((row) => String(row.entityId))),
@@ -261,6 +286,7 @@ export function typeDesigns(def: unknown): TypeDesigns {
   }
   for (const row of rows(def, 'operations')) {
     const effect = row.effect as Json | undefined;
+    const back = ofQuery.get(target(row.readBack)) ?? '';
     add(
       target(effect?.entity) ||
         (ofTransition.get(target(effect?.transition)) ??
@@ -270,7 +296,9 @@ export function typeDesigns(def: unknown): TypeDesigns {
               (row.documentPosting as Json | undefined)?.header as
                 Json | undefined
             )?.entity ?? '',
-          )),
+          )) ||
+        // One that acts on the company itself: the record it is read back by.
+        (isCompanyEntity(back) ? back : ''),
       'operations',
       row,
     );
@@ -430,7 +458,15 @@ export function refusalIn(
     return PAPER;
   const own = (row: Json) =>
     row.entityId === entityId || target(row.entity) === entityId;
-  if (step && !rowStepOf(def, entityId, step.operationId))
+  if (
+    step &&
+    !rowStepOf(
+      def,
+      entityId,
+      step.operationId,
+      step.byKind ? step.kind : undefined,
+    )
+  )
     return 'the chosen step is not offered for its new records';
   const actions = rows(def, 'operations').filter(
     (op) =>
@@ -457,9 +493,13 @@ export function refusalIn(
   const creates = actions.filter(
     (op) => (op.effect as Json).kind === 'createRecordEffect',
   );
-  if (creates.length !== 1)
+  // An act on the company makes no record of the type.
+  if (!step?.act && creates.length !== 1)
     return 'it does not have exactly one ordinary way to add a record';
-  if (creates[0]!.opens !== undefined || creates[0]!.approval !== undefined)
+  if (
+    !step?.act &&
+    (creates[0]!.opens !== undefined || creates[0]!.approval !== undefined)
+  )
     return 'adding one record does more than add it';
   if (
     !canShowChanges(def, entityId) ||
@@ -539,7 +579,7 @@ export function stepStands(page: FileImportDesign, step: RowStep): boolean {
 }
 
 const stepOf = (def: Json, one: FileImportDeclaration) =>
-  one.step && rowStepOf(def, one.entityId, one.step.operationId);
+  one.step && rowStepOf(def, one.entityId, one.step.operationId, one.step.kind);
 
 /** A column a row may have: a field or link the ordinary form fills, or what
  * the step asks. What the step writes itself is none. */
@@ -599,14 +639,18 @@ export function columnsIn(
       ? { currencyFieldId: String(said.fieldId) }
       : {};
   };
+  const asked = (step?.asks ?? []).map((ask) => ({
+    column: ask.column,
+    label: ask.label,
+    kind: ask.kind,
+    required: ask.optional !== true,
+    ...(ask.currencyFieldId && { currencyFieldId: ask.currencyFieldId }),
+    ...(ask.options && { options: ask.options }),
+  }));
+  // An act on the company makes no record, so none of its fields is filled in.
+  if (step?.act) return asked;
   return [
-    ...(step?.asks ?? []).map((ask) => ({
-      column: ask.column,
-      label: ask.label,
-      kind: ask.kind,
-      required: ask.optional !== true,
-      ...(ask.currencyFieldId && { currencyFieldId: ask.currencyFieldId }),
-    })),
+    ...asked,
     ...links
       .filter((r) => !written.has(String(r.relationId)))
       .map((r) => ({

@@ -334,7 +334,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
-    'The day before the books start has not passed yet, so opening amounts cannot be posted. Post them from that day on.',
+    'A journal of the kind Opening is not posted by this button. The balances of the day before the books start come in as a list: “Balances when the books start”, on the list of journals, once Customize has added it.',
   'ledger.calendarUnavailable':
     'This company has no business calendar, so nobody can say which day it is there. An owner sets one up first.',
   'ledger.accountInactive':

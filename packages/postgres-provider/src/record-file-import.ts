@@ -192,6 +192,8 @@ export interface Target {
     readonly create: unknown;
     readonly fieldIds: readonly string[];
   };
+  /** What the engine of the step gives each record: its day, its text. */
+  readonly start?: Readonly<Record<string, string>>;
 }
 export type Linked = Readonly<Record<string, string>>;
 /** A row that a step follows, before it is tried. */
@@ -276,6 +278,7 @@ export function recordFileImport(
       ),
     );
     if (!part) return null;
+    if (part.step?.act) return acting(view, input, part);
     const creates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).flatMap((o) =>
@@ -395,6 +398,8 @@ export function recordFileImport(
       label: ask.label,
       kind: ask.kind,
       required: ask.optional !== true,
+      ...(ask.options && { options: ask.options }),
+      ...(ask.ofLine && part.lines && { line: part.lines.entityId }),
       ...(ask.currencyFieldId && {
         currency: null,
         currencyFieldId: ask.currencyFieldId,
@@ -450,6 +455,51 @@ export function recordFileImport(
       : null;
   }
 
+  /** BOOKS-IN-1: rows that make no record: each is an act on the company. What the
+   * step asks is all a row says, and its own operation is all it takes. */
+  function acting(
+    view: RequestRuntimeView,
+    input: Omit<FileImportTarget, 'company'>,
+    part: ServedFileImport,
+  ) {
+    const { step } = part;
+    const act = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (one) =>
+        one.operationId === step?.operationId && one.lifecycle === 'active',
+    );
+    if (
+      !step ||
+      !act ||
+      registeredQueryFromPinnedView(view, input.listQueryId)?.sourceEntityId !==
+        input.entityId
+    )
+      return null;
+    const chosen = part.columns ?? step.asks.map(({ column }) => ({ column }));
+    return {
+      create: act,
+      contract: { systemInput: true, assignedFields: undefined },
+      part,
+      currencies: [],
+      fields: chosen.flatMap(({ column, ...own }) => {
+        const ask = step.asks.find((one) => one.column === column);
+        return ask
+          ? [
+              {
+                fieldId: ask.column,
+                label: 'label' in own ? own.label : ask.label,
+                kind: ask.kind,
+                required: ask.optional !== true,
+                ...(ask.options && { options: ask.options }),
+                scalar: null,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
   /** BOOKS-IN-1: beside an amount and its choice, a column for each choice and
    * one for both; a total is then asked for each of the two. */
   function withSides<
@@ -488,7 +538,8 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part, currencies, lines } = found;
+    const { create, contract, fields, part, currencies } = found;
+    const lines = 'lines' in found ? found.lines : undefined;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
     const role =
@@ -523,6 +574,20 @@ export function recordFileImport(
       throw error;
     }
     const context = trustedContextForRequestRuntimeView(view);
+    const first =
+      part.step?.dated === undefined
+        ? undefined
+        : await options.engines.of(part.step.kind)?.read(
+            view,
+            {
+              entityId: input.entityId,
+              company: input.company,
+              recordId: null,
+              rowId: null,
+            },
+            { operation: part.step.operationId },
+            { filled: false, search: {} },
+          );
     const { labels, companyName } = await withTrustedRequestRead(
       pool,
       context,
@@ -553,6 +618,7 @@ export function recordFileImport(
       currencies,
       ...(await editing(view, input, part, owner)),
       ...(lines && { lines }),
+      ...(first?.kind === 'ask' && { start: first.starts }),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
@@ -1671,6 +1737,7 @@ export function recordFileImport(
       : { ...companyOf(t), stage: 'file', problem: job.problem };
   }
   const asksJob = (t: Target, { bytes, name }: FileImportFile): boolean =>
+    t.part.step?.act === true ||
     t.part.lines !== undefined ||
     t.part.links !== undefined ||
     (t.part.sides !== undefined && !t.part.step) ||
@@ -1690,11 +1757,11 @@ export function recordFileImport(
     if (
       files &&
       file.job === undefined &&
-      (!t.part.step || t.part.lines) &&
+      (!t.part.step || t.part.lines || t.part.step.act) &&
       asksJob(t, file)
     )
       return { t, state: await asJob(view, t, file) };
-    if (t.part.lines)
+    if (t.part.lines || t.part.step?.act)
       return {
         t,
         state: {
@@ -2433,7 +2500,8 @@ export function recordFileImport(
         ...companyOf(t),
         start: {
           ...startOf(t),
-          ...(files && (!step || t.lines) && { many: true as const }),
+          ...(files &&
+            (!step || t.lines || step.act) && { many: true as const }),
           ...standingOf(reading),
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
@@ -3203,7 +3271,13 @@ function saidProblem(
     `“${t.fields.find((f) => f.fieldId === column)?.label ?? column}”`;
   const chosen = new Set(choices.map((field) => field?.fieldId));
   const without = (t.part.same?.columns ?? []).filter(
-    (column) => !chosen.has(column),
+    (column) =>
+      !chosen.has(column) &&
+      // The currency that is said for all rows is no column.
+      !(
+        t.part.step?.known === 'byEngine' &&
+        choices.some((field) => field?.currencyFieldId === column)
+      ),
   );
   const { sides } = t.part;
   if (

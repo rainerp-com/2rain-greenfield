@@ -16,6 +16,7 @@ import {
 } from '../../../canonical-model/src/file-import.js';
 import {
   ASKED,
+  isStep,
   rowStepOf,
   rowStepsOf,
   type RowStep,
@@ -35,7 +36,12 @@ export interface FileImportOffer {
   readonly page?: string;
   /** It takes that page off. */
   readonly off?: true;
-  readonly step?: { readonly operationId: string; readonly label: string };
+  readonly step?: {
+    readonly operationId: string;
+    readonly label: string;
+    /** Named too, where the operation has several. */
+    readonly kind?: string;
+  };
   readonly columns: readonly {
     readonly column: string;
     readonly label: string;
@@ -91,6 +97,11 @@ export const FileImportPatch = z.strictObject({
   same: z.array(draftId).max(4).optional(),
   ifSame: z.enum(['refuse', 'replace']).optional(),
   step: draftId.optional(),
+  /** Which step of that operation, where the offer names a kind. */
+  stepKind: z
+    .string()
+    .regex(/^[a-z][A-Za-z]{0,39}$/u)
+    .optional(),
   /** Rows that agree in `same` are one record, and each is one line of this. */
   lineType: draftId.optional(),
   /** What every record has, without a column: a text, or a choice by its ID. */
@@ -227,7 +238,11 @@ export function fileImportOffers(
         taken: pages.length > 0,
         ...(now && { page: importIdOf(now) }),
         ...(step && {
-          step: { operationId: step.operationId, label: step.label },
+          step: {
+            operationId: step.operationId,
+            label: step.label,
+            ...(step.byKind && { kind: step.kind }),
+          },
         }),
         columns: [
           ...columnsIn(design, entityId, step).map((c) => ({
@@ -261,7 +276,11 @@ export function fileImportOffers(
         ...pages.flatMap((now): FileImportOffer[] => [
           // A page whose step is gone has nothing to be changed to.
           ...steps
-            .filter((step) => step?.operationId === now.step?.operationId)
+            .filter((step) =>
+              step
+                ? isStep(step, now.step?.operationId, now.step?.kind)
+                : !now.step,
+            )
             .map((step) => offer(step, now)),
           {
             entityId,
@@ -298,7 +317,8 @@ function designSentences(
   const type = labelIn(def, one.entityId);
   const design = typeDesigns(def)(one.entityId);
   const step =
-    one.step && rowStepOf(design, one.entityId, one.step.operationId);
+    one.step &&
+    rowStepOf(design, one.entityId, one.step.operationId, one.step.kind);
   const labels = new Map(
     [
       ...columnsIn(design, one.entityId, step),
@@ -466,7 +486,8 @@ export const fileImportKind = defineChangeKind({
           one.entityId === said.entity &&
           !one.off &&
           one.page === said.page &&
-          one.step?.operationId === said.step,
+          one.step?.operationId === said.step &&
+          one.step?.kind === said.stepKind,
       );
       if (!offer && said.step)
         throw new FileImportDraftError(
@@ -487,7 +508,7 @@ export const fileImportKind = defineChangeKind({
       ];
     },
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made); lineType (a listed lineTypes entityId: rows that agree in `same` are one record, each row one line of it, columns with that `line`; a step then runs on the record with its lines); every (lines “Column = value” every record has); sideAmount with side (a number and a choice of two: Debit and Credit as two columns); makeMissing (link columns whose missing record may be made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made; with stepKind where the listed step has a kind); lineType (a listed lineTypes entityId: rows that agree in `same` are one record, each row one line of it, columns with that `line`; a step then runs on the record with its lines); every (lines “Column = value” every record has); sideAmount with side (a number and a choice of two: Debit and Credit as two columns); makeMissing (link columns whose missing record may be made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -673,7 +694,10 @@ export const fileImportKind = defineChangeKind({
         entity: entityId,
         take: !off,
         ...(page && { page }),
-        ...(step && { step: step.operationId }),
+        ...(step && {
+          step: step.operationId,
+          ...(step.kind && { stepKind: step.kind }),
+        }),
       };
     },
     offerLabel: (offer) => {

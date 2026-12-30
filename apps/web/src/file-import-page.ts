@@ -9,6 +9,7 @@ import type {
   FileImportTarget,
   FileJoined,
   FileJobSummary,
+  FileWordsMean,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml as h } from './html.js';
@@ -19,6 +20,7 @@ import {
   rowsApart,
   sheetCarried,
   sheetChoice,
+  wordAsks,
 } from './file-job-page.js';
 import { messageAttributes, messageBody } from './message-render.js';
 
@@ -51,6 +53,8 @@ export interface FileImportPage {
   /** What the person said of rows that are the same. */
   readonly repeats?: 'each' | 'one';
   readonly joined?: FileJoined;
+  /** What they said that words of the file stand for. */
+  readonly means?: FileWordsMean;
   /** The files brought in before, and whether this person may take one back. */
   readonly earlier?: {
     readonly imports: readonly FileImportSummary[];
@@ -294,6 +298,7 @@ export function renderFileImportPage(page: FileImportPage): string {
     const asks =
       answered +
       columnAsks(match.asks ?? [], headers) +
+      (match.job === undefined ? '' : wordAsks(match.words ?? [], page.means)) +
       (match.repeated
         ? `<fieldset data-import-repeats><legend>Some rows are the same</legend><p>${h(`The same in every cell: ${match.repeated.some.map((rows) => `rows ${rows.join(', ')}`).join('; ')}${match.repeated.groups > match.repeated.some.length ? `; and ${String(match.repeated.groups - match.repeated.some.length)} more` : ''}. Are they separate records, or was a row written twice?`)}</p><label><input type="radio" name="repeats" value="each" required> Separate records: add each</label><label><input type="radio" name="repeats" value="one" required> Written twice: add one of each</label></fieldset>`
         : page.repeats && match.job !== undefined

@@ -56,7 +56,12 @@ function designOf(patch: Patch): FileImportDesign | string {
     ...(patch.same?.length && {
       same: { columns: patch.same, then: patch.ifSame ?? 'refuse' },
     }),
-    ...(patch.step && { step: { operationId: patch.step } }),
+    ...(patch.step && {
+      step: {
+        operationId: patch.step,
+        ...(patch.stepKind && { kind: patch.stepKind }),
+      },
+    }),
     ...(patch.lineType && { lines: { entityId: patch.lineType } }),
     ...(patch.fixed?.length && { fixed: patch.fixed }),
     ...(patch.side &&

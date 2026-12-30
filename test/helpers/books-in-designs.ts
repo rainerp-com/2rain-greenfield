@@ -14,7 +14,7 @@ import { booksAuthored, DRAFT, type Json } from './monthly-books-designs.js';
 export const JOURNAL = 'bookkeeping_draft';
 
 /** The page an offer starts with, as the form of Customize sends it back. */
-function pageFrom(
+export function pageFrom(
   offer: FileImportOffer,
   more: Json = {},
   /** Columns after those it starts with. */
@@ -27,7 +27,10 @@ function pageFrom(
     kind: 'declareFileImport',
     entity: entityId,
     take: true,
-    ...(step && { step: step.operationId }),
+    ...(step && {
+      step: step.operationId,
+      ...(step.kind && { stepKind: step.kind }),
+    }),
     title: starts.title,
     buttonText: starts.button,
     columns: [...starts.columns!.map(({ column }) => column), ...beside],

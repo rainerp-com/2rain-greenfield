@@ -144,6 +144,7 @@ export function fileOfWords(
       ? { repeats: said.repeats }
       : {}),
     ...joinedOf(said.joined),
+    ...meansOf(said.means, fieldOf),
     ...(Array.isArray(said.kinds) && {
       kinds: said.kinds.map((kind) => {
         const found = match.kinds?.find(
@@ -182,6 +183,33 @@ function joinedOf(
     else if (answer !== 'out') all = answer;
   }
   return { joined: { ...(all && { all }), rows } };
+}
+/** What the person said that words of the file stand for: {field: {word: what}}. */
+function meansOf(
+  value: ImmutableJsonValue | undefined,
+  fieldOf: (value: ImmutableJsonValue) => string | null,
+): Pick<FileImportFile, 'means'> {
+  if (value === undefined || value === null) return {};
+  if (!isBag(value))
+    throw new BulkWordsError(
+      'means: {field: {word of the file: what it is here}}',
+    );
+  return {
+    means: Object.fromEntries(
+      Object.entries(value).map(([field, words]) => {
+        if (!isBag(words!))
+          throw new BulkWordsError(
+            'means: {field: {word of the file: what it is here}}',
+          );
+        return [
+          fieldOf(field)!,
+          Object.fromEntries(
+            Object.entries(words).map(([word, is]) => [word, String(is ?? '')]),
+          ),
+        ];
+      }),
+    ),
+  };
 }
 const READS: Readonly<Record<keyof ColumnReads, readonly string[]>> = {
   percent: ['whole', 'fraction'],
@@ -263,8 +291,20 @@ export function notReadAnswer(
         some: state.repeated.some.map((rows) => [...rows]),
       },
     }),
+    ...(state.words?.length && {
+      words: state.words.slice(0, 40).map((one) => ({
+        field: one.label,
+        word: one.word,
+        row: one.row,
+        ...(one.says && { why: one.says }),
+        choices: one.choices.slice(0, 60).map((each) => ({ ...each })),
+      })),
+    }),
     ...(state.apart && {
       maybeTwice: {
+        ...(state.apart.within && {
+          about: `one ${state.apart.within} on several rows: one = each row is a line of its own, twice = written twice`,
+        }),
         records: state.apart.count,
         some: state.apart.some
           .slice(0, 20)
@@ -276,7 +316,7 @@ export function notReadAnswer(
           })),
       },
     }),
-    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...]}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
+    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...], "means": for "words", {field: {word: id of a choice, or empty to leave it out}}}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
   };
 }
 
@@ -385,6 +425,13 @@ export function fileCard(
       ? [`Columns left out: ${review.ignored.join(', ')}`]
       : []),
     ...review.notes.map((note) => note.replace(/\.$/u, '')),
+    ...(review.tells ?? []).flatMap(({ sentences, tables }) => [
+      ...sentences.map((one) => one.replace(/\.$/u, '')),
+      ...tables.map(
+        ({ title, columns, rows }) =>
+          `${title}: ${rows.map((cells) => cells.map((cell, at) => (at ? `${columns[at] ?? ''} ${cell}` : cell)).join(', ')).join('; ')}`,
+      ),
+    ]),
   ];
   return {
     sentence: parts.join('. '),

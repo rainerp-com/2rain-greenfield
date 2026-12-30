@@ -32,6 +32,8 @@ export function rowStepNow(
   view: RequestRuntimeView,
   entityId: string,
   operationId: string,
+  /** Which one, where the operation has several. */
+  kind?: string,
 ): RowStep | undefined {
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -51,6 +53,7 @@ export function rowStepNow(
               field.fieldId === fieldId && field.fieldKind === 'textFieldType',
           ),
       ),
+    kind,
   );
 }
 
@@ -60,7 +63,8 @@ export function servedFileImport(
 ): ServedFileImport | null {
   if (!page) return null;
   const { columns, step: chosen, ...rest } = page;
-  const step = chosen && rowStepNow(view, page.entityId, chosen.operationId);
+  const step =
+    chosen && rowStepNow(view, page.entityId, chosen.operationId, chosen.kind);
   if (chosen && (!step || !stepStands(page, step))) return null;
   return {
     ...rest,

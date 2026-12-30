@@ -332,6 +332,13 @@ export interface StepOpens {
 }
 
 /** The half an engine registers for its entry. */
+/** BOOKS-IN-1: a word of somebody's list that stands for nothing here by itself:
+ * why it is asked, and what it may stand for. */
+export interface StepWord {
+  readonly word: string;
+  readonly says: string;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
+}
 export interface StepEngine {
   readonly kind: string;
   /** The whole right, beyond that of the operations it rests on: in the other
@@ -374,6 +381,13 @@ export interface StepEngine {
     | StepOnward
     | StepOpens
   >;
+  /** BOOKS-IN-1: of the words of a list in the one column it asks about
+   * (`RowStep.once`), those that a person has to say something of first. */
+  words?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    words: readonly string[],
+  ): Promise<readonly StepWord[]>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,
