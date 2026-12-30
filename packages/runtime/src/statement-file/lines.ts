@@ -12,7 +12,7 @@ import {
   type ExactDecimal,
   type NumberStyle,
 } from '../import-profile/exact-decimal.js';
-import { columnName } from '../file-table.mjs';
+import { columnName } from '@north-star/runtime/file-table';
 import type { KeptCell, KeptRow } from '../import-profile/sheet-table.js';
 import { isCalendarDate } from '../file-quote.js';
 
