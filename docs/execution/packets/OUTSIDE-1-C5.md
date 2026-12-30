@@ -1,6 +1,6 @@
 # OUTSIDE-1-C5 — a guest's basket on the public site
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-C5` from `packet/OUTSIDE-1-C3` ca0f59743a. Piece C5 of `docs/design-notes/OUTSIDE-1-SITE.md` (section 6). Critical: outside access, a new login, company separation, migration.
 
@@ -33,3 +33,26 @@ Branch `packet/OUTSIDE-1-C5` from `packet/OUTSIDE-1-C3` ca0f59743a. Piece C5 of 
 ## Times, middle and 95 of 100, in ms
 - A page of 24 without baskets 56 (70), with them 55 (74). First thing kept 20 (39); a press 14 (29); a basket of one line 33 (58), of fifty 107 (147).
 - **Staff beside all three halls full** (searches over 5,000 records, pictures, baskets of fifty lines, 10,000 calls a minute, three runs of 30 seconds): alone 83 (104), beside 88 (121), each the mean of the runs. **The middle is 6 of 100 slower, within the tenth of the design; at 95 of 100 it is 17 slower, over it.** To be proved on the server of a real site (C13).
+
+## Ran and passed on the last text (sandbox, Node 22.22.2, PostgreSQL 16)
+- **PostgreSQL, 21 files**, three at once: all seventeen `outside-*` (the browser among them: keep by keyboard and by click, close, come back, change, take out, forget; wide and phone), `application-grants`, `migrations`, `trust-substrate`, `three-in-one-service`. After them the migration changed in the line breaks of one statement; `outside-guest`, `migrations` and `application-grants` ran again. The new file's database takes 106 MB at most.
+- **Unit:** 85 files that name something changed, and `customization-upgrade`.
+- **Architecture suite, all 55 files.** Red as known: three in `dependency-boundaries` and one in `repository-hygiene`, which need a real Docker, and two in `test-lock-observability`, for this sandbox runs as root. Found and cured there: the statements that may delete, two controls, the language decision.
+- **Controls, 51, each red for its own reason and back:** the 17 of this packet, and 34 older ones on what changed. Three were repaired: `c4-whoever-came-first` quotes the turn where it stands now; the two on ending sessions stand at the function's new place.
+- Both parts of the types, lint whole, prettier, the schema snapshot made anew, the application, demo and lineage checks, language coverage, boundaries, `regen-shared --check`, `check-expected-red.sh` (8,900), new document names.
+
+## For the reader to look at
+- **A rule got an exception:** the check against deleting allows three statements more, by their very words, in this migration alone, with a test: what empties a basket, and the bare rows after 90 days. The design asks for it; nothing of it is a record of the company.
+- The turn: a guest never counts alone (`site-limits.ts`), tried in 36 cases, with a hundred guests of one address among them.
+
+## Not checked, and known
+- While the worker is away nothing is emptied in the database, though the site shows none of it after 30 days.
+- Somebody whose first answer was lost and who presses again without the cookie gets a second guest; the first one is emptied after 30 days.
+- A site started anew counts a guest by the address until they open the basket once.
+- Loading on a slowed phone and a screen reader (C13).
+
+## For the joiner
+The number of the migration (the controls, `outside_guest` in the check against deleting goes by name), shard 869, `CLASSIFIED`, the count of tables, and for E1 an answer for `outside_guests` and `outside_begun`: no value of a record.
+
+## Next
+One read by somebody else.
