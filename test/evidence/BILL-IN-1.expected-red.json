@@ -113,8 +113,8 @@
       "name": "paper-for-somebody-else",
       "claim": "A paper that is made out to another company makes no draft here.",
       "file": "packages/postgres-provider/src/workflow-papers.ts",
-      "original": "else if (!names.some((name) => bare(name) && bare(to).includes(bare(name))))",
-      "replacement": "else if (!names.length)",
+      "original": "  if (!own || longest(there).length > own.length) return 'other';",
+      "replacement": "  if (to === '') return 'other';",
       "test": {
         "files": ["test/postgres/workflow-papers.test.ts"]
       },
@@ -230,6 +230,57 @@
           "file": "test/postgres/workflow-papers.test.ts",
           "name": "the list says what became of each paper, and of its words only to who may read them",
           "expected": "99|Compare"
+        }
+      ]
+    },
+    {
+      "name": "paper-sender-not-checked",
+      "claim": "A paper whose sender did not pass the check is marked, also where the address is the one we have.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (found.senderCheck !== 'passed')",
+      "replacement": "if (found.senderCheck === '')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "whoever is not checked is marked, also with the very address we have",
+          "expected": "Nobody checked"
+        }
+      ]
+    },
+    {
+      "name": "paper-doubts-with-its-draft",
+      "claim": "A draft never stands without its doubts: both are written in one transaction.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "      if (!compared) return;\n",
+      "replacement": "      if (recordId) return;\n",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a stop while it is settled leaves no draft; the next try makes it with every doubt",
+          "expected": "a draft stands without its doubts"
+        }
+      ]
+    },
+    {
+      "name": "paper-for-a-sister",
+      "claim": "A paper for another company of the same customer, whose name holds ours, makes no draft here.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "longest(there).length > own.length",
+      "replacement": "there.length < 0",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a paper for a company of the same owner is no draft here, however alike their names are",
+          "expected": "refused|made"
         }
       ]
     }

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { chromium, expect, type Page } from '@playwright/test';
+import { chromium, devices, expect, type Page } from '@playwright/test';
 
 import { NS } from '../helpers/change-history-fixture.js';
 import {
@@ -260,6 +260,48 @@ test(
                 reads,
                 'a file was read for somebody else’s form',
               );
+            },
+          );
+
+          await t.test(
+            'a phone opens its camera, and the photo fills the form as a file does',
+            async () => {
+              // A desk has no such button.
+              await expect(page.locator('[data-fill-photo]')).toHaveCount(0);
+              const phone = await browser.newContext(devices['Pixel 7']);
+              try {
+                await phone.addCookies(await context.cookies());
+                const own = await phone.newPage();
+                own.setDefaultTimeout(20_000);
+                await start(own);
+                script = {
+                  fields: { Name: 'Photo kites', Total: '30.00' },
+                  lines: { Kites: thirty(() => 'BW').slice(0, 2) },
+                };
+                const camera = own.locator('[data-fill-camera]');
+                assert.equal(
+                  await camera.getAttribute('capture'),
+                  'environment',
+                );
+                const opened = own.waitForEvent('filechooser');
+                await own.getByRole('button', { name: 'Take photo' }).click();
+                await (
+                  await opened
+                ).setFiles({
+                  name: 'image.jpg',
+                  mimeType: 'image/jpeg',
+                  buffer: await own.screenshot({ type: 'jpeg' }),
+                });
+                await expect(own.locator('[data-paper-in]')).toContainText(
+                  '2 lines from image.jpg',
+                );
+                await expect(own.locator('[data-draft-line]')).toHaveCount(2);
+                assert.ok(
+                  asked.at(-1)!.parts.some(({ kind }) => kind === 'image'),
+                );
+              } finally {
+                await phone.close();
+              }
             },
           );
 

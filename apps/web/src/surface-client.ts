@@ -2121,6 +2121,23 @@ export const SURFACE_CLIENT_SCRIPT =
       }
     };
     pick.addEventListener('click', () => input.click());
+    // On a phone or tablet the camera opens at once; the photo is read as a file is.
+    if (window.matchMedia('(pointer: coarse)').matches && !block.querySelector('[data-fill-photo]')) {
+      const photo = pick.cloneNode();
+      photo.removeAttribute('data-fill-pick');
+      photo.setAttribute('data-fill-photo', '');
+      photo.textContent = 'Take photo';
+      const camera = input.cloneNode();
+      camera.removeAttribute('data-fill-input');
+      camera.setAttribute('data-fill-camera', '');
+      camera.setAttribute('aria-label', 'Photo to fill this form from');
+      camera.setAttribute('capture', 'environment');
+      camera.accept = 'image/jpeg,image/png';
+      camera.multiple = false;
+      photo.addEventListener('click', () => camera.click());
+      camera.addEventListener('change', () => { const list = Array.from(camera.files); camera.value = ''; void run(list); });
+      pick.after(photo, camera);
+    }
     input.addEventListener('change', () => { const list = Array.from(input.files); input.value = ''; void run(list); });
     undo.addEventListener('click', () => {
       for (const [element, had] of Array.from(ours)) { setValue(element, had); clearMark(element); }

@@ -41,6 +41,7 @@ import {
   differenceWords,
   doubtWords,
   type RecordWithLinesGateway,
+  type RecordWithLinesThere,
 } from '../../runtime/src/record-with-lines.js';
 import {
   documentDeadline,
@@ -166,6 +167,37 @@ const bare = (text: string) =>
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, '');
+/**
+ * Whether a paper is made out to this company, to another one, or may be to
+ * either. Companies of one owner are often called alike, so the longer name that
+ * stands on it counts: "Mill Rentals Ltd" is not "Mill". Papers shorten names:
+ * where more words of the other's name stand there than ours has, it may be them.
+ */
+export function addressee(
+  to: string,
+  ours: readonly string[],
+  others: readonly string[],
+): 'us' | 'other' | 'either' {
+  const on = bare(to);
+  const whole = (name: string) => bare(name) !== '' && on.includes(bare(name));
+  const longest = (names: readonly string[]) =>
+    names
+      .map(bare)
+      .reduce((most, one) => (one.length > most.length ? one : most), '');
+  const own = longest(ours.filter(whole));
+  const there = others.filter(whole);
+  if (!own || longest(there).length > own.length) return 'other';
+  // Theirs is no part of ours, so both stand there; or both are called the same.
+  if (there.map(bare).some((one) => one === own || !own.includes(one)))
+    return 'either';
+  const begun = others.some((name) =>
+    name
+      .split(/\s+/u)
+      .map((_, at, words) => bare(words.slice(0, at + 1).join('')))
+      .some((part) => part.length > own.length && on.includes(part)),
+  );
+  return begun ? 'either' : 'us';
+}
 /** Words that hold an account number, whatever field they were read for. */
 const ACCOUNT_LIKE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/u;
 
@@ -203,6 +235,7 @@ export class WorkflowPapers {
         outcome: 'refused',
         recordId: null,
         reason: `This email has no file number ${String(call.file)} that is kept here.`,
+        doubts: 0,
       };
     const target = this.#target(call);
     if (!target)
@@ -210,6 +243,7 @@ export class WorkflowPapers {
         outcome: 'refused',
         recordId: null,
         reason: 'No record of this type can be made from a paper.',
+        doubts: 0,
       };
     const cells = /spreadsheet|csv/u.test(found.type);
     const system = paperSystemPrompt(target, { cells });
@@ -232,20 +266,21 @@ export class WorkflowPapers {
     );
     switch (begun.state) {
       case 'settled':
-        return {
-          outcome: begun.outcome,
-          recordId: begun.recordId,
-          reason: begun.reason ?? '',
-        };
+        return toldOf(begun);
       case 'waits':
-        this.#again.set(effect, this.now() + LOOK_AGAIN_MS);
+        this.#again.set(
+          effect,
+          this.now() +
+            Math.min(LOOK_AGAIN_MS, (begun.seconds ?? Infinity) * 1_000),
+        );
         throw new PaperNotYet();
       case 'asked':
         throw new PaperNotYet();
       case 'givenUp':
         return this.#settle(call, {
           outcome: 'refused',
-          reason: 'The file could not be read, three times.',
+          reason:
+            'The AI service gave no answer in ten tries. Enter this paper by hand.',
         });
       case 'ask':
         this.#read(call, robot, begun.try, found, target, system, cells);
@@ -292,6 +327,7 @@ export class WorkflowPapers {
     const work = async () => {
       let said: string | null = null;
       let cost: number | null = 0;
+      const signal = AbortSignal.timeout(READ_MS);
       try {
         const input = await this.#checked(found, READ_MS);
         cost = null;
@@ -299,7 +335,7 @@ export class WorkflowPapers {
           system,
           parts: fileReadParts([input]),
           schema: paperOutputSchema(target, { cells }),
-          signal: AbortSignal.timeout(READ_MS),
+          signal,
         });
         cost = turnOf.costMicros ?? null;
         // Cut off or declined: a paper is never one with fewer lines.
@@ -314,6 +350,11 @@ export class WorkflowPapers {
           error instanceof DocumentRequestError
         )
           said = JSON.stringify({ refused: error.message });
+        // A call that failed gives back what was reserved for it. One that was
+        // cut off here may have been charged: it counts, unless the reader knows.
+        cost =
+          (error as { readonly costMicros?: number } | null)?.costMicros ??
+          (cost === null && signal.aborted ? null : 0);
       }
       await this.#ask(
         robot,
@@ -368,8 +409,9 @@ export class WorkflowPapers {
             file_name: string | null;
             content_type: string;
             bytes: Buffer;
+            sender_check: string;
           }>(
-            'SELECT file_name, content_type, bytes FROM platform.mail_in_file($1,$2,$3)',
+            'SELECT file_name, content_type, bytes, sender_check FROM platform.mail_in_file($1,$2,$3)',
             [company, messageId, number],
           );
           if (rows[0] && ++kept === file)
@@ -377,6 +419,7 @@ export class WorkflowPapers {
               name: rows[0].file_name || 'file',
               type: rows[0].content_type,
               bytes: rows[0].bytes,
+              senderCheck: rows[0].sender_check,
             };
         }
         return null;
@@ -446,32 +489,47 @@ export class WorkflowPapers {
         `It is not a ${own}: no ${[...target.links.map(({ label }) => label), ...target.lines.map(({ label }) => label)].join(', no ') || 'value of one'} was found on it.`,
       );
     const marks: PaperMark[] = [];
-    const mark = (
+    const markOf = (
       reason: string,
       column: string | null = null,
       quotes?: true,
-    ) =>
-      void marks.push({
-        kind: null,
-        line: null,
-        id: null,
-        column,
-        reason,
-        ...(quotes && { quotes }),
-      });
+    ): PaperMark => ({
+      kind: null,
+      line: null,
+      id: null,
+      column,
+      reason,
+      ...(quotes && { quotes }),
+    });
+    const mark = (...said: Parameters<typeof markOf>) =>
+      void marks.push(markOf(...said));
+
+    // Whoever writes an email can write any address into it: only the check of
+    // the mail service says where it came from, whatever address stands there.
+    if (found.senderCheck !== 'passed')
+      mark(
+        found.senderCheck === 'failed'
+          ? 'The check of the sender failed: this may not have come from that address.'
+          : 'Nobody checked that this really came from that address.',
+      );
 
     // To whom it is made out.
     const to = beside(ADDRESSED);
-    const names = [
-      ...(await this.#companyNames(call)),
-      ...(call.fill.names ?? []),
-    ];
     if (to === null)
       mark('The paper does not say which company it is made out to.');
-    else if (!names.some((name) => bare(name) && bare(to).includes(bare(name))))
-      throw new Refused(
-        `This paper is addressed to “${to.slice(0, 120)}”, not to this company.`,
+    else {
+      const names = await this.#companyNames(call);
+      const whose = addressee(
+        to,
+        [...names.ours, ...(call.fill.names ?? [])],
+        names.others,
       );
+      if (whose === 'other')
+        throw new Refused(
+          `This paper is addressed to “${to.slice(0, 120)}”, not to this company.`,
+        );
+      if (whose === 'either') mark('It may be made out to another company.');
+    }
 
     const types = new Map(
       call.design.relations.map((one) => [
@@ -553,13 +611,17 @@ export class WorkflowPapers {
         `Another ${own} with the same date and total is there already, under another number. It may be this one.`,
       );
 
-    let doubtful: string | null = null;
+    /** All that was compared: from here on the draft may be made, and settled. */
+    let compared = false;
+    let told: PaperTold | null = null;
     /** Known from the look: a paper is staged for the very record it makes. */
     let recordOf: string | null = null;
     let stage: string | null = null;
     let withoutFile: string | null = null;
+    // Asked by the look and by the press, each time anew: it adds to no list.
     const writer = call.writer(async (client, recordId) => {
       recordOf = recordId;
+      const last: PaperMark[] = [];
       for (const condition of sameRules(
         call.operations,
         call.fill.recordTypeId,
@@ -572,10 +634,30 @@ export class WorkflowPapers {
             `Another ${own} with this ${condition.parts.map(({ label }) => label).join(' and ')} is there already.`,
           );
         if (said !== 'no')
-          doubtful = `Whether it is here already could not be asked: ${said} is not on it.`;
+          last.push(
+            markOf(
+              `Whether it is here already could not be asked: ${said} is not on it.`,
+            ),
+          );
       }
-      if (stage)
-        withoutFile = await this.#putFile(client, call, recordId, stage);
+      if (!compared) return;
+      const without = stage
+        ? await this.#putFile(client, call, recordId, stage)
+        : withoutFile;
+      if (without)
+        last.push(
+          markOf(
+            `The file is not on this draft; it stands with its email. ${without}`,
+          ),
+        );
+      // The draft, its marks and that it was made: all of them, or none.
+      told = await this.#settled(client, call, {
+        outcome: 'made',
+        recordId,
+        marks: [...marks, ...last],
+      });
+      if (told.outcome !== 'made' || told.recordId !== recordId)
+        throw new PaperNotYet();
     });
     const request = {
       entityId: call.fill.recordTypeId,
@@ -587,12 +669,7 @@ export class WorkflowPapers {
     };
     const seen = await writer.look(call.robot, request);
     if (seen.status === 'busy') throw new PaperNotYet();
-    if (seen.status === 'there')
-      return this.#settle(call, {
-        outcome: 'there',
-        recordId: seen.record?.recordId ?? null,
-        reason: 'This very file was read before.',
-      });
+    if (seen.status === 'there') return this.#there(call, seen);
     if (seen.status === 'refused') throw new Refused(seen.reason);
     if (seen.status === 'doubts')
       // What a person would have to fill in first. The answer is kept.
@@ -606,34 +683,32 @@ export class WorkflowPapers {
           'This figure was not found on the paper, so it was not compared.',
           label,
         );
-    if (doubtful) mark(doubtful);
     if (call.fill.file && recordOf) {
       const staged = await this.#stageFile(call, recordOf, found);
       if ('stage' in staged) stage = staged.stage;
       else withoutFile = staged.why;
     }
+    compared = true;
     const made = await writer.make(call.robot, request, seen.seen);
-    if (withoutFile)
-      mark(
-        `The file is not on this draft; it stands with its email. ${withoutFile}`,
-      );
-    if (made.status === 'made')
-      return this.#settle(call, {
-        outcome: 'made',
-        recordId: made.recordId,
-        marks,
-      });
-    if (made.status === 'there')
-      return this.#settle(call, {
-        outcome: made.by === 'key' ? 'made' : 'there',
-        recordId: made.record?.recordId ?? null,
-        ...(made.by === 'key'
-          ? { marks }
-          : { reason: 'This very file was read before.' }),
-      });
+    if (made.status === 'made') return told!;
+    if (made.status === 'there') return this.#there(call, made);
     if (made.status === 'refused') throw new Refused(made.reason);
     // Somebody changed what it rests on between the two: a later pass looks anew.
     throw new PaperNotYet();
+  }
+
+  /** Another call made a record of these bytes. One of this very call was settled
+   * with its record, so the next try finds that before it comes here. */
+  async #there(
+    call: PaperCall,
+    { by, record }: RecordWithLinesThere,
+  ): Promise<PaperTold> {
+    if (by === 'key') throw new Error('a draft of this call is not settled');
+    return this.#settle(call, {
+      outcome: 'there',
+      recordId: record?.recordId ?? null,
+      reason: 'This very file was read before.',
+    });
   }
 
   /**
@@ -951,17 +1026,21 @@ export class WorkflowPapers {
     return false;
   }
 
-  async #settle(
-    call: PaperCall,
-    became: {
-      readonly outcome: PaperTold['outcome'];
-      readonly recordId?: string | null;
-      readonly reason?: string;
-      readonly marks?: readonly PaperMark[];
-    },
-  ): Promise<PaperTold> {
-    return this.#ask<PaperTold>(
+  /** What became of it, where no record was made. */
+  async #settle(call: PaperCall, became: Became): Promise<PaperTold> {
+    return withTrustedRequestTransaction(
+      this.pool,
       trustedContextForRequestRuntimeView(call.robot),
+      (client) => this.#settled(client, call, became),
+      'read committed',
+    );
+  }
+  async #settled(
+    client: PoolClient,
+    call: PaperCall,
+    became: Became,
+  ): Promise<PaperTold> {
+    const { rows } = await client.query<{ told: PaperTold }>(
       'SELECT platform.file_reading_settle($1,$2,$3,$4,$5,$6,$7) AS told',
       [
         call.runId,
@@ -973,6 +1052,7 @@ export class WorkflowPapers {
         JSON.stringify(became.marks ?? []),
       ],
     );
+    return toldOf(rows[0]!.told);
   }
 
   // ------------------------------------------------------------ small reads
@@ -1046,39 +1126,50 @@ export class WorkflowPapers {
     );
   }
 
-  async #companyNames({
-    robot,
-    storage,
-    company,
-  }: PaperCall): Promise<string[]> {
+  /** What this company is called, and every other one of the same customer. */
+  async #companyNames({ robot, storage, company }: PaperCall): Promise<{
+    readonly ours: readonly string[];
+    readonly others: readonly string[];
+  }> {
     const table = storage.entities.find(({ entityId }) =>
       entityId.endsWith(':entity.legal_entity'),
     );
     const column = table?.columns.find(({ canonicalFieldId }) =>
       canonicalFieldId?.endsWith('.legal_entity_name'),
     );
-    if (!table || !column) return [];
+    if (!table || !column) return { ours: [], others: [] };
     return withTrustedRequestRead(
       this.pool,
       trustedContextForRequestRuntimeView(robot),
       (client) =>
         withModuleRuntimeRole(client, async () => {
-          const { rows } = await client.query<{ said: string }>(
-            `SELECT s.${quotedName(column.physicalName)}::text AS said FROM north_star_module.${quotedName(table.physicalTableName)} s
-              WHERE s.tenant_id = north_star_internal.trusted_tenant_id() AND s.environment_id = north_star_internal.trusted_environment_id()
-                AND s.${quotedName(table.recordIdentity.column)} = $1`,
+          const { rows } = await client.query<{ said: string; own: boolean }>(
+            `SELECT s.${quotedName(column.physicalName)}::text AS said, s.${quotedName(table.recordIdentity.column)} = $1 AS own FROM north_star_module.${quotedName(table.physicalTableName)} s
+              WHERE s.tenant_id = north_star_internal.trusted_tenant_id() AND s.environment_id = north_star_internal.trusted_environment_id()`,
             [company],
           );
-          return rows.map(({ said }) => said);
+          const named = (own: boolean) =>
+            rows.flatMap((one) =>
+              one.own === own && one.said ? one.said : [],
+            );
+          return { ours: named(true), others: named(false) };
         }),
     );
   }
 }
 
+interface Became {
+  readonly outcome: PaperTold['outcome'];
+  readonly recordId?: string | null;
+  readonly reason?: string;
+  readonly marks?: readonly PaperMark[];
+}
 interface Found {
   readonly name: string;
   readonly type: string;
   readonly bytes: Buffer;
+  /** What the mail service said of the sender of its email. */
+  readonly senderCheck: string;
 }
 type Begun =
   | {
@@ -1086,11 +1177,36 @@ type Begun =
       readonly outcome: PaperTold['outcome'];
       readonly recordId: string | null;
       readonly reason: string | null;
+      readonly doubts: number;
     }
   | { readonly state: 'answered'; readonly answer: string }
-  | { readonly state: 'waits'; readonly why: string }
+  | {
+      readonly state: 'waits';
+      readonly why: string;
+      /** Until the reader is asked again, where that is known. */
+      readonly seconds?: number;
+    }
   | { readonly state: 'ask'; readonly try: number }
   | { readonly state: 'asked' | 'givenUp' };
+
+/** What a run is told: of a draft how many places there are to look at, and no
+ * word of the paper. */
+const toldOf = ({
+  outcome,
+  recordId,
+  reason,
+  doubts,
+}: Omit<PaperTold, 'reason'> & {
+  readonly reason: string | null;
+}): PaperTold => ({
+  outcome,
+  recordId,
+  reason:
+    outcome === 'made' && doubts
+      ? `This draft has ${String(doubts)} ${doubts === 1 ? 'place' : 'places'} to look at. Compare it with its file.`
+      : (reason ?? ''),
+  doubts,
+});
 
 /** What was kept in place of an answer, in words; null: it is an answer. */
 const noAnswer = (answer: string): string | null => {

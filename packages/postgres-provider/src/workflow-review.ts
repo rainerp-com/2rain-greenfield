@@ -31,6 +31,8 @@ export function renderWorkflowReview(
   unattended: ReadonlySet<string>,
   /** Acts it proposes that nobody may do as the rights stand. */
   nobody: readonly string[] = [],
+  /** The record types whose page shows how many doubts a paper left. */
+  doubtsShown: ReadonlySet<string> = new Set(),
 ) {
   const label = (id: string) => labels.get(id) ?? id;
   const { sites, coverage, journals } = verification;
@@ -107,7 +109,7 @@ export function renderWorkflowReview(
       (act) =>
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
-    ...paperLines(workflow.grants.papers ?? [], label),
+    ...paperLines(workflow.grants.papers ?? [], label, doubtsShown),
     'Calls in the script',
     ...sites.map(
       (site, i) =>
@@ -132,6 +134,7 @@ export function renderWorkflowReview(
 const paperLines = (
   papers: readonly PaperFill[],
   label: (id: string) => string,
+  doubtsShown: ReadonlySet<string>,
 ): string[] =>
   papers.flatMap((one) => [
     `Papers that come by email are sent to the AI service without anybody pressing a button, and become drafts of ${label(one.recordTypeId)}. Nothing is booked, paid or sent.`,
@@ -146,6 +149,9 @@ const paperLines = (
     one.sender
       ? `The address it came from is compared with ${label(one.sender.fieldId)} of ${label(one.sender.relationId)}.`
       : 'The address it came from is compared with nothing: anybody can send a paper in the name of somebody you know.',
+    doubtsShown.has(one.recordTypeId)
+      ? `What is doubtful on a paper stands on the page of its ${label(one.recordTypeId)}, under “Papers that were read”.`
+      : `A draft of ${label(one.recordTypeId)} may hold doubts (another account number, a strange address, a wrong total), and its page does NOT show them. They stand only in the list “Papers that were read”. Once this is live, add that list to the page of ${label(one.recordTypeId)} in Customize.`,
     one.file
       ? `The paper is kept on the record, in ${label(one.file.fieldId)}.`
       : 'The paper is not kept on the record; it stays with its email.',

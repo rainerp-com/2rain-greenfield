@@ -945,7 +945,9 @@ export interface FileReaderModel {
   }): Promise<{
     readonly text: string;
     readonly stop: 'end' | 'limit' | 'refusal';
-    /** What it did cost, in millionths of a US dollar, where that is known. */
+    /** What it did cost, in millionths of a US dollar, where that is known.
+     * An error may say it too; one that does not cost nothing, unless the call
+     * was cut off by `signal`. */
     readonly costMicros?: number;
   }>;
 }

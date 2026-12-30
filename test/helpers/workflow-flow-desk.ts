@@ -112,12 +112,18 @@ export async function flowDesk(
       },
     );
   const scans = rolePool(databaseUrl, 'north_star_document_scanner', 1);
+  /** How far `later` moved the clock on. */
+  let moved = 0;
   const papers =
     reader &&
-    new WorkflowPapers(runtimePool, {
-      files: { pool: scans, scanner: DEMO_DOCUMENT_SCANNER },
-      ...reader,
-    });
+    new WorkflowPapers(
+      runtimePool,
+      {
+        files: { pool: scans, scanner: DEMO_DOCUMENT_SCANNER },
+        ...reader,
+      },
+      () => performance.now() + moved,
+    );
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
     INVENTORY_WRITE_INVARIANTS,
@@ -346,6 +352,7 @@ export async function flowDesk(
     /** The worker's own clock, moved on. */
     later(milliseconds: number) {
       now = new Date(now.getTime() + milliseconds);
+      moved += milliseconds;
     },
     /** The runs a record started, with what each call gave. */
     async runs(recordId: string, workflowId?: string) {

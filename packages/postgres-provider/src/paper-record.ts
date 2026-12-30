@@ -357,6 +357,11 @@ export async function paperGiven(
       id: null,
       column: null,
       reason: notice,
+      // It may name a sheet of the file; only what counts lines or tells of
+      // hidden cells is the same for every paper.
+      ...(!/^(?:\d+ lines? of the file could|Hidden sheets, rows)/u.test(
+        notice,
+      ) && { quotes: true as const }),
     });
   return { given: { ...header, lines }, marks };
 }

@@ -15,6 +15,9 @@ import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workf
 import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { PAPER } from '../../packages/canonical-model/src/mail-source.js';
+import { standsOnPageOf } from '../../packages/canonical-model/src/record-parts.js';
+import { addressee } from '../../packages/postgres-provider/src/workflow-papers.js';
 import { reedDesign } from '../helpers/reed-design.js';
 import { readyList } from '../helpers/source-lists.js';
 import {
@@ -46,6 +49,7 @@ const MADE = {
   outcome: 'made',
   recordId: '00000000-0000-4000-8000-000000000077',
   reason: '',
+  doubts: 0,
 };
 const event = {
   type: 'mail',
@@ -117,7 +121,7 @@ test('a body reads a file of its email into a type that was approved, and no oth
     verifyWorkflowBundle(
       view,
       grants,
-      example({ outcome: 'booked', recordId: null, reason: '' }),
+      example({ outcome: 'booked', recordId: null, reason: '', doubts: 0 }),
       undefined,
       MAIL as never,
     ),
@@ -147,23 +151,31 @@ test('whoever approves reads what leaves the company, what may be filled, and wh
     undefined,
     MAIL as never,
   );
-  const { text } = renderWorkflowReview(
-    {
-      schemaVersion: 'v6',
-      workflowId: 'levies',
-      trigger: MAIL,
-      bodyDigest: 'a'.repeat(64),
-      grants,
-    } as never,
-    body,
-    verified,
-    new Map([
-      [LEVY, 'Levy'],
-      [field('levy_price'), 'Price'],
-      [relation('levy_outing'), 'the link to Outing'],
-    ]),
-    new Set(),
-  );
+  const reviewed = (shown: readonly string[]) =>
+    renderWorkflowReview(
+      {
+        schemaVersion: 'v6',
+        workflowId: 'levies',
+        trigger: MAIL,
+        bodyDigest: 'a'.repeat(64),
+        grants,
+      } as never,
+      body,
+      verified,
+      new Map([
+        [LEVY, 'Levy'],
+        [field('levy_price'), 'Price'],
+        [relation('levy_outing'), 'the link to Outing'],
+      ]),
+      new Set(),
+      [],
+      new Set(shown),
+    ).text;
+  const text = reviewed([]);
+  assert.match(text, /its page does NOT show them/u);
+  const beside = reviewed([LEVY]);
+  assert.match(beside, /stands on the page of its Levy/u);
+  assert.doesNotMatch(beside, /NOT show/u);
   for (const said of [
     'are sent to the AI service without anybody pressing a button',
     'Nothing is booked, paid or sent.',
@@ -213,13 +225,21 @@ test('an older program refuses a release that reads papers', () => {
 test('only a draft that was made, or one that may be opened, names a record', () => {
   assert.equal(paperToldProblem(MADE), null);
   assert.equal(
-    paperToldProblem({ outcome: 'there', recordId: null, reason: 'x' }),
+    paperToldProblem({
+      outcome: 'there',
+      recordId: null,
+      reason: 'x',
+      doubts: 0,
+    }),
     null,
   );
+  assert.equal(paperToldProblem({ ...MADE, doubts: 3 }), null);
   for (const wrong of [
     { ...MADE, recordId: null },
-    { outcome: 'refused', recordId: MADE.recordId, reason: 'x' },
+    { ...MADE, outcome: 'refused', reason: 'x' },
     { ...MADE, exact: true },
+    { outcome: 'made', recordId: MADE.recordId, reason: '' },
+    { outcome: 'there', recordId: null, reason: 'x', doubts: 1 },
   ])
     assert.ok(paperToldProblem(wrong));
 });
@@ -231,4 +251,69 @@ test('a company that sends no email can still list its mail and its papers', () 
       ...reedDesign,
       readyList(source)(flowRelease(reedDesign).authored as never),
     ]);
+});
+
+test('of two companies of one owner the longer name on the paper counts', () => {
+  const ours = ['Reed & Co'];
+  const theirs = ['Reed & Co Rentals Ltd', 'Marsh Works'];
+  for (const [to, whose] of [
+    ['REED & CO, 4 Mill Lane', 'us'],
+    ['Reed & Co Rentals Ltd, 4 Mill Lane', 'other'],
+    ['Reed & Co. Rentals, 4 Mill Lane', 'either'],
+    ['Reed & Co, c/o Marsh-Works', 'other'],
+    ['Somebody else', 'other'],
+  ] as const)
+    assert.equal(addressee(to, ours, theirs), whose, to);
+  // The other way round: ours is the longer one, and theirs only a part of it.
+  assert.equal(addressee('Reed & Co Rentals Ltd', theirs, ours), 'us');
+  assert.equal(addressee('Reed & Co', ours, ours), 'either');
+  assert.equal(addressee('Reed & Co', [], []), 'other');
+});
+
+test('the list counts as shown only where it always stands on every page of the type, with its doubts', () => {
+  const { authored } = flowRelease();
+  const shown = (part?: object, columnId: string = PAPER.doubts) => {
+    const design = authored as unknown as {
+      surfaces: { surfaceId: string; surfaceRole?: string }[];
+    };
+    return standsOnPageOf(
+      {
+        ...design,
+        surfaces: design.surfaces.map((one) =>
+          one.surfaceId === 'northstar.app:surface.custom_levy_detail'
+            ? {
+                ...one,
+                layouts: [
+                  {
+                    body: {
+                      mode: 'detail',
+                      ...(part && {
+                        parts: [
+                          {
+                            entries: [
+                              {
+                                source: MAIL_SOURCES.papers,
+                                columns: [{ columnId }],
+                              },
+                            ],
+                            ...part,
+                          },
+                        ],
+                      }),
+                    },
+                  },
+                ],
+              }
+            : one,
+        ),
+      },
+      LEVY,
+      MAIL_SOURCES.papers,
+      PAPER.doubts,
+    );
+  };
+  assert.equal(shown(), false);
+  assert.equal(shown({}), true);
+  assert.equal(shown({ when: { kind: 'x' } }), false);
+  assert.equal(shown({}, PAPER.file), false);
 });

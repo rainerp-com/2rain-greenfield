@@ -48,13 +48,15 @@ import {
 } from '../helpers/workflow-flow-world.js';
 
 const OURS = 'Default legal entity';
+/** What the mail service of the company writes over an email it checked. */
+const PASSED = ['Authentication-Results: mx.own.example; dmarc=pass'];
 const reads: FlowMade = {
   workflowId: 'slips',
   trigger: {
     kind: 'mail',
     triggerVersion: 'v1',
     where: { files: 'with' },
-    takes: ['notChecked'],
+    takes: ['notChecked', 'failedCheck'],
   },
   grants: { operations: [], queries: [], papers: [reedFill()] },
   body: `event.files.split('\\n').forEach((_, at) => { sdk.readPaper({ file: at + 1, as: ${J(entity(SLIP))} }); });`,
@@ -82,6 +84,7 @@ const reads: FlowMade = {
             outcome: 'made',
             recordId: '00000000-0000-4000-8000-000000000082',
             reason: '',
+            doubts: 0,
           },
         },
       ],
@@ -120,6 +123,8 @@ test(
     /** What each paper says, by the mark that is printed on it. */
     const papers = new Map<string, PaperScript>();
     let hold: Promise<void> | null = null;
+    /** So often the AI service gives no answer. */
+    let away = 0;
     await withEphemeralPostgres(
       'workflow-papers',
       async ({ connection, pool }) => {
@@ -137,6 +142,10 @@ test(
               read: async (request) => {
                 asked.push(request);
                 await hold;
+                if (away > 0) {
+                  away -= 1;
+                  throw new Error('connect ECONNREFUSED');
+                }
                 const printed = request.parts
                   .map((part) =>
                     part.kind === 'text'
@@ -189,6 +198,7 @@ test(
                 files: [
                   { name: `${mark}.pdf`, bytes: textPdf([`PAPER ${mark}`]) },
                 ],
+                head: PASSED,
                 ...over,
               }),
             );
@@ -198,6 +208,13 @@ test(
           for (let pass = 0; pass < 4; pass += 1) {
             await startByMail(desk.worker, desk.scope);
             await desk.work();
+          }
+        };
+        /** Passes of the worker in which something may fail. */
+        const passes = async (many: number) => {
+          for (let pass = 0; pass < many; pass += 1) {
+            await desk.execution.tick(desk.scope).catch(() => undefined);
+            await desk.papers!.settled();
           }
         };
         const readings = async () =>
@@ -210,8 +227,10 @@ test(
                 record_id: string | null;
                 marks: { reason: string; line: number | null }[] | null;
                 waits: string | null;
+                tries: number;
+                to_look_at: number;
               }>(
-                `SELECT m.subject AS mark, f.outcome, f.reason, f.record_id, f.marks, f.waits FROM platform.file_readings f
+                `SELECT m.subject AS mark, f.outcome, f.reason, f.record_id, f.marks, f.waits, f.tries, f.to_look_at FROM platform.file_readings f
                  JOIN platform.mail_received m USING (tenant_id, environment_id, message_id) ORDER BY f.began_at`,
               )
             ).rows.map((row) => [row.mark, row]),
@@ -256,9 +275,16 @@ test(
                 J(draft),
                 /sent to the AI service without anybody pressing a button/u,
               );
+              assert.match(
+                J(draft),
+                /may hold doubts .* its page does NOT show them/u,
+              );
             },
           );
-          const box = await r.connect({ address: BILLS });
+          const box = await r.connect({
+            address: BILLS,
+            checkedBy: 'mx.own.example',
+          });
           await new Promise((resolve) => setTimeout(resolve, 1_100));
           assert.match(
             (await desk.press(ada, 'startAtMailbox', 'slips', { mailbox: box }))
@@ -423,7 +449,10 @@ test(
                 [
                   'strange',
                   slip('S-41', 1),
-                  { from: 'Fen <fen@marsh-reeds.example>' },
+                  {
+                    from: 'Fen <fen@marsh-reeds.example>',
+                    head: PASSED,
+                  },
                 ],
                 ['dated', slip('S-42', 1, { 'Slip date': '2027-01-05' })],
                 ['twin', slip('S-4Z', 1, { 'Slip date': '2027-01-05' })],
@@ -450,6 +479,185 @@ test(
           );
 
           await t.test(
+            'whoever is not checked is marked, also with the very address we have',
+            async () => {
+              await come([
+                ['unchecked', slip('S-43', 1), { head: [] }],
+                [
+                  'forged',
+                  slip('S-44', 1),
+                  {
+                    head: [
+                      'Authentication-Results: mx.own.example; dmarc=fail',
+                    ],
+                  },
+                ],
+              ]);
+              const all = await readings();
+              assert.deepEqual(
+                ['unchecked', 'forged'].map((one) =>
+                  all.get(one)!.marks?.map(({ reason }) => reason),
+                ),
+                [
+                  ['Nobody checked that this really came from that address.'],
+                  [
+                    'The check of the sender failed: this may not have come from that address.',
+                  ],
+                ],
+              );
+            },
+          );
+
+          await t.test(
+            'a paper for a company of the same owner is no draft here, however alike their names are',
+            async () => {
+              await desk.secondCompany(`${OURS} Rentals Ltd`);
+              const to = (name: string) => ({ 'Addressed to': name });
+              await come([
+                [
+                  'sister',
+                  slip('S-45', 1, to(`${OURS} Rentals Ltd, Mill Lane`)),
+                ],
+                ['short', slip('S-46', 1, to(`${OURS} Rentals, Mill Lane`))],
+                ['ours', slip('S-47', 1, to(`${OURS}, Rental Lane`))],
+              ]);
+              const all = await readings();
+              assert.equal(all.get('sister')!.outcome, 'refused');
+              assert.match(all.get('sister')!.reason!, /not to this company/u);
+              assert.match(
+                J(all.get('short')!.marks),
+                /It may be made out to another company\./u,
+              );
+              assert.deepEqual(all.get('ours')!.marks, []);
+            },
+          );
+
+          await t.test(
+            'a stop while it is settled leaves no draft; the next try makes it with every doubt',
+            async () => {
+              const had = await drafts();
+              await pool.query(`
+                CREATE FUNCTION public.stop_here() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                  IF NEW.outcome = 'made' THEN RAISE EXCEPTION 'the worker stopped'; END IF; RETURN NEW; END $$;
+                CREATE TRIGGER zz_stop BEFORE UPDATE ON platform.file_readings FOR EACH ROW EXECUTE FUNCTION public.stop_here();`);
+              papers.set(
+                'stopped',
+                slip('S-48', 1, {
+                  Total: '99.00',
+                  'Pay to account': 'CA99 8888 7777',
+                }),
+              );
+              r.server.put(
+                email({
+                  from: 'Fen <fen@marsh-reeds.example>',
+                  subject: 'stopped',
+                  head: PASSED,
+                  files: [{ name: 'x.pdf', bytes: textPdf(['PAPER stopped']) }],
+                }),
+              );
+              await r.look();
+              await startByMail(desk.worker, desk.scope);
+              await passes(6);
+              assert.equal((await readings()).get('stopped')!.outcome, null);
+              assert.equal(
+                await drafts(),
+                had,
+                'a draft stands without its doubts',
+              );
+              await pool.query(
+                'DROP TRIGGER zz_stop ON platform.file_readings; DROP FUNCTION public.stop_here();',
+              );
+              desk.later(3_600_000);
+              await desk.work();
+              const { outcome, marks, to_look_at } = (await readings()).get(
+                'stopped',
+              )!;
+              assert.equal(outcome, 'made');
+              assert.equal(await drafts(), had + 1);
+              assert.equal(to_look_at, 3);
+              assert.match(
+                J(marks),
+                /an address we do not have.*another bank account.*given 99\.00/u,
+              );
+              // The workflow is told how many, and no word of the paper.
+              const { rows } = await pool.query<{ told: string }>(
+                "SELECT convert_from(canonical_bytes, 'UTF8') AS told FROM platform.workflow_journal WHERE tenant_id = $1 AND kind = 'RESULT' AND convert_from(canonical_bytes, 'UTF8') LIKE '%\"doubts\":3%'",
+                [desk.tenantId],
+              );
+              assert.equal(rows.length, 1);
+              assert.match(
+                rows[0]!.told,
+                /This draft has 3 places to look at/u,
+              );
+              assert.doesNotMatch(rows[0]!.told, /99\.00|8888/u);
+            },
+          );
+
+          await t.test(
+            'the AI service away: the paper waits longer each time, says so, costs nothing, and is read then',
+            async () => {
+              const spent = async () =>
+                (
+                  await pool.query<{ open: string; micros: string }>(
+                    "SELECT count(*) FILTER (WHERE settled_micros IS NULL) AS open, sum(coalesce(settled_micros, reserved_micros)) AS micros FROM platform.assistant_spending_calls WHERE tenant_id = $1 AND purpose = 'paper'",
+                    [desk.tenantId],
+                  )
+                ).rows[0]!;
+              const before = await spent();
+              away = 3;
+              papers.set('away', slip('S-49', 1));
+              r.server.put(
+                email({
+                  from: 'Fen <fen@marsh.example>',
+                  subject: 'away',
+                  head: PASSED,
+                  files: [{ name: 'a.pdf', bytes: textPdf(['PAPER away']) }],
+                }),
+              );
+              await r.look();
+              await startByMail(desk.worker, desk.scope);
+              const pauses: number[] = [];
+              for (let turn = 1; turn <= 3; turn += 1) {
+                // However many passes come round: one try, then it waits.
+                await passes(4);
+                const one = (await readings()).get('away')!;
+                assert.deepEqual(
+                  [one.tries, one.waits, one.outcome],
+                  [turn, 'readerAway', null],
+                );
+                pauses.push(
+                  Number(
+                    (
+                      await pool.query(
+                        "SELECT round(extract(epoch FROM again_at - clock_timestamp())) AS s FROM platform.file_readings WHERE waits = 'readerAway'",
+                      )
+                    ).rows[0].s,
+                  ),
+                );
+                await pool.query(
+                  "UPDATE platform.file_readings SET again_at = clock_timestamp() WHERE waits = 'readerAway'",
+                );
+                desk.later(60_000);
+              }
+              assert.deepEqual(
+                pauses.map((one, at) => one > [0, 15, 60][at]!),
+                [true, true, true],
+                J(pauses),
+              );
+              assert.deepEqual(await spent(), before, 'a failed call cost');
+              await desk.work();
+              assert.deepEqual(
+                [(await readings()).get('away')!].map((one) => [
+                  one.outcome,
+                  one.tries,
+                  one.marks,
+                ]),
+                [['made', 4, []]],
+              );
+            },
+          );
+
+          await t.test(
             'three papers of one email are three records, each on its own',
             async () => {
               papers.set('a', slip('S-50', 1));
@@ -460,6 +668,7 @@ test(
                 email({
                   from: 'Fen <fen@marsh.example>',
                   subject: 'three',
+                  head: PASSED,
                   files: ['a', 'b', 'c'].map((one) => ({
                     name: `${one}.pdf`,
                     bytes: textPdf([`PAPER ${one}`]),
@@ -483,6 +692,7 @@ test(
                 email({
                   from: 'Fen <fen@marsh.example>',
                   subject: 'slow',
+                  head: PASSED,
                   files: [{ name: 's.pdf', bytes: textPdf(['PAPER slow']) }],
                 }),
               );
@@ -522,6 +732,7 @@ test(
                 email({
                   from: 'Fen <fen@marsh.example>',
                   subject: 'over',
+                  head: PASSED,
                   files: [{ name: 'o.pdf', bytes: textPdf(['PAPER over']) }],
                 }),
               );
@@ -607,7 +818,7 @@ test(
               const blanked = async () =>
                 (
                   await pool.query<{ mark: string; words: string }>(
-                    `SELECT f.workflow_id AS mark, concat(f.file_name, f.answer, f.reason, f.marks) AS words FROM platform.file_readings f WHERE f.blanked_at IS NOT NULL`,
+                    `SELECT f.workflow_id AS mark, concat(f.file_name, f.answer, f.reason, (SELECT string_agg(one::text, '') FROM jsonb_array_elements(f.marks) one)) AS words FROM platform.file_readings f WHERE f.blanked_at IS NOT NULL`,
                   )
                 ).rows;
               assert.deepEqual(await blanked(), []);
@@ -626,22 +837,54 @@ test(
                 ).then(({ rows }) => rows[0]!.n);
               assert.equal(await byAge(), 1);
               assert.equal(await byAge(), 0);
-              await m.as(
-                ada.principalId,
-                'SELECT platform.mail_in_blank($1,$2,$3,true)',
-                [
-                  COMPANY,
-                  box,
-                  (
-                    await pool.query<{ id: string }>(
-                      "SELECT message_id AS id FROM platform.mail_received WHERE subject = 'S-3'",
-                    )
-                  ).rows[0]!.id,
-                ],
-              );
+              // Everything of the senders of these two.
+              for (const mark of ['S-3', 'stopped'])
+                await m.as(
+                  ada.principalId,
+                  'SELECT platform.mail_in_blank($1,$2,$3,true)',
+                  [
+                    COMPANY,
+                    box,
+                    (
+                      await pool.query<{ id: string }>(
+                        'SELECT message_id AS id FROM platform.mail_received WHERE subject = $1',
+                        [mark],
+                      )
+                    ).rows[0]!.id,
+                  ],
+                );
               const gone = await blanked();
               assert.ok(gone.length > 20);
-              assert.ok(gone.every(({ words }) => words === ''));
+              // Our own sentences stay; what repeats the paper is only counted.
+              assert.ok(
+                gone.every(({ words }) => !/99\.00|R9|marsh|pdf/u.test(words)),
+                J(gone),
+              );
+              const all = await readings();
+              assert.match(
+                J(
+                  (
+                    await pool.query(
+                      'SELECT marks FROM platform.file_readings WHERE to_look_at = 3',
+                    )
+                  ).rows,
+                ),
+                /an address we do not have.*another bank account/u,
+              );
+              assert.ok(all.size > 0);
+              const shown = await readSourceView(
+                desk.queryGateway,
+                await desk.gateway.loadView(ada),
+                PAPERS_LIST,
+                'All',
+                COMPANY,
+              );
+              const kept = shown.rows.find((one) =>
+                /another bank account.*And 1 more/u.test(
+                  one.text[PAPER.look] ?? '',
+                ),
+              );
+              assert.equal(kept?.text[PAPER.doubts], '3', J(shown.rows));
               assert.equal(
                 (
                   await pool.query(

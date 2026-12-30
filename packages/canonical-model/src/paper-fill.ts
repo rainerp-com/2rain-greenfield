@@ -46,20 +46,25 @@ export interface PaperTold {
   readonly outcome: PaperOutcome;
   readonly recordId: string | null;
   readonly reason: string;
+  /** How many places of the draft a person has to look at. */
+  readonly doubts: number;
 }
 export const paperToldProblem = (value: unknown): string | null => {
   const told = value as Partial<PaperTold> | null;
   return typeof told === 'object' &&
     told !== null &&
-    Object.keys(told).sort().join() === 'outcome,reason,recordId' &&
+    Object.keys(told).sort().join() === 'doubts,outcome,reason,recordId' &&
     (PAPER_OUTCOMES as readonly unknown[]).includes(told.outcome) &&
     typeof told.reason === 'string' &&
+    Number.isInteger(told.doubts) &&
+    told.doubts! >= 0 &&
+    (told.doubts === 0 || told.outcome === 'made') &&
     (told.outcome === 'made'
       ? typeof told.recordId === 'string'
       : told.recordId === null ||
         (told.outcome === 'there' && typeof told.recordId === 'string'))
     ? null
-    : 'readPaper gives {outcome: "made" | "there" | "refused", recordId, reason}; only "made", and "there" where it may be opened, names a record';
+    : 'readPaper gives {outcome: "made" | "there" | "refused", recordId, reason, doubts}; only "made", and "there" where it may be opened, names a record, and only "made" has doubts, a whole number';
 };
 
 interface Ref {

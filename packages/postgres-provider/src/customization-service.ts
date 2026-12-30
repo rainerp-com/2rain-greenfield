@@ -1,4 +1,7 @@
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
+import { PAPER } from '../../canonical-model/src/mail-source.js';
+import { MAIL_SOURCES } from '../../canonical-model/src/mail-source-ids.js';
+import { standsOnPageOf } from '../../canonical-model/src/record-parts.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
@@ -4824,6 +4827,18 @@ export class PostgresCustomizationService {
       labels,
       new Set(Object.keys(unattended)),
       await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
+      new Set(
+        (workflow.grants.papers ?? []).flatMap(({ recordTypeId }) =>
+          standsOnPageOf(
+            definition,
+            recordTypeId,
+            MAIL_SOURCES.papers,
+            PAPER.doubts,
+          )
+            ? [recordTypeId]
+            : [],
+        ),
+      ),
     );
     return {
       ...review,

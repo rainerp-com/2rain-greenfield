@@ -234,6 +234,8 @@ const PAPER_WAITS = {
     'As many papers were read as this workflow may read in a day. It goes on by itself.',
   limitReached:
     'The part of the monthly limit that papers may use is used up. It goes on in the next month, or when the limit is higher.',
+  readerAway:
+    'The AI service gave no answer. It is asked again by itself, after a longer pause each time.',
   noLimit: 'No monthly limit is set for the AI service, so nothing is read.',
 } as const;
 /** A row names its record where this person may open it. Who does not read the
