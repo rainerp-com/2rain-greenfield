@@ -1,6 +1,6 @@
 # SAY-ENTRY-1: say it, and it is booked
 
-Status: BUILDING
+Status: STOP (paused on the owner's order; the account changes)
 CI tier: pull request
 Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (CODE FINAL AGAIN) is merged. Critical by content: money. **No migration, no grant, no new right.** 0432 is not used. Design read: `claude/review-SAY-ENTRY-1-design`, six musts and thirteen rulings, all built.
 
@@ -50,7 +50,14 @@ Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (COD
 - Of one day at most 50 journals are looked at.
 
 ## Gates
-GATES_HERE
+**PAUSED, 30 December 05:50 UTC, for whoever takes over.** All is written; nothing is half done. Main tree and branch are the same.
+- **Green on the merged tree** (database): `say-entry` 10, `say-entry-limits` 12, `say-entry-spread` 5, `staff-chat` 1, `books-hands` 1, `books-hands-choices` 11, `books-hands-walk` 44, `books-gaps-journals` 6, `books-gaps-money` 7, `repeating-journals` 15, `repeating-journals-run` 14, `ai-five-together` 7, `agent-limits-amount` 29, `agent-run-worker` 25.
+- **Green besides:** `divide-amount`, `said-entry`, `assistant-acts` 13; both type projects, eslint and `check-expected-red` before the last commit (tests, pin and record only); `regen-shared --check` on it. All nine controls red and restored, and `bh1-account-picked`.
+- **RED, mine, not cured:** `test/architecture/module-press-law` (2): `packages/operations-agent/src/divide.ts` imports `spreadEqualPeriods` from `packages/domain`, which generic code may not. Never raise the baseline.
+- **Red for want of history or setting here, not of the code:** `ci-checkout` 2 (shallow clone). `customization` 1 ran before commit 7900ebd04 was fetched; `change-kind-descriptors` and `customization-board` are green since it was. Two assistant files were red without the stand-in for Docker and are green with it.
+- **Not run:** about 155 of the 277 unit files that can reach the change (stopped on the order; 116 were green), `test/unit/customization` again, the three architecture files that want Docker, integration, `check-records.sh`. No model was asked.
+- **Next step:** in `divide.ts` take the months by the running total that `overParts` has already (shares of 1 each, the day by `dayInMonth(monthsOn(...))`) and drop the import; the figures of `divide-amount` stay. Run `divide-amount`, `module-press-law`, `say-entry`, `say-entry-spread`, `se1-cent-lost`, then the unit files left. Then `Status: BUILT` and `CODE FINAL SAY-ENTRY-1`.
+- **Setting:** `PATH=/tmp/fakebin:$PATH`, `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`, Node 22.22.2; `git fetch --depth=1 origin` 9853af4f7572fb457c98063e121c554686a9cd99 and 7900ebd0448cc81699dbb61e5060ee16d841d7e8.
 
 ## Test it yourself
 In the demo, in a company with a bank account and accounts "Shop" and "Office", say: "Rent 850.00 from the bank, 60 % shop, 40 % office". Read 510.00 and 340.00 on the card, say yes, then "Post it". Post a second journal dated the same day and say "Take back the one from today": it names both. Say the amount of one, and read which one stays.
