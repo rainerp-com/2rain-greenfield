@@ -78,7 +78,10 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
-  more: Pick<Parameters<typeof startComposedApplication>[0], 'formFill'> = {},
+  more: Pick<
+    Parameters<typeof startComposedApplication>[0],
+    'formFill' | 'documentDemoScanner'
+  > = {},
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -89,6 +92,10 @@ export async function withMonthlyBooks(
     slug,
     async ({ connection: c, pool }) => {
       const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+      if (more.documentDemoScanner)
+        await pool.query(
+          `ALTER DATABASE "${String(c.database)}" SET north_star.isolated_document_demo = 'on'`,
+        );
       const app = await startComposedApplication({
         compiledApplication,
         databaseUrl,

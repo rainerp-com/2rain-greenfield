@@ -142,6 +142,15 @@ function sentenceOf(code: string, detail = ''): StepRefused {
         'refused',
         `Account ${detail} is not in use, or is no account for income or costs. Say another one in Customize. Nothing was matched.`,
       );
+    case 'bank.countsTwice': {
+      const [entry = '', paper = ''] = detail.split(' ');
+      return refused(
+        'refused',
+        paper === 'will'
+          ? `Entry ${entry} would count beside the paper of this line, and records of that type go into the books too: one purchase would be there twice. Match the line with the entry of its paper once it is booked, or take the paper off the line. Nothing was matched.`
+          : `Entry ${entry} would count beside the paper of this line, which is in the books too, as entry ${paper}: one purchase would be there twice. Match the line with entry ${paper}, or with what paid it, and take the other one back. Nothing was matched.`,
+      );
+    }
     case 'bank.notYourMatch':
       return refused(
         'refused',

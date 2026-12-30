@@ -768,6 +768,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
     'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.countsTwice':
+    'The paper on this line is in the books too, so one purchase would count twice. Match the line with the entry of its paper, or take the paper off the line.',
   'bank.depositExists': 'This deposit was recorded already.',
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
