@@ -47,7 +47,7 @@
         {
           "file": "test/postgres/books-gaps-money.test.ts",
           "name": "its journal is turned back like any other",
-          "expected": "deep-equal"
+          "expected": "!== '60000'"
         }
       ]
     },
