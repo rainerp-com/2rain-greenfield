@@ -9,9 +9,12 @@ import { keptCell } from '../../packages/runtime/src/import-profile/sheet-table.
 import {
   layoutFits,
   proposeLayout,
-  ofxOfRows,
+  heldSeen,
+  heldText,
+  heldTextOfRows,
   ofxText,
   readOfx,
+  readSeen,
   statementColumns,
   statementDay,
   StatementFileError,
@@ -296,7 +299,7 @@ test('OFX: a balance of a later day is no end of the list; a table is no OFX', (
     false,
   );
   assert.equal(ofxText(Buffer.from('Date,Amount\n')), null);
-  assert.equal(ofxOfRows([{ cells: ['Date', 'Amount'] }]), null);
+  assert.equal(heldTextOfRows([{ cells: ['Date', 'Amount'] }]), null);
   // Older makers write it in the letters of their own system.
   assert.match(
     ofxText(Buffer.from(`${HEAD}<NAME>Caf\u00e9`, 'latin1'))!,
@@ -304,7 +307,10 @@ test('OFX: a balance of a later day is no end of the list; a table is no OFX', (
   );
   const text = HEAD + line(1) + END;
   assert.equal(
-    ofxOfRows([{ cells: [text.slice(0, 200)] }, { cells: [text.slice(200)] }]),
+    heldTextOfRows([
+      { cells: [text.slice(0, 200)] },
+      { cells: [text.slice(200)] },
+    ]),
     text,
   );
 });
@@ -334,6 +340,69 @@ test('OFX that is cut off, holds two accounts or no currency is refused whole', 
     /is no amount in CAD/u,
     1,
   );
+});
+
+const PAPER = 'a'.repeat(64);
+const seen = (more: object = {}) =>
+  JSON.stringify({
+    accounts: 1,
+    currency: 'cad',
+    opening: '1,000.00',
+    closing: '900.50',
+    lines: [
+      { day: '2026-11-03', words: 'Rope  and\nhooks', amount: '-99.50' },
+      { day: '2026-11-04', words: 'Nothing', amount: '0' },
+    ],
+    ...more,
+  });
+
+test('what an AI read from a paper: its lines, its balances, and whose paper', () => {
+  const held = heldSeen(seen(), PAPER);
+  assert.equal(heldText(Buffer.from(held)), held);
+  assert.equal(heldTextOfRows([{ cells: [held] }]), held);
+  assert.deepEqual(readSeen(held, 'CAD', 2), {
+    lines: [
+      {
+        row: 1,
+        day: '2026-11-03',
+        amount: '-9950',
+        words: 'Rope and hooks',
+        number: null,
+      },
+    ],
+    empty: [2],
+    currency: 'CAD',
+    closing: null,
+    sha256: PAPER,
+    printed: { opening: '1,000.00', closing: '900.50' },
+  });
+});
+
+test('a paper is refused whole: a line that cannot be read, two accounts, no answer', () => {
+  const at = (more: object) => () =>
+    readSeen(heldSeen(seen(more), PAPER), 'CAD', 2);
+  const one = { day: '2026-11-03', words: 'Rope', amount: '-1' };
+  refuses(
+    at({ lines: [one, { ...one, day: '' }] }),
+    /Line 2 \(Rope\): its day could not be read/u,
+    2,
+  );
+  refuses(
+    at({ lines: [{ ...one, amount: '1.234' }] }),
+    /Line 1 \(Rope\): its amount/u,
+    1,
+  );
+  refuses(at({ accounts: 2 }), /exactly one account/u);
+  // A balance that is no figure is none: it is asked, never guessed.
+  assert.equal(at({ opening: 'see page 2' })().printed.opening, '');
+  for (const wrong of [
+    '',
+    'null',
+    '{}',
+    seen({ lines: [1] }),
+    seen({ lines: null }),
+  ])
+    refuses(() => heldSeen(wrong, PAPER), /could not be read/u);
 });
 
 test('20,000 lines are read, one more is refused in words', () => {

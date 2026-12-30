@@ -38,6 +38,7 @@ import {
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { textPdf } from '../helpers/text-pdf.js';
 
 const STATEMENTS = 'northstar.app:surface.custom_statements_and_balances_list';
 const BUTTONS = [
@@ -80,6 +81,9 @@ test(
       label: 'Wrong one',
       yes: 'Yes',
     });
+    let asked = 0;
+    let clean = true;
+    let reply = {};
     await withMonthlyBooks(
       'bank-lines-pages',
       [
@@ -97,7 +101,7 @@ test(
         /** The form of a file as a browser sends it. */
         const send = async (
           typed: Readonly<Record<string, string>>,
-          file?: string,
+          file?: string | Uint8Array<ArrayBuffer>,
           actor = 'manager',
           name = 'may.csv',
         ) => {
@@ -395,6 +399,74 @@ test(
         );
 
         await t.test(
+          'a PDF is read, never called certain, and refused where it does not add up',
+          async () => {
+            const on = { ...base, account: '1010' };
+            const paper = Uint8Array.from(textPdf(['June']));
+            const line = (day: string, words: string, amount: string) => ({
+              day,
+              words,
+              amount,
+            });
+            const june = {
+              accounts: 1,
+              currency: 'CAD',
+              opening: '500.00',
+              closing: '430.00',
+              lines: [
+                line('2026-06-02', 'Net repair', '-90.00'),
+                line('2026-06-09', 'Deposit', '20.00'),
+              ],
+            };
+            reply = june;
+            const first = await send(on, paper, 'manager', 'june.pdf');
+            assert.equal(asked, 1);
+            assert.match(first.text, /The AI read this paper/u);
+            assert.match(first.text, /1 lines, 90\.00/u);
+            const form = engineForm(first.html, 'ask');
+            assert.equal(form['ask:opening'], '500.00');
+            assert.equal(form['ask:closing'], '430.00');
+            const as = {
+              ...on,
+              file: form['ask:file']!,
+              sign: 'in',
+              opening: '500.00',
+              closing: '430.00',
+            };
+            const came = (await lines()).rows.length;
+            const less = await send({ ...as, closing: '425.50' });
+            assert.match(less.text, /-4\.50 is missing between them/u);
+            assert.equal(engineForm(less.html, 'review').stepStage, undefined);
+            const none = await send({ ...as, opening: '' });
+            assert.match(none.text, /Fill in both balances/u);
+            const review = await send(as);
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(review.text, /An AI read these lines/u);
+            assert.equal((await lines()).rows.length, came);
+            assert.match(
+              (await press('bringInStatement').yes(review)).text,
+              /2 lines came in/u,
+            );
+            assert.equal((await lines()).rows.length, came + 2);
+            assert.equal(asked, 1, 'the paper was read again on the way');
+
+            // A line that nobody could read refuses the paper, by its place.
+            reply = { ...june, lines: [line('2026-06-02', 'Oil', '')] };
+            const blank = await send(on, paper, 'manager', 'june.pdf');
+            assert.match(
+              blank.text,
+              /Line 1 \(Oil\): its amount could not be read/u,
+            );
+            // Nothing that did not pass the scan reaches the reader.
+            clean = false;
+            const unsafe = await send(on, paper, 'manager', 'june.pdf');
+            assert.match(unsafe.text, /did not pass the safety check/u);
+            assert.equal(asked, 2);
+            clean = true;
+          },
+        );
+
+        await t.test(
           'money between any two accounts with statements, also to one that owes',
           async () => {
             const move = press('moveMoney');
@@ -534,6 +606,23 @@ test(
           },
         );
       },
+      {
+        formFill: {
+          scanner: {
+            scan: ({ digest }) => Promise.resolve({ clean, digest } as never),
+          },
+          model: {
+            read: ({ parts }) => {
+              asked += 1;
+              assert.ok(parts.some(({ kind }) => kind === 'document'));
+              return Promise.resolve({
+                text: JSON.stringify(reply),
+                stop: 'end',
+              });
+            },
+          },
+        },
+      },
     );
   },
 );
@@ -549,5 +638,49 @@ test('a company that adds none of it is offered it, and sees nothing', () => {
   assert.doesNotMatch(
     JSON.stringify(booksAuthored([logType])),
     /bringInStatement|northstar\.bank:source\.(?:lines|statements)/u,
+  );
+});
+
+test('where nothing reads a paper, a PDF is refused in words and not held', async () => {
+  const { button, actionId } = bookButton(
+    [logType],
+    LOG,
+    'bringInStatement',
+    'New statement',
+    'Yes',
+  );
+  await withMonthlyBooks(
+    'bank-lines-no-paper',
+    [logType, button],
+    async (w) => {
+      const g = booksGaps(w);
+      const { path } = g.at(LOG, await g.log('High tide'), actionId, {});
+      const form = new FormData();
+      for (const [name, value] of Object.entries({
+        stepButton: actionId,
+        stepStage: 'review',
+        'ask:company': COMPANY,
+        'ask:account': '1010',
+        'ask:currency': 'CAD',
+      }))
+        form.set(name, value);
+      form.set(
+        'file:file',
+        new Blob([Uint8Array.from(textPdf(['June']))]),
+        'june.csv',
+      );
+      const answer = await fetch(new URL(path, w.app.baseUrl), {
+        method: 'POST',
+        headers: {
+          cookie: 'northstar-demo-actor=manager',
+          origin: new URL(w.app.baseUrl).origin,
+        },
+        body: form,
+      });
+      const html = await answer.text();
+      assert.match(html, /A PDF or a picture cannot be read here/u);
+      assert.doesNotMatch(html, /read by the AI/u);
+      assert.equal(engineForm(html, 'ask')['ask:file'] ?? '', '');
+    },
   );
 });

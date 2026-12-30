@@ -3,6 +3,7 @@
  * is the same. The standard names every part, so nobody is asked. A file that
  * ends before its end, or holds two accounts, is refused whole.
  */
+import { isSeen } from './seen.js';
 import {
   ownNumbers,
   plainMinor,
@@ -27,14 +28,20 @@ export function ofxText(bytes: Uint8Array): string | null {
     return new TextDecoder('windows-1252').decode(bytes);
   }
 }
+/** A file that is no table is held as its text: OFX, or what was read from a
+ * paper. Null for a table. */
+export const heldText = (bytes: Uint8Array): string | null => {
+  const start = Buffer.from(bytes.subarray(0, 64)).toString('latin1');
+  return isSeen(start) ? new TextDecoder().decode(bytes) : ofxText(bytes);
+};
 /** The same text out of the cells it was held in, or null for a table. */
-export function ofxOfRows(
+export function heldTextOfRows(
   rows: readonly { readonly cells: readonly unknown[] }[],
 ): string | null {
   const text = rows
     .map(({ cells }) => (typeof cells[0] === 'string' ? cells[0] : ''))
     .join('');
-  return OFX.test(text.slice(0, 1024)) ? text : null;
+  return isSeen(text) || OFX.test(text.slice(0, 1024)) ? text : null;
 }
 
 const ENTITIES: Readonly<Record<string, string>> = {

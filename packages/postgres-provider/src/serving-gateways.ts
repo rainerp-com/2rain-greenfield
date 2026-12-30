@@ -267,6 +267,7 @@ import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/retired-order-binding
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
+import { askedPaper, type PaperServices } from './asked-paper.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
 
@@ -310,6 +311,8 @@ export function composeServingGateways(
      * shares. A test names a type of its own with it, in the database as well;
      * production never passes it and has the contacts' list, and nothing else. */
     readonly sharedPressList?: SharedPressList;
+    /** BANK-LINES-1: what reads and scans a paper given to a button. */
+    readonly paperServices?: PaperServices;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1190,6 +1193,9 @@ export function composeServingGateways(
   // BANK-LINES-1: where a file of a button is held: with the jobs of files, so it
   // is open where they are.
   const heldFiles = (): StepFiles | null => filesOfButtons;
+  const paper = options.paperServices
+    ? askedPaper(options.paperServices)
+    : null;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
@@ -1335,6 +1341,7 @@ export function composeServingGateways(
       pool: runtimePool,
       queryGateway,
       files: heldFiles,
+      papers: paper !== null,
     }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
@@ -1345,6 +1352,7 @@ export function composeServingGateways(
     queryGateway,
     engines,
     files: heldFiles,
+    paper,
   });
   return {
     workflowAnswers,

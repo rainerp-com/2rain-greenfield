@@ -1,6 +1,6 @@
 # BANK-LINES-1: bank lines as a list, and any statement file
 
-Status: CODE FINAL SLICES 1 AND 2; slice 3 is being built
+Status: CODE FINAL (slices 1, 2 and 3)
 CI tier: pull request
 Branch `packet/BANK-LINES-1` from 8533dff33 (BATCH-288), with EXCEL-IN-1 at 8af1042caf merged as ordered. Critical: money, migration. Design read at 07742d6866: REVISE, six musts, all built (below). Migration **0412** (0420 was named; the stream refuses a gap; EXCEL-IN-1's are 0408 to 0411 here).
 
@@ -51,7 +51,7 @@ Each question has one answer for all and a tick for each line that is the other 
 | M5 asked per day, exceptions per line | `bank-lines` "where one file ends …" |
 | M6 taking back puts back what it replaced; if a later file stands on it, that one goes first, by name | `bank-lines` "a line that changed …" |
 
-**Done when:** the same file twice; two people at once: once; every reconciliation test of today unchanged (`bank-reconciliation` 30, `-product` 6). 5,000 lines on the real page. A PDF is slice 3; the wall it needs (both balances, else refused with the difference) is here. Today's reconciliations through the migration, with a discarded, a reopened and two empty ones: `bank-lines-carried`.
+**Done when:** the same file twice; two people at once: once; every reconciliation test of today unchanged (`bank-reconciliation` 30, `-product` 6). 5,000 lines on the real page. A PDF that does not add up is refused with the difference. Today's reconciliations through the migration, with a discarded, a reopened and two empty ones: `bank-lines-carried`.
 
 ## An account that owes
 One sign inside: plus is a debit. A purchase is minus, paying is plus, 500.00 owed is -500.00, so no figure of a reconciliation changed. On the forms a balance is what is owed, and an amount without a sign is proposed as money out. Paying a card is `moveMoney` between any two accounts that have statements: the cost counts once (`bank-lines-reconciled`), and it says before the yes that the one account then owes less, or more. The reviews say "Owed at the end" where they said "At the end".
@@ -59,22 +59,22 @@ One sign inside: plus is a debit. A purchase is minus, paying is plus, 500.00 ow
 ## OFX and QFX (slice 2)
 No column is asked. The form shows once how much is money out and in, and the balance as the file writes it. Makers differ in signs, so an amount without a minus can be turned, and the balance is a field to correct. On an account that owes, a balance below nothing is filled in as what is owed; one above nothing is asked. A balance of a later day than the list is told, not filled in: lines between the two would be missing. Another currency, two accounts in one file, or a file that is cut off is refused whole. The text is held beside the job as a file's rows are. Tests: `statement-file` (unit), `bank-lines-pages` "OFX …" (two) and "money between any two …". A turned sign is not remembered for the account: the next file asks again.
 
+## PDF or picture (slice 3)
+It uses the reader and the scanner of "Fill from file", given together, so nothing is read without a scan. **Nothing deployed passes them yet, and no provider reads files: until then a button says a PDF cannot be read here.** The AI has no tool and sees only the paper; what is held is its answer, not the paper, and it is read once. Both balances have to be on the form; the ledger refuses what does not add up, with the difference. A line that cannot be read refuses the paper by its place. The review says that adding up proves the amounts together, not each day and word. At most 20 pages and 4 MB. General half: `asked-paper.ts` (knows no act); the question: `statement-file/seen.ts`. Tests: `bank-lines-pages` "a PDF is read …" and "where nothing reads a paper", with a scripted reader: **no real PDF was read by a real model.**
+
 ## Speed (sandbox, 4 cores, 5,000 lines)
 Found 0.1 s, written 0.2 s, the same file found again 0.6 s, listed 0.1 s, a reconciliation started on them 1.7 s. On the page: file read, held and reviewed 3.0 s, the yes 1.2 s. Two slow plans were found by measuring and cured (7.6 s and 5.2 s before).
 
 ## Left out, and for later
-- Slice 3: PDF. Whose card: CARD-1.
-- The buttons and lists are not yet named in the part Bank: BOOKS-PARTS-1 has not said CODE DONE SLICE 1. They are offered to every design in Customize, as every entry is; nobody has them.
+- Whose card: CARD-1. The AI's reading of a paper counts against no spending limit, as that of "Fill from file" does not.
+- The buttons and lists are not yet named in the part Bank: slice 1 of BOOKS-PARTS-1 was read REVISE, and its cures are not in yet. They are offered to every design in Customize, as every entry is; nobody has them.
 - The review of matches returns every line with its proposals: with 5,000 lines it is not measured. BANK-MATCH-1 replaces it.
 
 ## Checked, and not
-**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 13; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler, unit and architecture tests but the reds named below; types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
+**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 15; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler, unit and architecture tests but the reds named below; types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back. That was slice 1; after slices 2 and 3: types, lint, `form-fill` 17, `file-jobs` 6 and every unit and architecture test that names a file they changed, not the full unit run again.
 **Red, and not of this branch, for whoever joins:** `test-reachability` and `pack-postgres-shards` (shards 745 and 850 to 855 over their time: numbers of BATCH-288 and EXCEL-IN-1 meet; `node scripts/pack-postgres-shards.mjs`, then `regen-shared`, moves 9 files of others) and `unit-parts` (17 unit files of theirs have no time); four lists do not name parts of EXCEL-IN-1: `record-names` (`record-with-lines.ts`), `g16-linked-reads-s2` (`file-row-records.ts`), `staff-review-kinds` (four fields of the import), `role-shared-tables` (`bulk_job_records`). They guard who may read what, whether another company uses a record, and what opens in the real sign-in, so the maker of those parts gives the reason, not this lane.
 **Red here for want of a real Docker, the full history or a login other than root:** `dependency-boundaries` (3), `repository-hygiene` (1), `ci-checkout` (1), `test-lock-observability` (1).
 **Changed on purpose:** the pinned texts of `company-rule`: three acts, two sources and longer lists are offered; no design changed.
 **Not run:** the other database shards, the browser suites, GitHub's own run.
 
-## Test it yourself (demo)
-1. Customize: put the lists "Bank lines" and "Statements and balances" and the buttons for a bank account on a page; approve, activate.
-2. Name an account, bring in a CSV or Excel statement, say what each column is, read what is new, say yes. Bring the same file again: nothing is new.
-3. Start a reconciliation from those lines. Then take the statement back: it says what holds it.
+**Test it yourself (demo):** in Customize put the lists "Bank lines" and "Statements and balances" and the buttons for a bank account on a page, approve, activate. Name an account, bring in a CSV, Excel or OFX statement, read what is new, say yes; the same file again brings nothing. Start a reconciliation from those lines, then take the statement back: it says what holds it.

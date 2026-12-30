@@ -11,10 +11,14 @@ import type { Pool } from 'pg';
 import {
   DAY_STYLES,
   layoutFits,
-  ofxOfRows,
+  heldSeen,
+  heldTextOfRows,
+  isSeen,
   plainMinor,
   proposeLayout,
   readOfx,
+  readSeen,
+  STATEMENT_ASKED,
   statementColumns,
   StatementFileError,
   statementOfTable,
@@ -263,6 +267,8 @@ export function statementEngines(options: {
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
   readonly files: () => StepFiles | null;
+  /** Whether a paper can be read here. */
+  readonly papers: boolean;
 }): readonly StepEngine[] {
   const { pool, operationGateway, mediation, queryGateway } = options;
 
@@ -620,7 +626,11 @@ export function statementEngines(options: {
           ? [
               'No account of this company takes statement lines. Say first which one does.',
             ]
-          : [],
+          : options.papers
+            ? [
+                'A PDF or a picture is read by the AI, up to 20 pages. It has to show the balance at the start and at the end.',
+              ]
+            : [],
     };
     const held = heldFileOf(answers.file ?? '');
     if (!books || !account || !held) return first;
@@ -677,7 +687,10 @@ export function statementEngines(options: {
       const sum = some.reduce((all, { amount }) => all + BigInt(amount), 0n);
       return `${String(some.length)} lines, ${shown(out ? -sum : sum, places)}`;
     };
-    const marked = ofxOfRows(sheet.rows);
+    const marked = heldTextOfRows(sheet.rows);
+    let sha256 = file.sha256;
+    /** Read from a paper by an AI: both balances have to be there. */
+    const seen = marked !== null && isSeen(marked);
     let statement: StatementFile;
     let asking: StepAsking;
     /** What was said of the columns now, to be remembered. */
@@ -692,15 +705,21 @@ export function statementEngines(options: {
         fills: {},
         hints,
       };
+      let printed: Readonly<Record<string, string>> = {};
       try {
-        statement = readOfx(marked, (code) => books.currencies[code] ?? null);
+        if (seen) {
+          const paper = readSeen(marked, currency, places);
+          statement = paper;
+          ({ sha256, printed } = paper);
+        } else
+          statement = readOfx(marked, (code) => books.currencies[code] ?? null);
       } catch (error) {
         return refusedFile(asking, error);
       }
-      if (statement.currency !== currency)
+      if (statement.currency !== null && statement.currency !== currency)
         return {
           ...asking,
-          problem: `This file is in ${statement.currency!}, not in ${currency}. Choose that currency, or the right file.`,
+          problem: `This file is in ${statement.currency}, not in ${currency}. Choose that currency, or the right file.`,
         };
       const { closing } = statement;
       if (!answers.sign) {
@@ -713,6 +732,7 @@ export function statementEngines(options: {
           ...asking,
           fills: {
             sign: 'in',
+            ...printed,
             ...(clear && {
               closing: shown(account.owes ? -units : units, places).replaceAll(
                 ',',
@@ -743,11 +763,19 @@ export function statementEngines(options: {
               ],
             },
           ],
-          problem: account.owes
-            ? 'Look whether what was bought stands under money out. If it is the other way round, say that an amount without a minus is money out. Then go on.'
-            : 'Look whether money out and money in are the right way round, then go on.',
+          problem: seen
+            ? 'The AI read this paper. Compare both balances with it, look whether money out and money in are the right way round, then go on.'
+            : account.owes
+              ? 'Look whether what was bought stands under money out. If it is the other way round, say that an amount without a minus is money out. Then go on.'
+              : 'Look whether money out and money in are the right way round, then go on.',
         };
       }
+      if (seen && !(answers.opening && answers.closing))
+        return {
+          ...asking,
+          problem:
+            'Fill in both balances as the paper prints them. Without them nobody can tell whether every line was read.',
+        };
       if (answers.sign === 'out')
         statement = {
           ...statement,
@@ -809,9 +837,9 @@ export function statementEngines(options: {
     const args = {
       bankAccountId: account.accountId,
       currency,
-      way: 'file',
+      way: seen ? 'read' : 'file',
       fileName: file.name,
-      fileSha256: file.sha256,
+      fileSha256: sha256,
       lines: statement.lines.map(({ day, amount, words, number }) => ({
         date: day,
         amount: Number(amount),
@@ -965,6 +993,11 @@ export function statementEngines(options: {
         {
           kind: 'follows',
           sentences: [
+            ...(seen
+              ? [
+                  'An AI read these lines. That they add up from the one balance to the other says that the amounts together are right, not each day and each word: compare them with the paper before you say yes.',
+                ]
+              : []),
             'If money out and money in are the wrong way round, go back and turn the sign.',
             'Nothing is posted to the books. The file itself is not kept.',
             ...(plan.late
@@ -1289,7 +1322,10 @@ export function statementEngines(options: {
   return [
     // Which accounts have statements is a setting of the books: not by a tick.
     engineOf('nameStatementAccount', nameAccount, true),
-    engineOf('bringInStatement', bringIn),
+    {
+      ...engineOf('bringInStatement', bringIn),
+      paper: { ...STATEMENT_ASKED, held: heldSeen },
+    },
     engineOf('takeStatementBack', takeBack),
     engineOf('startFromLines', start),
   ];

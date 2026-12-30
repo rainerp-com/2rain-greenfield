@@ -22,6 +22,11 @@
 import type { Pool } from 'pg';
 
 import {
+  paperType,
+  type AskedPaper,
+  type PaperQuestion,
+} from './asked-paper.js';
+import {
   buttonContract,
   buttonPlace,
   buttonStands,
@@ -364,6 +369,9 @@ export interface StepEngine {
     | StepOnward
     | StepOpens
   >;
+  /** BANK-LINES-1: what it asks of a paper (a PDF or a picture) that is given to
+   * its ask for a file; without it such a file is no answer. */
+  readonly paper?: PaperQuestion;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,
@@ -781,6 +789,8 @@ export function createStepButtonGateway(options: {
   readonly engines: StepEngines;
   /** Null where files are not taken: behind the real sign-in, for now. */
   readonly files?: () => StepFiles | null;
+  /** Null where nothing reads a paper. */
+  readonly paper?: AskedPaper | null;
 }): StepButtonGateway {
   const { engines } = options;
 
@@ -1469,8 +1479,20 @@ export function createStepButtonGateway(options: {
           .replaceAll(/[\p{Cc}\p{Cf}]/gu, '')
           .trim()
           .slice(0, 200) || 'File';
+      let bytes = file.bytes;
+      if (paperType(bytes)) {
+        const question = engines.of(found.button.entry.kind)?.paper;
+        if (!question || !options.paper)
+          return {
+            problem:
+              'A PDF or a picture cannot be read here. Choose the file as a table or as data.',
+          };
+        const said = await options.paper({ name, bytes }, question);
+        if ('problem' in said) return said;
+        bytes = Buffer.from(said.text);
+      }
       const kept = await files.keep(view, company, {
-        bytes: file.bytes,
+        bytes,
         name,
         asSheet: true,
       });
