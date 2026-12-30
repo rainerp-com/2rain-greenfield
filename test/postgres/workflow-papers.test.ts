@@ -359,6 +359,8 @@ test(
                 [desk.tenantId, entity(BUNDLE), all.get('thirty')!.record_id],
               );
               assert.equal(rows[0]?.n, '30');
+              // Each names its sort: one that did not would be marked.
+              assert.deepEqual(all.get('thirty')!.marks, []);
               const linked = await pool.query(
                 'SELECT 1 FROM platform.trust_business_change_documents d WHERE d.tenant_id = $1 AND d.record_type = $2 AND d.changes::text LIKE $3 AND d.changes::text LIKE $4',
                 [
