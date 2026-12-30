@@ -1,6 +1,6 @@
 # WEAR-1: other ways of wear for what a company owns
 
-Status: BUILDING (built; the last gates run)
+Status: BUILT (gates green in this sandbox; one read of the code and the full run are owed)
 CI tier: pull request
 Branch `packet/WEAR-1` from b4d5630f7. Critical: money. Provisional: migration 0408, test shard 859. Design read: REVISE at 85e9af18d7, its four musts and the shoulds are in here.
 
@@ -46,10 +46,13 @@ The form's key is the operation's key. The yes carries a seal of all that was re
 - `wear-ways-button` 11, as a person presses it: added, pressed, taken off and put back through Customize; the other company and a missing right.
 - `wear-ways-own-equipment` 6: takes the way of its account; back into stock after more months than its life.
 - A company without the button: its compiled release is byte for byte what it was (`company-rule`); two pins of what Customize and the assistant offer moved, compared line by line: additions only.
-- **Controls** (`WEAR-1.expected-red.json`): CONTROLS
+- **Controls** (`WEAR-1.expected-red.json`): seven, each its exact red with the repository's runner: half is half; not sold before it is worn; a yes only to what was read; a booked change stays; an asset of before is the same; own equipment as read; the plan needs the right. The older `mc-wear-before-the-way-back` too.
 
 ## Gates (this sandbox: Node 22.22.2, PostgreSQL 16 without Docker)
-GATES
+- **PostgreSQL, on the final migration:** the four new files (19, 1, 11, 6); fixed-assets 24, fixed-assets-product 19, asset-lines 10, asset-void-guard 8, intercompany-reversal-asset 7, own-equipment 11, own-equipment-beside 10, merge-records 15, ledger-close 23, staff-housekeeping 7, books-gaps-money 7, books-gaps-journals 6. The database snapshot check passes.
+- **Without a database:** types of both projects, eslint and prettier on touched files, boundaries, app release check, `regen-shared --check`, `check-expected-red.sh`; every compiler file; the architecture files; about 35 unit files that read the schema, the migrations, the button catalogue or the assistant's words. The rest of the unit files and the integration files were not run.
+- **Red here for a reason of this machine:** `dependency-boundaries` (3) and `repository-hygiene` (1) want a real Docker; `ci-checkout` (1) wants the whole history, and this copy is shallow; `check-records.sh` stops for the same reason. Not run: `test-lock-observability`, `preflight`, `record-claim-fidelity` (they do not end here).
+- The new button was read and pressed through the pages' own forms, not in a real browser. No run on GitHub.
 
 ## Decisions, one line each
 - `mc-wear-before-the-way-back` of MADE-COST-1 follows its line into 0408; four controls on clauses are pinned by name.
