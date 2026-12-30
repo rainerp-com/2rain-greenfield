@@ -25,7 +25,10 @@ import {
   WRITING_KINDS,
 } from '../../packages/postgres-provider/src/former-starting-values.js';
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import {
+  guardedFieldIds,
+  heldByFormerCopy,
+} from '../../packages/runtime/src/agreed-prices.js';
 import {
   BILLED,
   BILLED_COST,
@@ -1558,6 +1561,56 @@ test('what a step and a fill of an older release copied stays withheld, as it wa
   for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
     assert.ok(guarded.has(id), `what was copied before is shown: ${id}`);
   assert.ok(!guarded.has(BILLED), 'an invoice hides what it charged');
+});
+
+test('why a field keeps an amount back is said beside a former starting value too', () => {
+  const release = viewOf(kilnRelease());
+  const X = 'northstar.app:';
+  const entityId = `${X}entity.custom_refits`;
+  const kept = `${X}field.custom_refits_kept`;
+  const copy = {
+    entityId,
+    fieldId: kept,
+    from: PART_COST,
+    by: 'the step “Fire”',
+    prices: [],
+  };
+  // The starting value of some other field, changed or taken off.
+  const start = {
+    entityId,
+    fieldId: `${X}field.custom_refits_other`,
+    basisFieldId: `${X}field.custom_refits_other_basis`,
+    sources: [entityId],
+    from: [],
+    copies: [],
+    markUp: [],
+    prices: [],
+  };
+  const formerStarts = [start];
+  const view = { ...release, formerStarts, formerCopies: [copy] } as never;
+  // Asked twice: neither answer is remembered as the other.
+  for (const time of ['first', 'second']) {
+    assert.deepEqual(
+      heldByFormerCopy(view),
+      [copy],
+      `the ${time} time nothing says why the field is withheld`,
+    );
+    assert.ok(guardedFieldIds(view).has(kept), 'it is no longer withheld');
+  }
+  // Asked before any page of this release, and with nothing but the copy.
+  const alone = { ...release, formerCopies: [copy] } as never;
+  assert.deepEqual(heldByFormerCopy(alone), [copy]);
+  assert.ok(!guardedFieldIds(release as never).has(kept));
+  // A starting value that keeps it back as well: the copy alone does not.
+  const both = [{ ...start, fieldId: kept, from: [PART_COST] }];
+  assert.deepEqual(
+    heldByFormerCopy({
+      ...release,
+      formerStarts: both,
+      formerCopies: [copy],
+    } as never),
+    [],
+  );
 });
 
 test('while older releases are unread, every number a company added is withheld', () => {

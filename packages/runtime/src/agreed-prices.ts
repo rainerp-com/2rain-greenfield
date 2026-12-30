@@ -440,10 +440,16 @@ export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
 export function heldByFormerCopy(
   view: RequestRuntimeView,
 ): readonly FormerCopy[] {
-  const { formerCopies = [], ...today } = view;
+  const { formerCopies = [], formerStarts, formerUnread, ...today } = view;
   if (!formerCopies.length) return [];
   const now = guardedFieldIds(view);
-  const without = guardedFieldIds(today);
+  // Lists of its own (`keyOf`): else this is answered from what is remembered
+  // of the view with its copies, or remembered for it.
+  const without = guardedFieldIds({
+    ...today,
+    formerStarts: [...(formerStarts ?? [])],
+    ...(formerUnread ? { formerUnread: [...formerUnread] } : {}),
+  });
   return formerCopies.filter(
     ({ fieldId, from }) =>
       now.has(fieldId) && !without.has(fieldId) && namesField(from, now),
