@@ -345,8 +345,13 @@ async function onThePress(
       ),
     );
   } catch (error) {
-    const { code } = (error ?? {}) as { readonly code?: unknown };
-    if (code === '57014') return { state: 'tooMany' };
+    const { code, providerMetadata } = (error ?? {}) as {
+      readonly code?: unknown;
+      readonly providerMetadata?: { readonly sqlstate?: unknown } | null;
+    };
+    // The reader of records hands the database's refusal on in its own words.
+    if (code === '57014' || providerMetadata?.sqlstate === '57014')
+      return { state: 'tooMany' };
     if (error instanceof SourceListRefusal)
       return {
         state: error.code === 'SOURCE_LIST_TOO_MANY' ? 'tooMany' : 'gone',

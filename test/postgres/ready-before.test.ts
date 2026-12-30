@@ -385,8 +385,40 @@ test(
           ),
           ['Not in the books yet: empty', 'Not matched with the bank: empty'],
         );
+        // What closing refuses today it refuses still, in its own words.
+        await assert.rejects(
+          k.press(CLOSE, {
+            ...closing({ date: '2999-12-31' }),
+            recordId: shed,
+          }),
+          /ledger\.closeFuture/u,
+        );
         await k.press(CLOSE, { ...closing(), recordId: shed });
         assert.equal(await closed(shed), through);
+      });
+
+      await t.test('a list that does not answer in time refuses', async () => {
+        const chores = w.table(`${NS}:entity.${CHORE}`);
+        const firing = await k.made(FIRING, { name: 'Slow bricks' });
+        const slow = await w.pool.connect();
+        try {
+          await slow.query('BEGIN');
+          await slow.query(
+            `LOCK TABLE ${chores.name} IN ACCESS EXCLUSIVE MODE`,
+          );
+          const said = await k.refusal(
+            k.press(FIRE, { recordId: firing, expectedRevision: 1 }),
+          );
+          assert.match(said, /too large to look at in one go/u);
+        } finally {
+          await slow.query('ROLLBACK');
+          slow.release();
+        }
+        const { outcome } = await k.press(FIRE, {
+          recordId: firing,
+          expectedRevision: 1,
+        });
+        assert.equal(outcome, 'succeeded', 'an empty list still holds it back');
       });
 
       await t.test('100,000 rows answer in under a second', async () => {

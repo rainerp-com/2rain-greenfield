@@ -3,19 +3,77 @@
   "packet": "CLOSE-LIST-1",
   "entries": [
     {
-      "name": "declare-ready-before-first-party-refused",
-      "claim": "declareReadyBefore never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-ready-before.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
-      "test": {
-        "files": ["test/unit/declare-ready-before-customize.test.ts"]
-      },
+      "name": "ready-before-not-all-is-not-empty",
+      "claim": "A person who may not see all of a list never gets a step through by it, and is not told what is in it.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'notAll' };",
+      "replacement": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'empty' };",
+      "test": { "files": ["test/postgres/ready-before.test.ts"] },
       "kills": [
         {
-          "file": "test/unit/declare-ready-before-customize.test.ts",
-          "name": "declareReadyBefore refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "who may not see all of the list is told only that",
+          "expected": "you may not see all of it"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-too-slow-is-not-empty",
+      "claim": "A list that does not answer in time holds a step back; it never counts as empty.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "providerMetadata?.sqlstate === '57014')\n      return { state: 'tooMany' };",
+      "replacement": "providerMetadata?.sqlstate === '57014')\n      return { state: 'empty' };",
+      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "a list that does not answer in time refuses",
+          "expected": "it was let through"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-only-the-rows-shown",
+      "claim": "A person goes past exactly the rows they were shown; a row that changed since stops the close.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "if (past.seen !== standing.seen) {",
+      "replacement": "if (past.seen === '') {",
+      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "one closes while another posts",
+          "expected": "it was let through"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-the-second-wall",
+      "claim": "The books cannot be closed while a list the close waits for has no answer from that very transaction, whatever road it came by.",
+      "file": "db/migrations/0408_ready_before.sql",
+      "original": "i.action_id, c->>'key', NEW.scope_id, NEW.transaction_id)",
+      "replacement": "i.action_id, c->>'key', NEW.scope_id, a.transaction_id)",
+      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "a close that nobody asked for its lists is refused",
+          "expected": "Missing expected rejection|did not match"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-reasons-of-one-company",
+      "claim": "The reasons people gave in one company are never in the list of another.",
+      "file": "db/migrations/0408_ready_before.sql",
+      "original": "north_star_internal.trusted_environment_id(), company)\n    AND a.reason IS NOT NULL",
+      "replacement": "north_star_internal.trusted_environment_id(), a.company_id)\n    AND a.reason IS NOT NULL",
+      "test": { "files": ["test/postgres/ready-before.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "The rope maker sends it next week"
         }
       ]
     }

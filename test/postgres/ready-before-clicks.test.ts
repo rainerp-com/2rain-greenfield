@@ -28,8 +28,40 @@ import {
   tabOf,
 } from '../helpers/ready-before-world.js';
 
+const ORDER = 'custom_kiln_order';
 const chain = () => {
-  const made = [...kilnTypes(), notDoneYet];
+  const made = [
+    ...kilnTypes(),
+    notDoneYet,
+    // An order whose own action also fires what it names.
+    {
+      kind: 'addRecordType',
+      label: 'Kiln order',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.${ORDER}`,
+      label: 'Firing',
+      target: `${NS}:entity.${FIRING}`,
+      required: false,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: `${NS}:entity.${ORDER}`,
+      initial: 'Asked',
+      states: [{ label: 'Asked' }, { label: 'Made' }],
+      transitions: [{ from: 'Asked', to: 'Made', label: 'Make' }],
+    },
+    {
+      kind: 'addLinkedStep',
+      entity: `${NS}:entity.${ORDER}`,
+      action: 'Make',
+      link: `${NS}:relation.${ORDER}_firing`,
+      operation: `${NS}:operation.${FIRING}_action_fire`,
+    },
+  ];
   const tab = tabOf(booksAuthored(made), choreList, 'Not done yet');
   const told = { who: choreColumn('has_it'), due: choreColumn('until') };
   return [
@@ -59,6 +91,21 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
       .slice(0, 10);
     const { o, page, close } = await clicksOn(w.app.baseUrl);
     try {
+      await t.test('a step of another record asks as well', async () => {
+        const order = await k.made(ORDER, { name: 'Eighty' }, { firing });
+        await page.goto(w.recordUrl(ORDER, order));
+        await o.press('Make');
+        await o.press('Confirm Make');
+        const text = await o.text();
+        assert.match(text, /Not done yet” holds it back/u);
+        assert.doesNotMatch(text, /Sweep the flue/u);
+        const { rows } = await w.pool.query<{ state: string }>(
+          `SELECT ${w.table(`${NS}:entity.${ORDER}`).column(`${NS}:derived_state_field.machine.${ORDER}`)} AS state
+               FROM ${w.table(`${NS}:entity.${ORDER}`).name} WHERE record_id = $1`,
+          [order],
+        );
+        assert.match(rows[0]!.state, /_asked$/u);
+      });
       await t.test('an action that nobody goes past', async () => {
         const at = w.recordUrl(FIRING, firing);
         await page.goto(at);
