@@ -427,6 +427,28 @@
           "file": "test/postgres/workflow-file-starts.test.ts",
           "name": "a workflow whose papers wait keeps no other waiting, nor itself in another company",
           "expected": "trays: waits"
+        },
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a paper that the reader fails on keeps the next one of its workflow from nothing",
+          "expected": "13 !== 10"
+        }
+      ]
+    },
+    {
+      "name": "file-reader-away-holds-none",
+      "claim": "One paper that the reader fails on does not keep the next ones of its workflow from starting.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "f.waits IN ('dayFull','limitReached','noLimit')",
+      "replacement": "f.waits IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a paper that the reader fails on keeps the next one of its workflow from nothing",
+          "expected": "trays: waits"
         }
       ]
     },

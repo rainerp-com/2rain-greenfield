@@ -150,6 +150,8 @@ test(
   async (t) => {
     const asked: AskedPaper[] = [];
     const papers = new Map<string, PaperScript>();
+    /** The paper that the service answers with an error, every time. */
+    let failsOn = '';
     await withEphemeralPostgres(
       'workflow-file-starts',
       async ({ connection, pool }) => {
@@ -173,6 +175,8 @@ test(
                       : Buffer.from(part.data, 'base64').toString('latin1'),
                   )
                   .join('');
+                if (failsOn && printed.includes(`PAPER ${failsOn}`))
+                  throw new Error('the service failed on this file');
                 return {
                   text: paperReply(
                     request,
@@ -986,6 +990,57 @@ test(
                 );
               } finally {
                 await day("clock_timestamp() - interval '2 days'");
+                await desk.stopAll();
+                await pool.query(
+                  "UPDATE platform.file_starts SET became = 'ended', decided_at = clock_timestamp() - interval '8 days' WHERE became = 'waits'",
+                );
+              }
+            },
+          );
+
+          await t.test(
+            'a paper that the reader fails on keeps the next one of its workflow from nothing',
+            async () => {
+              const running = async () =>
+                (
+                  await pool.query<{ waits: string | null }>(
+                    `SELECT f.waits FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id)
+                       LEFT JOIN platform.file_readings f ON f.run_id = r.run_id
+                      WHERE i.file_id IS NOT NULL AND r.status = 'RUNNABLE' AND (i.workflow_id, i.legal_entity_id) = ('trays', $1)`,
+                    [COMPANY],
+                  )
+                ).rows.map(({ waits }) => waits);
+              // A run that waits never comes to rest: so many passes, and no more.
+              const passes = async (done: () => Promise<boolean>) => {
+                await startByFile(desk.worker, desk.scope);
+                for (let pass = 0; pass < 12 && !(await done()); pass += 1) {
+                  await desk.execution.tick(desk.scope);
+                  await desk.papers!.settled();
+                }
+              };
+              try {
+                failsOn = 'unreadable';
+                const failing = await hand(dot, 'unreadable', tray);
+                await passes(async () => (await running())[0] === 'readerAway');
+                assert.deepEqual(await running(), ['readerAway']);
+                // Tried many times already: again in six hours.
+                await pool.query(
+                  `SET session_replication_role = replica;
+                   UPDATE platform.file_readings SET again_at = clock_timestamp() + interval '6 hours' WHERE file_id = '${failing}';
+                   SET session_replication_role = origin;`,
+                );
+                papers.set('readable', slip('S-9'));
+                const next = await hand(dot, 'readable', tray);
+                await passes(async () => (await running()).length === 1);
+                assert.deepEqual(await became(next), ['trays: started']);
+                assert.equal((await reading(next))!.outcome, 'made');
+                assert.deepEqual(await running(), ['readerAway']);
+                // It is one of the ten all the same.
+                await copies(next, 12);
+                await startByFile(desk.worker, desk.scope);
+                assert.equal((await running()).length, 10);
+              } finally {
+                failsOn = '';
                 await desk.stopAll();
                 await pool.query(
                   "UPDATE platform.file_starts SET became = 'ended', decided_at = clock_timestamp() - interval '8 days' WHERE became = 'waits'",

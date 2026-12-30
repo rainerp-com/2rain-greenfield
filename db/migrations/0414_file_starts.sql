@@ -24,8 +24,9 @@
 --
 -- NO WORKFLOW KEEPS ANOTHER WAITING, nor one company another: what waits is served
 -- by workflow AND company, in turns (the fewest starts of the last hour first), and
--- one that has ten runs under way, or a paper that waits for its day, the limit of
--- the month or the reader, is passed over (start_lane_full). So for mail (0412).
+-- one that has ten runs under way, or a paper that waits for its day or for the
+-- limit of the month, is passed over (start_lane_full). So for mail (0412). A paper
+-- that waits for the reader is one of the ten and no more: the next may be read.
 --
 -- New for a login: north_star_runtime may call platform.file_start_put;
 -- north_star_workflow_worker may call platform.file_start_next,
@@ -220,13 +221,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     VALUES (t,e,company,key,1,'{}',said,p); END $$;
 
 -- Whether a workflow in one company has enough under way: ten runs that go on, a
--- paper of one that waits for a limit or for the reader (one is enough to find out
--- when it goes on), or 500 that are open. For emails and for files.
+-- paper of one that waits for a limit (the next would wait for the same, so one is
+-- enough to find out when it goes on), or 500 that are open. For emails and for
+-- files. A paper that waits for the reader counts among the ten only: the reader may
+-- have failed on this one file, and the next can be read at once.
 CREATE FUNCTION north_star_internal.start_lane_full(t uuid,e uuid,workflow text,company uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT count(*) >= 500 OR count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 10
       OR coalesce(bool_or(r.status = 'RUNNABLE' AND EXISTS (SELECT FROM platform.file_readings f
-        WHERE (f.tenant_id,f.environment_id,f.run_id)=(r.tenant_id,r.environment_id,r.run_id) AND f.waits IS NOT NULL AND f.outcome IS NULL)),false)
+        WHERE (f.tenant_id,f.environment_id,f.run_id)=(r.tenant_id,r.environment_id,r.run_id) AND f.waits IN ('dayFull','limitReached','noLimit') AND f.outcome IS NULL)),false)
     FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     WHERE (r.tenant_id,r.environment_id,r.workflow_id,i.legal_entity_id)=(t,e,workflow,company)
       AND num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED') $$;
