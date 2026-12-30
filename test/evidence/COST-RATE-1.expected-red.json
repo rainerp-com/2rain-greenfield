@@ -116,6 +116,11 @@
           "file": "test/postgres/cost-rate.test.ts",
           "name": "a raise of one rate never quietly takes the place of another: 40.00, 25.00 and then 41.00",
           "expected": "the later of the two old rates of this company does not count"
+        },
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "when what a rate names is gone, the hour goes to the next closest rate; missing only where there is none",
+          "expected": "an hour takes another rate than those of this company"
         }
       ]
     },

@@ -495,14 +495,22 @@ test('when what a rate names is gone, the hour goes to the next closest rate; mi
   const job = await made(w, LOAD, {}, kilnOf(LOAD, at));
   await clocked(w, LOAD, job, 120, FIRING);
   await rate(w, LOAD, job, '40', { [SIZE]: sized('large') });
-  assert.deepEqual(await labour(w, LOAD, job), [['80.00'], 0]);
+  assert.deepEqual(
+    await labour(w, LOAD, job),
+    [['80.00'], 0],
+    'an hour takes another rate than those of this company',
+  );
   const gone = await w.invoke('manager', `${KILN}_update`, {
     recordId: at,
     expectedRevision: 1,
     patch: { [field(KILN, 'size')]: null },
   });
   assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
-  assert.deepEqual(await labour(w, LOAD, job), [[], 1]);
+  assert.deepEqual(
+    await labour(w, LOAD, job),
+    [[], 1],
+    'an hour takes another rate than those of this company',
+  );
   await rate(w, LOAD, job, '25', {});
   assert.deepEqual(await labour(w, LOAD, job), [['50.00'], 0]);
 });
