@@ -374,7 +374,7 @@ export class RunChats {
         chats,
         // BOOKS-READ-1: never a part as the whole.
         ...(others.length > chats.length && {
-          given: `1 to ${String(chats.length)} of ${String(others.length)}, the latest`,
+          given: `1 to ${String(chats.length)} of at least ${String(others.length)}, the latest`,
         }),
       }),
     );
