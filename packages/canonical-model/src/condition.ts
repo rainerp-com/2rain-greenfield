@@ -15,6 +15,11 @@
  * - `engine`: a value an engine declares in `engine-sources.ts`: a figure of the
  *   record, or a column of the source the rows come from.
  *
+ * Two leaves are new too (BANK-RULES-1): `hasWords`, a text in which these words
+ * stand whole and in this order, whatever their case, accents and signs
+ * ("RENT" is in "Rent, may" and not in "CURRENT"); and `dayOfMonth`, a day from
+ * the first to the seventh of whatever month it is in.
+ *
  * Whoever asks a condition says what it can be asked of (`ConditionValue`), and
  * answers it here (`conditionTruth`) or in its own statement
  * (`packages/postgres-provider/src/condition-sql.ts`). Both give one answer.
@@ -68,6 +73,18 @@ export type Condition = Node &
         readonly left: ConditionOperand;
         readonly right: ConditionOperand;
       }
+    | {
+        readonly kind: 'hasWords';
+        readonly operand: ConditionOperand;
+        readonly words: string;
+      }
+    | {
+        readonly kind: 'dayOfMonth';
+        readonly operand: ConditionOperand;
+        readonly from: number;
+        /** 31 is the last day of any month. */
+        readonly to: number;
+      }
     | { readonly kind: 'not'; readonly term: Condition }
     | { readonly kind: 'all' | 'any'; readonly terms: readonly Condition[] }
   );
@@ -75,6 +92,8 @@ export type Condition = Node &
 /** How deep it nests, and how many terms stand beside each other. */
 export const CONDITION_DEPTH = 3;
 export const CONDITION_TERMS = 8;
+/** The longest text whose words a condition looks for. */
+export const CONDITION_WORDS_MAXIMUM = 100;
 /** Ten years: beyond it a number of days is a typing mistake. */
 export const MAXIMUM_DAYS_MOVED = 3_660;
 
@@ -95,14 +114,29 @@ export function conditionSchema(
       valueId: scalars.canonicalId,
     }),
   ]);
+  const { operand } = required.shape;
+  const hasWords = z.strictObject({
+    kind: z.literal('hasWords'),
+    schemaVersion,
+    operand,
+    words: z.string().min(1).max(CONDITION_WORDS_MAXIMUM),
+  });
+  const dayOfMonth = z
+    .strictObject({
+      kind: z.literal('dayOfMonth'),
+      schemaVersion,
+      operand,
+      from: z.int().min(1).max(31),
+      to: z.int().min(1).max(31),
+    })
+    .refine(({ from, to }) => from <= to);
+  const leaves = [required, comparison, hasWords, dayOfMonth] as const;
   const at = (depth: number): z.ZodType => {
-    if (depth === CONDITION_DEPTH)
-      return z.discriminatedUnion('kind', [required, comparison]);
+    if (depth === CONDITION_DEPTH) return z.discriminatedUnion('kind', leaves);
     const child = at(depth + 1);
     const terms = z.array(child).min(1).max(CONDITION_TERMS);
     return z.discriminatedUnion('kind', [
-      required,
-      comparison,
+      ...leaves,
       z.strictObject({ kind: z.literal('not'), schemaVersion, term: child }),
       z.strictObject({ kind: z.literal('all'), schemaVersion, terms }),
       z.strictObject({ kind: z.literal('any'), schemaVersion, terms }),
@@ -169,6 +203,8 @@ export function conditionReads(
   const operands = (one: Condition): readonly ConditionOperand[] => {
     switch (one.kind) {
       case 'required':
+      case 'hasWords':
+      case 'dayOfMonth':
         return [one.operand];
       case 'comparison':
         return [one.left, one.right];
@@ -189,6 +225,8 @@ const some = (
 ): boolean => {
   switch (condition.kind) {
     case 'required':
+    case 'hasWords':
+    case 'dayOfMonth':
       return test(condition.operand);
     case 'comparison':
       return test(condition.left) || test(condition.right);
@@ -331,6 +369,22 @@ export function dayMeant(
   return of === 'week' ? dayOf(monday + 7 * add) : dayOf(day + add);
 }
 
+/** What parts two words: signs, spaces and marks, as `conditionSql` says them. */
+const BETWEEN_WORDS =
+  /[\u0000-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u3000-\u303f]+/gu;
+/**
+ * A text as its words are compared: small letters without accents, one space
+ * between two words. The same steps stand in `condition-sql.ts`.
+ */
+export const plainWords = (text: string): string =>
+  text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/gu, '')
+    .toLowerCase()
+    .replaceAll('ς', 'σ')
+    .replace(BETWEEN_WORDS, ' ')
+    .trim();
+
 /**
  * The answer for one row that is at hand (a row of a file, a record on its
  * page). `read` gives a value by its operand: a moment beside a day as that day.
@@ -366,12 +420,43 @@ export function conditionTruth(
       if (found.includes('unknown')) return 'unknown';
       return one.kind === 'all' ? 'true' : 'false';
     }
+    if (one.kind === 'hasWords' || one.kind === 'dayOfMonth') {
+      if (one.operand.kind === 'literal') return 'unknown';
+      const found = value(one.operand);
+      if (found.status !== 'present') return 'unknown';
+      const { scalar } = found;
+      if (one.kind === 'hasWords')
+        return scalar.kind !== 'text'
+          ? 'unknown'
+          : ` ${plainWords(scalar.value)} `.includes(
+                ` ${plainWords(one.words)} `,
+              )
+            ? 'true'
+            : 'false';
+      if (scalar.kind !== 'date') return 'unknown';
+      const day = Number(scalar.value.slice(8, 10));
+      return day >= one.from && day <= one.to ? 'true' : 'false';
+    }
     // One leaf at a time: two amounts in two currencies are not compared, and
     // that says nothing of the other terms.
     const answer = inspectValidation(one as never, value as never);
     return answer.status === 'evaluated' ? answer.value : 'unknown';
   };
   return walk(condition);
+}
+
+/**
+ * What of a condition a row does not meet: the terms that are not true where all
+ * must be, else the whole. None: it is met. One: the row almost fits.
+ */
+export function conditionMisses(
+  condition: Condition,
+  read: Parameters<typeof conditionTruth>[1],
+  today: string | null,
+): readonly Condition[] {
+  return (condition.kind === 'all' ? condition.terms : [condition]).filter(
+    (term) => conditionTruth(term, read, today) !== 'true',
+  );
 }
 
 const numeric = (kind: ConditionValue['kind']) =>
@@ -473,6 +558,25 @@ export function conditionProblem(
           : missing;
       case 'comparison':
         return comparison(one);
+      case 'hasWords':
+      case 'dayOfMonth': {
+        const value =
+          one.operand.kind === 'literal' || one.operand.kind === 'today'
+            ? undefined
+            : known.get(operandKey(one.operand));
+        if (!value) return missing;
+        if (one.kind === 'hasWords')
+          return value.kind !== 'text'
+            ? `${value.label} is not a text, so it has no words.`
+            : plainWords(one.words) === ''
+              ? `Say which words ${value.label} has: a letter or a number at least.`
+              : null;
+        if (!dated(value.kind))
+          return `${value.label} is not a date, so it is no day of a month.`;
+        return value.kind === 'moment' && !at.ofCompany
+          ? `${at.rowLabel} belongs to every company, and each has its own day. ${value.label} cannot be compared with a day of the month.`
+          : null;
+      }
       case 'not':
         return walk(one.term);
       default: {
@@ -636,6 +740,12 @@ export function conditionWords(
         return `${label(one.operand)} is filled in`;
       case 'comparison':
         return comparison(one);
+      case 'hasWords':
+        return `${label(one.operand)} has “${one.words}”`;
+      case 'dayOfMonth':
+        return one.from === one.to
+          ? `${label(one.operand)} is day ${String(one.from)} of its month`
+          : `${label(one.operand)} is from day ${String(one.from)} to ${one.to === 31 ? 'the last' : String(one.to)} of its month`;
       case 'not':
         return one.term.kind === 'required'
           ? `${label(one.term.operand)} is empty`
