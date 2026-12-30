@@ -61,6 +61,8 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      // The names of the person's own companies, told only where they passed.
+      'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
