@@ -371,6 +371,7 @@ test('the page names only what the reader may read, and says what it does not re
   assert.match(
     html,
     /None of the Jobs may go.*An &lt;audit&gt;.*name="hold" value="h".*value="holdOff">Take it off the whole type/su,
+    'nothing takes the hold off the type',
   );
   assert.doesNotMatch(html, /will hardly ever come due/u);
   assert.match(

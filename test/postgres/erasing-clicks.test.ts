@@ -244,6 +244,15 @@ test('an owner signs how long jobs are kept, and holds one from the list', async
           `${erpOrigin}/?${new URLSearchParams({ kept: 'list' }).toString()}`,
         );
         await says('What is due to go');
+        // The brake of the clock is let go where its link leads.
+        await pool.query(
+          `INSERT INTO platform.erasing_nights (tenant_id,environment_id,night_on,ran_at,outcome) VALUES ($1,$2,current_date+400,now()+interval '400 days','clock')`,
+          [tenantId, environmentId],
+        );
+        await page.reload();
+        await press('I looked: go on');
+        await says('The nights go on.');
+        assert.equal(await page.locator('[data-erasing-clock]').count(), 0);
         await page.goto(recordPage);
         await page.locator('[data-erasing-hold]').click();
         await says('The customer went to court');

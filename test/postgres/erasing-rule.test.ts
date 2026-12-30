@@ -559,6 +559,7 @@ worldTest(
     assert.deepEqual(
       [stopped.state, stopped.stop_reason, stopped.stop_said],
       ['stopped', 'design', 'it has other stages now'],
+      'a type that got stages',
     );
     await w.nights(new Date(Date.now() + 1000), 1);
     assert.ok(await w.row(jobs, job));
