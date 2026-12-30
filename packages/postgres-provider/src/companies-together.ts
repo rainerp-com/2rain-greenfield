@@ -135,6 +135,9 @@ export type TogetherLinked = {
   readonly buyer: string;
   /** Of these, the ones that are not open for the same on both sides. */
   readonly papers?: readonly LinkedPapers[];
+  /** What the invoices, and the bills made from them, came to in the time that
+   * was read. Their income and cost still count on both sides. */
+  readonly billed?: readonly [bySeller: string, toBuyer: string];
 } & (
   | {
       /** Null: the papers or books of the two could not be read whole. */
@@ -170,6 +173,8 @@ export interface LinkedOwed {
         readonly sellerBooks: string | null;
         readonly buyerBooks: string | null;
         readonly papers?: readonly LinkedPapers[];
+        readonly billedBySeller?: string;
+        readonly billedToBuyer?: string;
       }[]
     | null;
 }
@@ -406,15 +411,24 @@ export function addTogether(
     ({ seller, buyer, rows }): TogetherLinked[] => {
       if (!rows) return [{ seller, buyer, taken: null, why: 'unread' }];
       return rows.flatMap((row): TogetherLinked[] => {
+        const sold = [row.billedBySeller ?? '0', row.billedToBuyer ?? '0'].map(
+          (amount) => minorOf(amount, unit?.minor_unit ?? 2),
+        );
+        const billed = sold.some((amount) => amount !== 0n);
         const between = {
           seller,
           buyer,
           ...(row.papers?.length && { papers: row.papers }),
+          ...(billed &&
+            sold[0] != null &&
+            sold[1] != null && {
+              billed: [money(sold[0]), money(sold[1])] as const,
+            }),
         };
         const cents = (amount: string) =>
           minorOf(amount, unit?.minor_unit ?? 2);
         const [to, by] = [cents(row.owedToSeller), cents(row.owedByBuyer)];
-        if (to === 0n && by === 0n && !row.papers?.length) return [];
+        if (to === 0n && by === 0n && !row.papers?.length && !billed) return [];
         if (to === null || by === null || row.currency !== unit?.currency_code)
           return [{ ...between, taken: null, why: 'unread' }];
         const said = {
@@ -562,6 +576,7 @@ export function createCompaniesTogetherGateway({
     seller: string,
     buyer: string,
     day: string,
+    since: string,
   ) => Promise<LinkedOwed['rows']>;
 }): CompaniesTogetherGateway {
   const accessOf = (view: RequestRuntimeView) => [
@@ -619,7 +634,7 @@ export function createCompaniesTogetherGateway({
           linked.push({
             seller,
             buyer,
-            rows: await linkedOwed(view, seller, buyer, through),
+            rows: await linkedOwed(view, seller, buyer, through, from),
           });
         }
     }

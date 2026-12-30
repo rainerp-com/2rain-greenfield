@@ -1144,8 +1144,8 @@ export function composeServingGateways(
   // TOGETHER-1: the statements of several companies, for whatever lists them.
   const companiesTogether = createCompaniesTogetherGateway({
     pool: runtimePool,
-    linkedOwed: (view, seller, buyer, day) =>
-      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, day),
+    linkedOwed: (view, seller, buyer, ...days) =>
+      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
   });
   answerTogetherOf(runtimePool, companiesTogether);
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.

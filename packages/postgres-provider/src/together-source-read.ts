@@ -5,9 +5,10 @@
  * list, read as this person. It writes nothing and it opens no new way to
  * another company: `companies` are those the block asked every right in.
  *
- * Which companies are in it is said by the rows of that list. One that is in it
- * and may not be read here is told by the one sentence every block has, never
- * by its name, a number or an amount.
+ * Which companies are in it is said by the rows of that list, which is read only
+ * where the person may read all of it. Of any other company nothing is looked
+ * up, not even whether it has rows; that there is one is said by the one
+ * sentence every block has, by the rights alone.
  */
 import type { Pool } from 'pg';
 
@@ -39,7 +40,6 @@ import {
   type EnginePrepareAsk,
   type EngineRelation,
 } from './engine-source-reads.js';
-import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { activeReportCompanies } from './grouped-report.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
 import { storageOf } from './release-payload.js';
@@ -104,7 +104,7 @@ interface Members {
   readonly ids: readonly string[];
   readonly names: ReadonlyMap<string, string>;
   readonly placed: ReadonlyMap<string, Placed>;
-  /** Of those in it, one or more is not this person's to read. */
+  /** In one of the companies the list is not whole for this person. */
   readonly partly: boolean;
   /** Companies with books, readable here, of which no account is placed. */
   readonly outside: readonly string[];
@@ -140,32 +140,30 @@ async function membersOf(
   list: SharedLineList,
 ): Promise<Members | 'many'> {
   const storage = await storageOf(pool, view);
-  const table = storage.entities.find((e) => e.entityId === list.entityId);
-  if (!table?.legalEntity) throw new Error('The shared lines have no company');
-  const company = q(table.legalEntity.column);
   const read = await moduleRead(pool, view, async (client) => {
-    const open = await activeReportCompanies(client, storage.entities, view);
-    const { rows } = await client.query<{ id: string }>(
-      `SELECT DISTINCT ${company}::text AS id FROM north_star_module.${q(table.physicalTableName)}
-        WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
-          AND archived_at IS NULL AND ${company}=ANY($1::uuid[])`,
-      [open.map(({ id }) => id)],
-    );
-    const inIt = new Set(rows.map(({ id }) => id));
     const books = await client.query<{ id: string }>(
       `SELECT c.id::text AS id FROM unnest($1::uuid[]) c(id)
         CROSS JOIN LATERAL north_star_internal.ledger_source_days(c.id,$2,$3,$4) d`,
       [
-        companies.filter((id) => !inIt.has(id)),
+        companies,
         view.release.releaseId,
         view.pointer.fence,
         view.entryPolicyVersion,
       ],
     );
-    return { open, inIt, outside: books.rows.map(({ id }) => id) };
+    return {
+      open: await activeReportCompanies(client, storage.entities, view),
+      books: new Set(books.rows.map(({ id }) => id)),
+    };
   });
+  // Only of companies that may be read: two of one name would tell of another.
+  const names = companyNamesAnd(
+    read.open.filter(({ id }) => companies.includes(id)),
+  );
   const placed = new Map<string, Placed>();
-  for (const id of companies.filter((one) => read.inIt.has(one))) {
+  const outside: string[] = [];
+  let partly = false;
+  for (const id of companies) {
     const found = await wholeListRows(
       queryGateway,
       view,
@@ -176,18 +174,16 @@ async function membersOf(
       id,
     );
     if (found === 'many') return 'many';
-    if (found) placed.set(id, placedBy(list, found));
+    if (!found) partly = true;
+    else if (found.length) placed.set(id, placedBy(list, found));
+    else if (read.books.has(id)) outside.push(names.get(id)!);
   }
-  // Only of companies that may be read: two of one name would tell of another.
-  const names = companyNamesAnd(
-    read.open.filter(({ id }) => companies.includes(id)),
-  );
   return {
     ids: [...placed.keys()],
     names,
     placed,
-    partly: placed.size < read.inIt.size,
-    outside: read.outside.map((id) => names.get(id)!).sort(),
+    partly,
+    outside: outside.sort(),
   };
 }
 
@@ -251,6 +247,7 @@ function balanceRows(answer: CompaniesTogether, members: Members): SourceRow[] {
         [C.statement]: 'balance',
         [C.group]: 'k_differs',
         [C.line]: `Differs between ${name(one.owed)} and ${name(one.owing)}`,
+        [C.company]: 'Between them',
         [C.what]: 'differs',
         [C.currency]: currency,
         [C.own]: sumOf(one.signed, negated(one.signed)),
@@ -309,6 +306,13 @@ function differenceRows(
         ),
       );
       return [
+        ...(one.billed
+          ? [
+              row(seller, buyer, 'billed', one.billed, {
+                [C.twice]: smaller(...one.billed),
+              }),
+            ]
+          : []),
         ...papers,
         // A credit of one side lowers what is owed and names no paper.
         ...(one.difference !== null && !papers.length
@@ -329,7 +333,7 @@ function differenceRows(
 }
 
 /** Sentences for whoever reads a statement: the first few, and where the rest is. */
-const MOST_SAID = 5;
+const MOST_SAID = 20;
 function differenceWords(
   answer: CompaniesTogether,
   { names }: Members,
@@ -350,23 +354,61 @@ function differenceWords(
         return [
           `What ${second} owes ${first} by invoice could not be read whole, so nothing of it is taken out.`,
         ];
+      const billed = one.billed
+        ? [
+            `${first} billed ${second} ${one.billed[0]}${unit} from ${answer.from} through ${day}. This income, its cost and any gain still in the goods are not taken out.`,
+          ]
+        : [];
       if (one.taken === null)
         return [
+          ...billed,
           `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: nothing is taken out, because ${one.why === 'books' ? 'papers and books do not agree' : 'it stands on more than one account'}.`,
         ];
       return one.difference === null
-        ? []
+        ? billed
         : [
+            ...billed,
             `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: ${one.difference} differs on ${day}.`,
           ];
     }),
   ];
-  return all.length > MOST_SAID
+  return firstOf(
+    all,
+    'a report over “What does not match between the companies” names them.',
+  );
+}
+const firstOf = (all: readonly string[], rest: string): string[] =>
+  all.length > MOST_SAID
     ? [
         ...all.slice(0, MOST_SAID),
-        `${String(all.length - MOST_SAID)} more: a report over “What does not match between the companies” names them.`,
+        `${String(all.length - MOST_SAID)} more: ${rest}`,
       ]
-    : all;
+    : [...all];
+
+/** What is true of the figures however a report keeps, sorts or shows them: a
+ * filter of its own can drop a row, never one of these sentences. */
+function figureWords(answer: CompaniesTogether, members: Members): string[] {
+  const unit = answer.currency === null ? '' : ` ${answer.currency}`;
+  const name = (id: string) => members.names.get(id)!;
+  return [
+    `Books closed through: ${answer.companies
+      .map(
+        (id, at) => `${name(id)} ${answer.closedThrough[at] ?? 'no day yet'}`,
+      )
+      .join(', ')}.`,
+    ...firstOf(
+      answer.accounts.flatMap((one) =>
+        one.code && !members.placed.get(one.company)!.lines.has(one.code)
+          ? [
+              `On no shared line: ${one.code} ${one.label} of ${name(one.company)}, ${signed(one.class, one.amount)}${unit}.`,
+            ]
+          : [],
+      ),
+      'their lines begin with “No shared line”.',
+    ),
+    ...differenceWords(answer, members),
+    'Invoices to each other from which no bill was made are not known here.',
+  ];
 }
 
 const NOTHING_TO_ADD =
@@ -424,7 +466,10 @@ registerEngineSourceReader({
           currency: C.currency,
           amount: C.amount,
         },
-        said,
+        said: [
+          ...said,
+          'These are the entries as they stand in the books; nothing is taken out between the companies here.',
+        ],
         ...partly,
       };
     const answer = await together.read(view, {
@@ -474,15 +519,7 @@ registerEngineSourceReader({
     return {
       kind: 'rows',
       rows: rows.map((values, at) => ({ rowId: String(at), values })),
-      said: [
-        ...said,
-        ...(sourceId === TOGETHER_SOURCE
-          ? [
-              ...differenceWords(answer, members),
-              'Income and costs of invoices and bills between these companies are not taken out yet: both still count.',
-            ]
-          : []),
-      ],
+      said: [...said, ...figureWords(answer, members)],
       ...partly,
     };
   },

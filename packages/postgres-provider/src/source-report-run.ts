@@ -120,7 +120,8 @@ type Seen = Awaited<ReturnType<typeof seen>>;
 
 /**
  * TOGETHER-1: a source of several companies is asked in each company by itself.
- * A company in which a part is not this person's is none of theirs here; a
+ * A company in which a part is not this person's is none of theirs here, and
+ * that there is one is said; a
  * column that is kept in one of the others is kept in all, because its figures
  * would be added to those of that one.
  */
@@ -128,7 +129,13 @@ async function seenInEach(
   { askIn }: SourceRun,
   source: ProvidedSource,
   companies: readonly string[],
-): Promise<{ readonly ids: readonly string[]; readonly kept: Set<string> }> {
+): Promise<{
+  readonly ids: readonly string[];
+  readonly kept: Set<string>;
+  /** There is a company here in which this person lacks one of the rights. By
+   * the rights alone: nothing of such a company is ever read. */
+  readonly partly: boolean;
+}> {
   const ids: string[] = [];
   const kept = new Set<string>();
   for (const company of companies) {
@@ -138,7 +145,7 @@ async function seenInEach(
     ids.push(company);
     may.kept.forEach((columnId) => kept.add(columnId));
   }
-  return { ids, kept };
+  return { ids, kept, partly: ids.length < companies.length };
 }
 
 /** Whether there is anything of the source for this person here. */
@@ -330,7 +337,8 @@ export async function runSourceReport(
       `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
     );
   // A part is never shown as the whole.
-  let partly = mine.partly || theirs?.partly === true;
+  let partly =
+    mine.partly || theirs?.partly === true || several?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   const chosen = Object.fromEntries(
     (choices.chosen ?? []).map(({ choiceId, optionId }) => [

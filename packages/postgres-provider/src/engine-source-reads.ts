@@ -89,8 +89,8 @@ export interface EnginePrepareAsk
   readonly answers?: Readonly<Record<string, string>>;
   readonly chosen?: Readonly<Record<string, string>>;
   /** TOGETHER-1: for a source of several companies: each one in which this person
-   * was asked for everything the source rests on, and has it. An engine that
-   * knows of another one says `partly`, and nothing else of it. */
+   * was asked for everything the source rests on, and has it. The block says
+   * itself that there is another one; an engine never looks for it. */
   readonly companies?: readonly string[];
 }
 

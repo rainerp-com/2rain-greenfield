@@ -94,7 +94,10 @@ export const TOGETHER_WHAT = {
 export const TOGETHER_WHY = {
   owed: 'They do not say the same of what one owes the other',
   papers: 'An invoice and its bill are not open for the same',
-  no_bill: 'The bill of this invoice is not booked, or not open any more',
+  no_bill:
+    'The linked bill of this invoice is not booked, or not open any more',
+  billed:
+    'Billed in this time: income, cost and any gain in the goods still count',
   no_invoice: 'The invoice of this bill is not open any more',
   books: 'Nothing taken out: papers and books do not agree',
   accounts: 'Nothing taken out: it stands on more than one account',
@@ -267,7 +270,7 @@ export function togetherSources(
       ...shared,
       sourceId: TOGETHER_SOURCE,
       label: 'Several companies as one',
-      row: 'what one account of one company holds, or what two companies do not agree on; income and what is owned above zero, costs and what is owed below, so an income statement ends at the result and a balance sheet at 0.00',
+      row: 'what one account of one company holds, or what two companies do not agree on; income and what is owned above zero, costs and what is owed below, so an income statement ends at the result and a balance sheet at 0.00. It holds both statements: keep one of them. Every company counts whole',
       columns: [
         ...of,
         { columnId: T.what, label: 'What it is', value: choice(TOGETHER_WHAT) },

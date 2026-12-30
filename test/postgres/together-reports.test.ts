@@ -5,22 +5,13 @@
  * record type this test made up. Names and amounts are invented.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  today,
-  withOwnBills,
-  type OwnBillsWorld,
-} from '../helpers/own-company-bills-world.js';
+import { TOGETHER_COLUMNS } from '../../packages/canonical-model/src/together-sources.js';
+import { today, withOwnBills } from '../helpers/own-company-bills-world.js';
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
-import { booksReportUrl, reportRows } from '../helpers/source-report-designs.js';
-import {
-  PLACES,
-  placesField,
-  placesType,
-  togetherReport,
-} from '../helpers/together-designs.js';
+import { placesType, togetherReport } from '../helpers/together-designs.js';
+import { harbour } from '../helpers/together-world.js';
 
 type Json = Record<string, unknown>;
 const design = [
@@ -37,108 +28,38 @@ const LINES = togetherReport(design, 'lines_together', { label: 'Behind it' });
 const DIFFERS = togetherReport(design, 'differs_together', {
   label: 'What differs',
 });
+/** One of the company's own, that keeps one line and drops all the rest. */
+const FILTERED = togetherReport(design, 'balance_together', {
+  label: 'Money alone',
+  'keep0.column': TOGETHER_COLUMNS.line,
+  'keep0.answers': 'Money',
+});
 
-/** The world with three companies: two of them trade, one keeps to itself. */
-async function harbour(w: OwnBillsWorld) {
-  const isle = randomUUID();
-  await w.company(isle, 'Isle Nobody Names');
-  await w.openBooks(isle);
-  const account = async (
-    company: string,
-    code: string,
-    kind: string,
-    label: string,
-  ) => {
-    const id = randomUUID();
-    w.accounts.set(`${company} ${code}`, id);
-    await w.asOwner(
-      'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
-      [company, id, code, `northstar.ledger:role.${kind}`, label],
-    );
-  };
-  for (const company of [w.shop, w.rental, isle]) {
-    await account(company, '1910', 'other_current_asset', 'Owed by partner');
-    await account(company, '2510', 'other_current_liability', 'Owed to partner');
-  }
-  await account(w.rental, '4500', 'revenue', 'Quay fees');
-  await account(w.rental, '6500', 'expense', 'Paint');
-  const entry = (
-    company: string,
-    lines: readonly (readonly [string, 'D' | 'C', number])[],
-    currency = 'CAD',
-  ) =>
-    w.asOwner(
-      `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,$6,$4,$5,NULL)`,
-      [
-        w.releaseId,
-        company,
-        JSON.stringify({ civil: today() }),
-        JSON.stringify(
-          lines.map(([code, side, amount]) => ({
-            accountId: w.accounts.get(`${company} ${code}`),
-            side,
-            amount,
-          })),
-        ),
-        { operationReceiptId: randomUUID(), entryOrdinal: 1 },
-        currency,
-      ],
-    );
-  const codes = new Map(
-    (
-      await w.pool.query<{ id: string; code: string }>(
-        `SELECT record_id::text AS id,${w.table(w.id('entity', 'legal_entity')).column(w.id('field', 'legal_entity_code'))} AS code
-           FROM ${w.table(w.id('entity', 'legal_entity')).name}`,
-      )
-    ).rows.map((row) => [row.id, row.code]),
-  );
-  /** The company's own press: which of its accounts stand for the other one. */
-  const pair = async (one: string, other: string) => {
-    const { rows } = await w.pool.query<{ revision: number }>(
-      `SELECT revision::int AS revision FROM ${w.table(w.id('entity', 'legal_entity')).name} WHERE record_id=$1`,
-      [one],
-    );
-    await w.succeeded('bookkeeping_intercompany_designate', {
-      recordId: one,
-      expectedRevision: rows[0]!.revision,
-      arguments: {
-        counterpartyCode: codes.get(other)!,
-        dueFromCode: '1910',
-        dueToCode: '2510',
-      },
-    });
-  };
-  const place = async (company: string, number: string, line: string) => {
-    const recordId = randomUUID();
-    await w.succeeded(`${PLACES}_create`, {
-      recordId,
-      legalEntityId: company,
-      values: {
-        [placesField('number')]: number,
-        [placesField('stands_on')]: line,
-      },
-      relations: {},
-    });
-    return recordId;
-  };
-  const read = async (report: Json) => {
-    const page = await w.visit(
-      booksReportUrl(w.app.baseUrl, report, w.shop, {
-        from: `${today().slice(0, 4)}-01-01`,
-        through: today(),
-      }),
-    );
-    return { ...page, rows: reportRows(page.html) };
-  };
-  return { isle, account, entry, pair, place, read };
-}
+/** What the shipped application calls its first company. */
+const HOME = 'Default legal entity';
+const ASSETS = 'Current assets';
+const OWED = 'Current liabilities';
+const EARNED = 'Earnings not yet closed';
+const of = (
+  group: string,
+  line: string,
+  company: string,
+  own: string,
+  out: string,
+  together = own,
+) => [
+  group,
+  line,
+  company,
+  ...[own, out, together].map((amount) => `${amount} CAD`),
+];
 
 test('several companies as one', { timeout: 900_000 }, async (t) => {
   await withOwnBills(
     'together-reports',
     async (w) => {
-      const h = await harbour(w);
-      const [shop, rental] = [w.shopName, w.rentalName];
+      const h = await harbour(w, { paint: true });
+      const [shop, rental] = [HOME, w.rentalName];
 
       await t.test('without a placed account nothing is added up', async () => {
         const page = await h.read(BALANCE);
@@ -195,14 +116,54 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
         async () => {
           const page = await h.read(INCOME);
           assert.equal(page.status, 200, page.text.slice(0, 800));
-          assert.deepEqual(page.rows, []);
+          assert.deepEqual(page.rows, [
+            of('Income', 'What customers pay', shop, '1,000.00', '0.00'),
+            of('Income', 'What customers pay', rental, '700.00', '0.00'),
+            of('Income', 'What customers pay', '', '1,700.00', '0.00'),
+            of('Income', '', '', '1,700.00', '0.00'),
+            of(
+              'Operating expenses',
+              'No shared line: 6500 Paint',
+              rental,
+              '-500.00',
+              '0.00',
+            ),
+            of('Operating expenses', 'Running costs', shop, '-200.00', '0.00'),
+            of('Operating expenses', '', '', '-700.00', '0.00'),
+            of('Result', '', '', '1,000.00', '0.00'),
+          ]);
+          assert.ok(
+            page.text.includes(
+              `On no shared line: 6500 Paint of ${rental}, -500.00 CAD.`,
+            ),
+          );
         },
       );
       await t.test(
         'one balance sheet that ends at 0.00, with the 12.50 as a line of its own',
         async () => {
           const page = await h.read(BALANCE);
-          assert.deepEqual(page.rows, []);
+          assert.deepEqual(page.rows, [
+            of(ASSETS, 'Between us', shop, '512.50', '-512.50', '0.00'),
+            of(ASSETS, 'Money', shop, '287.50', '0.00'),
+            of(ASSETS, 'Money', rental, '700.00', '0.00'),
+            of(ASSETS, 'Money', '', '987.50', '0.00'),
+            of(ASSETS, '', '', '1,500.00', '-512.50', '987.50'),
+            of(OWED, 'Between us', rental, '-500.00', '500.00', '0.00'),
+            of('Equity', EARNED, shop, '-800.00', '0.00'),
+            of('Equity', EARNED, rental, '-200.00', '0.00'),
+            of('Equity', EARNED, '', '-1,000.00', '0.00'),
+            of('Equity', '', '', '-1,000.00', '0.00'),
+            of(
+              'Differs between the companies',
+              `Differs between ${shop} and ${rental}`,
+              'Between them',
+              '0.00',
+              '12.50',
+              '12.50',
+            ),
+            of('Must be 0.00', '', '', '0.00', '0.00'),
+          ]);
           assert.ok(
             page.text.includes(
               `${shop} says ${rental} owes it 512.50 CAD, ${rental} says 500.00: 12.50 differs on ${today()}.`,
@@ -211,31 +172,85 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
         },
       );
       await t.test('the way down: each entry of each company', async () => {
-        assert.deepEqual((await h.read(LINES)).rows, []);
+        const { rows } = await h.read(LINES);
+        const day = today();
+        assert.deepEqual(rows.slice(0, 5), [
+          ['Between us', shop, '1910 Owed by partner', day, '3', '512.50 CAD'],
+          [
+            'Between us',
+            rental,
+            '2510 Owed to partner',
+            day,
+            '2',
+            '-500.00 CAD',
+          ],
+          ['Between us', '', '', '', '', '12.50 CAD'],
+          ['Money', shop, '1010 Bank', day, '1', '1,000.00 CAD'],
+          ['Money', shop, '1010 Bank', day, '2', '-200.00 CAD'],
+        ]);
+        assert.equal(rows.length, 13);
       });
+      await t.test(
+        'a report whose own filter drops the difference still says it',
+        async () => {
+          const { rows, text } = await h.read(FILTERED);
+          assert.ok(rows.every((row) => !row.join().includes('12.50')));
+          assert.match(text, /500\.00: 12\.50 differs on/u);
+          assert.match(text, /On no shared line: 6500 Paint/u);
+        },
+      );
       await t.test('what differs is a list of its own', async () => {
-        assert.deepEqual((await h.read(DIFFERS)).rows, []);
+        assert.deepEqual((await h.read(DIFFERS)).rows, [
+          [
+            shop,
+            rental,
+            'They do not say the same of what one owes the other',
+            'Not given',
+            'Not given',
+            '512.50 CAD',
+            '500.00 CAD',
+            '12.50 CAD',
+            'Not known',
+          ],
+        ]);
       });
       await t.test(
         'who may read two of three gets the two, and never the name of the third',
         async () => {
-          await h.place(h.isle, '1010', 'Money');
           await h.entry(h.isle, [
             ['1010', 'D', 77_77],
             ['4000', 'C', 77_77],
           ]);
-          assert.match((await h.read(BALANCE)).text, /Isle Nobody Names/u);
-          await w.worksInBoth(w.shop, w.rental, async () => {
-            for (const report of [BALANCE, INCOME, LINES, DIFFERS]) {
-              const { text, rows } = await h.read(report);
-              assert.ok(rows.length, text.slice(0, 600));
-              assert.match(text, /Not everything is shown to you/u);
-              assert.doesNotMatch(text, /Isle|77\.77/u);
-            }
-          });
+          const all = [BALANCE, INCOME, LINES, DIFFERS, FILTERED];
+          const told = () =>
+            w.worksInBoth(w.shop, w.rental, async () => {
+              for (const [at, report] of all.entries()) {
+                const { text, rows } = await h.read(report);
+                assert.match(text, /Not everything is shown to you/u);
+                assert.doesNotMatch(text, /Isle|77\.77/u);
+                assert.ok(rows.length, text.slice(0, 600));
+                pages[at] = [...(pages[at] ?? []), { text, rows }];
+              }
+            });
+          const pages: unknown[][] = [];
+          // It is not in it yet, and whoever may read it is told so.
+          assert.match(
+            (await h.read(BALANCE)).text,
+            /none of its accounts stands on a shared line: Isle Nobody Names/u,
+          );
+          await told();
+          await h.place(h.isle, '1010', 'Money');
+          assert.match((await h.read(BALANCE)).text, /77\.77/u);
+          await told();
+          for (const [before, after] of pages)
+            assert.deepEqual(
+              after,
+              before,
+              'whether the third company is in it was told',
+            );
         },
       );
     },
-    [placesType(), INCOME, BALANCE, LINES, DIFFERS],
+    [placesType(), INCOME, BALANCE, LINES, DIFFERS, FILTERED],
   );
 });
