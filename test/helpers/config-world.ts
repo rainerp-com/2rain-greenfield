@@ -239,6 +239,10 @@ export class ConfigDriver {
     readonly at: ConfigWorld,
     readonly design: Row,
     readonly report: ConfigReport,
+    /** SETUP-CHECK-2, the harder pass: the least a person can give. Boxes that
+     * may stay empty stay empty, no value is taken from the check, linked records
+     * stay where they stand, and nobody is asked for a yes first. */
+    readonly bare = false,
   ) {
     const by = (section: string, key: string) =>
       new Map(
@@ -388,6 +392,7 @@ export class ConfigDriver {
     /** What is done with it there, whose conditions its values have to meet. */
     then?: Act,
   ): Promise<string> {
+    if (this.bare) return this.#standingBare(entityId, stage);
     const make = this.#maker(entityId);
     const wanted = this.#wanted(entityId, stage, then);
     const recordId = await this.make(
@@ -406,6 +411,38 @@ export class ConfigDriver {
     }
     return recordId;
   }
+  /** Refused on the way to a stage, with the least a person can give. */
+  readonly onTheWay = new Map<string, Tried>();
+  /** What stands there without any help; where that is refused, it is written
+   * down, and the record is brought there with all the help there is. */
+  async #standingBare(entityId: string, stage: string | null): Promise<string> {
+    const note = (act: Act, at: string | null, said: string) =>
+      this.onTheWay.set(`${act.actId} ${String(at)}`, {
+        ...{ act: act.actId, stage: at, who: 'the owner', said },
+      });
+    const make = this.#maker(entityId);
+    let said = '';
+    const recordId = await this.make(make, this.owner(), {}, (one) => {
+      said = one;
+    });
+    if (isDone(said)) {
+      const first = stage && (await this.stage(entityId, recordId));
+      if (!first || first === stage) return recordId;
+      let at = first;
+      for (const act of this.#way(entityId, first, stage)) {
+        said = await this.perform(act, recordId, 'the owner');
+        if (!isDone(said)) {
+          note(act, at, said);
+          break;
+        }
+        at = act.to!;
+      }
+      if (isDone(said)) return recordId;
+    } else note(make, null, said);
+    this.#help ??= new ConfigDriver(this.at, this.design, this.report);
+    return this.#help.standing(entityId, stage);
+  }
+  #help: ConfigDriver | undefined;
   /** The examples the check gives for the acts on the way, put together. */
   #wanted(
     entityId: string,
@@ -471,11 +508,11 @@ export class ConfigDriver {
     const recordId = randomUUID();
     const values: Values = {};
     const relations: Values = {};
-    const asked = {
-      ...(this.#acts.get(act.actId)?.with.get(null) ?? {}),
-      ...wanted,
-    };
+    const asked = this.bare
+      ? {}
+      : { ...(this.#acts.get(act.actId)?.with.get(null) ?? {}), ...wanted };
     for (const { value: id, must: marked } of act.shows) {
+      if (this.bare && !marked && !linked[id]) continue;
       const relation = this.#relations.get(id);
       if (relation) {
         const filled = asked[id] !== undefined && asked[id] !== 'empty';
@@ -596,16 +633,18 @@ export class ConfigDriver {
   /** One act on one record, as the person with these words. */
   async perform(act: Act, recordId: string, words: string): Promise<string> {
     const who = this.at.people.get(words)!;
-    for (const need of act.needs)
-      if (need.otherwise === 'refuse') await this.#meet(need, recordId);
-    await this.#steps(act, recordId);
+    if (!this.bare) {
+      for (const need of act.needs)
+        if (need.otherwise === 'refuse') await this.#meet(need, recordId);
+      await this.#steps(act, recordId);
+    }
     const read = () => this.at.world.read(this.local(act.entityId), recordId);
     const input = async (): Promise<Values> => ({
       recordId,
       expectedRevision: (await read()).revision,
     });
     const yes = act.needs.find((need) => need.want.kind === 'yes');
-    if (yes?.want.kind === 'yes') {
+    if (!this.bare && yes?.want.kind === 'yes') {
       const { recordApprovals } = this.at.runtime;
       const given = await input();
       const asked = await who((view) =>
@@ -636,9 +675,11 @@ export class ConfigDriver {
       const patch: Values = {};
       const asked = this.#acts.get(act.actId)?.with;
       const example = asked ? [...asked.values()][0] : undefined;
-      for (const { value: id } of act.shows) {
+      for (const { value: id, must: marked } of act.shows) {
         if (this.#relations.has(id)) continue;
-        const value = this.value(id, example?.[id]);
+        // One box at least is changed, or it is no edit.
+        if (this.bare && !marked && Object.keys(patch).length) continue;
+        const value = this.value(id, this.bare ? undefined : example?.[id]);
         if (value !== undefined) patch[id] = value;
       }
       return this.invoke(who, act.actId, { ...(await input()), patch }, false);
@@ -694,6 +735,8 @@ export class ConfigDriver {
     const tried: Tried[] = [];
     for (const { act, stages, by } of this.#acts.values()) {
       if (!entityIds.includes(act.entityId) || act.by.kind === 'step') continue;
+      // To propose a change is a page of its own, and no operation.
+      if (act.actId.startsWith('propose ')) continue;
       for (const stage of stages)
         for (const who of by) {
           let said = '';
@@ -743,3 +786,29 @@ export class ConfigDriver {
 }
 export const refused = (tried: readonly Tried[]) =>
   tried.filter(({ said }) => !isDone(said));
+
+/** What the check said of an act that was refused: a fault, a hint, or that it
+ * is not known; null where it said nothing. */
+export function toldOf(
+  { act: actId }: Tried,
+  { can, findings, hints }: ConfigReport,
+): string | null {
+  const entityId = can.find(({ act }) => act.actId === actId)?.act.entityId;
+  const about = findings.filter(({ subject }) => subject === actId);
+  const fault = about.find(({ answer }) => answer === 'doesNotHold');
+  if (fault) return `fault: ${fault.story}`;
+  const [hint] = hints.filter(({ subject }) => subject === actId);
+  if (hint)
+    return `hint: ${hints
+      .filter(({ subject }) => subject === actId)
+      .map(({ story }) => story)
+      .join(' ')}`;
+  const open =
+    about[0] ??
+    findings.find(
+      (one) =>
+        one.answer === 'notKnown' &&
+        [one.entityId, ...(one.entityIds ?? [])].includes(entityId),
+    );
+  return open ? `not known: ${open.story}` : null;
+}

@@ -163,6 +163,8 @@ const suiteDefinitions = [
       'test/unit/company-time.test.ts',
       'test/unit/compile-chain-work.test.ts',
       'test/unit/config-check.test.ts',
+      'test/unit/config-keys.test.ts',
+      'test/unit/config-reader.test.ts',
       'test/unit/config-roads.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',

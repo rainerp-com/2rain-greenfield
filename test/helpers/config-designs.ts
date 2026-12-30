@@ -89,6 +89,34 @@ export async function helperDesigns(
   }
 }
 
+/** Designs the repository has itself, for the presses on PostgreSQL. */
+export const REAL_DESIGNS = [
+  'when-then-steps#WHEN_THEN_STEPS',
+  'starting-values-fixture#STARTING_SETUP',
+  'step-required-design#REPAIRER',
+  'outside-customer-world#crewDesign',
+  'link-later-shop#SHOP_STEPS',
+  'link-later-shop#CHAIN_STEPS',
+  'link-later-shop#CREDIT_STEPS',
+  'small-cures-design#KETTLES',
+  'credit-frees-rules#ORDER_STEPS',
+  'proof-make-price#PRICE_STEPS',
+];
+export async function realDesign(name: string): Promise<Design> {
+  const [file, key] = name.split('#') as [string, string];
+  let design: Design | undefined;
+  await helperDesigns(
+    [`${file}.ts`],
+    (found, one) => {
+      if (found.endsWith(`#${key}`)) design = one;
+    },
+    () => undefined,
+    key,
+  );
+  if (!design) throw new Error(`${name} makes no design`);
+  return design;
+}
+
 async function main(): Promise<void> {
   const [folder, part = '0', of = '1'] = process.argv.slice(2);
   mkdirSync(folder!, { recursive: true });
