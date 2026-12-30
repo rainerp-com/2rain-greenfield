@@ -771,8 +771,9 @@ async function booksAsked(
               // The line always goes along: it is that very one.
               id: `${String(one.entry)}:${String(one.line)}`,
               label: `${dayText(one.day)} · ${one.account}`,
-              // Two alike of one entry are told apart by their line.
-              detail: `${one.amount} ${one.currency}, entry ${String(one.entry)}${lines.some((other) => other !== one && other.entry === one.entry) ? `, line ${String(one.line)}` : ''}`,
+              // Two alike of one entry are told apart by their line, which stays
+              // when the other one is in use.
+              detail: `${one.amount} ${one.currency}, entry ${String(one.entry)}${one.line !== 1 || lines.some((other) => other !== one && other.entry === one.entry) ? `, line ${String(one.line)}` : ''}`,
             })),
           }),
           ...offer('withdrawAssetNumber', assets(await register(at), inUse)),

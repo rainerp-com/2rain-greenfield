@@ -1,0 +1,11 @@
+{
+  "packet": "BOOKS-EASE-1",
+  "rationale": {
+    "unobserved": "A question of a button of an engine's act (popupActions) may say that its text is picked from a list (`from`): the list, the column that is the answer and one that stands beside it. A company says it in Customize; the shipped application has no such button. ask-from-list (unit) drafts it by hand and by the assistant, compiles it, refuses a list or column that is not there and takes it off again on a made-up source and type; books-ease-acts (PostgreSQL) picks a reason from a list of a company's own type."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].from.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].from.beside.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].from.schemaVersion"
+  ]
+}
