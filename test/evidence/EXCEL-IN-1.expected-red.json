@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/file-jobs-assistant.test.ts",
           "name": "the assistant sets the block up, and brings a workbook in for a person",
-          "expected": "data-assistant-plan"
+          "expected": "data-live-plan"
         }
       ]
     },

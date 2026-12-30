@@ -19,7 +19,7 @@ import {
   notAnOwner,
 } from '../../../../test/helpers/not-an-owner.js';
 import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 
 /**
  * AI-BASE-1: many chats in the panel (CHAT-1.md, section 1a), on the local

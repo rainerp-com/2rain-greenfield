@@ -11,7 +11,11 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
 
-import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
+import { fileImportPages } from '../../apps/web/src/app-server.js';
+import {
+  OperationsAgentSession,
+  type ModelAdapter,
+} from '../../packages/operations-agent/src/index.js';
 import {
   jobRelease,
   STOPS,
@@ -289,6 +293,59 @@ test(
           assert.ok(await kept('manager', w.f.scope));
           assert.equal(await kept('buyer', w.f.scope), null);
           assert.equal(await kept('manager', second), null);
+
+          // BATCH-293: a limit on one step of the lines holds a file that has
+          // lines, and one on another type says nothing of it.
+          const planned = async (recordTypeId: string, step: string) => {
+            const session = new OperationsAgentSession({
+              runtime,
+              personHeaders: { cookie: 'northstar-demo-actor=manager' },
+              companyId: w.f.scope,
+              approve: () => Promise.resolve(false),
+              immediateEdits: [],
+              filePages: fileImportPages,
+              limits: {
+                read: () =>
+                  Promise.resolve([
+                    {
+                      limitId: 'one',
+                      kinds: 'all' as const,
+                      recordTypeIds: [recordTypeId],
+                      steps: [step],
+                      stepsThen: [step],
+                      how: 'never' as const,
+                      when: 'always' as const,
+                      above: null,
+                    },
+                  ]),
+                somebodyThere: () => true,
+              },
+            });
+            const { content } = await session.call('erp_plan', {
+              intents: [
+                {
+                  file: 'voyages.xlsx',
+                  into: (where.into as [{ into: string }])[0].into,
+                  reading: {
+                    sheet: 'Voyages',
+                    currencies: { Fee: 'CAD' },
+                  },
+                },
+              ],
+            });
+            return JSON.stringify(content);
+          };
+          const never = /Your company does not let the AI do this/u;
+          assert.match(
+            await planned(STOPS, of(STOPS, 'operation', 'create')),
+            never,
+          );
+          const other = await planned(
+            of(VOYAGE, 'entity', 'other'),
+            of(STOPS, 'operation', 'create'),
+          );
+          assert.doesNotMatch(other, never);
+          assert.match(other, /declined|waiting|refused by the person/iu);
         } finally {
           await browser.close();
         }
