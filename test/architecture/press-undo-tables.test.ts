@@ -45,6 +45,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   document_tax_lines: AMOUNTS,
   document_upload_staging:
     'a file nobody attached yet; an attached one is asked',
+  expected_takes:
+    'which draft was made for something missing; the draft itself is a journal, and is asked',
+  expected_words: 'what a person said of something expected',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:

@@ -47,7 +47,8 @@ test(
             .press(company, rowId, 'draftExpected')
             .done({ account: '2300' });
           assert.equal(done.kind, 'done', JSON.stringify(done));
-          return (done as { made: { recordId: string }[] }).made[0]!.recordId;
+          return (done as { made: readonly { recordId: string }[] }).made[0]!
+            .recordId;
         };
         const say = async (
           company: string,

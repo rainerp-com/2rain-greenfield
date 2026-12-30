@@ -76,7 +76,8 @@ test(
                 .press(company, rowId, 'draftExpected')
                 .done({ account: '2300' });
               assert.equal(done.kind, 'done', JSON.stringify(done));
-              const [made] = (done as { made: { recordId: string }[] }).made;
+              const [made] = (done as { made: readonly { recordId: string }[] })
+                .made;
               assert.equal(await x.post(made!.recordId, company), 'succeeded');
             }
             await x.turnBack();
@@ -101,7 +102,8 @@ test(
                 .press(company, rowId, 'draftExpected')
                 .done({ account: '2300' });
               made.push(
-                (done as { made: { recordId: string }[] }).made[0]!.recordId,
+                (done as { made: readonly { recordId: string }[] }).made[0]!
+                  .recordId,
               );
               if (n === 0) await x.archive(made[0]!);
             }

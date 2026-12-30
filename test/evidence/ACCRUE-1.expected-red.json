@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "ACCRUE-1",
+  "entries": [
+    {
+      "name": "ac1-second-made",
+      "claim": "The second of two people is given the draft of the first one. Without it they are told that something changed.",
+      "file": "packages/postgres-provider/src/expected-action.ts",
+      "original": "again.found.row.state === 'drafted'",
+      "replacement": "again.found.row.state === 'here'",
+      "test": {
+        "files": ["test/postgres/expected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected.test.ts",
+          "name": "two people press at one moment: one draft, dated the last day, that turns back the day after",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-paper-came",
+      "claim": "A draft is not posted once the paper it was made for stands in its month: the month would carry both.",
+      "file": "packages/postgres-provider/src/expected-post.ts",
+      "original": "if (all && found?.row.state === 'drafted') return null;",
+      "replacement": "if (all) return null;",
+      "test": {
+        "files": ["test/postgres/expected-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-twice.test.ts",
+          "name": "the bill came before the Post: refused, with its name and amount",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ac1-refusal-tells",
+      "claim": "Who may not read the bills learns from the refusal neither that one came nor of how much.",
+      "file": "packages/postgres-provider/src/expected-post.ts",
+      "original": "    !policy ||\n    !(await mayReadExpected(queryGateway, policy, view, company, rules))\n",
+      "replacement": "    !policy\n",
+      "test": {
+        "files": ["test/postgres/expected-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-twice.test.ts",
+          "name": "nothing came, and the person may not read the bills: the same words",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "ac1-carried",
+      "claim": "What is still not here is owed at every later month-end too. Without it the cost falls out of the books after one month.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "own.add(monthsOn(end, -back));",
+      "replacement": "own.add(end);",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a bill that stays away is carried to every month-end: January shows 410.00, not 0.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-later-paper",
+      "claim": "Only a paper of the month itself, or before, settles it: one of a later month neither takes the row away nor stops the Post.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "const inTime = all.filter(({ day }) => day <= lastDay);",
+      "replacement": "const inTime = all;",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "the power bill is missing: 410.00 from six months, and the difference falls into the next",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-average-of-five",
+      "claim": "A late bill beside its own month’s one counts for the empty month before it, so the average is of six months.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "(left > usual &&",
+      "replacement": "(left > usual + 9 &&",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "whose month a paper is: the average counts six months, not five",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-closed-month",
+      "claim": "Nothing is offered for a month whose books are closed.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "ask.closedThrough === null",
+      "replacement": "ask.booksStart !== null",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a type without money, the smallest amount, a closed month, and what a company says of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-part-read",
+      "claim": "Who sees only a part of the papers is told nothing: what they do not see would be called missing.",
+      "file": "packages/canonical-model/src/expected-source.ts",
+      "original": "    wholeQueryIds: queryIds,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-expected-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-customize.test.ts",
+          "name": "without a rule no list is offered; with one it rests on everything it is worked out from",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-other-company",
+      "claim": "The records of another company never count and never show.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": " AND x.${q(entity.legalEntity.column)}=$1::uuid`,\n  };",
+      "replacement": " AND $1::uuid IS NOT NULL`,\n  };",
+      "test": {
+        "files": ["test/postgres/expected-carry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-carry.test.ts",
+          "name": "a report that comes every month and has no money is missed; nothing can be drafted for it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-goods-again",
+      "claim": "A paper that clears goods received is not expected: the receipt has booked it.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "filter(({ goods }) => !goods)",
+      "replacement": "filter(({ goods }) => goods !== null)",
+      "test": {
+        "files": ["test/postgres/expected-carry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-carry.test.ts",
+          "name": "journals by hand and papers of goods are not expected",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

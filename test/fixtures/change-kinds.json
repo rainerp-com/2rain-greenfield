@@ -4888,5 +4888,18 @@
       "types": {},
       "versions": ["gatheredCost/v1"]
     }
+  },
+  "declareExpected": {
+    "change": {
+      "kind": "declareExpected",
+      "label": "Monthly journals",
+      "entity": "northstar.app:entity.bookkeeping_draft",
+      "day": "northstar.app:field.bookkeeping_draft_date"
+    },
+    "writes": {
+      "ids": ["northstar.app:expected.monthly_journals"],
+      "types": {},
+      "versions": []
+    }
   }
 }
