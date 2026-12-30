@@ -31,6 +31,11 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
           "expected": "a way is withheld that was not, or no longer"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "what a step and a fill of an older release copied stays withheld, as it was then",
+          "expected": "what was copied before is shown"
         }
       ]
     },
@@ -53,6 +58,11 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
           "expected": "main withholds it on this invoice, and now it is shown"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "what a step and a fill of an older release copied stays withheld, as it was then",
+          "expected": "what was copied before is shown"
         }
       ]
     }
