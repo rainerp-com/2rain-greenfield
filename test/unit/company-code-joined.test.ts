@@ -66,12 +66,19 @@ const OWN: WorkedOutMark = {
   onlyOwn: true,
 };
 const SOURCE = 'company.query:source.cold-kilns';
+/** What it says of itself: each row is about a kiln. */
+const DECLARED = {
+  sourceId: SOURCE,
+  speaksOf: 'now',
+  columns: [{ columnId: 'of', value: { kind: 'record', typeIds: ['kiln'] } }],
+  narrowedBy: ['of'],
+};
 
 test('a part of a record page says whose program gave its rows, also when the reader has none of their own', async () => {
   const part = async (workedOut: WorkedOutMark | undefined, names: string[]) =>
     pagePartAnswers(
       {
-        view: { engines: { sources: [{ sourceId: SOURCE }] } },
+        view: { engines: { sources: [DECLARED] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],

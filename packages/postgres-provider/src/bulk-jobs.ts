@@ -1028,6 +1028,18 @@ export class BulkJobs {
     }
   }
 
+  /** Whether this job did this record, or sent it and has no answer yet. */
+  async wrote(
+    view: RequestRuntimeView,
+    companyId: string,
+    jobId: string,
+    recordId: string,
+  ): Promise<boolean> {
+    return (
+      await this.#allRecords(view, companyId, jobId, ['begun', 'done'])
+    ).some((one) => one.recordId === recordId);
+  }
+
   reasons(view: RequestRuntimeView, companyId: string, jobId: string) {
     return this.#ask<readonly BulkReason[]>(view, 'bulk_job_reasons($1,$2)', [
       companyId,

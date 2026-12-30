@@ -14,6 +14,11 @@ import {
   type PlanForApproval,
   type PlannedDeed,
 } from '../../packages/operations-agent/src/session.js';
+import {
+  planMay,
+  type AiLimit,
+} from '../../packages/operations-agent/src/run-rights.js';
+import type { ConfirmationSettings } from '../../packages/operations-agent/src/risk.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
 import { PRICE_RULES, PRICE_SETUP } from './line-prices-fixture.js';
@@ -41,6 +46,18 @@ export const orderChanges = (): readonly Json[] => [
   {
     kind: 'addLink',
     entity: entity(DOCKET),
+    label: 'Order',
+    target: entity(ORDER),
+  },
+  // Where a paper, or the order it comes from, says its bank account itself.
+  ...[PAID, ORDER].map((type) => ({
+    kind: 'addField',
+    entity: entity(type),
+    field: { label: 'Account', type: 'text' },
+  })),
+  {
+    kind: 'addLink',
+    entity: entity(PAID),
     label: 'Order',
     target: entity(ORDER),
   },
@@ -82,6 +99,10 @@ export const invoiceChange = (): Json =>
     ),
   }) as unknown as Json;
 
+const runsAll = new Proxy({} as ConfirmationSettings, {
+  get: () => 'run',
+});
+
 /** The assistant's own session, as the panel opens it, and its three moves. */
 export function assistantOf(
   w: Pick<MonthlyBooksWorld, 'app'>,
@@ -90,12 +111,18 @@ export function assistantOf(
     company = COMPANY as string,
     yes = () => true,
     kept = false,
+    limits = [],
+    employee = false,
   }: {
     readonly actor?: string;
     readonly company?: string;
     readonly yes?: (card: PlanForApproval) => boolean | Promise<boolean>;
-    /** Its plans are kept, as in a chat that goes on by itself: no limits. */
+    /** Its plans are kept, as in a chat that goes on by itself. */
     readonly kept?: boolean;
+    /** What the company does not let the AI do, or not without a yes. */
+    readonly limits?: readonly AiLimit[];
+    /** An AI employee whose owner lets it do everything without asking. */
+    readonly employee?: boolean;
   } = {},
 ) {
   const cards: PlanForApproval[] = [];
@@ -108,11 +135,24 @@ export function assistantOf(
     refusalWords,
     ...(kept && {
       keeper: {
-        limits: () => Promise.resolve([]),
-        may: () => Promise.resolve({ may: 'do' as const }),
+        limits: () => Promise.resolve(limits),
+        may: (steps) => Promise.resolve(planMay(limits, true, steps)),
         begin: ({ input }: PlannedDeed) =>
           Promise.resolve({ key: randomUUID(), input, showed: [] }),
         ended: <T>(_plan: string, result: T) => Promise.resolve(result),
+      },
+    }),
+    ...(!kept &&
+      limits.length && {
+        limits: {
+          read: () => Promise.resolve(limits),
+          somebodyThere: () => true,
+        },
+      }),
+    ...(employee && {
+      aiEmployee: {
+        confirmation: () => Promise.resolve(runsAll),
+        approvedArgument: 'approvedByPerson',
       },
     }),
     approve: async (card) => {
