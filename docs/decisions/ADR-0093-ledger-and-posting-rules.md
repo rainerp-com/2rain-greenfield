@@ -550,3 +550,9 @@ that a rate and its gain or loss come together (CURRENCY-1; IAS 21).
   Without one of the last five days (a company may choose 0 to 31) nothing is booked. No feed.
 - **Refused in another currency:** tax (the accountant names its rate first), goods, equipment, costs and income over
   months, money in advance, and every kind of entry that is not on the writer's closed list.
+- **Money that changes currency** between two own accounts is two entries that name each other, through
+  `currency_clearing`, with one home amount: what really left or arrived. It is neither gain nor loss.
+- **§6.** The month's end is one press for a day before today. For each currency it books lines of home money only, and
+  what of it is turned back the next day. It is proven from the row the press stored, and books only what is missing.
+- **§8.** Close asks for it, by a guard of its own. **§9.** Reports add up at home, or in the one currency they are asked
+  for; income when paid, the bank and the tax report keep currencies apart.

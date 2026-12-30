@@ -1,38 +1,59 @@
 # CURRENCY-1: other currencies
 
-Status: DESIGN (cured after the read at fb55395e5f, REVISE with six musts; the code read checks each)
+Status: BUILDING (slices 1 and 3 stand but for what waits for slice 2; slice 2 waits for BANK-MATCH-1's slice 1 to be accepted)
 CI tier: pull request
-Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. Read from the code; no program code is written. The arithmetic of sections 3, 4 and 10 was run by a throwaway script (200,000 drawn series with parts taken back in between: every one ended at zero); it is not in the tree.
+Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. The arithmetic of sections 3, 4 and 10 was run by a throwaway script (200,000 drawn series with parts taken back in between: every one ended at zero); it is not in the tree.
 
 **A company adds this by** naming a second currency, its accounts for gains and losses, and who types the rates, **sees then** a currency on its papers and accounts, **and without it** nothing speaks of currencies.
 
 **RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
 
 ## What stands (the build)
-**Slice 1, done in code:** migration 0408 (the stream has no gaps, so it cannot be 0426 yet), three acts in `books-acts.ts`, `currency-review.ts`, the list "Exchange rates". Tests: `home-currency`, `currency-acts`. Controls: `CURRENCY-1.expected-red.json`, 11, each run red and put back.
-The register of parts of BOOKS-PARTS-1 (its slice 1, 6c4751137b) is merged here, because the buttons hang on it.
-One function more than the design names: `platform.currency_setup_read` (`north_star_runtime`, reads what is set up; asks `books_configure`, the rates' right or `journal_read`). The source reader is `north_star_internal.currency_source_rates` (`north_star_module_runtime`; `journal_read`).
-Two operations of the books carry the acts, each with an own permission: `bookkeeping_currency_setup`, `bookkeeping_currency_rate` (the second is never in a role's "all").
-**Tests that held another currency in books at home in CAD** set it up first, or prove its refusal: goods, equipment and tax in USD are refused now (`company-moves-refused`, `asset-lines`, `sales-tax-amounts`, `tax-report`).
+Migrations 0408 to 0411 (the stream has no gaps, so they cannot be 0426 yet; they are numbered anew when BANK-LINES-1 and BANK-MATCH-1 are merged). The register of parts of BOOKS-PARTS-1 (its slice 1, 6c4751137b) is merged here, because the buttons hang on it.
+
+| Slice | Stands | Waits |
+|---|---|---|
+| 1 (0408) | home currency and set-up; home amount and rate on entries, lines and balances; rates typed, corrected, refused; the list "Exchange rates"; before the yes a paper says "USD 1,000.00 at 1.35 of 2026-05-03: CAD 1,350.00." | nothing |
+| 2 (0409) | an account says its currency; money that changes its currency, and back; the arithmetic of a use (`currency_let_go`, `currency_use_result`) with its tests, **called by nothing yet** | the use itself (`open_item_settlements`, `open_item_settle` and its preview), a credit at its paper's rate, ticked rows in two currencies, 1,392.40 on a USD bill: they are built in THE ONE PLACE, after BANK-MATCH-1's slice 1 (CODE FINAL at c865fb1efd) is accepted |
+| 3 (0410, 0411) | every report at home or in one currency; the month's end; Close asks for it; the wall of readers | what reads the uses: a paper's "carried at home", "rate" and "gain or loss" as record facts, open amounts in other currencies as a list, the tie at home of "What is owed, beside the books" |
+
+**Not to be landed before slice 2 is whole:** until then a USD paper that is paid leaves its gain or loss standing on the account of what is owed, and the month's end books it and turns it back every time.
+
+**Tests (PostgreSQL):** `home-currency`, `currency-acts`, `currency-money`, `currency-uses`, `currency-readers`, `currency-month-end`. **The wall of readers:** `test/architecture/books-readers.test.ts` names all 107 functions that read the books, each with what it does with another currency; a new one fails. Controls: `CURRENCY-1.expected-red.json`, 20, each run red and put back.
+**Tests that held another currency in books at home in CAD** set it up first, or prove its refusal: goods, equipment and tax in USD are refused now (`company-moves-refused`, `asset-lines`, `sales-tax-amounts`, `tax-report`). Seven report tests keep their old expectations on a company without a home currency.
+
+**Otherwise than the design says**
+- "Income when paid" says no "without USD": it lists each currency apart already, and lines of home money only are nothing in it (tested).
+- The six new acts are not planned by the assistant; they stand in the dated list of `AI-COVERAGE.md`, section G.
+- `intercompany_bill_facts` compares the currencies of the books now. Before, one open dollar entry stopped every bill between two own companies.
+- The month's end is refused where nothing is left to work out ("Nothing is left to work out through 31 May 2026"), and where the figures are not those that were shown.
+- One press books at most what its day holds: a rate corrected for an older month moves money and loans of the later months too, so those are worked out again; Close asks for it.
+
+**Red here, not of this lane:** `block-pairs` 1 and 4 (the kind `declareEnginePart`), `preflight` (the key `placedThings` has no decision on how it is covered), `engine-sources` 4 (a design is walked twice, by `engine-part-plan.ts`): all three of BOOKS-PARTS-1, told there. In this machine only: tests that need Docker, the full history of the repository, or a user who is not root.
 
 ## For the owner's list (nothing is taken as given)
 **One new right**, `currency_rates_write` ("type exchange rates"). No role has it until a company ticks it. **No new login, no table grant.** Two permanent names of accounts (section 5).
 
+Taken from the database, before and after the four migrations; no grant on a table changed, and no function changed its login.
+
 | Function (all new, all ask the company inside) | Login | Does | Asks |
 |---|---|---|---|
 | `platform.currency_apply_setup` | `north_star_runtime` | writes home currency, accounts, age of a rate | `books_configure` |
+| `platform.currency_setup_read` | `north_star_runtime` | reads what is set up, and the company's cash accounts with their currency | `books_configure`, the new right or `journal_read` |
 | `platform.currency_apply_rate` | `north_star_runtime` | writes one rate | the new right |
 | `platform.currency_rates_read` | `north_star_runtime` | reads rates and what was booked at them | the new right or `journal_read` |
-| `platform.open_item_settle` | `north_star_runtime` | writes the row beside a use and its gain or loss; also takes both back | the used-up grant of that very use, or of its taking back |
-| `platform.open_item_settle_preview` | `north_star_runtime` | reads what a use would book | the right to use the payment |
-| `platform.currency_month_end_review`, `platform.currency_apply_month_end` | `north_star_runtime` | read, then write, the month's end | `journal_post` |
-| `platform.currency_apply_exchange`, `platform.currency_apply_exchange_void` | `north_star_runtime` | write the pair of entries of money that changes currency, and take both back | as `moveMoney` today: `journal_post` for the entry, `journal_reverse` for the way back; both compared with what stands in the code when built |
-| two source readers: rates; open amounts in other currencies | `north_star_module_runtime` | read | as `currency_rates_read`; `journal_read` |
+| `platform.currency_apply_account` | `north_star_runtime` | says the one currency of a bank account, a till or a loan | `books_configure` |
+| `platform.currency_apply_exchange`, `platform.currency_apply_exchange_void`, `platform.currency_exchange_read` | `north_star_runtime` | write the two entries of money that changes currency, take both back, read them before that | `journal_post` (there is no right of its own for turning back) |
+| `platform.currency_month_end_read`, `platform.currency_apply_month_end` | `north_star_runtime` | read, then write, the month's end | `journal_post` |
+| `north_star_internal.currency_source_rates` | `north_star_module_runtime` | the list "Exchange rates" | `journal_read` |
+| **still to come, slice 2:** `platform.open_item_settle` | `north_star_runtime` | writes the row beside a use and its gain or loss; also takes both back | the used-up grant of that very use, or of its taking back |
+| **still to come:** `platform.open_item_settle_preview` | `north_star_runtime` | reads what a use would book | the right to use the payment |
+| **still to come:** the list of open amounts in other currencies | `north_star_module_runtime` | read | `journal_read` |
 
-**New tables; no login reads or writes them, only the functions above:** `open_item_settlements` (section 4), `currency_setups`, `currency_month_ends` (section 7), `currency_exchanges` (section 6).
-Changed, called by no login: `ledger_write_entry`, `ledger_entry_balanced`, `ledger_entry_planned`, `ledger_mirror_planned`, `ledger_mirrors_complete`, `ledger_put_account`, `ledger_set_books_start`, `ledger_close_findings`, `dated_factor_on`.
-Changed, with the login they have (`north_star_runtime`) and the same rights: `open_item_post` (a credit takes its paper's rate), `ledger_plan_entries`, `ledger_plan_mirrors` (new classes), `ledger_own_money`.
-Changed readers, by name, with the logins and rights they have: `ledger_statement_page`, `ledger_report_page`, `ledger_file_*`, `ledger_cash_flow_page`, `ledger_result_*`, `ledger_own_result*`, `ledger_record_pl`, `ledger_read_cost_object_pl`, `ledger_source_lines`, `ledger_source_balances`, `ledger_read_consolidated_trial_balance`, `ledger_companies_together`, `ledger_intercompany_*`, `tax_report_page`, `bank_figures`, `bank_open_lines`, `bank_source_not_matched`, `ledger_cash_*`. The test of section 8 holds the exact list of the build; what it adds to this line is told to the owner before landing. `dated_factor_record` and `dated_factor_on` (0142) stay internal: no login calls them.
+**Six new operations of the books**, each with a permission of its own that a role is given or not: `bookkeeping_currency_setup`, `_rate` (never in a role's "all"), `_account`, `_exchange`, `_exchange_void`, `_month_end`. A page shows one only where a company placed its button.
+**New tables; no login reads or writes them, only the functions above:** `currency_setups`, `currency_exchanges`, `currency_month_ends`; to come `open_item_settlements`.
+**Changed, with the login and right they have.** Writers: `ledger_apply_document_post`, `bank_apply_deposit_void`; called by no login: `ledger_write_entry`, `ledger_entry_balanced`, `ledger_entry_planned`, `ledger_manual_plan`, `ledger_close_findings`, `dated_factor_on`, `bank_reverse_post`, `open_item_post_plan`, `open_item_post_account_plan`. Readers: `ledger_statement_page`, `ledger_report_page`, `ledger_file_accounts`, `ledger_file_lines`, `ledger_result_page`, `ledger_result_entries`, `ledger_own_result_lines`, `ledger_record_pl`, `ledger_read_cost_object_pl`, `ledger_read_consolidated_trial_balance`, `ledger_source_lines` and `ledger_source_balances` (made anew with four columns more, the same grant), `intercompany_bill_facts`, `open_item_cash_choices`, `bank_open_lines`, `bank_source_not_matched`. `dated_factor_record` and `dated_factor_on` (0142) stay internal: no login calls them.
+**Closing the books is refused** by one more guard, `currency_close_guard`, while an amount in another currency is not worked out for that day. It is a trigger of its own; nothing that closes books was changed.
 
 ## What the check said, and what is otherwise
 1. **Tax on a paper in another currency is not refused today.** It posts: `tax-report.test.ts` books USD 70.00 with USD 7.00 of Tax A into account 2100. The order says it "stays refused", so the refusal has to be built, and that test changes.
