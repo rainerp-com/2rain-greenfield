@@ -5,8 +5,9 @@
  * before the company has added them itself; the page says so, one press writes
  * the change, and after its yes the version is taken with all of them. Gone back
  * from it, every button is there again. Once for a company that never changed
- * anything, and once for one that did: it has a field and nine buttons of its own
- * on that page, one more than there is room for beside the 24.
+ * anything, and once for one that did: it has a field and eight buttons of its
+ * own on that page, one more than there is room for beside the 24 and the way
+ * equipment wears, which came to the same part later (WEAR-1).
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
@@ -20,7 +21,10 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { enginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import {
+  enginePart,
+  engineParts,
+} from '../../packages/canonical-model/src/engine-parts.js';
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import {
   BOOKS_ACTS,
@@ -72,8 +76,8 @@ const STATEMENTS = [
 ];
 
 const PAGE = 'northstar.app:surface.legal_entity_detail';
-/** Nine of the company's own, of an act that is none of the books'. */
-const OWN = Array.from({ length: 9 }, (_, at) => `Our own ${String(at + 1)}`);
+/** Eight of the company's own, of an act that is none of the books'. */
+const OWN = Array.from({ length: 8 }, (_, at) => `Our own ${String(at + 1)}`);
 const ownAct = async (service: {
   targets(): Promise<{
     readonly popupActions?: Parameters<typeof popupCommand>[0];
@@ -87,7 +91,7 @@ const ownAct = async (service: {
       !idle &&
       place === 'record' &&
       target.kind === 'engineAction' &&
-      !BOOKS_ACTS.some(({ kind }) => kind === target.action),
+      !engineParts().some(({ acts }) => acts?.includes(target.action)),
   );
   assert.ok(option, 'the page takes no other button');
   return option;
