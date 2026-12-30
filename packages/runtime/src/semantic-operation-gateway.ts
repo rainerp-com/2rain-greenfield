@@ -4301,8 +4301,9 @@ export class SemanticOperationGateway {
   guessStarts(
     _view: IssuedRequestRuntimeView,
     cases: readonly GuessCase[],
-    _company: string | null,
+    company: string | null,
   ): Promise<readonly (readonly SuggestedStart[])[]> {
+    void company;
     return Promise.resolve(cases.map(() => []));
   }
 

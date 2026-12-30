@@ -69,6 +69,8 @@ export interface MemoryAsked {
   readonly worksIn: string | null;
   /** By record type: the conditions that keep the person to their own. */
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+  /** Of a list, which asks for many: throws once its time is over. */
+  readonly inTime?: () => void;
 }
 export interface RememberedChoice {
   /** The choice as the column writes it. */
@@ -773,6 +775,7 @@ export async function chosenBefore(
     said.every((one) => one !== null) ? [{ said: said as string[], at }] : [],
   );
   if (!open.length) return answers;
+  asked.inTime?.();
   const { rows, parentType } = await candidatesOf(
     asked,
     open.map(({ said }) => said),
@@ -795,6 +798,7 @@ export async function chosenBefore(
     : new Map();
   for (const [place, { said, at }] of open.entries()) {
     const own = of.get(place) ?? [];
+    if (own.length > REMEMBERED_AT_MOST) asked.inTime?.();
     if (own.length)
       answers[at] =
         own.length > REMEMBERED_AT_MOST
@@ -853,6 +857,25 @@ export interface ChoiceRow {
   /** What the column `about` holds there. */
   readonly about: string | null;
 }
+/** The questions in portions that one read each can hold, by how many records
+ * have the same values. One that has to be walked back stands alone. */
+export function inPortions<T extends { readonly n: number }>(
+  questions: readonly T[],
+): readonly (readonly T[])[] {
+  const portions: T[][] = [];
+  let room = 0;
+  for (const one of questions) {
+    const needs = one.n > REMEMBERED_AT_MOST ? TOGETHER_AT_MOST : one.n;
+    if (needs > room) {
+      portions.push([]);
+      room = TOGETHER_AT_MOST;
+    }
+    portions.at(-1)!.push(one);
+    room -= needs;
+  }
+  return portions;
+}
+
 /**
  * The rows of a list, before anybody counts them or cuts a page: without what
  * was forgotten and without what only the program wrote. A choice that is too
@@ -912,29 +935,38 @@ export async function choiceRows(
   const when = open.length
     ? await chosenAt(asked, open, parentType)
     : new Map<string, Chosen>();
+  const many = new Map<string, number>();
+  for (const { same: of, n } of groups) many.set(of, (many.get(of) ?? 0) + n);
   // Where that one record does not count, the others are asked, by the very
-  // function that proposes.
+  // function that proposes. One of very many stays unless it was forgotten.
   const unsure = open.filter((one) => {
     const change = when.get(one.id);
     const through = isForgotten(one);
-    return (
-      change?.writer === 'program' ||
-      (through !== undefined &&
-        // What was brought in goes by its day, which is looked up there.
-        (change?.brought || BigInt(change?.order ?? -1) <= through.order))
-    );
+    return through === undefined
+      ? change?.writer === 'program' &&
+          many.get(one.same)! <= REMEMBERED_AT_MOST
+      : change?.writer === 'program' ||
+          // What was brought in goes by its day, which is looked up there.
+          change?.brought === true ||
+          BigInt(change?.order ?? -1) <= through.order;
   });
-  const said = new Map(unsure.map((one) => [one.same, one.said]));
-  const answers = await chosenBefore(asked, [...said.values()]);
-  const found = new Map([...said.keys()].map((of, at) => [of, answers[at]!]));
-  const many = new Map<string, number>();
-  for (const { same: of, n } of groups) many.set(of, (many.get(of) ?? 0) + n);
+  const questions = [
+    ...new Map(
+      unsure.map(({ same: of, said }) => [of, { of, said, n: many.get(of)! }]),
+    ).values(),
+  ];
+  const found = new Map<string, readonly RememberedChoice[]>();
+  for (const portion of inPortions(questions)) {
+    const answers = await chosenBefore(
+      asked,
+      portion.map(({ said }) => said),
+    );
+    for (const [at, { of }] of portion.entries()) found.set(of, answers[at]!);
+  }
   const gone = new Set(
     unsure.filter(
       (one) =>
-        !found.get(one.same)!.some(({ choice }) => choice === one.choice) &&
-        (isForgotten(one) !== undefined ||
-          many.get(one.same)! <= REMEMBERED_AT_MOST),
+        !found.get(one.same)!.some(({ choice }) => choice === one.choice),
     ),
   );
   const left = groups.filter((one) => !gone.has(one));

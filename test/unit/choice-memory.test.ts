@@ -32,7 +32,10 @@ import {
   startingValueChangeSentences,
   startingValueOffers,
 } from '../../packages/customization/src/starting-value-offers.js';
-import { writerOf } from '../../packages/postgres-provider/src/choice-memory.js';
+import {
+  inPortions,
+  writerOf,
+} from '../../packages/postgres-provider/src/choice-memory.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   changeSet,
@@ -317,4 +320,19 @@ test('the list of what was chosen comes ready with "Forget", over every type tha
     assert.match(JSON.stringify(authored.surfaces), /forgetChoice/u);
     normalizeApplicationPackage(structuredClone(authored) as never);
   }
+});
+
+test('a list asks in portions of 50,000 records, and one of very many alone', () => {
+  const sizes = (all: readonly number[]) =>
+    inPortions(all.map((n) => ({ n }))).map((portion) =>
+      portion.map(({ n }) => n),
+    );
+  assert.deepEqual(sizes([]), []);
+  assert.deepEqual(sizes([3, 2, 1]), [[3, 2, 1]]);
+  assert.deepEqual(sizes([5, 2_001, 7]), [[5], [2_001], [7]]);
+  const many = sizes(Array.from({ length: 60 }, () => 2_000));
+  assert.deepEqual(
+    many.map((one) => one.length),
+    [25, 25, 10],
+  );
 });
