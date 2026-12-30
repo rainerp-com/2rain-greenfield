@@ -53,6 +53,7 @@ export function submittedButtonFiles(
             : [],
         ),
     ),
-    whenLeft: value('filesLeft') === 'goOn' ? ('goOn' as const) : ('stop' as const),
+    whenLeft:
+      value('filesLeft') === 'goOn' ? ('goOn' as const) : ('stop' as const),
   };
 }

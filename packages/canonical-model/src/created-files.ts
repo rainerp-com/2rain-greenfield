@@ -52,36 +52,39 @@ export function filePlaces(
   entityIds: readonly string[],
 ): readonly FilePlace[] {
   const kinds = rowsOf(def, 'documentCategories');
-  return rowsOf(def, 'documentFields').flatMap((field): readonly FilePlace[] => {
-    const entityId = String(field.entityId);
-    if (field.type !== 'files' || !entityIds.includes(entityId)) return [];
-    const allowed = (field.allowedCategoryIds ?? []) as readonly string[];
-    const base = { entityId, fieldId: String(field.fieldId) };
-    const label = String(field.label);
-    if (!allowed.length)
-      return [
-        { ...base, label, types: EVERYTHING.types, bytes: EVERYTHING.bytes },
-      ];
-    return allowed.flatMap((categoryId) => {
-      const kind = kinds.find(
-        (one) => one.categoryId === categoryId && one.fieldId === field.fieldId,
-      );
-      return kind
-        ? [
-            {
-              ...base,
-              categoryId,
-              label:
-                kind.label === label
-                  ? label
-                  : `${label}, ${String(kind.label)}`,
-              types: kind.contentTypes as readonly string[],
-              bytes: Number(kind.maxBytes),
-            },
-          ]
-        : [];
-    });
-  });
+  return rowsOf(def, 'documentFields').flatMap(
+    (field): readonly FilePlace[] => {
+      const entityId = String(field.entityId);
+      if (field.type !== 'files' || !entityIds.includes(entityId)) return [];
+      const allowed = (field.allowedCategoryIds ?? []) as readonly string[];
+      const base = { entityId, fieldId: String(field.fieldId) };
+      const label = String(field.label);
+      if (!allowed.length)
+        return [
+          { ...base, label, types: EVERYTHING.types, bytes: EVERYTHING.bytes },
+        ];
+      return allowed.flatMap((categoryId) => {
+        const kind = kinds.find(
+          (one) =>
+            one.categoryId === categoryId && one.fieldId === field.fieldId,
+        );
+        return kind
+          ? [
+              {
+                ...base,
+                categoryId,
+                label:
+                  kind.label === label
+                    ? label
+                    : `${label}, ${String(kind.label)}`,
+                types: kind.contentTypes as readonly string[],
+                bytes: Number(kind.maxBytes),
+              },
+            ]
+          : [];
+      });
+    },
+  );
 }
 
 /**
