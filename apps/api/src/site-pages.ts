@@ -1,9 +1,6 @@
 import type { CompanyLook } from '../../../packages/canonical-model/src/company-look.js';
-import { escapeHtml as h } from '../../web/src/html.js';
 import {
   drawOutsidePage,
-  OUTSIDE_ICON_HREF,
-  OUTSIDE_STYLESHEET_HREF,
   outsideName,
   outsideText,
   type OutsideAnswer,
@@ -16,7 +13,6 @@ import {
   OUTSIDE_WORDS,
   type OutsideLanguage,
 } from '../../web/src/outside-words.js';
-import { FONT_STYLESHEET_HREF } from '../../web/src/surface-assets.js';
 
 /**
  * OUTSIDE-1, the public site: what the visitor's functions answer, put into the
@@ -203,7 +199,7 @@ export function drawingOfRecord(
   };
 }
 
-export function sitePage(company: string, drawing: SiteDrawing): string {
+export function sitePage(company: string | null, drawing: SiteDrawing): string {
   const { attributes, head, header, heading, sections } = drawOutsidePage({
     ...drawing,
     company,
@@ -211,12 +207,10 @@ export function sitePage(company: string, drawing: SiteDrawing): string {
   return `<!doctype html><html ${attributes}><head>${head}</head><body class="outside">${header}<main class="outside-main">${heading}${sections.join('')}</main></body></html>`;
 }
 
-/** The two pages that stand in memory and name no company. One answers a wrong
- * address, a record that is not shown, a closed site and a host nobody has; the
- * other says that it comes back. */
-const fixed = (word: 'notHere' | 'shortly'): string => {
-  const text = OUTSIDE_WORDS.en[word];
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="${OUTSIDE_ICON_HREF}"><title>${h(text)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><main class="outside-main"><section class="outside-words"><h1>${h(text)}</h1></section></main></body></html>`;
-};
+/** The two pages that stand in memory and name no company, drawn as every other
+ * one. One answers a wrong address, a record that is not shown, a closed site
+ * and a host nobody has; the other says that it comes back. */
+const fixed = (word: 'notHere' | 'shortly') =>
+  sitePage(null, { title: OUTSIDE_WORDS.en[word], language: 'en', parts: [] });
 export const NOT_HERE = fixed('notHere');
 export const SHORTLY = fixed('shortly');

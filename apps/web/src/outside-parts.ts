@@ -383,7 +383,8 @@ function records(
 /** All that a page is made of, in words. */
 export interface OutsideDrawing {
   readonly title: string;
-  readonly company: string;
+  /** Null: the page says nothing of whose it is. */
+  readonly company: string | null;
   readonly parts: readonly OutsideShown[];
   /** The one the company declared (“Look”), or null for the standard one. */
   readonly look?: CompanyLook | null;
@@ -423,8 +424,11 @@ export function drawOutsidePage({
   });
   return {
     attributes: `lang="${language}"${lookAttributes(look)}`,
-    head: `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="${OUTSIDE_ICON_HREF}"><title>${h(title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}">${brandLink(look)}`,
-    header: `<header class="outside-head">${h(company)}</header>`,
+    head: `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="${OUTSIDE_ICON_HREF}"><title>${h(company === null ? title : `${title} · ${company}`)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}">${brandLink(look)}`,
+    header:
+      company === null
+        ? ''
+        : `<header class="outside-head">${h(company)}</header>`,
     heading: main
       ? ''
       : `<section class="outside-words">${heading(h(title))}</section>`,
