@@ -562,7 +562,7 @@
      "kind": "settings form",
      "page": "Customize",
      "words": "Hand over <name> after its booked end",
-     "at": "apps/web/src/customize-screen.ts:6055",
+     "at": "apps/web/src/customize-screen.ts:10979",
      "keptAwayBy": "company adds it",
      "proof": "RAN"
     }
@@ -603,7 +603,7 @@
      "kind": "button",
      "page": "Record that books",
      "words": "Exchange <name>",
-     "at": "apps/web/src/customize-screen.ts:10934",
+     "at": "packages/customization/src/booking-slot-exchange.ts:576",
      "keptAwayBy": "company adds it",
      "proof": "RAN"
     }
