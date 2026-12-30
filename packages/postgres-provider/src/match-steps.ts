@@ -1213,11 +1213,6 @@ export function bankMatching(options: {
         'The payment that was made with it is not of a kind this application takes back any more. Nothing was changed.',
       );
     for (const { shape, uses, state, number } of payments) {
-      if (state === shape.pays.states.void)
-        return refused(
-          'refused',
-          `Payment ${number} was made void since. Undo this match from the books.`,
-        );
       if (
         !(await mayPay(view, company, [
           shape.void,
@@ -1226,7 +1221,12 @@ export function bankMatching(options: {
       )
         return refused(
           'refused',
-          `Payment ${number} was made with this match, and you do not have the right to take it back. Nothing was changed.`,
+          'A payment was made with this match, and you do not have the right to take it back. Nothing was changed.',
+        );
+      if (state === shape.pays.states.void)
+        return refused(
+          'refused',
+          `Payment ${number} was made void since. Undo this match from the books.`,
         );
     }
     const expectedRevision = await revisionOf(view, operation, company);

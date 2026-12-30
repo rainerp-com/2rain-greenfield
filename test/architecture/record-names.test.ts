@@ -36,6 +36,8 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // Its papers are offered only to who reads every one of them (`readsPapers`).
+      'match-papers.ts': 1,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
@@ -52,6 +54,9 @@ const ADMITTED: readonly {
     files: {
       'line-item-later.ts': 1,
       'lines-moved.ts': 1,
+      // The payment that is taken back, and the papers it comes off: told only to
+      // who may do both.
+      'match-steps.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,

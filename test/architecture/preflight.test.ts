@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import {
   cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -322,8 +323,26 @@ test('a stale language-coverage digest, decision or observation snapshot is name
       assert.equal(derived.status, 0, derived.stderr);
       assert.match(derived.stdout, /\(build mode\): digests derived/u);
       assert.match(readFileSync(digestsPath, 'utf8'), /sha256:stale/u);
-      const [removed, ...obligationKinds] = reviewedDecisions.obligationKinds;
+      // One that no packet's own file reviews: left out here, nobody has.
+      const theirs = new Set(
+        readdirSync(packets)
+          .filter((name) => name.endsWith('.json'))
+          .flatMap(
+            (name) =>
+              (
+                JSON.parse(readFileSync(join(packets, name), 'utf8')) as {
+                  obligationKinds?: string[];
+                }
+              ).obligationKinds ?? [],
+          ),
+      );
+      const removed = reviewedDecisions.obligationKinds.find(
+        (kind) => !theirs.has(kind),
+      );
       assert.ok(removed);
+      const obligationKinds = reviewedDecisions.obligationKinds.filter(
+        (kind) => kind !== removed,
+      );
       const reducedBasePath = join(dir, 'base-missing-kind.json');
       writeFileSync(
         reducedBasePath,
