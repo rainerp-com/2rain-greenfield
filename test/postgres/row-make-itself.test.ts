@@ -158,6 +158,12 @@ test(
             return tried;
           });
 
+        const gone = (lineId: string) =>
+          w.asOwner(
+            `UPDATE platform.bank_lines SET live=false, gone_reason='takenBack', gone_principal_id=gen_random_uuid(),
+                 gone_invocation_id=gen_random_uuid(), gone_at=now() WHERE line_id=$1`,
+            [lineId],
+          );
         /** Lines that nobody booked go again, so that no part leans on another. */
         const fresh = async () => {
           await w.asOwner(
@@ -186,6 +192,8 @@ test(
             const odd = await line(may, -85_100, 'RENT UNIT 4');
             const early = await itself();
             assert.equal(early.booked, 0, JSON.stringify(early));
+            // Asked first: what is refused is written down as no deed of the run.
+            assert.deepEqual(begun, []);
             for (const words of [/RENT.*-850\.00/u, /FUEL/u])
               assert.match(
                 why(early, words),
@@ -193,9 +201,21 @@ test(
               );
             assert.deepEqual(await entries(), []);
 
-            // Looked at for another company alone.
-            await look(other);
+            // No row of the last 31 days yet, so nothing was looked at.
+            const yesterday = new Date(Date.now() - 86_400_000)
+              .toISOString()
+              .slice(0, 10);
+            assert.match(
+              (await look(COMPANY))[0]!.says.join(' '),
+              /because there is no row yet to look at/u,
+            );
             assert.equal((await itself()).booked, 0);
+            // Looked at for another company alone.
+            const theirs = await line(yesterday, 100, 'LOOKED AT', other);
+            await look(other);
+            await gone(theirs);
+            assert.equal((await itself()).booked, 0);
+            await line(yesterday, 100, 'LOOKED AT');
 
             const [seen] = await look(COMPANY);
             assert.match(
@@ -276,6 +296,21 @@ test(
               /was undone, so a person books it/u,
             );
             await entries();
+            // The database refuses it alone too, where the program is told nothing of it.
+            const [told] = await w.asOwner<{ text: string }>(
+              "SELECT pg_get_functiondef('platform.row_makes_of(uuid,uuid,text,text[])'::regprocedure) AS text",
+            );
+            await w.asOwner(
+              told!.text.replace(
+                'IF person IS NULL OR',
+                'IF of_thing IS NOT NULL OR person IS NULL OR',
+              ),
+            );
+            const blind = await itself();
+            await w.asOwner(told!.text);
+            assert.equal(blind.booked, 0, JSON.stringify(blind));
+            assert.match(why(blind, /FUEL STOP 12/u), /A person is asked/u);
+            assert.deepEqual(await entries(), []);
           },
         );
 
@@ -292,6 +327,14 @@ test(
               values: { [`${NS}:field.${LOG}_place`]: 'North pier 7' },
             } as never);
             assert.equal(log.outcome, 'succeeded', JSON.stringify(log));
+            // There was no log to look at before.
+            assert.match(
+              why(await itself(), /North pier 7/u),
+              /A person is asked/u,
+            );
+            await entries();
+            await line(march, -1_010, 'FUEL A');
+            await look(COMPANY);
             const [stranger] = await w.asOwner<{ id: string }>(
               `SELECT principal_id AS id FROM platform.current_policy_memberships WHERE revoked_at IS NULL
                   AND principal_id <> (SELECT principal_id FROM platform.row_makes LIMIT 1) LIMIT 1`,
@@ -335,6 +378,25 @@ test(
               /For this account your company asks a person every time/u,
             );
             assert.equal(await matched(small), 'Yes');
+            await entries();
+          },
+        );
+
+        await t.test(
+          'nothing goes alone while another own company was not looked at',
+          async () => {
+            await fresh();
+            const row = await line(march, -8_100, 'FUEL D');
+            const theirs = await line(march, 5_000, 'CAME', other);
+            const said = await itself();
+            assert.equal(said.booked, 0, JSON.stringify(said));
+            assert.match(
+              why(said, /FUEL D/u),
+              /Not every other company of yours was looked at/u,
+            );
+            await gone(theirs);
+            assert.equal((await itself()).booked, 1);
+            assert.equal(await matched(row), 'Yes');
             await entries();
           },
         );

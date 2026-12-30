@@ -336,6 +336,42 @@ test(
         );
 
         await t.test(
+          'a fault in the middle ends it: what was booked stays, and the page says where it ended',
+          async () => {
+            await takeOff('%');
+            await entries();
+            const [one, bad, three] = [
+              await line(may, -1_110, 'FUEL A'),
+              await line(may, -1_220, 'FUEL B'),
+              await line(may, -1_330, 'FUEL C'),
+            ];
+            const seen = await look();
+            assert.match(seen.books, /these 3 rows/u, seen.text.slice(0, 2500));
+            // The second that is booked, whichever it is.
+            await w.asOwner(`CREATE OR REPLACE FUNCTION platform.test_not_this() RETURNS trigger LANGUAGE plpgsql AS
+              $f$ BEGIN IF (SELECT count(*) FROM platform.bank_reconciliation_matches m WHERE m.live AND m.line_id IN ('${one}','${bad}','${three}')) = 1
+                THEN RAISE EXCEPTION 'something broke'; END IF; RETURN NEW; END $f$`);
+            await w.asOwner(`CREATE TRIGGER test_not_this BEFORE INSERT ON platform.bank_reconciliation_matches
+              FOR EACH ROW EXECUTE FUNCTION platform.test_not_this()`);
+            const said = await yes(fits, seen.html);
+            await w.asOwner(
+              'DROP TRIGGER test_not_this ON platform.bank_reconciliation_matches',
+            );
+            assert.match(
+              said,
+              /One row is booked[\s\S]*It ended at “[\d-]+ FUEL [ABC], -1[123]\.[123]0 CAD”\. What was booked before that stays/u,
+              said.slice(-1500),
+            );
+            assert.equal((await entries()).length, 1);
+            assert.match(
+              await yes(fits, (await look()).html),
+              /2 rows are booked/u,
+            );
+            assert.equal((await entries()).length, 2);
+          },
+        );
+
+        await t.test(
           'a closed month, an account that is not in use, and papers that are not shown are said before the yes',
           async () => {
             await takeOff('%');

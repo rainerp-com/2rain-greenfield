@@ -436,6 +436,118 @@
           "expected": "\"booked\":1"
         }
       ]
+    },
+    {
+      "name": "row-exact-knows-whose-a-payment-is",
+      "claim": "Booked twice: two payments to one party that the bank took in one sum are open entries of that party; without whose they are the rent is booked once more.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "          if (named.length)\n",
+      "replacement": "          if (named.length && !pays)\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "two payments to one party that the bank took in one sum are not booked as rent once more",
+          "expected": "this row"
+        },
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "a payment of another amount to whom the text names, or whose number it says, makes it ask",
+          "expected": "this row"
+        },
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "the button that matches a line and the rules are asked about the same lines",
+          "expected": "is booked by a rule, and the match knows"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-who-may-not-see-a-payment",
+      "claim": "Booked twice: who may not read payments is told that an open entry of one was not seen, and nothing of that account is exact.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "      else if (type.pays) keptTypes.add(type.item.entityId);\n",
+      "replacement": "      else if (type.pays) keptTypes.clear();\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "whoever may not read payments is told so, on the account they stand on alone",
+          "expected": "You may not see whose every open entry"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-what-the-match-lets-pass",
+      "claim": "Booked twice: a bill that the match takes with the difference the company allows is not booked beside it by a rule.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "                within: allowedOn(told.accounts[line.accountId], row),\n",
+      "replacement": "                within: 0 * allowedOn(told.accounts[line.accountId], row),\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "the button that matches a line and the rules are asked about the same lines",
+          "expected": "is booked by a rule, and the match knows"
+        }
+      ]
+    },
+    {
+      "name": "row-kept-column-hides-no-rule",
+      "claim": "Booked wrongly: a rule that goes by a column kept from the person seems not to fit, so the other one is alone; the list counts as not shown whole.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        const kept = seen && readsKept(source, rules, seen.withheld);\n",
+      "replacement": "        const kept = seen && readsKept(source, rules, []);\n",
+      "test": {
+        "files": ["test/postgres/row-make-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-kept.test.ts",
+          "name": "two rules fit: who is not shown the column of one is told the list is not whole",
+          "expected": "data-step-review"
+        }
+      ]
+    },
+    {
+      "name": "row-kept-column-is-no-look",
+      "claim": "Nobody asked: who was not shown a column that a rule of the list goes by did not see what the rule would have done, and no look is noted.",
+      "file": "packages/postgres-provider/src/row-rule-trial.ts",
+      "original": "readsKept(source, [rule, ...others], seen.withheld)",
+      "replacement": "readsKept(source, [rule, ...others], [])",
+      "test": {
+        "files": ["test/postgres/row-make-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-kept.test.ts",
+          "name": "nor is it noted that such a person was shown what the rule would have done",
+          "expected": "not all of it could be looked at"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-not-beside-an-unseen-company",
+      "claim": "Nobody asked: while lines of another own company were not looked at, no line goes alone; it may be money between the two.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "      if (told.elsewhere) alone.set(row.key, ELSEWHERE);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "nothing goes alone while another own company was not looked at",
+          "expected": "\"booked\":1"
+        }
+      ]
     }
   ]
 }
