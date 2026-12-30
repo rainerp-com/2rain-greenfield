@@ -278,6 +278,8 @@ Belonged to nobody, taken here: names that are taken (4.7), and the merge button
 ## 13. Not checked
 The real sign-in; the pages with their script running; the assistant with a model; speed with many records; how a stored calculated value reaches older records; the 13 shipped types whose refusal of a field was read and not tried; a roll back of a choice, which a test of the project covers and which was not run here.
 
+Checked at the end: the `.json` parses, all 19 kinds of the lane stand in a part (no engine belongs to it), its table and the one in section 3 say the same, and `scripts/check-records.sh` names neither file.
+
 ## 14. Questions for the owner
 1. **When a part is put away, does it also stop working?** A credit limit nobody sees would then stop nobody. Recommendation: yes, and the system says so that day, with how many records hold a value. Stock, debts and bookings that are still open refuse it.
 2. **May customers, items and places number themselves from the first day?** Recommendation: yes, starting at C-0001; a company can use its own numbers instead.
