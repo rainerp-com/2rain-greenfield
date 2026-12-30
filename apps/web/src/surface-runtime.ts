@@ -13068,6 +13068,11 @@ async function submitStepButton(
     company,
     recordId: url.searchParams.get('record'),
   });
+  // MAIL-1: a password goes no further than this as it was typed.
+  asked = {
+    ...asked,
+    answers: await steps.sealed(view, press, asked.answers),
+  };
   // BANK-LINES-1: a file is held first; what goes on is where, never the file.
   let problem: string | null = null;
   for (const { ask, name, bytes } of asked.files ?? []) {

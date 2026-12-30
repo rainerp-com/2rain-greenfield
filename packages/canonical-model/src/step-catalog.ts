@@ -44,6 +44,10 @@ import {
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
 } from './standing-open-sources.js';
+import {
+  OUTSIDE_FEEDS_SOURCE,
+  OUTSIDE_ROWS_SOURCE,
+} from './outside-source-ids.js';
 import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
@@ -114,6 +118,12 @@ export type StepEngineKind =
   | 'startFromLines'
   | 'matchLine'
   | 'undoMatch'
+  | 'connectRows'
+  | 'askRowsNow'
+  | 'renewRowsKey'
+  | 'endRows'
+  | 'rowsKeyGone'
+  | 'answerRow'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -325,6 +335,10 @@ export type StepAskType =
   | 'minute'
   | 'yesNo'
   | 'text'
+  /** MAIL-1: a password or a key. It is sealed when it arrives (`StepEngine.seal`):
+   * what a page carries after that is only the sealed text, no page draws it, and a
+   * company can fill none in on a button. */
+  | 'secret'
   /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
    * thread and its rows are held for a while; the answer is the ID they are held
    * under and the file's name, never the file. */
@@ -1506,6 +1520,137 @@ const MATCH_ENTRIES = {
     reads: ['the lines and entries of the match'],
     again: 'A match is undone once.',
     undo: 'Match the line again.',
+  }),
+} as const;
+
+/** BANK-LINK-1: connections that bring rows for a source. Its engine alone says who
+ * may: the owner of the company, who also holds what the source asks. */
+const rowsAct = (
+  kind: StepEngineKind,
+  {
+    on,
+    ...button
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
+    readonly on?: 'list';
+    readonly asks?: readonly StepAsk[];
+  },
+  more: Pick<StepCatalogEntry, 'also'> = {},
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'the owner says it of one connection at a time',
+    ...more,
+    button: {
+      version: 1,
+      on: on ?? { row: OUTSIDE_FEEDS_SOURCE },
+      asks: [],
+      whoMay: 'Only the owner of the company.',
+      offered: {
+        byDesign: ({ part }) =>
+          part('entities').some(({ entityId }) =>
+            String(entityId).endsWith(':entity.legal_entity'),
+          )
+            ? [answers(OUTSIDE_FEEDS_SOURCE)]
+            : [],
+      },
+      keys: 'derived',
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'This is not yours to do here.',
+        notFound: 'This connection is not there any more. Look again.',
+        changed: 'Somebody changed it since you looked. Nothing was changed.',
+        refused: 'This cannot be done now. Nothing was changed.',
+        closed:
+          'No service can be connected here yet. Nothing was changed. Lines come in by file as before.',
+      },
+      compared: 'underLocks',
+      ...button,
+    },
+  });
+const ROWS_KEY = ask('key', 'Key that may only read', 'secret', {
+  ...NEEDED,
+  maximumLength: 2_000,
+});
+const ROWS_ENTRIES = {
+  connectRows: rowsAct(
+    'connectRows',
+    {
+      on: 'list',
+      label: 'Connect a service',
+      does: 'It fills in a service that brings rows by itself, such as the movements of an account. It only reads, and it asks nothing before you signed it with your passkey.',
+      asks: [
+        ask('service', 'Service', 'choice', NEEDED),
+        ask('there', 'Account there, as the service writes it', 'text', {
+          ...NEEDED,
+          maximumLength: 100,
+        }),
+        ask('account', 'Account here that it fills', 'choice'),
+        ask('currency', 'Currency, such as CAD', 'text', { maximumLength: 3 }),
+        ask('from', 'From which day', 'day', NEEDED),
+        ask('label', 'What you call it', 'text', { maximumLength: 100 }),
+        ROWS_KEY,
+      ],
+      reads: ['what it will read, and that it needs your passkey'],
+      again:
+        'A second press finds the account taken and connects nothing twice.',
+      undo: { entry: 'endRows' },
+    },
+    { also: ['givesAccess'] },
+  ),
+  askRowsNow: rowsAct('askRowsNow', {
+    label: 'Ask now',
+    does: 'The service is asked for new rows at once and not only in some hours.',
+    reads: ['when it answered last'],
+    again: 'It is asked once in ten minutes at most.',
+    undo: 'Nothing is to be taken back.',
+  }),
+  renewRowsKey: rowsAct('renewRowsKey', {
+    label: 'Give a new key',
+    does: 'The connection goes on with another key for the same account.',
+    asks: [ROWS_KEY],
+    reads: ['which connection it is and why it stands still'],
+    again: 'A second press with the same form changes nothing.',
+    undo: 'Give another key, or end the connection.',
+  }),
+  endRows: rowsAct('endRows', {
+    label: 'End this connection',
+    does: 'It stops at once and its key is thrown away here. Every line it brought stays.',
+    reads: ['what waits for an answer, and where the key is taken away'],
+    again: 'A second press finds it ended.',
+    undo: 'Connect the service again.',
+  }),
+  rowsKeyGone: rowsAct('rowsKeyGone', {
+    label: 'The key is taken away there',
+    does: 'It writes down that you took the old key away at the service. The list then no longer reminds you.',
+    reads: ['where the key is taken away'],
+    again: 'A second press changes nothing.',
+    undo: 'Nothing is to be taken back.',
+  }),
+  answerRow: statementEntry('answerRow', {
+    on: { row: OUTSIDE_ROWS_SOURCE },
+    label: 'Answer a row that waits',
+    does: 'It says what becomes of a row of a connection that nobody can tell: whether it is a line that is here, or what counts where the two differ. Nothing is posted.',
+    asks: [
+      ask('answer', 'What is it?', 'choice', NEEDED),
+      ask('more', 'The same answer for these too', 'several'),
+    ],
+    offered: {
+      byDesign: ({ part }) => {
+        const operationIds = takesStatements(part('operations'));
+        return operationIds.length
+          ? [
+              {
+                sourceId: OUTSIDE_ROWS_SOURCE,
+                operationIds,
+                needs: 'any' as const,
+              },
+            ]
+          : [];
+      },
+    },
+    reads: ['the row, and the line that is here'],
+    again:
+      'A row is answered once, until the service says something new of it.',
+    undo: 'Take the line back by its own acts, or bring in a file.',
   }),
 } as const;
 
@@ -3474,6 +3619,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
+  ...ROWS_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {

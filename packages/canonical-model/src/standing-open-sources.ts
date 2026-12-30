@@ -48,6 +48,7 @@ export const BANK_LINES = {
   amount: `${BANK_PROVIDER}:column.line_amount`,
   currency: `${BANK_PROVIDER}:column.line_currency`,
   number: `${BANK_PROVIDER}:column.line_number`,
+  fetched: `${BANK_PROVIDER}:column.line_fetched`,
   statement: `${BANK_PROVIDER}:column.line_statement`,
   stands: `${BANK_PROVIDER}:column.line_stands`,
   matched: `${BANK_PROVIDER}:column.line_matched`,
@@ -381,6 +382,8 @@ registerEngineSourceProvider({
           text(L.currency, 'Currency'),
           { ...text(L.number, 'Number of the bank'), empty: true },
           text(L.statement, 'Came with'),
+          // Of the connection that brought it; empty for a file.
+          { ...day(L.fetched, 'Connection last answered'), empty: true },
           {
             columnId: L.stands,
             label: 'Where it stands',

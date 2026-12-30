@@ -220,6 +220,9 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'quantity':
     case 'amount':
       return plain('', 'inputmode="decimal" ');
+    case 'secret':
+      // Never with what was typed.
+      return `<input type="password" autocomplete="new-password" ${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${name}>`;
     case 'text': {
       // A longer text is written on several lines.
       if ((ask.maximumLength ?? 0) > 240)

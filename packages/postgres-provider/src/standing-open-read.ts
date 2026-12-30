@@ -181,6 +181,7 @@ const BANK_READS: Readonly<
       matched: BANK_LINES.matched,
       company: BANK_LINES.company,
       bank_number: BANK_LINES.number,
+      fetched: BANK_LINES.fetched,
     },
   ],
   [BANK_MATCHES_SOURCE]: [

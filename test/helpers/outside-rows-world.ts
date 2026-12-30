@@ -50,6 +50,28 @@ export interface OutsideRow {
   readonly here_amount: string | null;
 }
 
+/** The owner's seat: a staff account and the staff-owner role. */
+export async function giveOwnerSeat(
+  pool: pg.Pool,
+  scope: readonly string[],
+  name: string,
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+     VALUES($1,$2,$3,$4,$5,'attended','active') ON CONFLICT (tenant_id,environment_id,principal_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+    [...scope, randomBytes(32), name],
+  );
+  await pool.query(
+    `WITH seat AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+       VALUES ($1,$2,gen_random_uuid(),'staff-owner') ON CONFLICT DO NOTHING RETURNING role_id),
+     role AS (SELECT role_id FROM seat UNION ALL SELECT role_id FROM platform.current_policy_roles
+       WHERE (tenant_id,environment_id,role_key)=($1,$2,'staff-owner') AND revoked_at IS NULL LIMIT 1)
+     INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
+       SELECT $1,$2,gen_random_uuid(),$3,role_id FROM role`,
+    [...scope],
+  );
+}
+
 export async function withOutsideRows(
   name: string,
   work: (world: Awaited<ReturnType<typeof open>>) => Promise<void>,
@@ -86,20 +108,7 @@ async function open(w: Bank) {
   /** A person with the owner's seat, who may also match lines. */
   const ownerSeat = async (grants = [RECONCILE]) => {
     const principal = await w.person(grants);
-    await pool.query(
-      `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-       VALUES($1,$2,$3,$4,'Olive Owner','attended','active')`,
-      [...ids, principal, randomBytes(32)],
-    );
-    await pool.query(
-      `WITH seat AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
-         VALUES ($1,$2,gen_random_uuid(),'staff-owner') ON CONFLICT DO NOTHING RETURNING role_id),
-       role AS (SELECT role_id FROM seat UNION ALL SELECT role_id FROM platform.current_policy_roles
-         WHERE (tenant_id,environment_id,role_key)=($1,$2,'staff-owner') AND revoked_at IS NULL LIMIT 1)
-       INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
-         SELECT $1,$2,gen_random_uuid(),$3,role_id FROM role`,
-      [...ids, principal],
-    );
+    await giveOwnerSeat(pool, [...ids, principal], 'Olive Owner');
     return principal;
   };
   const owner = await ownerSeat();
