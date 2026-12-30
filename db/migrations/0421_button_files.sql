@@ -10,7 +10,7 @@
 -- 3. press_touched: a file that came with the press itself is no reason not to take the press back.
 -- 4. staff_member_closed_part and staff_part_waits: `files` waits for a review of its own, alone and in a
 --    set. Changed in place, so what another change put into the two stays.
--- No table, right, role or login. Provisional number.
+-- No table, right, role or login. Provisional number: the loader wants no gap, so 0440 waits for the join.
 ALTER TABLE platform.document_versions
   ADD COLUMN carried_from uuid,
   ADD CONSTRAINT document_versions_carried_from FOREIGN KEY (tenant_id, environment_id, carried_from)
