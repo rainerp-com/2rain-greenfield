@@ -3451,13 +3451,13 @@ const SAYS = {
   notAsLeft:
     'It is no longer as the import left it: something stands on it, or it was changed since.',
   mayNotUndo:
-    'You do not have the right to undo this now, so nothing was done to it. Whoever gives you the right back, take the import back again.',
+    'You do not have the right to undo this now, so nothing was done to it. Once you have the right again, take the import back again.',
   ownWayBack:
     'What was done with each record is undone by its own way back, under the right to that. One that something rests on stays and is named.',
   laterDay:
     'What was done with each is undone on {day}, because the month of its own day is closed.',
   monthClosed:
-    'The books of its day are closed now, so nothing was done to it. Whoever may can open that month again; then take the import back again.',
+    'The books of its day are closed now, so nothing was done to it. Once that month is open again, take the import back again.',
   notNow:
     'The application was changed, and what undoes this is not there now. Nothing was done to it. Once it is there again, take the import back again.',
 } as const;
