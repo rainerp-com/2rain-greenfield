@@ -412,7 +412,7 @@
         {
           "file": "test/postgres/erasing-copy.test.ts",
           "name": "a new restore number alone stops every rule, live or half signed",
-          "expected": "erasing"
+          "expected": "a night after a restore"
         }
       ]
     }

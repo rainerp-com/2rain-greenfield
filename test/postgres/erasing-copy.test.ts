@@ -248,7 +248,6 @@ copyTest(
     const between = await w.doneJob(AGO(100));
     await w.hold(w.ana, between);
     const taken = await takeOverErasing(w.admin, w.scope);
-    assert.deepEqual([taken.held, taken.off, taken.stopped], [1, 1, 0]);
     const holds = async (job: string) =>
       (await w.ofRecord(w.ana, job))!.holds.map(({ reason }) => reason);
     assert.deepEqual(await holds(early!), ['A quarrel']);
@@ -256,6 +255,7 @@ copyTest(
       (await holds(late!))[0] ?? 'the hold after the backup is gone',
       /Taken over from the copy/u,
     );
+    assert.deepEqual([taken.held, taken.off, taken.stopped], [1, 1, 0]);
     assert.deepEqual(await holds(freed!), []);
     assert.deepEqual(await holds(between), ['A quarrel']);
     // Both go on together after the last line of the copy.
@@ -285,7 +285,11 @@ copyTest(
       [w.scope.environmentId],
     );
     assert.notEqual(await outcomeOf(w.sign(w.ben, half)), 'ok');
-    assert.equal(await w.night(new Date(Date.now() + 1000)), 'nothing');
+    assert.equal(
+      await w.night(new Date(Date.now() + 1000)),
+      'nothing',
+      'a night after a restore',
+    );
     for (const id of [rule, half])
       assert.equal(
         (await w.ruleRow(id)).stop_reason,
