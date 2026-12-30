@@ -111,6 +111,11 @@
           "file": "test/postgres/cost-rate.test.ts",
           "name": "another company is untouched: its hours take no rate from here, and its rates are equal to none",
           "expected": "a rate of one company counts in another"
+        },
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "a raise of one rate never quietly takes the place of another: 40.00, 25.00 and then 41.00",
+          "expected": "the later of the two old rates of this company does not count"
         }
       ]
     },

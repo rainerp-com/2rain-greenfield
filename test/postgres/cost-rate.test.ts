@@ -403,7 +403,11 @@ test('a raise of one rate never quietly takes the place of another: 40.00, 25.00
   ] as const)
     await old(w, amount, says, from);
   await clocked(w, LOAD, job, 60, FIRING);
-  assert.deepEqual(await labour(w, LOAD, job), [['25.00'], 0]);
+  assert.deepEqual(
+    await labour(w, LOAD, job),
+    [['25.00'], 0],
+    'the later of the two old rates of this company does not count',
+  );
   const raise = () =>
     tryRate(w, LOAD, job, '41', { [SIZE]: sized('large') }, FROM('2031-05-01'));
   assert.equal(
