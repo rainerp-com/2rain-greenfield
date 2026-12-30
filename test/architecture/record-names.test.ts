@@ -65,6 +65,7 @@ const ADMITTED: readonly {
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
       'request-context.ts': 1,
+      'send-step.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,
     },
