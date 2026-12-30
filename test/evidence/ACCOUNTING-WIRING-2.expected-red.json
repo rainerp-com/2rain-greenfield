@@ -63,11 +63,6 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit on the statement and voided the next month is matched; both months complete",
           "expected": "a deposit on the statement and voided the next month could not be matched"
-        },
-        {
-          "file": "test/postgres/bank-reconciliation.test.ts",
-          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
-          "expected": "the void of a deposit matched in a completed month is not the next month's open line"
         }
       ]
     },
@@ -75,8 +70,8 @@
       "name": "bank-matched-pair-does-not-net",
       "claim": "1d, the next month: a voided deposit whose deposit entry is matched does not net with its void; netted anyway, the void is no open line, the bank's return cannot be matched and that month cannot complete.",
       "file": "db/migrations/0413_bank_match_parts.sql",
-      "original": "        AND m.entry_id IN (p.entry_id, p.undo_id) AND m.live)\n$$;",
-      "replacement": "        AND false)\n$$;",
+      "original": "          AND y.entry_id IN (p.entry_id, p.undo_id) AND y.live) LOOP",
+      "replacement": "          AND false) LOOP",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },

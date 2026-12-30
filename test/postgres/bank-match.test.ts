@@ -560,6 +560,84 @@ test(
         },
       );
 
+      await t.test(
+        'a payment undone after its month was finished is what the next month shows as out',
+        async () => {
+          const c = await w.company();
+          const recordId = randomUUID();
+          const entryId = await w.entry(c, DAY, 1300, recordId);
+          await w.flow(async (client) => {
+            const id = (
+              await w.step(client, c, 'statement', {
+                bankAccountId: c.bank,
+                currency: 'CAD',
+                periodStart: '2026-03-01',
+                periodEnd: '2026-03-31',
+                openingBalance: 0,
+                closingBalance: 1300,
+                lines: [{ date: DAY, amount: 1300, description: 'CAME' }],
+              })
+            ).made.reconciliationId;
+            const { rows } = await client.query<{ id: string }>(
+              'SELECT line_id AS id FROM platform.bank_statement_lines WHERE reconciliation_id=$1',
+              [id],
+            );
+            assert.equal(
+              (
+                await w.match(client, c, [
+                  {
+                    lineId: rows[0]!.id,
+                    entryId,
+                    lineNumber: 1,
+                    amount: '13.00',
+                  },
+                ])
+              ).outcome,
+              'admitted',
+            );
+            // Finished as it stands: what finishing itself asks is tested above.
+            await client.query(
+              "UPDATE platform.bank_reconciliations SET state='completed', completed_at=clock_timestamp(), revision=revision+1 WHERE reconciliation_id=$1",
+              [id],
+            );
+            await client.query('SAVEPOINT finished');
+            const paper = {
+              recordId,
+              reasonCode: 'openItem.void',
+              sourceHeaderRevision: 2,
+            };
+            assert.match(
+              await told(
+                w.writeEntry(client, c, '2026-03-31', 0, paper, entryId),
+              ),
+              /bank\.entryMatched/u,
+            );
+            await client.query('ROLLBACK TO SAVEPOINT finished');
+            await w.writeEntry(client, c, '2026-04-02', 0, paper, entryId);
+            const next = (
+              await w.step(client, c, 'statement', {
+                bankAccountId: c.bank,
+                currency: 'CAD',
+                periodStart: '2026-04-01',
+                periodEnd: '2026-04-30',
+                openingBalance: 1300,
+                closingBalance: 1300,
+                lines: [],
+              })
+            ).made.reconciliationId;
+            const { rows: out } = await client.query<{ amount: string }>(
+              "SELECT i->>'amount' AS amount FROM platform.bank_reconciliations r, jsonb_array_elements(north_star_internal.bank_outstanding(r, '[]')) i WHERE r.reconciliation_id=$1",
+              [next],
+            );
+            assert.deepEqual(
+              out.map(({ amount }) => amount),
+              ['-1300'],
+              'the opposite of a matched payment is not out',
+            );
+          });
+        },
+      );
+
       // Last: it changes the release for all.
       await t.test(
         'what a company says in Customize is what counts at the match, and no longer once it is taken off',

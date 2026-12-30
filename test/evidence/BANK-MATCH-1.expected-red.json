@@ -96,6 +96,23 @@
           "expected": "bank\\\\.entryMatched"
         }
       ]
+    },
+    {
+      "name": "match-undone-after-the-month-stays-out",
+      "claim": "Wrong balance: the opposite of an entry that a finished month matched is an open line of the next one; netted with it, the money that came back is told nowhere and that month cannot be finished to the cent.",
+      "file": "db/migrations/0413_bank_match_parts.sql",
+      "original": "        AND m.entry_id IN (p.entry_id, p.undo_id) AND m.live)\n$$;",
+      "replacement": "        AND false)\n$$;",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment undone after its month was finished is what the next month shows as out",
+          "expected": "the opposite of a matched payment is not out"
+        }
+      ]
     }
   ]
 }
