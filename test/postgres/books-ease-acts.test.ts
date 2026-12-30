@@ -480,33 +480,6 @@ test(
       });
 
       await t.test(
-        'books too busy to add up now still have their list',
-        async () => {
-          // One month with more lines than the ledger adds up in one read.
-          const day = firstOf(0);
-          for (let entry = 0; entry < 30; entry += 1)
-            await f.write(
-              COMPANY,
-              day,
-              Array.from({ length: 400 }, (_, line) => [
-                line % 2 ? '1010' : '6000',
-                line % 2 ? 'C' : 'D',
-                1,
-              ]),
-            );
-          const form = await open('startReconciliation');
-          assert.deepEqual(wordsOf(form.html, 'bankAccountId'), [
-            '1000 Till',
-            '1010 Bank',
-          ]);
-          assert.match(
-            form.text,
-            /What the accounts hold is too much to read just now/u,
-          );
-        },
-      );
-
-      await t.test(
         'who may not read the books is offered none of it',
         async () => {
           await g.holds('buyer', null, [
@@ -530,6 +503,41 @@ test(
             '1000 Till',
             '1010 Bank',
           ]);
+          // Whoever may sees them at this very moment.
+          assert.match(
+            wordsOf(
+              (await open('startReconciliation')).html,
+              'bankAccountId',
+            ).join(),
+            /1010 Bank, [\d,.]+ CAD/u,
+          );
+        },
+      );
+
+      await t.test(
+        'books too busy to add up now still have their list',
+        async () => {
+          // One month with more lines than the ledger adds up in one read.
+          const day = firstOf(0);
+          for (let entry = 0; entry < 30; entry += 1)
+            await f.write(
+              COMPANY,
+              day,
+              Array.from({ length: 400 }, (_, line) => [
+                line % 2 ? '1010' : '6000',
+                line % 2 ? 'C' : 'D',
+                1,
+              ]),
+            );
+          const form = await open('startReconciliation');
+          assert.deepEqual(wordsOf(form.html, 'bankAccountId'), [
+            '1000 Till',
+            '1010 Bank',
+          ]);
+          assert.match(
+            form.text,
+            /What the accounts hold is too much to read just now/u,
+          );
         },
       );
     });
