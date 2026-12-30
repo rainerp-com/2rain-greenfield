@@ -12925,6 +12925,12 @@ async function submitSurfaceRuntimeIntentInContext(
       ...(savedDates && {
         proposedDates: { ...savedDates, words: 'The dates are saved.' },
       }),
+      // CARD-1: a saved record takes files on this page as when it is opened.
+      ...(selection.selected.surfaceRole === 'form' &&
+        gateways.documents &&
+        !result.readBack.archived && {
+          documentsUploads: gateways.documents.scannerLabel !== null,
+        }),
     },
     feedback,
     offeredOperations,

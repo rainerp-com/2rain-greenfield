@@ -44,7 +44,7 @@ export const SLIP = 'custom_slips';
 export const BILL = 'custom_office_bill';
 export const PARTY = `${NS}:entity.party`;
 export const RECONCILE = 'northstar.ledger:permission.bank_reconcile';
-const PIXEL = Buffer.from(
+export const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
@@ -181,7 +181,7 @@ async function cards(
     }
     return recordId;
   };
-  const held = async (name: string, by: string | null, company = COMPANY) => {
+  const held = async (name: string, by: string | null, company: string = COMPANY) => {
     const recordId = randomUUID();
     await g.done(`${HELD}_create`, {
       recordId,
@@ -203,7 +203,7 @@ async function cards(
     name: string,
     day: string | null,
     total: string | null,
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const recordId = randomUUID();
     await g.done(`${SLIP}_create`, {
@@ -248,7 +248,7 @@ async function cards(
     code: string,
     kind: string,
     label: string,
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const id = randomUUID();
     w.accounts.set(`${company} ${code}`, id);
@@ -331,7 +331,7 @@ async function cards(
     };
   };
   /** "Lines and their papers", as a person reads it. */
-  const papers = async (actor = 'manager', company = COMPANY, view = 'All') =>
+  const papers = async (actor = 'manager', company: string = COMPANY, view = 'All') =>
     (
       await w.app.runtime.entry.run(
         { headers: { cookie: `northstar-demo-actor=${actor}` } },
@@ -346,7 +346,7 @@ async function cards(
       )
     ).rows;
   /** The same in short: what, how much, whose, and its paper. */
-  const said = async (actor = 'manager', company = COMPANY) =>
+  const said = async (actor = 'manager', company: string = COMPANY) =>
     (await papers(actor, company))
       .map(({ text }) =>
         [
