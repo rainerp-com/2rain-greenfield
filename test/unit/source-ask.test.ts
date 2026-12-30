@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  figuresOfAnswer,
+  sameFigure,
+} from '../../packages/postgres-provider/src/agent-trail-read.js';
+import {
   EngineSourceIndex,
   type ProvidedSource,
 } from '../../packages/canonical-model/src/engine-sources.js';
@@ -272,6 +276,7 @@ const host = (
     } as never,
     sources: new Index({}, () => ({ sources: new Map() }) as never),
     mayReport: () => Promise.resolve(may),
+    mayWhole: () => Promise.resolve(may),
     readable: () => Promise.resolve(may),
     run: () => Promise.resolve({ kind: may ? 'narrow' : 'hidden' }),
     grouped: () => Promise.resolve({ kind: 'unavailable' }),
@@ -324,4 +329,45 @@ test('a figure is told on only to who may read all it rests on', async () => {
     'who is kept to their own is told of everybody',
   );
   assert.equal(await whole({ own: none, hidden: new Set(['f']) }), false);
+});
+
+test('a figure is of the same row by what the row stands for', () => {
+  const answer = (...worth: readonly string[]) => ({
+    rows: worth.map((one) => ({ row: 'Weir', figures: { Worth: one } })),
+    whole: { figures: { Worth: '9' } },
+  });
+  const then = figuresOfAnswer(answer('1', '2'), ['a', 'b']);
+  const now = figuresOfAnswer(answer('2', '7'), ['b', 'a']);
+  assert.deepEqual(
+    then.map((one) => sameFigure(one, then, now)?.then),
+    ['7', '2', '9'],
+    'the first of two of one name was taken for the other',
+  );
+  // Without an ID two of one name are not told apart, and one alone is.
+  const twice = figuresOfAnswer(answer('1', '2'));
+  assert.equal(sameFigure(twice[0]!, twice, twice), null);
+  const [once] = figuresOfAnswer(answer('1'));
+  assert.equal(sameFigure(once!, [once!], twice), null);
+  assert.equal(
+    sameFigure(once!, [once!], figuresOfAnswer(answer('5')))?.then,
+    '5',
+  );
+  // One that went is gone, though another of its name is there.
+  assert.equal(
+    sameFigure(then[0]!, then, figuresOfAnswer(answer('2'), ['b'])),
+    undefined,
+  );
+});
+
+test('what an answer was worked out from is kept with it', async () => {
+  const { from } = (await ask('tides', host([TIDES])))!;
+  assert.ok(from!.includes(`source ${TIDES.sourceId}`), JSON.stringify(from));
+  const today = async (of: SourceAnswerHost) =>
+    (await seesWhole(of, () => Promise.resolve(null), 'tides')).from;
+  assert.deepEqual(await today(host([TIDES])), from);
+  assert.deepEqual(
+    await today(host([])),
+    [],
+    'it is gone, and stands for something',
+  );
 });

@@ -28,6 +28,8 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
   reason,
   ...(sentence && { sentence }),
 });
+/** The row of an act is its proof. */
+const PROOF = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 const isBag = (
   value: unknown,
 ): value is Readonly<Record<string, ImmutableJsonValue>> =>
@@ -49,17 +51,15 @@ export function takeActBackEngine(options: {
     view: RequestRuntimeView,
     { rowId, company }: StepThing,
   ): Promise<(TrailRow & { recordTypeId: string }) | null> => {
-    if (!rowId || !company) return null;
+    if (!rowId || !company || !PROOF.test(rowId)) return null;
     const types = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).flatMap(({ operationId }) => typeOfAct(view, operationId) ?? []);
-    const row = (
-      await options.trail.rows(view, company, {
-        types: [...new Set(types)],
-        since: new Date(0).toISOString(),
-        most: 5_000,
-      })
-    ).find(({ proofId }) => proofId === rowId);
+    const [row] = await options.trail.rows(view, company, {
+      types: [...new Set(types)],
+      proofIds: [rowId],
+      most: 1,
+    });
     const recordTypeId =
       row?.kind === 'act'
         ? (row.recordTypeId ?? typeOfAct(view, row.operationId!))

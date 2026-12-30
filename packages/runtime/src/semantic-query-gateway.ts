@@ -2062,6 +2062,15 @@ export class SemanticQueryGateway {
       view,
       sources: this.reportSources(),
       mayReport: (queryId) => this.previewReport(view, queryId, company),
+      mayWhole: async (queryId) => {
+        const report = await this.#authorizeReport(
+          view,
+          queryId,
+          company,
+          false,
+        ).catch(() => null);
+        return !!report && report.linkLists.every(({ hidden }) => !hidden);
+      },
       readable,
       grouped: (queryId, parameters, cursor) =>
         this.invokeGrouped(view, {
@@ -2142,7 +2151,7 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     queryId: string,
     company: string,
-  ): Promise<{ readonly label: string; readonly whole: boolean }> {
+  ): ReturnType<typeof seesWhole> {
     assertRequestRuntimeView(view);
     return seesWhole(
       this.#sourceHost(view, company),

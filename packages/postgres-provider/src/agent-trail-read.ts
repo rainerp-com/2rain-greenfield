@@ -13,6 +13,7 @@ import {
   trailPartOf,
   AI_TRAIL_PROVIDER,
 } from '../../canonical-model/src/ai-trail-source.js';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   sourceExact,
   sourceExactText,
@@ -52,6 +53,7 @@ const local = (id: string) =>
 const NOT_SHOWN = 'Not shown to you';
 const ERASED = 'Emptied: the words of that chat were erased';
 const GONE = 'Cannot be asked again';
+const ONE_ROW = 'One row';
 const MOST = 2_000;
 const TEN_YEARS = 3_660 * 86_400_000;
 
@@ -267,8 +269,8 @@ async function actsShown(
     (
       await trail.rows(at.view, at.company, {
         types: typesOf(at.view),
-        since: new Date(Date.now() - TEN_YEARS).toISOString(),
-        most: MOST,
+        proofIds: rows.map(({ rowId }) => rowId),
+        most: Math.max(rows.length, 1),
       })
     ).map((row) => [row.proofId, row]),
   );
@@ -283,7 +285,10 @@ async function actsShown(
           [T.back]:
             row?.kind === 'act'
               ? backWords(at.view, row)
-              : 'Nothing was changed',
+              : // Only an answer changes nothing; what is not found is not one.
+                row || values[T.kind] === 'answer'
+                ? 'Nothing was changed'
+                : 'This act is not found any more',
         },
       ];
     }),
@@ -293,6 +298,8 @@ async function actsShown(
 // ---- What was read, then and now --------------------------------------------
 interface ReadFigure {
   readonly row: string;
+  /** What the row stands for, by IDs; null: only its name is known. */
+  readonly is: string | null;
   readonly figure: string;
   readonly then: string;
 }
@@ -310,20 +317,34 @@ const said = (figure: unknown): string =>
     : isBag(figure)
       ? String(figure.value)
       : String(figure);
-/** Every figure of an answer of a report or a source, by its row and name. */
-export function figuresOfAnswer(answer: unknown): readonly ReadFigure[] {
+/** Every figure of an answer of a report or a source, by its row and name.
+ * `rowIds`: what its rows stand for, where the answer itself does not say. */
+export function figuresOfAnswer(
+  answer: unknown,
+  rowIds?: unknown,
+): readonly ReadFigure[] {
   if (!isBag(answer)) return [];
-  const of = (row: string, figures: unknown): ReadFigure[] =>
+  const of = (
+    row: string,
+    is: string | null,
+    figures: unknown,
+  ): ReadFigure[] =>
     isBag(figures)
       ? Object.entries(figures).map(([figure, value]) => ({
           row,
+          is,
           figure,
           then: said(value),
         }))
       : [];
-  const found = listOf(answer.rows).flatMap((row) =>
+  const ids = listOf(rowIds);
+  const isOf = (row: Bag, n: number): string | null => {
+    const id = ids[n];
+    return typeof id === 'string' ? id : row.is ? canonicalize(row.is) : null;
+  };
+  const found = listOf(answer.rows).flatMap((row, n) =>
     isBag(row) && isBag(row.figures)
-      ? of(nameOfRow(row.row), row.figures)
+      ? of(nameOfRow(row.row), isOf(row, n), row.figures)
       : isBag(row)
         ? [
             {
@@ -332,7 +353,8 @@ export function figuresOfAnswer(answer: unknown): readonly ReadFigure[] {
                 .slice(0, 6)
                 .map(([key, value]) => `${key}: ${String(value)}`)
                 .join('; '),
-              figure: 'One row',
+              is: isOf(row, n),
+              figure: ONE_ROW,
               then: 'There',
             },
           ]
@@ -340,10 +362,33 @@ export function figuresOfAnswer(answer: unknown): readonly ReadFigure[] {
   );
   return [
     ...found,
-    ...(isBag(answer.others) ? of('All others', answer.others.figures) : []),
-    ...(isBag(answer.whole) ? of('Together', answer.whole.figures) : []),
+    ...(isBag(answer.others)
+      ? of('All others', 'others', answer.others.figures)
+      : []),
+    ...(isBag(answer.whole)
+      ? of('Together', 'whole', answer.whole.figures)
+      : []),
   ];
 }
+/** The same row of the same figure now, by what it stands for and never by a
+ * name that several have; null: it cannot be told which one it is. */
+export function sameFigure(
+  was: ReadFigure,
+  then: readonly ReadFigure[],
+  now: readonly ReadFigure[],
+): ReadFigure | null | undefined {
+  const like = (one: ReadFigure) =>
+    one.figure === was.figure &&
+    (was.is === null ? one.row === was.row : one.is === was.is);
+  const found = now.filter(like);
+  return found.length > 1 || then.filter(like).length > 1 ? null : found[0];
+}
+/** Whether what it was worked out from is still all of what is asked today: only
+ * then does a right of today say who may read it. */
+const sameSource = (from: unknown, today: readonly string[]): boolean => {
+  const then = listOf(from);
+  return then.length > 0 && then.every((one) => today.includes(String(one)));
+};
 /** The days an answer was for, so that it is asked for the same again. */
 const daysOf = (
   answer: Bag,
@@ -408,16 +453,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
   const parts = await new AgentTrail(ask.pool).contents(view, company, [
     ...readBy.keys(),
   ]);
-  const whole = new Map<string, Promise<boolean>>();
-  const sees = (queryId: string) => {
-    const known =
-      whole.get(queryId) ??
-      queryGateway
-        .seesSource(view as never, queryId, company)
-        .then((one) => one.whole);
-    whole.set(queryId, known);
-    return known;
-  };
+  const sees = seesOnce(ask);
   const fields = new Set(
     parts.flatMap(({ body }) =>
       isBag(body) && isBag(body.said)
@@ -467,7 +503,12 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     }
     const answer = part.body.said;
     if (typeof answer.reads === 'string') {
-      const may = await sees(String(answer.queryId));
+      const today = await sees(String(answer.queryId));
+      // It reads something else now, or is gone: no right of today says who may
+      // read the old figure. It was told to whoever asked, and to nobody else.
+      const may = sameSource(part.body.from, today.from)
+        ? today.whole
+        : row.mine;
       const days = daysOf(answer);
       const from: EngineRow = {
         ...head,
@@ -479,7 +520,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
               : `at the end of ${days.through}`
             : null,
       };
-      const figures = may ? figuresOfAnswer(answer) : [];
+      const figures = may ? figuresOfAnswer(answer, part.body.rowIds) : [];
       if (!figures.length)
         lines.push({
           rowId: rowIdOf(part, 0),
@@ -546,6 +587,25 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     })),
   };
 }
+/** What a report or a source rests on today, and whether whoever looks may read
+ * all of it; each asked once. */
+function seesOnce({
+  view,
+  company,
+  queryGateway,
+}: Pick<EngineShownAt, 'view' | 'company' | 'queryGateway'>) {
+  const known = new Map<
+    string,
+    ReturnType<EngineShownAt['queryGateway']['seesSource']>
+  >();
+  return (queryId: string) => {
+    const one =
+      known.get(queryId) ??
+      queryGateway.seesSource(view as never, queryId, company);
+    known.set(queryId, one);
+    return one;
+  };
+}
 /** The records of an answer, whichever way it was asked. */
 const recordsIn = (
   answer: Bag,
@@ -593,12 +653,13 @@ async function readsShown(
           String(found.content.outcome),
         )
           ? null
-          : figuresOfAnswer(found.content),
+          : figuresOfAnswer(found.content, found.rowIds),
       )
       .catch(() => null);
     again.set(key, now);
     return now;
   };
+  const sees = seesOnce(at);
   const shown = new Map<string, EngineRow>();
   for (const { rowId, values } of rows) {
     const record = values[T.record];
@@ -618,15 +679,27 @@ async function readsShown(
     }
     const answer = part.body.said;
     if (typeof answer.reads === 'string') {
-      const now = await askAgain(key, part.body, answer);
-      const same = now?.find(
-        (one) => one.row === values[T.row] && one.figure === values[T.figure],
-      );
-      const what = !now ? GONE : (same?.then ?? 'Not there any more');
+      const today = await sees(String(answer.queryId));
+      // What reads something else now has no "now" for the old figure.
+      const now = sameSource(part.body.from, today.from)
+        ? await askAgain(key, part.body, answer)
+        : null;
+      const before = figuresOfAnswer(answer, part.body.rowIds);
+      const was = before[Number(n)];
+      const same = now && was ? sameFigure(was, before, now) : undefined;
+      // A single row has no figure of its own: what it says now stands there.
+      const other = same && same.figure === ONE_ROW && same.row !== was!.row;
+      const what = !now
+        ? GONE
+        : same === null
+          ? 'Cannot be told apart: several have this name'
+          : other
+            ? same.row
+            : (same?.then ?? 'Not there any more');
       shown.set(rowId, {
         ...title,
         [T.now]: what,
-        [T.change]: same ? changeOf(then, what) : null,
+        [T.change]: same && !other ? changeOf(then, what) : null,
       });
       continue;
     }

@@ -726,6 +726,9 @@ export class OperationsAgentSession {
   #trailMoved = false;
   /** The records that were given to the AI since the last read began. */
   #given = new Map<string, TrailRecord>();
+  /** What the figures of that read were worked out from, and their rows by ID:
+   * for the proof alone, never said to the AI. */
+  #workedOut: Record<string, ImmutableJsonValue> = {};
   constructor(options: OperationsAgentSessionOptions) {
     // What the host changes in its options later still counts.
     this.#options = Object.create(options, {
@@ -832,6 +835,7 @@ export class OperationsAgentSession {
   ): Promise<ImmutableJsonValue> {
     const { agentTrail } = this.#options.runtime;
     this.#given = new Map();
+    this.#workedOut = {};
     const said = await read();
     if (!agentTrail) return said;
     const told = this.#bounded(said);
@@ -850,6 +854,7 @@ export class OperationsAgentSession {
           {
             asked,
             said: blackedOut(told, pinnedCatalog(view)),
+            ...this.#workedOut,
             ...(records.length && {
               records: records as unknown as ImmutableJsonValue,
             }),
@@ -2325,6 +2330,10 @@ export class OperationsAgentSession {
       },
     );
     if (!answer) return null;
+    this.#workedOut = {
+      ...(answer.from && { from: answer.from }),
+      ...(answer.rowIds && { rowIds: answer.rowIds }),
+    };
     // By its full name, whatever short one was asked.
     this.#note(String(answer.content.queryId));
     for (const { typeId, recordId, label } of answer.records) {

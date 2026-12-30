@@ -160,8 +160,9 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
 
 -- What a person may see today: their own answers, and each act on a record of these types that they may read in this
 -- company. The types come from whoever asked their rights; here the right to each is asked again. An act whose
--- transaction never ended is no act: it has no tie and no row here.
-CREATE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,most integer) RETURNS jsonb
+-- transaction never ended is no act: it has no tie and no row here. Where `proofs` names some, those alone are looked
+-- up by their IDs, however old and however many are newer, under the same rights.
+CREATE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,proofs uuid[],most integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   who uuid:=north_star_internal.agent_trail_person(c); catalog jsonb; open text[]; BEGIN
@@ -185,6 +186,7 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
         -- One that the guard made knows no company and no type: the caller opens its record as whoever looks, or drops it.
         AND (t.company_id=c OR (t.company_id IS NULL AND t.record_id IS NOT NULL))
         AND (record IS NULL OR record IN (t.record_id,y.record_id))
+        AND (proofs IS NULL OR t.proof_id=ANY(proofs))
         AND CASE t.kind WHEN 'answer' THEN t.principal_id=who AND record IS NULL
           ELSE y.proof_id IS NOT NULL AND (t.record_type_id=ANY(open) OR t.company_id IS NULL) END
       ORDER BY 2 DESC,1 LIMIT least(greatest(most,1),5000)) one),'[]'); END $$;
@@ -203,6 +205,6 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
           JOIN platform.agent_trail_ties y USING (tenant_id,environment_id,proof_id)
           WHERE (a.tenant_id,a.environment_id,a.reads_of)=(tn,en,t.proof_id)))),'[]'); END $$;
 REVOKE ALL ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean),
-  platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,integer),platform.agent_trail_contents_of(uuid,uuid[]) FROM PUBLIC;
+  platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean),
-  platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,integer),platform.agent_trail_contents_of(uuid,uuid[]) TO north_star_runtime;
+  platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) TO north_star_runtime;

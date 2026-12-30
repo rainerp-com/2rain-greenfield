@@ -93,26 +93,31 @@ export class AgentTrail {
   during<T>(proofId: string, work: () => Promise<T>): Promise<T> {
     return duringProvenAct(proofId, work);
   }
-  /** What this person may see of it now, the newest first. */
+  /** What this person may see of it now, the newest first; of `proofIds` those
+   * alone, however old they are. */
   async rows(
     view: RequestRuntimeView,
     company: string,
     asked: {
       readonly types: readonly string[];
-      readonly since: string;
-      readonly recordId?: string;
       readonly most: number;
-    },
+    } & (
+      | { readonly since: string; readonly recordId?: string }
+      | { readonly proofIds: readonly string[] }
+    ),
   ): Promise<readonly TrailRow[]> {
+    const byId = 'proofIds' in asked;
+    if (byId && !asked.proofIds.length) return [];
     const { rows } = await this.#ask<{ found: readonly TrailRow[] }>(
       view,
-      'SELECT platform.agent_trail_rows($1,$2,$3,$4,$5,$6) AS found',
+      'SELECT platform.agent_trail_rows($1,$2,$3,$4,$5,$6,$7) AS found',
       [
         company,
         view.release.releaseId,
         asked.types,
-        asked.since,
-        asked.recordId ?? null,
+        byId ? '-infinity' : asked.since,
+        byId ? null : (asked.recordId ?? null),
+        byId ? asked.proofIds : null,
         asked.most,
       ],
     );
