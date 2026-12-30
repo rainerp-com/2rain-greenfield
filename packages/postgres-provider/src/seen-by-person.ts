@@ -19,6 +19,9 @@ interface Listed {
   readonly sourceEntityId: string;
   readonly lifecycle: string;
   readonly selections?: readonly { readonly fieldId: string }[];
+  readonly readModel?: {
+    readonly queries?: { readonly inquiryOwner?: unknown };
+  };
 }
 const queriesOf = (view: RequestRuntimeView): readonly Listed[] =>
   (
@@ -58,6 +61,42 @@ function asked(
   };
 }
 
+/** BOOKS-READ-1: whether all that an answer was read from is theirs to see today,
+ * by its ID: a report of a record is a read of its own, with its own right. */
+export async function seesRead(
+  gateways: Gateways,
+  view: RequestRuntimeView,
+  company: string,
+  id: string,
+  ask = asked(gateways, view, company),
+): Promise<{
+  readonly label: string;
+  readonly whole: boolean;
+  readonly from: readonly string[];
+}> {
+  const report = queriesOf(view).find(
+    (one) => one.queryId === id && one.readModel?.queries?.inquiryOwner,
+  );
+  if (!report)
+    return gateways.queryGateway.seesSource(view as never, id, company);
+  const { open, kept } = await ask(id);
+  return {
+    label: wordsOf(id),
+    whole: open && kept.size === 0,
+    from: [`report ${id}`],
+  };
+}
+/** Whether they may read a list whole: its records may then be named to them. */
+export async function seesList(
+  gateways: Gateways,
+  view: RequestRuntimeView,
+  company: string,
+  id: string,
+): Promise<boolean> {
+  const { open, kept } = await asked(gateways, view, company)(id);
+  return open && kept.size === 0;
+}
+
 /** Of each field whether they may see it, in any list that has it. */
 export async function seenFields(
   gateways: Gateways,
@@ -67,7 +106,7 @@ export async function seenFields(
 ): Promise<ReadonlyMap<string, SeenField>> {
   const ask = asked(gateways, view, company);
   const lists = new Map<string, string[]>();
-  const wanted = new Set(fieldIds);
+  const wanted = new Set(fieldIds.filter((id) => id.includes(':field.')));
   for (const { queryId, selections = [] } of queriesOf(view))
     for (const { fieldId } of selections)
       if (wanted.has(fieldId))
@@ -87,6 +126,13 @@ export async function seenFields(
       see,
       label: fieldLabel(view, fieldId) ?? wordsOf(fieldId),
     });
+  }
+  // BOOKS-ASK-1: a figure of a report or a source is theirs only when all it
+  // was worked out from is.
+  for (const id of fieldIds) {
+    if (wanted.has(id)) continue;
+    const { label, whole } = await seesRead(gateways, view, company, id, ask);
+    seen.set(id, { see: whole ? 'yes' : 'hidden', label });
   }
   return seen;
 }
@@ -108,7 +154,16 @@ export async function keptFrom(
   const kept = new Set<string>();
   for (const id of used) {
     const query = byId.get(id);
-    if (!query) continue;
+    if (!query) {
+      if (!/:source\.|:query\.custom_report_/u.test(id)) continue;
+      const { label, whole } = await gateways.queryGateway.seesSource(
+        view as never,
+        id,
+        company,
+      );
+      if (!whole) kept.add(label);
+      continue;
+    }
     const type = typeLabel(view, query.sourceEntityId);
     const { open, kept: fields } = await ask(id);
     if (!open) kept.add(type);

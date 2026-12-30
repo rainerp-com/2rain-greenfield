@@ -19,6 +19,9 @@ const POSTED = 'follows a posting or a movement, which is asked';
 const AUTOMATION = 'an automation; what it did leaves its own change';
 /** Left out, each with its reason. */
 const NOT_ASKED: Readonly<Record<string, string>> = {
+  agent_trail:
+    'the proof of what the assistant did; the change it left is asked',
+  agent_trail_ties: 'which change a proof is of, and that change is asked',
   address_geocodes: 'where an address is on the map, worked out by itself',
   bank_lines:
     'a line that a bank wrote: its key is its own, and names no record',

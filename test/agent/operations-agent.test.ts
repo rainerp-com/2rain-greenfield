@@ -966,7 +966,7 @@ test('an owner setting never runs a target issue without the person', async () =
   );
 });
 
-test('an ordinary issue keeps its four-argument review and still takes no arguments', async () => {
+test('an ordinary issue keeps its four-argument review and takes no other record', async () => {
   const world = targetIssueWorld();
   const credit = world.seed(RECEIPT, 2);
   const agent = world.session();
@@ -983,7 +983,7 @@ test('an ordinary issue keeps its four-argument review and still takes no argume
   assert.equal(refused.isError, true);
   assert.match(
     JSON.stringify(refused.content),
-    /Issue needs an existing draft/u,
+    /reads its amounts and accounts itself/u,
   );
   assert.equal(world.prepared.length, 0);
   const planned = await agent.call('erp_plan', {

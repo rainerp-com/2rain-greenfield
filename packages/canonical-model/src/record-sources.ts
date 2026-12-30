@@ -283,6 +283,7 @@ export function recordSource(
       offer.grain === 'line'
         ? `one line of “${parent?.label ?? typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`
         : `one record of “${typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`,
+    rowOf: offer.source.entityId,
     // Money whose currency is not offered is not offered either.
     columns: columns.filter(
       ({ value }) =>

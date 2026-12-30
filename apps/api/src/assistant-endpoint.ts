@@ -46,6 +46,7 @@ import {
 } from '../../../packages/postgres-provider/src/ai-employees.js';
 import type { AssistantRuns } from './assistant-runs.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -442,6 +443,7 @@ export function createAssistantEndpoint(
         // The panel offers Undo, so a reversible change runs at once in the
         // demo. SIGNIN-KEY-1: a signed-in person is asked before every one.
         autoApproveReversible: !options.signedIn,
+        refusalWords,
         immediateEdits,
       }),
     };

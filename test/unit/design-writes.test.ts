@@ -126,6 +126,8 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'it writes again what stood there before, by the edit of the record that wrote it':
+    'takeActBack',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',

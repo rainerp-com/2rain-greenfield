@@ -393,6 +393,15 @@ DESIGNS.push(
     )!.ofSource!.ready![0]!.patches,
   ),
 );
+/** BOOKS-PROOF-1: with the list of what the assistant did. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === 'northstar.aitrail:source.acts',
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -724,6 +733,7 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'holdClock',
         'giveWorkflow',
         'answerFailed',
+        'takeActBack',
       ].includes(one.kind),
       one.kind,
     );

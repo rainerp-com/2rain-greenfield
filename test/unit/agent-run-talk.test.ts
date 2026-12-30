@@ -429,8 +429,8 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
       .join(''),
   ) as Record<string, unknown>;
   assert.ok(asks && askTold && askDoubts);
-  const { used, ...learned } = news as { readonly used: unknown };
-  assert.ok(used);
+  const { used, wrote, jobs, ...learned } = news as Record<string, unknown>;
+  assert.ok(used && wrote && jobs);
   const old = RunTalk.of([
     {
       seq: 6,
@@ -462,4 +462,65 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     talk.neverSummed(4_000) + JSON.stringify(talk.saved()),
     /Ben Cole|How many|Pay them/u,
   );
+});
+
+test('BOOKS-HANDS-1: what a run wrote itself is known after a summary and a restart, however much it was', () => {
+  const ids = (name: string, count: number) =>
+    Array.from({ length: count }, (_, at) => `${name} ${String(at)}`);
+  const news = (more: object): TalkWordOf => ({
+    what: 'news',
+    body: { identities: [], currencies: [], touched: [], ...more },
+  });
+  const talk = talkOf(
+    [news({ wrote: ids('first', 4_000) })],
+    [news({ wrote: ids('second', 4_000), jobs: ['job'] })],
+    [news({})],
+  );
+  const kept = RunTalk.of(
+    talk.saved().map((body) => ({ seq: 4, what: 'talk', body })),
+  )!;
+  const learned: { wrote?: readonly string[]; jobs?: readonly string[] }[] = [];
+  kept.restore(
+    {
+      learnNews: (one: object) => learned.push(one),
+      noteRequest: () => undefined,
+    } as never,
+    { waits: [], steps: [] } as never,
+  );
+  assert.deepEqual(
+    learned.flatMap(({ wrote = [] }) => wrote),
+    [...ids('first', 4_000), ...ids('second', 4_000)],
+  );
+  assert.deepEqual(
+    learned.flatMap(({ jobs = [] }) => jobs),
+    ['job'],
+  );
+});
+
+test('BOOKS-HANDS-1: a run that ended before it told what it wrote knows it from its plans', () => {
+  const session = new OperationsAgentSession({
+    runtime: {},
+  } as OperationsAgentSessionOptions);
+  const step = { step: 1, bulk: { job: { jobId: 'job' } } };
+  const plan = (planId: string) =>
+    ({ planId, steps: [step], shown: {} }) as unknown as KeptPlan;
+  const state = {
+    byPerson: false,
+    over: false,
+    verified: false,
+    results: [
+      {
+        step: 1,
+        operationId: 'o',
+        outcome: 'succeeded' as const,
+        recordId: 'made',
+        revision: 1,
+      },
+    ],
+  };
+  session.restorePlan(plan('one'), { ...state, status: 'approved' });
+  const { wrote, jobs } = session.takeNews()!;
+  assert.deepEqual([wrote, jobs], [['made'], ['job']]);
+  session.restorePlan(plan('one'), { ...state, status: 'approved' });
+  assert.equal(session.takeNews(), null);
 });

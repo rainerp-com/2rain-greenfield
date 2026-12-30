@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BOOKS-ASK-1",
+  "entries": [
+    {
+      "name": "ba1-kept-condition",
+      "claim": "A condition on a column that is kept from a person tells nothing, or asking again and again would find the value. The mutant counts the rows all the same.",
+      "file": "packages/postgres-provider/src/source-report-run.ts",
+      "original": "    by.some((id) => kept.has(id))",
+      "replacement": "    sortedBy(choices).some((id) => kept.has(id)) && by.length > 0",
+      "test": {
+        "files": ["test/postgres/books-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ask.test.ts",
+          "name": "a condition on what is kept tells nothing",
+          "expected": "rows were told by a mark that is kept"
+        }
+      ]
+    },
+    {
+      "name": "ba1-not-added",
+      "claim": "A source that the company did not add cannot be asked, by whatever name. The mutant gives it to whoever knows its ID.",
+      "file": "packages/runtime/src/sources-answer.ts",
+      "original": "    recordsOf(view, sources, id);",
+      "replacement": "    recordsOf(view, sources, id) ??\n    sources?.of(id);",
+      "test": {
+        "files": ["test/unit/source-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-ask.test.ts",
+          "name": "only what the design of the company goes by can be asked",
+          "expected": "a source that nobody added can be asked"
+        }
+      ]
+    },
+    {
+      "name": "ba1-others-lost",
+      "claim": "What does not fit into an answer is added up beside it, so the parts make the whole. The mutant adds up nothing.",
+      "file": "packages/canonical-model/src/source-answer.ts",
+      "original": "          (f) => plusAll(left.map((row) => sumsOf(at(row, 0, f)))),",
+      "replacement": "          () => plusAll([]),",
+      "test": {
+        "files": ["test/unit/source-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-ask.test.ts",
+          "name": "the largest changes stand first, and what does not fit is added up",
+          "expected": "the rows that did not fit are not the rest of the whole"
+        }
+      ]
+    },
+    {
+      "name": "ba1-told-on",
+      "claim": "A figure is told on to a colleague only if they may read all it was worked out from. The mutant asks nobody.",
+      "file": "packages/runtime/src/sources-answer.ts",
+      "original": "      !may ||\n      may.hidden.size > 0 ||",
+      "replacement": "      may !== null &&\n      may.hidden.size > 100 &&",
+      "test": {
+        "files": ["test/unit/source-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-ask.test.ts",
+          "name": "a figure is told on only to who may read all it rests on",
+          "expected": "a figure is told on without the right"
+        }
+      ]
+    }
+  ]
+}

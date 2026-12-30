@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "packet": "BOOKS-HANDS-1",
+  "entries": [
+    {
+      "name": "bh1-account-picked",
+      "claim": "The assistant may propose an account, but only the person's words, or a record that the plan rests on, let it be taken without a question. In every other case the plan waits in every chat as a card that names the account and its number, and nothing is booked before the yes. The mutant takes the word of the assistant.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        if (by.size !== 1 || !by.has(id))\n",
+      "replacement": "        if (by.size > question.choices.length)\n",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account that nobody named waits for a yes in every chat",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "bh1-account-by-part",
+      "claim": "An account is meant by its whole number or name, never by a part of it, or money leaves another bank. The mutant takes a part.",
+      "file": "packages/operations-agent/src/review-asks.ts",
+      "original": "names.some((name) => plain(name) === words)",
+      "replacement": "names.some((name) => plain(name).includes(words))",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account under a new name is the same one; a closed one is none",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account that nobody named waits for a yes in every chat",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "bh1-account-dropped",
+      "claim": "An account that was named where nothing is to choose is refused, never dropped: the person believes that it was used. The mutant drops it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        if (idle.length)\n",
+      "replacement": "        if (idle.length > REVIEW_ASKS.length)\n",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "the assistant books on made-up papers what a person books, to the cent",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-currency-unsaid",
+      "claim": "Where a company uses two currencies and nothing says which, no paper is made in one of them before the person said it. The mutant takes the word of the assistant.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "if (this.#lastCurrencies.size === 1 && this.#lastCurrencies.has(code))",
+      "replacement": "if (this.#lastCurrencies.size <= 1)",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "nothing says it: asked once for the chat",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "the bank account that was named says it",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "two that disagree are asked about",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-limit-on-lines",
+      "claim": "A limit on the lines of money holds for the step that writes them: what the company forbids is refused, and what it asks about waits. The mutant tells the limits only of the money.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      catalog.operationEntity(step.operation),\n      ...(step.opening ?",
+      "replacement": "      ...(step.opening ?",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "a limit on the lines of money holds for putting it on and taking it off",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-only-currency-first",
+      "claim": "The currency of the order or bill a paper comes from goes before the only one the company uses. The mutant takes the company's first.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "if (rests.size === 0 && code === own.home) return null;",
+      "replacement": "if (code === own.home) return null;",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "another company: its own books, and no paper or account of ours",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-own-word-forgotten",
+      "claim": "What the assistant wrote itself in a run never counts as a record that says the account, however many records it saw since: the plan still waits. The mutant remembers only the last 50 records.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      ...this.#wrote,\n",
+      "replacement": "      ...[...this.#touched.values()].flatMap((one) =>\n        one.wrote ? [one.recordId] : [],\n      ),\n",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account that nobody named waits for a yes in every chat",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "bh1-words-go-on",
+      "claim": "A name that goes on as something else, as in the bank statement, does not name the account: the card asks. The mutant takes the name.",
+      "file": "packages/operations-agent/src/review-asks.ts",
+      "original": "to < 0 || ENDS.test(words.slice(to))",
+      "replacement": "to < 0 || words.length > to - 1",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "only what the money goes through is an account that the person named",
+          "expected": "from the bank statement"
+        }
+      ]
+    }
+  ]
+}

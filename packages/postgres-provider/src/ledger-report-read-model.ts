@@ -598,6 +598,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         };
       };
       output.keep = { by: kind.id };
+      const named = typeReadQuery(view, kind.entityId);
+      if (named) output.namesOf = [named.queryId];
       if (!ask.mark) {
         const found = await pageOf();
         if (found === 'listHidden') return 'noList' as const;
@@ -1127,6 +1129,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         output.tables.push(
           {
             label: 'Account totals',
+            figures: { columns: [4, 5, 6, 7], currency: 0 },
             columns: [
               'Currency',
               'Account',
@@ -1155,6 +1158,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           {
             label: 'Journal lines',
             paged: true,
+            figures: { columns: [10, 11, 12], currency: 0, record: 9 },
             columns: [
               'Currency',
               'Accounting date',
@@ -1203,6 +1207,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           {
             label: 'Account balances',
             paged: true,
+            figures: { columns: [4, 5], currency: 0 },
             columns: [
               'Currency',
               'Account code',
@@ -1251,6 +1256,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           },
           {
             label: 'Whole trial balance',
+            figures: { columns: [1, 2, 3], currency: 0 },
             columns: ['Currency', 'Debit', 'Credit', 'Difference', 'Check'],
             rows: figures.totals.map((r) => {
               const diff = BigInt(r.dr) - BigInt(r.cr);

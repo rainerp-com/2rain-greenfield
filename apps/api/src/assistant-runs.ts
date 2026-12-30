@@ -64,6 +64,7 @@ import {
   type AssistantEndpointOptions,
   type RunAction,
 } from './assistant-endpoint.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 export interface AssistantRunsOptions extends Pick<
   AssistantEndpointOptions,
@@ -270,12 +271,13 @@ export function createAssistantRuns(
         bulkJobs.begunUnder(view, companyId, jobId, key),
       );
     },
-    async person({ ownerId, companyId }: HeldRun, keeper) {
+    async person({ ownerId, companyId, run }: HeldRun, keeper) {
       const cookie = await cookieOf(ownerId);
       const session = new OperationsAgentSession({
         runtime,
         personHeaders: { cookie },
         companyId,
+        runId: run.runId,
         ...(options.businessCalendar
           ? { businessCalendar: options.businessCalendar }
           : {}),
@@ -283,6 +285,7 @@ export function createAssistantRuns(
         ...(options.mintId ? { mintId: options.mintId } : {}),
         // Never asked: with a keeper a plan is done, or waits in the store.
         approve: () => Promise.resolve(false),
+        refusalWords,
         immediateEdits: options.immediateEdits,
         keeper,
         eligibility,

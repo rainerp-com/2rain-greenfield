@@ -23,6 +23,8 @@
  * by (`postsBy`): a later one begins when all earlier ones have ended.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { duringProvenAct } from './agent-proof.js';
+import { AgentTrail } from './agent-trail.js';
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 
@@ -1135,6 +1137,18 @@ export class BulkJobs {
     }
   }
 
+  /** Whether this job did this record, or sent it and has no answer yet. */
+  async wrote(
+    view: RequestRuntimeView,
+    companyId: string,
+    jobId: string,
+    recordId: string,
+  ): Promise<boolean> {
+    return (
+      await this.#allRecords(view, companyId, jobId, ['begun', 'done'])
+    ).some((one) => one.recordId === recordId);
+  }
+
   reasons(view: RequestRuntimeView, companyId: string, jobId: string) {
     return this.#ask<readonly BulkReason[]>(view, 'bulk_job_reasons($1,$2)', [
       companyId,
@@ -1300,7 +1314,37 @@ export class BulkJobs {
     signal?: AbortSignal,
   ): Promise<BulkJob> {
     const until = performance.now() + milliseconds;
-    let job = await this.look(view, companyId, jobId);
+    const job = await this.look(view, companyId, jobId);
+    const go = () => this.#goOn(view, job, milliseconds, until, signal);
+    const [recordTypeId] = job.deed?.recordTypeIds ?? [];
+    if (!job.deed || recordTypeId === undefined || job.state !== 'running')
+      return go();
+    // BOOKS-PROOF-1: all its records are one act of the assistant, with the one
+    // proof that was written down when it was begun; here it is only made sure.
+    await new AgentTrail(this.pool).write(
+      view,
+      companyId,
+      jobId,
+      {
+        kind: 'act',
+        operationId: job.description.operationId,
+        recordTypeId,
+        many: true,
+        under: { how: 'job' },
+      },
+      null,
+    );
+    return duringProvenAct(jobId, go);
+  }
+
+  async #goOn(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    milliseconds: number,
+    until: number,
+    signal?: AbortSignal,
+  ): Promise<BulkJob> {
+    const { companyId, jobId } = job;
     let denied = 0;
     const doer = job.description.file ? this.#doerOf(job) : null;
     if (doer && job.state === 'gathering') {

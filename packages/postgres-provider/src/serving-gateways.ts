@@ -93,6 +93,9 @@ import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
+import './agent-trail-read.js';
+import { AgentTrail } from './agent-trail.js';
+import { takeActBackEngine } from './agent-trail-action.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -1461,6 +1464,13 @@ export function composeServingGateways(
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
+    takeActBackEngine({
+      ...acting,
+      trail: new AgentTrail(runtimePool),
+      queryGateway,
+      engineOf: (kind) => engines.of(kind),
+    }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
     ...outsideRowsEngines({ pool: runtimePool }),
@@ -1794,6 +1804,32 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invokeReportRecords(...args));
+  }
+
+  /** BOOKS-ASK-1: like a report, asked of the release the view names. */
+  override async invokeSource(
+    ...args: Parameters<SemanticQueryGateway['invokeSource']>
+  ): ReturnType<SemanticQueryGateway['invokeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeSource(...args));
+  }
+  override async askableSources(
+    ...args: Parameters<SemanticQueryGateway['askableSources']>
+  ): ReturnType<SemanticQueryGateway['askableSources']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askableSources(...args));
+  }
+  override async seesSource(
+    ...args: Parameters<SemanticQueryGateway['seesSource']>
+  ): ReturnType<SemanticQueryGateway['seesSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.seesSource(...args));
+  }
+  override async describeSource(
+    ...args: Parameters<SemanticQueryGateway['describeSource']>
+  ): ReturnType<SemanticQueryGateway['describeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.describeSource(...args));
   }
 
   override async invokeAggregate(

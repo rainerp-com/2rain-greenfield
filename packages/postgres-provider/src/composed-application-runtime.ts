@@ -1,6 +1,7 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
+import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
@@ -220,6 +221,7 @@ import {
   journalReversalsRead,
   type JournalReversals,
 } from './journal-reversals.js';
+import { booksMoney, journalNumber, moneyAccounts } from './books-told.js';
 import { documentSendReader } from './document-send.js';
 import { openItemVoids } from './open-item-voids.js';
 import {
@@ -364,6 +366,8 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
   readonly aiEmployees: AiEmployeeDirectory;
+  /** BOOKS-PROOF-1: what the assistant read and did, and under what. */
+  readonly agentTrail: AgentTrail;
   /** AI-BASE-1: the kept chats of the AI; `null` outside the local demo. */
   readonly agentRuns: {
     readonly scope: WorkflowScope;
@@ -449,6 +453,12 @@ export interface ComposedApplicationRuntime {
   partOfTypes(
     view: RequestRuntimeView,
   ): Promise<(entityId: string) => readonly string[]>;
+  /** BOOKS-HANDS-1: what a company's books and bank accounts are kept in, as this person may know. */
+  readonly booksMoney: ReturnType<typeof booksMoney>;
+  /** And the bank accounts an Issue of money may name. */
+  readonly moneyAccounts: ReturnType<typeof moneyAccounts>;
+  /** BOOKS-READ-1: the number of a posted journal, for who may read the books. */
+  readonly journalNumber: ReturnType<typeof journalNumber>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -858,6 +868,7 @@ export async function createComposedApplicationRuntime(
       },
       entry,
       aiEmployees,
+      agentTrail: new AgentTrail(runtimePool),
       // AI-BASE-1: the local demo only. In the real sign-in nothing says yet who
       // a run acts as when nobody is signed in, so it is closed there.
       agentRuns: options.localDemoIdentity
@@ -954,6 +965,9 @@ export async function createComposedApplicationRuntime(
           return types.slice(1);
         };
       },
+      booksMoney: booksMoney(runtimePool),
+      moneyAccounts: moneyAccounts(runtimePool),
+      journalNumber: journalNumber(runtimePool),
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),

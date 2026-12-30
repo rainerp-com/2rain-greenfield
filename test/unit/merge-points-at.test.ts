@@ -175,6 +175,9 @@ const GAPS: Answers = {
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
+  'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
+    words(`
+    agent_trail agent_trail_contents agent_trail_ties`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),

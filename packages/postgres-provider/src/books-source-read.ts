@@ -118,11 +118,16 @@ const paperNames = (at: EngineReadAt) =>
     ),
   ].map((typeId) => ({ typeId }));
 /** What the paper of a row is called, or what settled it. */
-function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
+function paperJoins(
+  at: EngineReadAt,
+  side: 'from' | 'by',
+  alias: string,
+  types: readonly { readonly typeId: string }[] = paperNames(at),
+) {
   const joins: string[] = [];
   const cases: string[] = [];
   const values: string[] = [];
-  for (const [i, { typeId }] of paperNames(at).entries()) {
+  for (const [i, { typeId }] of types.entries()) {
     const paper = recordNameSql(
       at.view,
       at.storage,
@@ -332,6 +337,16 @@ registerEngineSourceReader({
         said,
       };
     }
+    const paper = named(C.paper, () =>
+      paperJoins(
+        at,
+        'from',
+        'f',
+        known
+          .filter((typeId) => typeId !== OTHER_RECORD)
+          .map((typeId) => ({ typeId })),
+      ),
+    );
     return {
       kind: 'statement',
       text: `SELECT b.*,${groupSql()} AS account_group,
@@ -339,16 +354,19 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job${marks
+          ${party.sql} AS party,${job.sql} AS job,${paper.sql} AS paper,
+          ${wanted(C.record) ? `CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type||' '||b.from_record END` : 'NULL::text'} AS record${marks
             .flatMap(({ columns }) =>
               columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
             )
             .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
-        ${[...party.joins, ...job.joins, ...marks.map(({ join }) => join)].join(' ')}`,
+        ${[...party.joins, ...job.joins, ...paper.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
+        paper: C.paper,
+        record: C.record,
         day: C.day,
         entry: C.entry,
         how: C.how,

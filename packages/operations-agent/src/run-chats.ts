@@ -271,6 +271,8 @@ const WHY_TASK: Record<TaskRefusal['code'], string> = {
   notYours: 'you do not have this task now, or it is over, or somebody has it',
 };
 
+/** The most letters of an answer that one chat gives another. */
+const MOST_SAID = 19_800;
 export class RunChats {
   constructor(
     private readonly hand: ChatHand,
@@ -359,14 +361,23 @@ export class RunChats {
 
   async #list(call: ToolCall): Promise<void> {
     const { run } = this.hand;
-    const chats = (await this.#others()).slice(0, 50).map((one) => ({
+    const others = await this.#others();
+    const chats = others.slice(0, 50).map((one) => ({
       chat: one.runId,
       name: nameOf(one.title),
       now: one.standing.now,
       ...(one.leadId === run.runId ? { openedByYou: true } : {}),
       ...(one.runId === run.leadId ? { openedYou: true } : {}),
     }));
-    this.hand.note(...this.#entries(call, { chats }));
+    this.hand.note(
+      ...this.#entries(call, {
+        chats,
+        // BOOKS-READ-1: never a part as the whole.
+        ...(others.length > chats.length && {
+          given: `1 to ${String(chats.length)} of at least ${String(others.length)}, the latest`,
+        }),
+      }),
+    );
   }
 
   async #open(call: ToolCall, name: string, request: string): Promise<void> {
@@ -448,7 +459,10 @@ export class RunChats {
           {
             what: 'told',
             body: {
-              text: answer.slice(0, 20_000),
+              text:
+                answer.length > MOST_SAID
+                  ? `${answer.slice(0, MOST_SAID)}\n[Only the first ${String(MOST_SAID)} of ${String(answer.length)} letters are here. Ask that chat for the rest.]`
+                  : answer,
               from: talk.title,
               to: talk.openedBy,
               toRunId: run.leadId,

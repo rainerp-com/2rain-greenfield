@@ -329,6 +329,9 @@ export interface EngineSourceDeclaration {
    * is done by itself. Without it two rows of one record are one box. Its rows
    * are known by a UUID. */
   readonly eachRow?: true;
+  /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
+   * record's: no column names it. */
+  readonly rowOf?: string;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;

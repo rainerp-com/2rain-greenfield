@@ -282,6 +282,18 @@ test(
           await card.getByRole('button', { name: /^Yes/u }).click();
           await expect.poll(count, { timeout: 60_000 }).toEqual([0, 0]);
 
+          // BATCH-298: the file and its way back are two acts of the
+          // assistant, each with its proof, though a file writes as a file.
+          const { rows: acts } = await w.f.pool.query<Record<string, unknown>>(
+            `SELECT t.many,t.under->>'how' AS how,
+                EXISTS(SELECT FROM platform.agent_trail_ties y WHERE y.proof_id=t.proof_id) AS tied
+              FROM platform.agent_trail t WHERE t.kind='act' ORDER BY t.recorded_at`,
+          );
+          assert.deepEqual(
+            acts,
+            [1, 2].map(() => ({ many: true, how: 'yes', tied: true })),
+          );
+
           // Another person, and another company, have no such file.
           const second = await w.secondCompany();
           const { runtime } = w.f.app;

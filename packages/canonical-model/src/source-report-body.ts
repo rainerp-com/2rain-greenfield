@@ -21,6 +21,7 @@ import {
   type SourceReportChoices,
 } from './source-report.js';
 import { meetingColumns, meetingsOf } from './source-beside.js';
+import { takingColumns, type SourceTaking } from './source-ask.js';
 import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
@@ -152,12 +153,18 @@ const only = (
   opens = false,
   /** What its rows meet the other side by. */
   meets: readonly string[] = [],
+  /** BOOKS-ASK-1: what is asked beside the report's own choices. */
+  also: readonly string[] = [],
 ): ProvidedSource => {
   const used = new Set([
     ...usedSourceColumns(source, choices),
     ...(opens ? opensBy(source) : []),
     ...meets,
+    ...also,
   ]);
+  for (const { columnId, value } of source.columns)
+    if (used.has(columnId) && value.kind === 'record' && value.title)
+      used.add(value.title.columnId);
   return {
     ...source,
     columns: source.columns.filter((c) => used.has(c.columnId)),
@@ -199,5 +206,41 @@ export function openedSourceReport(
           meetingColumns(theirs, met, 'theirs'),
         ),
       }),
+  };
+}
+
+/** BOOKS-ASK-1: a source as somebody asks it, with no more of it than that. */
+export function askedSourceReport(
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+  taking: SourceTaking,
+): SourceReport | null {
+  const source = sources.of(choices.sourceId);
+  if (!source) return null;
+  const stood =
+    choices.balance && source.stoodAt !== undefined
+      ? sources.of(source.stoodAt)
+      : undefined;
+  return {
+    choices,
+    source: taking.rows
+      ? {
+          ...source,
+          columns: source.columns.filter(
+            ({ columnId, known, value }) =>
+              known !== 'shown' &&
+              value.kind !== 'page' &&
+              // A row that is the record opens it: no column says it again.
+              !(source.rowOf && columnId === source.standsFor?.columnId),
+          ),
+        }
+      : only(
+          source,
+          choices,
+          false,
+          [],
+          takingColumns(taking, conditionColumns),
+        ),
+    ...(stood && { stood: only(stood, choices) }),
   };
 }

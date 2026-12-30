@@ -120,6 +120,43 @@ test('the assistant makes a record with its lines in one act', async (t) => {
       assert.equal(read.verified, true, JSON.stringify(read));
     });
 
+    await t.test(
+      'BATCH-298: it is one act of the assistant, with one proof',
+      async () => {
+        const { rows } = await w.f.pool.query<Record<string, unknown>>(
+          `SELECT split_part(t.operation_id,'.',-1) AS step,t.under->>'how' AS how,
+              t.record_id=any(SELECT y.record_id FROM platform.agent_trail_ties y
+                WHERE y.proof_id=t.proof_id AND y.action_id=t.operation_id) AS its_record,
+              (SELECT count(*)::int FROM platform.agent_trail_ties y WHERE y.proof_id=t.proof_id) AS changes
+            FROM platform.agent_trail t WHERE t.kind='act'`,
+        );
+        assert.deepEqual(rows, [
+          {
+            step: 'custom_kite_festival_create',
+            how: 'yes',
+            its_record: true,
+            changes: 31,
+          },
+        ]);
+      },
+    );
+    await t.test(
+      'BATCH-298: its lines are its own word too, and no word of a person',
+      async () => {
+        const wrote = new Set(session.takeNews()!.wrote);
+        const made = [
+          ...(await w.live('northstar.app:entity.custom_kite_festival_lines')),
+          ...(await w.live('northstar.app:entity.custom_kite_festival_stalls')),
+        ];
+        assert.equal(made.length, 30);
+        assert.deepEqual(
+          made.filter((one) => !wrote.has(String(one.record_id))),
+          [],
+          'a line it made counts as written by somebody else',
+        );
+      },
+    );
+
     await t.test('line 17 is wrong: no card, and it is named', async () => {
       const before = cards.length;
       const rows = kites();
