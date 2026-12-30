@@ -44,12 +44,15 @@ Older ones that quote what moved point at 0405 or at the lines as they stand; no
 
 ## Gates
 Node 22.24 and PostgreSQL 16 in the sandbox; pins that need Node 22.22.2 were not looked at here.
-- Types (both halves), ESLint and Prettier on every changed file, `regen-shared --check`, expected-red validate (8,709 entries), language-coverage preflight: clean.
+- Types (both halves), ESLint and Prettier on every changed file, `regen-shared --check`, expected-red validate (8,711 entries), language-coverage preflight: clean.
 - PostgreSQL, all pass: `booking-set-times` 9, `-page` 1, `booking-set-customize` 2, `-retire` 1, `-blocks` 1, `booking-slot-ui-states-set` 1, `dispatch-exact-set` 14, `-serving` 2, `booking-commitments` 44, `booking-serving` 5, `hire-dates` 6, `hire-corrections` 7, `-dates` 1, `going-out-late` 5, `migrations` 10, `staff-open-kinds` 1.
 - Unit, all pass: `booking-set-times-customize` 5, `customization-booking-set`, `staff-review-kinds`, `change-kind-descriptors`, `ai-builder-parity`, the assistant's first call (still under 16,384 bytes), `step-buttons`, `kind-count`, `part-pairs` and `-1`, and seven near files.
 - Architecture: 54 files. Four tests need a real Docker and fail here for that alone (three of the matrix guard, one of the matrix lock).
 - Schema snapshot made again on a `C.UTF-8` cluster: two functions differ.
 - Not run: the full suites, `customization-upgrade` to its end (it passed the 97 cases it reached in nine minutes), a real browser, a real model call. `scripts/check-records.sh` needs older history than this shallow clone holds.
+
+- After the cures, run again: `booking-set-times` 9, `-page` 2, `booking-set-customize` 2, `-blocks` 1, `dispatch-exact-set` 14, `booking-commitments` 44, `booking-serving` 5, `place-plan` 12, `migrations` 10; types, lint, both generated checks; the two new controls. The five others were not run again: what they quote did not change.
+- Also cured from 3A: `place-plan.ts` had a second check of its own for “a whole list”; it asks the one that everybody asks now (`canonical-contracts-purity` was red).
 
 ## Limits
 - At least two roles are left; with one, that role is booked by its own Hold and Confirm.
