@@ -145,8 +145,8 @@
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
       "file": "db/migrations/0416_home_readers.sql",
-      "original": " RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $$\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n  cal record; fiscal date; opening_fiscal date;",
-      "replacement": " RETURNS jsonb\n LANGUAGE plpgsql\n VOLATILE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $$\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n  cal record; fiscal date; opening_fiscal date;",
+      "original": "CREATE OR REPLACE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_fence bigint, epoch text, detail boolean, as_of date, since_day date, wanted_account uuid, unit text, show_zero boolean, basis text, seek jsonb, page_size integer)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER",
+      "replacement": "CREATE OR REPLACE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_fence bigint, epoch text, detail boolean, as_of date, since_day date, wanted_account uuid, unit text, show_zero boolean, basis text, seek jsonb, page_size integer)\n RETURNS jsonb\n LANGUAGE plpgsql\n VOLATILE SECURITY DEFINER",
       "test": {
         "files": ["test/postgres/ledger-report-reads.test.ts"]
       },

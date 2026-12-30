@@ -119,7 +119,8 @@ function openPapers(definition: unknown): readonly EngineSourceDeclaration[] {
         CURRENCY_PROVIDER,
         types,
         ({ queryId, titleFieldIds }) => ({
-          queryIds: booksToo(definition, queryId)!,
+          // Somebody who reads only a part of a list is told nothing of the rest.
+          ...wholeLists(booksToo(definition, queryId)!),
           nameFieldIds: titleFieldIds,
         }),
       ),
