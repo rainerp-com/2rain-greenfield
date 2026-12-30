@@ -255,6 +255,10 @@ export interface BulkDoer {
     job: BulkJob,
     taken: BulkTaken,
   ): Promise<BulkMark | null> | undefined;
+  /** Whether what is taken back goes many together; absent: it does. */
+  readonly backTogether?: (job: Pick<BulkJob, 'description'>) => boolean;
+  /** What a person is told who may not take it back. */
+  readonly mayNotGoBack?: (job: Pick<BulkJob, 'description'>) => string;
   /** A job of what a stopped one did not do. */
   rest(view: RequestRuntimeView, job: BulkJob): Promise<BulkJob>;
 }
@@ -1255,12 +1259,20 @@ export class BulkJobs {
       const contract = await doer.contract(view, { ...over, undoOf: jobId });
       if (contract === null)
         throw new BulkRefusal(
-          'You may not take this back: it takes the right to archive these records.',
+          doer.mayNotGoBack?.(over) ??
+            'You may not take this back: it takes the right to archive these records.',
         );
       const back = await this.#ask<BulkJob>(
         view,
         'bulk_job_undo($1,$2,$3,$4,$5,$6)',
-        [companyId, jobId, randomUUID(), contract, true, BULK_SAYS.unread],
+        [
+          companyId,
+          jobId,
+          randomUUID(),
+          contract,
+          doer.backTogether?.(over) ?? true,
+          BULK_SAYS.unread,
+        ],
       );
       return this.#shown(view, back, null);
     }

@@ -51,8 +51,10 @@ import {
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import {
   doubtWords,
+  FollowRefused,
   thereWords,
   type GivenRecord,
+  type RecordWithLinesFollow,
   type RecordWithLinesGateway,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
@@ -113,7 +115,10 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { rowStepNow } from './file-import-part.js';
 import { recordNamed } from './record-by-name.js';
+import type { StepEngineKind } from '../../canonical-model/src/step-catalog.js';
+import type { StepEngines } from './step-engines.js';
 import type {
   Linked,
   Replacing,
@@ -129,14 +134,18 @@ import {
 import { lockForMerge } from './record-merge-lock.js';
 import { lineIdsOf } from './record-with-lines.js';
 import {
+  commitConfirmedSteps,
   recordWriterRequestKey,
   rehearseRecordWrites,
+  withConfirmedStepRequest,
+  withRecordWrite,
   withRecordWriterChildRequest,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { foldedKey, recordsOfKeys, takenIds } from './row-matches.js';
 import { WRITE_FENCE_REFUSAL_CODE } from './write-fence.js';
+import { placeOfTotal } from './two-sided-amount.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 
 type Json = ImmutableJsonValue;
@@ -165,6 +174,8 @@ export interface FileOfJob {
   readonly kinds?: readonly string[];
   /** The type of the role beside each record. */
   readonly kindType?: string;
+  /** What runs on each record it makes, and what undoes that. */
+  readonly step?: { readonly run: string; readonly undo: string | null };
   /** Its pieces come in one after another: the records are numbered, as the file
    * has them, or are one company's, whose row every create holds until its end.
    * Two pieces would only wait for each other, and people for both. */
@@ -192,6 +203,8 @@ type Kind = 'waits' | 'new' | 'change' | 'same' | 'wrong';
 interface RecordOfJob extends Partial<RowOfJob> {
   readonly k: Kind;
   readonly n: number;
+  /** A record with lines: how often it came in before and was undone. */
+  readonly b?: number;
   /** Which of the rows that are the same in every cell it is, from the second. */
   readonly o?: number;
   /** An import brought it in before, and was taken back. */
@@ -206,6 +219,12 @@ interface RecordOfJob extends Partial<RowOfJob> {
   readonly m?: Readonly<Record<string, string>>;
   /** What the yes was given to, of a record with lines. */
   readonly kept?: string;
+  /** The mark of what follows on it, and what that adds up to: words, amount,
+   * currency. */
+  readonly after?: string;
+  readonly t?: readonly (readonly [string, string, string])[];
+  /** Names of accounts and the like that a line has and nobody knows. */
+  readonly miss?: readonly string[];
   /** Amounts of the record that the file does not say. */
   readonly f?: Readonly<Record<string, string>>;
   /** Where the design of the company works a given value out otherwise. */
@@ -267,6 +286,8 @@ export interface FileJobParts {
   readonly mediation: SemanticOperationMediationAuthority;
   readonly jobs: BulkJobs;
   readonly withLines: RecordWithLinesGateway;
+  /** The engine halves of the step catalogue, by kind. */
+  readonly engines: StepEngines;
   readonly storage: (
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
@@ -401,7 +422,26 @@ export function fileImportJobs(parts: FileJobParts): {
     view: RequestRuntimeView,
     job: Pick<BulkJob, 'description' | 'companyId' | 'undoOf'>,
   ): Promise<string | null> {
-    const { target } = fileOf(job);
+    const { target, step } = fileOf(job);
+    if (job.undoOf && step) {
+      const undo =
+        step.undo === null
+          ? undefined
+          : parsePinnedOperationCatalog(
+              view.projections.operation.payload,
+            ).find(
+              (one) =>
+                one.operationId === step.undo && one.lifecycle === 'active',
+            );
+      return undo &&
+        (await may(
+          view,
+          { owned: true, input: { ...target, company: job.companyId } },
+          [undo.operationId],
+        ))
+        ? digest([undo, step.run])
+        : null;
+    }
     if (job.undoOf) {
       const archive = archiveOf(view, target.entityId);
       const edit = operationOf(view, 'updateRecordEffect', target.entityId);
@@ -430,6 +470,14 @@ export function fileImportJobs(parts: FileJobParts): {
       operationOf(view, 'createRecordEffect', target.entityId) ?? null,
       t.edit ?? null,
       t.lines?.create ?? null,
+      ...(t.part.step
+        ? [
+            parsePinnedOperationCatalog(
+              view.projections.operation.payload,
+            ).find((one) => one.operationId === t.part.step!.operationId) ??
+              null,
+          ]
+        : []),
     ]);
   }
 
@@ -649,6 +697,7 @@ export function fileImportJobs(parts: FileJobParts): {
     ...(file.reads && { reads: file.reads }),
     filled: t.currencies.map(({ fieldId }) => fieldId),
     ...rows.acrossOf(t),
+    ...(t.part.sides && { sides: t.part.sides }),
     ...(t.part.same && { keyed: rows.keyOf(t)! }),
     ...(t.lines && { lineFields: t.lines.fieldIds }),
     ...(storage && { unique: uniqueFields(storage, t.input.entityId) }),
@@ -780,8 +829,10 @@ export function fileImportJobs(parts: FileJobParts): {
               target: t.input,
               count: head.count,
               headers: head.headers,
-              choices: choices!,
-              ...(file.currencies && { currencies: file.currencies }),
+              choices: head.choices ?? choices!,
+              ...((head.currencies ?? file.currencies) && {
+                currencies: head.currencies ?? file.currencies,
+              }),
               ...(file.kinds?.length &&
                 t.part.companion && {
                   kinds: file.kinds,
@@ -791,6 +842,12 @@ export function fileImportJobs(parts: FileJobParts): {
                 operationOf(view, 'createRecordEffect', t.input.entityId)
                   ?.inputContract?.assignedFields?.length) && {
                 ordered: true as const,
+              }),
+              ...(t.part.step && {
+                step: {
+                  run: t.part.step.operationId,
+                  undo: t.part.step.undo,
+                },
               }),
               notes: head.notes,
               leftOut: head.leftOut,
@@ -1548,6 +1605,8 @@ export function fileImportJobs(parts: FileJobParts): {
     t: Target,
     ordinal: number,
     record: RecordOfJob,
+    /** How often it came in before and was undone with its import. */
+    again = record.b ?? 0,
   ): RecordWithLinesRequest {
     const file = fileOf(job);
     const chosen = rows.chosen(t, file.choices, file.headers!.length)!;
@@ -1560,17 +1619,30 @@ export function fileImportJobs(parts: FileJobParts): {
     ): GivenRecord => {
       const values: Record<string, Json> = {};
       const links: Record<string, Json> = {};
+      const before: [string, string][] = [];
       for (const [fieldId, code] of Object.entries(said))
         if (own.has(fieldId) === line) values[fieldId] = code;
       for (const [at, field] of chosen.entries()) {
         if (!field || own.has(field.fieldId) !== line) continue;
         const cell = cellAt(at);
         if (cell === '') continue;
+        const ask = t.part.step?.asks.find(
+          ({ column }) => column === field.fieldId,
+        );
+        if (ask) {
+          if (ask.before) before.push([ask.before, cell.trim()]);
+          continue;
+        }
         if (field.linkTo) links[field.fieldId] = cell.trim();
         else
           values[field.fieldId] =
             field.kind === 'booleanFieldType' ? cell === 'true' : cell;
       }
+      // What a list calls it stands in front of the record's own words.
+      for (const [fieldId, word] of before)
+        values[fieldId] = [word, String(values[fieldId] ?? '')]
+          .join(' ')
+          .trim();
       return { values, links };
     };
     return {
@@ -1581,7 +1653,12 @@ export function fileImportJobs(parts: FileJobParts): {
       // The same record of the same file, whoever brings it, is one.
       source: {
         kind: 'northstar.file-import',
-        id: digest([t.input.entityId, t.part.same!.columns, record.key]),
+        id: digest([
+          t.input.entityId,
+          t.part.same!.columns,
+          record.key,
+          ...(again ? [again] : []),
+        ]),
       },
       ...given(
         false,
@@ -1621,6 +1698,8 @@ export function fileImportJobs(parts: FileJobParts): {
   ): Promise<string | null> {
     const parts: string[] = [];
     for (const { column, as } of rows.keyOf(t)!) {
+      // Nothing of the record keeps it: it is known by where it came from.
+      if (t.part.step?.asks.some((ask) => ask.column === column)) return null;
       const name = request.links?.[column];
       if (name === undefined)
         parts.push(rows.compared(as, String(request.values?.[column] ?? '')));
@@ -1656,6 +1735,131 @@ export function fileImportJobs(parts: FileJobParts): {
       )
     ).get(key) ?? [];
 
+  /** Records that this import or an earlier one made, and that were undone when
+   * it was taken back. They stay where they are, and count as gone. */
+  const wentBackOf = (
+    view: RequestRuntimeView,
+    t: Target,
+    ids: readonly string[],
+  ) =>
+    withTrustedRequestRead(pool, context(view), (client) =>
+      wentBack(
+        client,
+        view,
+        t.input.company,
+        t.input.entityId,
+        t.part.permissionId,
+        ids,
+      ),
+    );
+  const standingOnes = async <R extends { readonly id: string }>(
+    view: RequestRuntimeView,
+    t: Target,
+    found: readonly R[],
+  ): Promise<readonly R[]> => {
+    if (!t.part.step || !found.length) return found;
+    const went = await wentBackOf(
+      view,
+      t,
+      found.map(({ id }) => id),
+    );
+    return found.filter(({ id }) => !went.has(id));
+  };
+
+  /** What the step of a page said of a record, for its review. */
+  interface Heard {
+    totals: (readonly [string, string, string])[];
+    missing: string[];
+  }
+  /** The step of the page on the record that was just made with its lines, in
+   * the same transaction: what it would do is its mark, and doing it is part of
+   * a look too, which is undone. */
+  function followOf(
+    view: RequestRuntimeView,
+    t: Target,
+    record: RecordOfJob,
+    mode: 'try' | 'yes',
+    heard: Heard,
+  ): RecordWithLinesFollow | undefined {
+    const { step } = t.part;
+    if (!step) return undefined;
+    return async (_view, made) => {
+      const engine = parts.engines.of(step.kind);
+      if (!engine) throw new FollowRefused('This step is not available here.');
+      const idOf = (part: string) =>
+        rows.derived([
+          'northstar.file-import.follow/v1',
+          made.recordId,
+          mode,
+          part,
+        ]);
+      const thing = {
+        entityId: t.input.entityId,
+        company: t.input.company,
+        recordId: made.recordId,
+        rowId: null,
+      };
+      return withConfirmedStepRequest(view, idOf('request'), async (child) => {
+        const answers = {
+          operation: step.operationId,
+          revision: String(made.revision),
+          mode,
+        };
+        if (!(await engine.may(child, thing, answers)))
+          throw new FollowRefused('You do not have the right to do this here.');
+        const reading = await engine.read(child, thing, answers, {
+          filled: true,
+          search: {},
+        });
+        if (reading.kind !== 'review') {
+          const lines = reading.kind === 'refused' ? (reading.lines ?? []) : [];
+          heard.missing.push(...lines.flatMap(({ missing }) => missing ?? []));
+          throw new FollowRefused(
+            lines.length
+              ? lines
+                  .slice(0, 12)
+                  .map(
+                    ({ line, says }) =>
+                      `Row ${String(record.rows![line - 1]?.n ?? record.n)}: ${says}`,
+                  )
+                  .join(' ')
+              : reading.kind === 'refused'
+                ? (reading.sentence ?? 'This step cannot be done here.')
+                : reading.kind === 'nothing' || reading.kind === 'onward'
+                  ? reading.says
+                  : ('problem' in reading && reading.problem) ||
+                    'This step asks for more.',
+          );
+        }
+        const mark = digest(reading.agreed);
+        const done = await reading.run({
+          requestKey: idOf('step'),
+          proof: null,
+          carry: null,
+          stillAgreed: (again) => digest(again) === mark,
+        });
+        if (done.kind === 'refused')
+          throw new FollowRefused(
+            done.sentence ?? 'This step cannot be done here.',
+          );
+        // Its version is what the way back starts from.
+        if (done.revision === undefined)
+          throw new FollowRefused(
+            'It could not be read again after this step, so it is not kept.',
+          );
+        heard.totals = reading.parts.flatMap((part) =>
+          part.kind === 'totals'
+            ? part.rows.map(
+                ({ label, amount, currency }) =>
+                  [label, amount, currency] as const,
+              )
+            : [],
+        );
+        return { mark, revision: done.revision };
+      });
+    };
+  }
+
   async function checkWhole(
     view: RequestRuntimeView,
     job: BulkJob,
@@ -1663,17 +1867,33 @@ export function fileImportJobs(parts: FileJobParts): {
     one: Waiting,
   ): Promise<Found> {
     const { record } = one;
-    const request = wholeRequest(view, job, t, one.ordinal, record);
+    let again = 0;
+    let request = wholeRequest(view, job, t, one.ordinal, record, again);
+    const heard: Heard = { totals: [], missing: [] };
+    const follow = followOf(view, t, record, 'try', heard);
     const names = t.part
       .same!.columns.map(
         (column) => t.fields.find((f) => f.fieldId === column)?.label ?? column,
       )
       .join(' and ');
-    let seen = await withLines.look(view, request);
     // Somebody else's record is being made on this server: it is ours next.
-    for (let times = 0; seen.status === 'busy' && times < 20; times++)
-      seen = await withLines.look(view, request);
-    if (seen.status === 'busy') throw new Moved();
+    const lookNow = async () => {
+      let now = await withLines.look(view, request, follow);
+      for (let times = 0; now.status === 'busy' && times < 20; times++)
+        now = await withLines.look(view, request, follow);
+      if (now.status === 'busy') throw new Moved();
+      return now;
+    };
+    let seen = await lookNow();
+    // What was posted and then taken back with its import stands in the books
+    // twice, once each way: the row means a new one.
+    while (t.part.step && seen.status === 'there' && seen.record) {
+      const went = await wentBackOf(view, t, [seen.record.recordId]);
+      if (!went.size) break;
+      again++;
+      request = wholeRequest(view, job, t, one.ordinal, record, again);
+      seen = await lookNow();
+    }
     if (seen.status === 'there')
       return seen.other
         ? wrong(one, thereWords(seen))
@@ -1684,29 +1904,30 @@ export function fileImportJobs(parts: FileJobParts): {
           );
     const storage = await storageFor(view);
     const key = await keyOfWhole(view, t, storage, request);
-    const { live, archived, byHand } = await withTrustedRequestRead(
-      pool,
-      context(view),
-      async (client) => {
-        const [live, archived] =
-          key === null
-            ? [[], []]
-            : [
-                await ofKey(client, t, storage, key, false),
-                await ofKey(client, t, storage, key, true),
-              ];
-        return {
-          live,
-          archived,
-          byHand: await archivedByHand(
-            client,
-            view,
-            t,
-            new Map([[one, archived.map(({ id }) => id)]]),
-          ),
-        };
-      },
-    );
+    const {
+      live: found,
+      archived,
+      byHand,
+    } = await withTrustedRequestRead(pool, context(view), async (client) => {
+      const [live, archived] =
+        key === null
+          ? [[], []]
+          : [
+              await ofKey(client, t, storage, key, false),
+              await ofKey(client, t, storage, key, true),
+            ];
+      return {
+        live,
+        archived,
+        byHand: await archivedByHand(
+          client,
+          view,
+          t,
+          new Map([[one, archived.map(({ id }) => id)]]),
+        ),
+      };
+    });
+    const live = await standingOnes(view, t, found);
     if (live.length)
       return wrong(
         one,
@@ -1714,14 +1935,31 @@ export function fileImportJobs(parts: FileJobParts): {
       );
     if (seen.status === 'doubts')
       return wrong(one, doubtsOf(record, seen.doubts));
-    if (seen.status === 'refused') return wrong(one, seen.reason);
+    if (seen.status === 'refused')
+      return {
+        ...wrong(one, seen.reason),
+        ...(heard.missing.length && {
+          after: stored({
+            ...one.record,
+            k: 'wrong',
+            miss: [...new Set(heard.missing)],
+          }),
+        }),
+      };
     const left = byHand.get(one);
     if (left) return wrong(one, await archivedWords(queries, view, t, left));
     return outcome(
       one,
       {
         k: 'new',
-        ...(archived.length && { r: true as const }),
+        ...((archived.length || again > 0 || found.length > 0) && {
+          r: true as const,
+        }),
+        ...(again > 0 && { b: again }),
+        ...(seen.followed !== undefined && {
+          after: seen.followed,
+          t: heard.totals,
+        }),
         kept: seen.kept,
         ...(seen.differs.length && {
           d: seen.differs
@@ -1737,7 +1975,7 @@ export function fileImportJobs(parts: FileJobParts): {
         label:
           (request.values?.[t.part.same!.columns[0]!] as string | undefined) ??
           null,
-        seen: digest(seen.kept),
+        seen: digest([seen.kept, seen.followed ?? null]),
       },
     );
   }
@@ -1758,7 +1996,7 @@ export function fileImportJobs(parts: FileJobParts): {
     const file = fileOf(job);
     return records.length
       ? client.query(
-          'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,NULL,NULL)',
+          'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           [
             job.jobId,
             file.entityId,
@@ -1767,6 +2005,8 @@ export function fileImportJobs(parts: FileJobParts): {
             file.sha256,
             JSON.stringify(records),
             file.page,
+            file.step?.run ?? null,
+            file.step?.undo ?? null,
           ],
         )
       : null;
@@ -1958,6 +2198,7 @@ export function fileImportJobs(parts: FileJobParts): {
     job: BulkJob,
     taken: BulkTaken,
   ): Promise<BulkMark | null> | undefined {
+    if (job.undoOf && fileOf(job).step) return undoStep(view, job, taken);
     const record = recordOf(taken);
     if (job.undoOf || !record.rows || record.k !== 'new') return undefined;
     return (async (): Promise<BulkMark | null> => {
@@ -1965,17 +2206,38 @@ export function fileImportJobs(parts: FileJobParts): {
       const t = await targetOf(view, job);
       const request = wholeRequest(view, job, t, ordinal, record);
       let revision = 1;
+      const follow = followOf(view, t, record, 'yes', {
+        totals: [],
+        missing: [],
+      });
+      // The page has another step now than when it was checked.
+      if (Boolean(follow) !== (record.after !== undefined))
+        return { ordinal, state: 'failed', why: SAYS.otherwise };
       const made = await withLines
         .make(view, request, {
           kept: record.kept!,
+          ...(follow && { follow: { run: follow, mark: record.after! } }),
           beside: async (client, came) => {
             const own = client as PoolClient;
             const storage = await storageFor(view);
             const key = await keyOfWhole(view, t, storage, request);
             const live =
               key === null ? [] : await ofKey(own, t, storage, key, false);
-            if (live.some(({ id }) => id !== came.recordId))
-              throw new KeyUsed();
+            const others = live
+              .map(({ id }) => id)
+              .filter((id) => id !== came.recordId);
+            // One that went back with its import is no other.
+            const went = t.part.step
+              ? await wentBack(
+                  own,
+                  view,
+                  t.input.company,
+                  t.input.entityId,
+                  t.part.permissionId,
+                  others,
+                )
+              : new Set<string>();
+            if (others.some((id) => !went.has(id))) throw new KeyUsed();
             revision = came.revision;
             await originOf(own, t, job, [
               { e: t.input.entityId, r: came.recordId, n: record.n },
@@ -2024,6 +2286,113 @@ export function fileImportJobs(parts: FileJobParts): {
   }
 
   // ---- Taking it back -----------------------------------------------------------
+
+  /** A record whose step was run is not archived: it is undone by the step's own
+   * way back, in a transaction of its own, with the word that it went and its
+   * mark. What cannot be undone stays, in the engine's words. */
+  async function undoStep(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    { ordinal, recordId, revision }: BulkTaken,
+  ): Promise<BulkMark | null> {
+    const { entityId, step } = fileOf(job);
+    const stays = (why?: string): BulkMark => ({
+      ordinal,
+      state: 'skipped',
+      why: (
+        why ??
+        'It is no longer as the import left it: something stands on it, or its books are closed.'
+      ).slice(0, 1990),
+    });
+    const now = rowStepNow(view, entityId, step!.run);
+    const engine =
+      now?.undoneBy && parts.engines.of(now.undoneBy.kind as StepEngineKind);
+    const idOf = (part: string) =>
+      rows.derived(['northstar.file-import.undo/v1', job.jobId, ordinal, part]);
+    const undone = async (
+      child: RequestRuntimeView,
+    ): Promise<string | null> => {
+      if (now?.undoneBy) {
+        if (!engine) return 'This cannot be undone here.';
+        const thing = {
+          entityId,
+          company: job.companyId,
+          recordId,
+          rowId: null,
+        };
+        const { answers } = now.undoneBy;
+        if (!(await engine.may(child, thing, answers)))
+          return 'You do not have the right to undo this here.';
+        const reading = await engine.read(child, thing, answers, {
+          filled: true,
+          search: {},
+        });
+        if (reading.kind !== 'review')
+          return reading.kind === 'refused'
+            ? (reading.sentence ?? stays().why!)
+            : stays().why!;
+        const mark = digest(reading.agreed);
+        const done = await reading.run({
+          requestKey: idOf('undo'),
+          proof: null,
+          carry: null,
+          stillAgreed: (again) => digest(again) === mark,
+        });
+        return done.kind === 'refused' ? (done.sentence ?? stays().why!) : null;
+      }
+      const input = { recordId, expectedRevision: revision, arguments: {} };
+      const done = await operations.invoke(
+        child,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: step!.undo!,
+          input,
+          confirmationGrant: mediation.issueOrdinaryGrant(
+            child,
+            step!.undo!,
+            input,
+          ),
+          idempotencyKey: idOf('undo'),
+        },
+        mediation.issueInvocation(child, 'UI', job.companyId),
+      );
+      return done.outcome === 'succeeded' ? null : stays().why!;
+    };
+    try {
+      await commitConfirmedSteps(
+        pool,
+        context(view),
+        randomUUID(),
+        async () => {
+          const why = await withConfirmedStepRequest(
+            view,
+            idOf('request'),
+            undone,
+          );
+          // What was begun of it goes with the transaction.
+          if (why !== null) throw new StaysAsItIs(why);
+          await withRecordWrite(pool, context(view), async (client) => {
+            await client.query('SELECT platform.return_file_import($1,$2)', [
+              job.undoOf,
+              JSON.stringify([{ e: entityId, r: recordId }]),
+            ]);
+            await client.query('SELECT platform.bulk_job_mark($1,$2,$3)', [
+              job.companyId,
+              job.jobId,
+              JSON.stringify([{ ordinal, state: 'done' }]),
+            ]);
+          });
+        },
+      );
+      return { ordinal, state: 'done' };
+    } catch (error) {
+      if (error instanceof StaysAsItIs) return stays(error.message);
+      // It ended without an answer, or something else holds what it needs.
+      if (uncertainFailure(error)) throw error;
+      const { sentence } = error as { readonly sentence?: unknown };
+      return stays(typeof sentence === 'string' ? sentence : undefined);
+    }
+  }
 
   async function takeBack(
     client: PoolClient,
@@ -2401,6 +2770,8 @@ export function fileImportJobs(parts: FileJobParts): {
       number,
       { sum: ExactDecimal; filled: ExactDecimal; without: number }
     >();
+    const comes = new Map<string, ExactDecimal>();
+    const missing = new Set<string>();
     const examples: { row: number; cells: string[]; more?: number }[] = [];
     const changes: FileJobReview['changes'][number][] = [];
     const differs: string[] = [];
@@ -2412,6 +2783,7 @@ export function fileImportJobs(parts: FileJobParts): {
         const { k } = record;
         count[k]++;
         if (record.r) again++;
+        for (const one of record.miss ?? []) missing.add(one);
         if (k !== 'new' && k !== 'change') continue;
         const all = (record.rows ?? [record as RowOfJob]).map(cellsOf);
         lines.records += record.rows?.length ?? 0;
@@ -2425,8 +2797,17 @@ export function fileImportJobs(parts: FileJobParts): {
           if (differs.length < 5)
             differs.push(...record.d.slice(0, 5 - differs.length));
         }
+        // What follows says itself what it comes to.
+        for (const [label, amount, currency] of record.t ?? []) {
+          const key = JSON.stringify([label, currency]);
+          comes.set(
+            key,
+            add(comes.get(key) ?? ZERO, parseStoredNumber(amount) ?? ZERO),
+          );
+        }
         for (const [at, field] of chosen.entries()) {
           if (field?.currency === undefined) continue;
+          if (record.t && field.fieldId === t.part.sides?.amount) continue;
           const now = sums.get(at) ?? { sum: ZERO, filled: ZERO, without: 0 };
           // What the record says once stands on each of its rows.
           for (const cells of t.lines && !own.has(field.fieldId)
@@ -2483,6 +2864,21 @@ export function fileImportJobs(parts: FileJobParts): {
       examples,
       changes,
       differs: { records: differing, some: differs },
+      ...(t.part.step && { does: t.part.step.says }),
+      ...(missing.size && { missing: [...missing].sort().slice(0, LISTED) }),
+      ...(comes.size && {
+        follows: [...comes].map(([key, sum]) => {
+          const [label, currency] = JSON.parse(key) as [string, string];
+          return {
+            label,
+            currency,
+            sum: rows.cellWords(
+              { kind: 'moneyFieldType', currency } as never,
+              toDecimalString(sum),
+            ),
+          };
+        }),
+      }),
       totals: [...sums].map(([at, { sum, filled, without }]) => ({
         label: chosen[at]!.label,
         currency: file.currencies?.[at] ?? null,
@@ -2624,9 +3020,19 @@ export function fileImportJobs(parts: FileJobParts): {
           )
         : null,
     ]);
+    const ranBy = job.undoOf ? fileOf(job).step : undefined;
     const undoing =
       job.undoOf && job.state === 'shown'
-        ? { undo: { records: job.total - job.skipped } }
+        ? {
+            undo: {
+              records: job.total - job.skipped,
+              ...(ranBy && {
+                how:
+                  rowStepNow(view, fileOf(job).entityId, ranBy.run)?.undoes ??
+                  'What was done with each record is undone by its own way back, under the right to that. One that something rests on stays and is named.',
+              }),
+            },
+          }
         : {};
     return {
       ...(t ? rows.companyOf(t) : {}),
@@ -2754,6 +3160,15 @@ export function fileImportJobs(parts: FileJobParts): {
           ? PIECE_BACK_WITH_LINES
           : PIECE_BACK,
     beside: (job) => job.undoOf !== null || !fileOf(job).ordered,
+    backTogether: (job) => fileOf(job).step === undefined,
+    mayNotGoBack: (job) => {
+      const { step } = fileOf(job);
+      return !step
+        ? 'You may not take this back: it takes the right to archive these records.'
+        : step.undo === null
+          ? 'This cannot be taken back in one press: what was done with each record has no way back of its own.'
+          : 'You may not take this back: it takes the right to undo what was done with each record.';
+    },
     contract,
     check,
     together,
@@ -2859,6 +3274,8 @@ const SAYS = {
 /** A row of several was refused after a name had been made for it. */
 class Together extends Error {}
 class KeyUsed extends Error {}
+/** Its way back says no, in words; nothing of it was done. */
+class StaysAsItIs extends Error {}
 /** The database gave up waiting: for a lock, for another transaction that waits
  * for this one, or for its time. Nothing was done. A lost connection is told. */
 const heldUp = (error: unknown): boolean =>
@@ -3069,7 +3486,7 @@ function typedTotals(
   const typed: NonNullable<FileOfJob['typed']>[number][] = [];
   for (const [column, { sum, without }] of Object.entries(head.sums)) {
     const field = t.fields.find((one) => one.fieldId === column);
-    const at = choices.indexOf(column);
+    const at = placeOfTotal(choices, t.part.sides, column);
     if (!field || at < 0) continue;
     const text = file.typed![column]!.trim();
     const said = typedNumber(text, null);

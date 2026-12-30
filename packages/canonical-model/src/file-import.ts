@@ -20,6 +20,9 @@ export const FILE_IMPORT_DESIGN_OPERATION_READER = 276;
 /** EXCEL-IN-1: a runtime below it would make a record of every row, or refuse a
  * name that the company said may be made. */
 export const FILE_IMPORT_LINES_OPERATION_READER = 290;
+/** BOOKS-IN-1: a runtime below it would leave out what every record has, take
+ * two columns for one, or make a record with its lines and not do its step. */
+export const FILE_IMPORT_ENTRIES_OPERATION_READER = 291;
 
 /**
  * IMPORT-BOOKS-1: what a company says of the rows, each only when it says it.
@@ -60,6 +63,13 @@ export interface FileImportDesign {
   /** EXCEL-IN-1: rows that agree in `same` are one record, and each of them one
    * line of this kind. A column is then the record's or the line's own. */
   readonly lines?: { readonly entityId: string } | undefined;
+  /** BOOKS-IN-1: what every record of the page has, without a column. */
+  readonly fixed?:
+    readonly { readonly column: string; readonly value: string }[] | undefined;
+  /** An amount whose choice is said by where it stands: a column for each
+   * choice (Debit, Credit), or one amount whose sign says it. */
+  readonly sides?:
+    { readonly amount: string; readonly side: string } | undefined;
   /** What becomes of a name no record has: without a word here its row is
    * refused; `make` makes that record, with its name alone. */
   readonly links?:
@@ -120,6 +130,14 @@ export const fileImportDesignShape = (id: z.ZodType<string>) => ({
     .optional(),
   step: z.strictObject({ operationId: id }).optional(),
   lines: z.strictObject({ entityId: id }).optional(),
+  fixed: z
+    .array(
+      z.strictObject({ column: columnId, value: z.string().min(1).max(256) }),
+    )
+    .min(1)
+    .max(12)
+    .optional(),
+  sides: z.strictObject({ amount: columnId, side: columnId }).optional(),
   links: z
     .array(z.strictObject({ column: columnId, missing: z.literal('make') }))
     .min(1)
@@ -156,6 +174,14 @@ export const declaresFileImportDesign = (def: unknown): boolean =>
 export const declaresFileImportLines = (def: unknown): boolean =>
   rows(def, 'fileImports').some(
     (row) => row.lines !== undefined || row.links !== undefined,
+  );
+/** Whether a page asks what only BOOKS-IN-1 knows. */
+export const declaresFileImportEntries = (def: unknown): boolean =>
+  rows(def, 'fileImports').some(
+    (row) =>
+      row.fixed !== undefined ||
+      row.sides !== undefined ||
+      (row.lines !== undefined && row.step !== undefined),
   );
 export const fileImportsOf = (def: unknown): readonly string[] => [
   ...new Set(rows(def, 'fileImports').map((row) => String(row.entityId))),
@@ -237,7 +263,14 @@ export function typeDesigns(def: unknown): TypeDesigns {
     const effect = row.effect as Json | undefined;
     add(
       target(effect?.entity) ||
-        (ofTransition.get(target(effect?.transition)) ?? ''),
+        (ofTransition.get(target(effect?.transition)) ??
+          // An engine's own operation says itself which type it posts.
+          String(
+            (
+              (row.documentPosting as Json | undefined)?.header as
+                Json | undefined
+            )?.entity ?? '',
+          )),
       'operations',
       row,
     );
@@ -297,6 +330,7 @@ export function typeDesigns(def: unknown): TypeDesigns {
             {
               entityId: line,
               label: String(entity.label),
+              relationId: String(link.relationId),
               columns: columnsIn(own, line).filter(
                 ({ column }) => column !== link.relationId,
               ),
@@ -317,10 +351,28 @@ export function typeDesigns(def: unknown): TypeDesigns {
 export interface LineKind {
   readonly entityId: string;
   readonly label: string;
+  /** The link from such a line to its record. */
+  readonly relationId: string;
   readonly columns: readonly FileImportColumnChoice[];
 }
-export const lineKindsIn = (def: Json): readonly LineKind[] =>
-  (def.lineKinds as (() => readonly LineKind[]) | undefined)?.() ?? [];
+/** The kinds a page may have; with a step, those it acts on, without what it
+ * writes itself. */
+export const lineKindsIn = (def: Json, step?: RowStep): readonly LineKind[] =>
+  (
+    (def.lineKinds as (() => readonly LineKind[]) | undefined)?.() ?? []
+  ).flatMap((kind) =>
+    (step?.asks.length && !step.lines) ||
+    (step?.lines && step.lines !== kind.relationId)
+      ? []
+      : [
+          {
+            ...kind,
+            columns: kind.columns.filter(
+              ({ column }) => !step?.writes.includes(column),
+            ),
+          },
+        ],
+  );
 const takenIn = (def: Json) => def.rowsTaken as RowsTaken | undefined;
 /** The page an engine would start with for rows of this type, if one has any:
  * the one of the step that follows, or of the type itself. */
@@ -370,7 +422,12 @@ export function refusalIn(
   )
     return 'its records are lines of another record';
   const name = local(entityId);
-  if (!name.startsWith('custom_') && !BUILT_IN_LISTS.has(name)) return PAPER;
+  if (
+    !name.startsWith('custom_') &&
+    !BUILT_IN_LISTS.has(name) &&
+    !step?.builtIn
+  )
+    return PAPER;
   const own = (row: Json) =>
     row.entityId === entityId || target(row.entity) === entityId;
   if (step && !rowStepOf(def, entityId, step.operationId))
@@ -471,7 +528,9 @@ export function stepStands(page: FileImportDesign, step: RowStep): boolean {
         !column.startsWith(ASKED) ||
         step.asks.some((ask) => ask.column === column),
     ) &&
-    step.asks.every((ask) => !columns || columns.includes(ask.column)) &&
+    step.asks.every(
+      (ask) => ask.optional || !columns || columns.includes(ask.column),
+    ) &&
     (!step.posts ||
       (page.same !== undefined &&
         page.same.then === 'refuse' &&
@@ -493,6 +552,11 @@ export interface FileImportColumnChoice {
   readonly linkTo?: string;
   /** An amount: the field of the record that holds its currency. */
   readonly currencyFieldId?: string;
+  /** The choices of a list. */
+  readonly options?: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
 }
 export const fileImportColumns = (
   def: unknown,
@@ -540,7 +604,7 @@ export function columnsIn(
       column: ask.column,
       label: ask.label,
       kind: ask.kind,
-      required: true,
+      required: ask.optional !== true,
       ...(ask.currencyFieldId && { currencyFieldId: ask.currencyFieldId }),
     })),
     ...links
@@ -566,6 +630,12 @@ export function columnsIn(
         kind: String((f.fieldType as Json).kind),
         required: f.presence === 'required',
         ...currencyOf(String(f.fieldId)),
+        ...((f.fieldType as Json).kind === 'enumFieldType' && {
+          options: rows(f.fieldType, 'options').map((option) => ({
+            optionId: String(option.optionId),
+            label: String(option.label),
+          })),
+        }),
       })),
   ];
 }
@@ -627,9 +697,17 @@ export function designProblemIn(
     return 'Choose a step this record type offers for a new record.';
   const lines =
     one.lines &&
-    lineKindsIn(def).find(({ entityId }) => entityId === one.lines!.entityId);
+    lineKindsIn(def, step).find(
+      ({ entityId }) => entityId === one.lines!.entityId,
+    );
+  if (one.lines && step?.asks.length && !step.lines)
+    return 'This step asks something of each record that rows which are its lines do not say. Choose another step, or leave the lines out.';
   if (one.lines && !lines)
-    return 'Choose a kind of lines that a record of this type has.';
+    return step?.lines
+      ? 'This step acts on another kind of lines of the record. Choose that one.'
+      : 'Choose a kind of lines that a record of this type has.';
+  if (step?.lines && !one.lines)
+    return 'This step acts on a record with its lines: say that rows which are the same are one record, and which lines they are.';
   const choices = new Map(
     [
       ...columnsIn(def, one.entityId, step),
@@ -643,8 +721,11 @@ export function designProblemIn(
   const labels = (one.columns ?? []).map(({ column, label }) =>
     (label ?? choices.get(column)?.label ?? '').trim().toLowerCase(),
   );
+  const fixed = new Map(one.fixed?.map(({ column, value }) => [column, value]));
   const has = (column: string) =>
-    choices.has(column) && (!named || named.includes(column));
+    choices.has(column) &&
+    !fixed.has(column) &&
+    (!named || named.includes(column));
   const label = (column: string) => `“${choices.get(column)?.label ?? column}”`;
   if (named?.some((column) => !choices.has(column)))
     return 'A column is not a field or a link of this record type that a person fills in, or the step writes it itself.';
@@ -658,9 +739,15 @@ export function designProblemIn(
       (c) =>
         (c.required || step?.needs.includes(c.column)) &&
         !named.includes(c.column) &&
+        !fixed.has(c.column) &&
         // Said once for all rows, beside the amounts.
         !named.some(
-          (column) => choices.get(column)?.currencyFieldId === c.column,
+          (column) =>
+            choices.get(column)?.currencyFieldId === c.column ||
+            step?.amounts?.some(
+              (one) =>
+                one.fieldId === column && one.currencyFieldId === c.column,
+            ),
         ),
     );
     if (missing.length)
@@ -705,9 +792,34 @@ export function designProblemIn(
         return 'A row can replace a record only where a person can edit one.';
     }
   }
+  for (const [column, value] of fixed) {
+    const choice = choices.get(column);
+    if (!choice || named?.includes(column) || fixed.size !== one.fixed!.length)
+      return `What every record has is said once and is no column: ${label(column)}.`;
+    if (
+      choice.kind === 'enumFieldType'
+        ? !choice.options!.some(({ optionId }) => optionId === value)
+        : choice.kind !== 'textFieldType'
+    )
+      return `Every record can have the same text or the same choice of a list; ${label(column)} has no “${value}”.`;
+  }
+  if (one.sides) {
+    const { amount, side } = one.sides;
+    const two = choices.get(side)?.options?.length === 2;
+    if (
+      !has(amount) ||
+      !has(side) ||
+      !NUMBERS.has(choices.get(amount)!.kind) ||
+      !two ||
+      one.across !== undefined ||
+      lines?.columns.some(({ column }) => column === amount) !==
+        lines?.columns.some(({ column }) => column === side)
+    )
+      return `Two columns can stand for one amount where a list of exactly two choices says which it is, both on the same record: ${label(amount)} and ${label(side)}.`;
+  }
   if (one.lines) {
-    if (step || one.across !== undefined)
-      return 'Rows that are lines of one record have no step after them and no column for each month or choice.';
+    if (one.across !== undefined)
+      return 'Rows that are lines of one record have no column for each month or choice.';
     if (!one.same)
       return 'Say by which columns rows belong to one record: those are the ones that make two rows the same.';
     if (one.same.then === 'replace')
@@ -819,7 +931,7 @@ const bindWith = (
       [
         ...columnsIn(own, entityId),
         ...(one.lines
-          ? (lineKindsIn(own).find(
+          ? (lineKindsIn(own, stepOf(own, one)).find(
               (kind) => kind.entityId === one.lines!.entityId,
             )?.columns ?? [])
           : []),

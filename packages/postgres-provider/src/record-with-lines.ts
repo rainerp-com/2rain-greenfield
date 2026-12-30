@@ -30,7 +30,10 @@ import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   RECORD_WITH_LINES_LIMITS,
   type GivenDifference,
+  FollowRefused,
   type GivenDoubt,
+  type GivenRecordMade,
+  type RecordWithLinesFollow,
   type GivenFilled,
   type GivenMade,
   type GivenPlace,
@@ -1771,6 +1774,7 @@ export function recordWithLines(
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     { as, plan }: Prepared,
+    follow?: RecordWithLinesFollow,
   ): Promise<RecordWithLinesReady | RecordWithLinesRefused> => {
     const doubtful = async () => ({
       status: 'doubts' as const,
@@ -1779,28 +1783,51 @@ export function recordWithLines(
     });
     if (plan.doubts.length) return doubtful();
     let came: Awaited<ReturnType<typeof run>>;
+    let followed: string | undefined;
     try {
       came = await rehearseGivenRecord(
         pool,
         trustedContextForRequestRuntimeView(view),
         randomUUID(),
-        () => run(view, request, plan.records, as, false),
+        async () => {
+          const made = await run(view, request, plan.records, as, false);
+          if (follow)
+            followed = (await follow(view, madeOf(plan, as, made.stored))).mark;
+          return made;
+        },
       );
     } catch (error) {
+      if (error instanceof FollowRefused)
+        return { status: 'refused', reason: error.message };
       if (!(error instanceof RefusedAt)) throw error;
       const first = doubtOf(error.record, error.cause);
       const all = await doubtful();
       // A rule of the whole that no record breaks by itself is told as it came.
       return all.doubts.length ? all : { ...all, doubts: [first] };
     }
-    return readyOf(
-      view,
-      request,
-      plan.records,
-      came,
-      await askedAnew(view, request, plan.records, as),
-    );
+    return {
+      ...(await readyOf(
+        view,
+        request,
+        plan.records,
+        came,
+        await askedAnew(view, request, plan.records, as),
+      )),
+      ...(followed !== undefined && { followed }),
+    };
   };
+  const madeOf = (
+    { records }: Plan,
+    { recordId }: Identity,
+    stored: Stored,
+  ): GivenRecordMade => ({
+    recordId,
+    revision: stored.get(records[0]!)!.revision,
+    lines: records.slice(1).map((record) => ({
+      entityId: record.kind.entityId,
+      recordId: record.recordId,
+    })),
+  });
   /** One step from its beginning; what is found on the way that is neither a
    * record made nor a refusal begins it again once. */
   const step = async <T>(
@@ -1849,16 +1876,16 @@ export function recordWithLines(
   };
 
   return {
-    look: (view, request) =>
+    look: (view, request, follow) =>
       step<RecordWithLinesLook>(view, request, (found) =>
-        lookAt(view, request, found),
+        lookAt(view, request, found, follow),
       ),
     make: (view, request, seen) =>
       step<RecordWithLinesMade>(view, request, async (found) => {
         const { as, plan } = found;
         const job = typeof seen === 'string' ? null : seen;
         const again = async (from: Prepared): Promise<RecordWithLinesMade> => {
-          const now = await lookAt(view, request, from);
+          const now = await lookAt(view, request, from, job?.follow?.run);
           if (now.status !== 'ready') return now;
           const [read, rest] = (job?.kept ?? String(seen)).split('.');
           const [readNow, restNow] = (job ? now.kept : now.seen).split('.');
@@ -1895,24 +1922,25 @@ export function recordWithLines(
                 ) !== (job?.kept ?? seen)
               )
                 throw new CameOutOtherwise();
-              if (job)
+              if (job) {
+                let done = madeOf(plan, as, made.stored);
+                if (job.follow) {
+                  const { mark, revision } = await job.follow.run(view, done);
+                  if (mark !== job.follow.mark) throw new CameOutOtherwise();
+                  done = { ...done, revision };
+                }
                 await withRecordWrite(
                   pool,
                   trustedContextForRequestRuntimeView(view),
-                  (client) =>
-                    job.beside(client, {
-                      recordId: as.recordId,
-                      revision: made.stored.get(plan.records[0]!)!.revision,
-                      lines: plan.records.slice(1).map((record) => ({
-                        entityId: record.kind.entityId,
-                        recordId: record.recordId,
-                      })),
-                    }),
+                  (client) => job.beside(client, done),
                 );
+              }
               return made;
             },
           ));
         } catch (error) {
+          if (error instanceof FollowRefused)
+            return { status: 'refused', reason: error.message };
           if (error instanceof RefusedAt && !uncertainFailure(error.cause))
             return again(found);
           if (!(error instanceof CameOutOtherwise)) throw error;

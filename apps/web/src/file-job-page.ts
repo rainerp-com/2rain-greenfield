@@ -214,7 +214,7 @@ function reviewStep(
         : 'Nothing to save'
   }</h2><p>Nothing has been saved. Read this first.</p>${review.notes.map((note) => `<p data-import-note>${h(note)}</p>`).join('')}<dl>${facts.join('')}</dl>${
     again
-      ? `<p data-import-again>${h(`${records(again)} of this file came in before and went when that import was taken back. ${again === 1 ? 'It is made anew, as a new record,' : 'They are made anew, as new records,'} with exactly what the file says now. The archived ${again === 1 ? 'one stays' : 'ones stay'} archived.`)}</p>`
+      ? `<p data-import-again>${h(`${records(again)} of this file came in before and went when that import was taken back. ${again === 1 ? 'It is made anew, as a new record,' : 'They are made anew, as new records,'} with exactly what the file says now. ${review.does ? `What was undone ${again === 1 ? 'stays' : 'stay'} as ${again === 1 ? 'it is' : 'they are'}.` : `The archived ${again === 1 ? 'one stays' : 'ones stay'} archived.`}`)}</p>`
       : ''
   }${table(
     'data-import-examples',
@@ -244,7 +244,19 @@ function reviewStep(
       label,
       money(sum, currency),
     ]),
-  )}${review.totals
+  )}${table(
+    'data-import-comes',
+    'What they come to',
+    ['', 'Sum'],
+    (review.follows ?? []).map(({ label, currency, sum }) => [
+      label,
+      money(sum, currency),
+    ]),
+  )}${all && review.does ? `<p data-import-does>${h(review.does)}</p>` : ''}${
+    review.missing?.length
+      ? `<p data-import-missing>${h(`Rows name these, and nobody has them here: ${review.missing.join(', ')}.`)}</p>`
+      : ''
+  }${review.totals
     .flatMap(({ label, currency, filled }) =>
       filled
         ? [
@@ -268,7 +280,7 @@ function undoStep(state: FileJobState, parts: FileJobParts): string {
   const count = undo?.records ?? 0;
   return `<section class="panel" data-import-undo><h2>${h(`Take “${job.name}” back: ${records(count)}`)}</h2>${
     count
-      ? `<p>What this file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named.</p>${form(job.jobId, [button('begin', `Take back ${records(count)}`, true)])}`
+      ? `<p>${h(undo?.how ?? 'What this file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named.')}</p>${form(job.jobId, [button('begin', `Take back ${records(count)}`, true)])}`
       : '<p>Nothing is left to take back.</p>'
   }${stays(stay, job)}<p><a href="${h(parts.startHref)}">Back</a></p></section>`;
 }

@@ -212,6 +212,16 @@ export interface FileJobReview {
     /** Records without one in the file, and what the design gives them. */
     readonly filled?: { readonly records: number; readonly sum: string };
   }[];
+  /** BOOKS-IN-1: what is done with each new record in the same step, in words,
+   * and what that comes to for all of them. */
+  readonly does?: string;
+  readonly follows?: readonly {
+    readonly label: string;
+    readonly currency: string;
+    readonly sum: string;
+  }[];
+  /** What wrong rows name and nobody has, each once. */
+  readonly missing?: readonly string[];
   readonly typed: readonly {
     readonly label: string;
     readonly total: string;
@@ -228,7 +238,11 @@ export interface FileJobState {
   readonly review?: FileJobReview;
   /** Before an import is taken back: how many records are archived or get their
    * old values again. */
-  readonly undo?: { readonly records: number };
+  readonly undo?: {
+    readonly records: number;
+    /** How what was done with them is undone; none: they are archived. */
+    readonly how?: string;
+  };
   readonly refused?: readonly FileImportRefusedRow[];
   readonly givenBack?: FileImportGivenBack;
   /** What was not taken back, by name. */

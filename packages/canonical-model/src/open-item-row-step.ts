@@ -248,9 +248,11 @@ function stepsOf(item: Facts): RowStep[] {
       gone,
       says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
     });
-  // One whose amount is typed. A document of lines has none yet, so there is
-  // nothing to issue.
-  if (item.issue && item.amountFieldId && !item.lines && !item.carryIn)
+  // One whose amount is typed, or (BOOKS-IN-1) one that comes with its lines: a
+  // document of lines without any has nothing to issue.
+  const lines = (item.lines as { readonly relationId?: string } | undefined)
+    ?.relationId;
+  if (item.issue && (lines ?? item.amountFieldId) && !item.carryIn)
     steps.push({
       kind: 'issueBill',
       operationId: item.issue,
@@ -258,7 +260,11 @@ function stepsOf(item: Facts): RowStep[] {
       posts: true,
       reviewed: true,
       asks: [],
-      needs: [...needs, item.amountFieldId],
+      ...(lines && { lines }),
+      needs: [
+        ...needs,
+        ...(!lines && item.amountFieldId ? [item.amountFieldId] : []),
+      ],
       writes: written,
       key: [],
       undo,

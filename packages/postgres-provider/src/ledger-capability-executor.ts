@@ -914,7 +914,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     )
       return refused();
     let notReady: unknown;
-    const plan = await withTrustedRequestTransaction(
+    // BOOKS-IN-1: beside the record it is about, where one is being made.
+    const plan = await withRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -969,7 +970,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       summary: manualJournalSummary(
         plan,
         plan.reverseOn !== undefined &&
-          (await withTrustedRequestTransaction(
+          (await withRecordWrite(
             this.service.pool,
             request.context,
             reversesByItself,

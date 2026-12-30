@@ -1,0 +1,141 @@
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import type { FileImportDesign } from './file-import.js';
+import { active, rows, type Json } from './record-fact.js';
+import { askedColumn, type RowStep } from './row-step.js';
+import { STEP_CATALOG } from './step-catalog.js';
+
+/**
+ * BOOKS-IN-1: what the journal engine offers for a new record of a type it
+ * posts: that it is posted with its lines. It goes by the type's own binding, so
+ * it is there for every type that has one, and any block may run it.
+ */
+interface Posting {
+  readonly engine?: string;
+  readonly header?: { readonly entity?: string };
+  readonly lines?: { readonly relation?: string };
+  readonly state?: { readonly field?: string };
+  readonly roles?: Readonly<Record<string, string | undefined>>;
+  readonly options?: Readonly<Record<string, string | undefined>>;
+}
+interface Kind {
+  readonly entityId: string;
+  readonly relationId: string;
+}
+const postingOf = (operation: unknown): Posting | undefined => {
+  const found = (operation as { documentPosting?: Posting }).documentPosting;
+  return found?.engine === JOURNAL_ENGINE ? found : undefined;
+};
+
+function stepFrom(operationId: string, posting: Posting): RowStep {
+  const { roles = {}, state } = posting;
+  const all = (...ids: readonly (string | undefined)[]) =>
+    ids.filter((id): id is string => id !== undefined);
+  return {
+    kind: 'postJournal',
+    operationId,
+    label: STEP_CATALOG.postJournal.onRow!.label,
+    posts: true,
+    builtIn: true,
+    lines: posting.lines!.relation!,
+    // A list names its entries, and a journal has no number but the ledger's.
+    asks: STEP_CATALOG.postJournal.onRow!.asks.map((ask) => ({
+      name: ask.id,
+      column: askedColumn(ask.id),
+      label: ask.label,
+      kind: 'textFieldType' as const,
+      ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      fills: [],
+      optional: true as const,
+      ...(roles.memo && { before: roles.memo }),
+    })),
+    ...(roles.amount &&
+      roles.currency && {
+        amounts: [{ fieldId: roles.amount, currencyFieldId: roles.currency }],
+      }),
+    needs: all(
+      roles.kind,
+      roles.currency,
+      roles.date,
+      roles.account,
+      roles.side,
+      roles.amount,
+    ),
+    // The day a journal turns itself back is no column of a list: it is read
+    // with the one journal that names it. The lines are counted as they come.
+    writes: all(state?.field, roles.number, roles.reverseOn),
+    key: [],
+    // Its own Post takes the opposite too, under the same right (0402).
+    undo: operationId,
+    undoneBy: { kind: 'turnBack', answers: { onItsOwnDay: 'yes' } },
+    undoes:
+      'The exact opposite of each is posted, on its own day, so that every month is as it was before. Both entries stay in the books and name each other. One whose month was closed since stays as it is and is named.',
+    says: 'Each record is posted with its lines: debit and credit agree, or it stays out. Taking an import back posts the exact opposite of each on its own day; both stay in the books.',
+  };
+}
+
+export const journalRowSteps = (def: unknown, entityId: string): RowStep[] =>
+  rows(def, 'operations').flatMap((operation) => {
+    const posting = postingOf(operation);
+    return active(operation) &&
+      posting?.header?.entity === entityId &&
+      posting.lines?.relation
+      ? [
+          {
+            ...stepFrom(String(operation.operationId), posting),
+            starts: () => journalPage(def, posting, operation),
+          },
+        ]
+      : [];
+  });
+
+/** The same of an operation a release was pinned with. */
+export function pinnedJournalStep(
+  operation: { readonly operationId: string },
+  entityId: string,
+): RowStep | undefined {
+  const posting = postingOf(operation);
+  return posting?.header?.entity === entityId && posting.lines?.relation
+    ? stepFrom(operation.operationId, posting)
+    : undefined;
+}
+
+/** Entries as most programs write them out: a row for each line, with what
+ * names the entry on each of them. */
+function journalPage(
+  def: unknown,
+  { roles = {}, options = {}, lines }: Posting,
+  operation: Json,
+): FileImportDesign | null {
+  const { kind, date, memo, account, side, amount, currency } = roles;
+  const lineType = (
+    (def as { lineKinds?: () => readonly Kind[] }).lineKinds?.() ?? []
+  ).find((one) => one.relationId === lines?.relation);
+  if (!kind || !date || !account || !side || !amount || !options.manual)
+    return null;
+  const [number] = STEP_CATALOG.postJournal.onRow!.asks.map(
+    ({ id, label }) => ({
+      column: askedColumn(id),
+      label,
+    }),
+  );
+  return !number || !lineType
+    ? null
+    : {
+        title: 'Entries from a file',
+        button: 'Post',
+        columns: [
+          number,
+          { column: date },
+          ...(memo ? [{ column: memo }] : []),
+          { column: account, label: 'Account' },
+          { column: side, label: 'Debit or credit' },
+          { column: amount, label: 'Amount' },
+          ...(currency ? [{ column: currency }] : []),
+        ],
+        same: { columns: [number.column, date], then: 'refuse' },
+        fixed: [{ column: kind, value: options.manual }],
+        sides: { amount, side },
+        lines: { entityId: lineType.entityId },
+        step: { operationId: String(operation.operationId) },
+      };
+}

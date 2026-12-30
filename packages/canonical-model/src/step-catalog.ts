@@ -68,7 +68,7 @@ export type StepKind =
   | StepEngineKind;
 /** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
  * because a person says something of each record first (a number, an amount). */
-export type StepRowKind = 'carryIn';
+export type StepRowKind = 'carryIn' | 'postJournal';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -1433,6 +1433,30 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'amount',
           required: true,
           starts: 'empty',
+        },
+      ],
+    },
+  },
+  // BOOKS-IN-1. By itself a journal is posted by the button of its own Post; here
+  // it is posted in the transaction that makes it and its lines from a list.
+  postJournal: {
+    ...posting('postJournal'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what it posts and says yes',
+    button:
+      'It comes with the rows of a list. One journal is posted by the button of its own page.',
+    onRow: {
+      label: 'Post it with its lines',
+      asks: [
+        {
+          id: 'entry',
+          label: 'Entry number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 120,
         },
       ],
     },

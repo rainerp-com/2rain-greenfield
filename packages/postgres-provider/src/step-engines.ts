@@ -185,6 +185,14 @@ export interface StepRefused {
   readonly wayOut?: StepRecord;
   /** Everything that stands in the way, where it is more than a sentence. */
   readonly parts?: readonly StepPart[];
+  /** BOOKS-IN-1: which lines of the record, counted from 1 as it keeps them, and
+   * why each, so that a list can name its own rows. */
+  readonly lines?: readonly {
+    readonly line: number;
+    readonly says: string;
+    /** What it names and nobody has. */
+    readonly missing?: string;
+  }[];
 }
 export interface StepChoice {
   readonly id: string;
@@ -225,6 +233,8 @@ export interface StepYes {
 export interface StepDone {
   readonly kind: 'done';
   readonly says: readonly string[];
+  /** The version its own record has now, where who asks may read it. */
+  readonly revision?: number;
   /** What it made, or changed. */
   readonly made?: readonly StepRecord[];
   /** What it was pressed on is archived now, so its page leads nowhere. */

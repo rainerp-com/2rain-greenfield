@@ -32,6 +32,8 @@ function designOf(patch: Patch): FileImportDesign | string {
     return 'A date that stands for its month is one of the named columns, and so is a column with a name of its own.';
   if (patch.mustTotal && !patch.totals?.length)
     return 'Choose the column whose total has to be typed.';
+  if (Boolean(patch.side) !== Boolean(patch.sideAmount))
+    return 'Two columns for one amount need both: the amount, and the choice that says which column it stands in.';
   if (patch.ifSame && !patch.same?.length)
     return 'Choose the columns that make a row the same as a record that is there.';
   return {
@@ -56,6 +58,11 @@ function designOf(patch: Patch): FileImportDesign | string {
     }),
     ...(patch.step && { step: { operationId: patch.step } }),
     ...(patch.lineType && { lines: { entityId: patch.lineType } }),
+    ...(patch.fixed?.length && { fixed: patch.fixed }),
+    ...(patch.side &&
+      patch.sideAmount && {
+        sides: { amount: patch.sideAmount, side: patch.side },
+      }),
     ...(patch.makeMissing?.length && {
       links: patch.makeMissing.map((column) => ({
         column,

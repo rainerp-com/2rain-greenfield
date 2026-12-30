@@ -100,7 +100,11 @@ const press = async (
     mediation.issueInvocation(view as OperationView, 'UI', thing.company),
   );
   return done.outcome === 'succeeded'
-    ? { kind: 'done' as const, says: [] }
+    ? {
+        kind: 'done' as const,
+        says: [],
+        ...(done.readBack && { revision: done.readBack.revision }),
+      }
     : { kind: 'refused' as const, reason: 'unavailable' };
 };
 const CHANGED = {

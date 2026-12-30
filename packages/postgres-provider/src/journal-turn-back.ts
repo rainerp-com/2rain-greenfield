@@ -23,7 +23,7 @@ import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { queryOf } from './line-stock-position-read.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withRecordRead } from './record-writer-transaction.js';
 import type {
   FormReceipts,
   StepEngine,
@@ -134,7 +134,7 @@ export function turnBackEngine(options: {
   ): Promise<TurnBack | 'withheld' | null> => {
     const found = postOf(view, thing.entityId);
     if (!found || !thing.recordId || !thing.company) return null;
-    const { rows } = await withTrustedRequestRead(
+    const { rows } = await withRecordRead(
       options.pool,
       trustedContextForRequestRuntimeView(view),
       (client) =>
@@ -200,9 +200,16 @@ export function turnBackEngine(options: {
     async read(
       view: RequestRuntimeView,
       thing: StepThing,
-      { day }: Readonly<Record<string, string>>,
+      answers: Readonly<Record<string, string>>,
       { filled }: Parameters<StepEngine['read']>[3],
     ): ReturnType<StepEngine['read']> {
+      let { day } = answers;
+      // BOOKS-IN-1: a whole list goes back with each journal on its own day, so
+      // that every month is as it was. No person types this answer.
+      if (filled && answers.onItsOwnDay === 'yes') {
+        const stands = await read(view, thing, null);
+        if (stands && stands !== 'withheld') day = stands.postedOn;
+      }
       const found = await read(view, thing, filled ? (day ?? null) : null);
       if (found === 'withheld') return refused('notAllowed');
       if (!found) return refused('notPosted');

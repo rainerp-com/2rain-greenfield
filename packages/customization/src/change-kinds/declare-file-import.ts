@@ -42,6 +42,11 @@ export interface FileImportOffer {
     readonly is: 'number' | 'date' | 'choice' | 'link' | 'other';
     /** On a line of this kind, where rows are the lines of one record. */
     readonly line?: string;
+    /** The choices of a list. */
+    readonly options?: readonly {
+      readonly optionId: string;
+      readonly label: string;
+    }[];
   }[];
   /** The kinds of lines its rows may be. */
   readonly lineTypes?: readonly {
@@ -88,14 +93,58 @@ export const FileImportPatch = z.strictObject({
   step: draftId.optional(),
   /** Rows that agree in `same` are one record, and each is one line of this. */
   lineType: draftId.optional(),
+  /** What every record has, without a column: a text, or a choice by its ID. */
+  fixed: z
+    .array(
+      z.strictObject({
+        column: draftId,
+        value: z.string().trim().min(1).max(256),
+      }),
+    )
+    .max(12)
+    .optional(),
+  /** The amount that stands in one of two columns, and the choice that says in
+   * which. */
+  sideAmount: draftId.optional(),
+  side: draftId.optional(),
   /** Links whose missing record is made, with its name alone. */
   makeMissing: z.array(draftId).max(12).optional(),
 });
 
 /** What a form or the assistant says: names as lines, “Amount left = Balance”. */
-const FileImportDraft = FileImportPatch.omit({ labels: true }).extend({
+const FileImportDraft = FileImportPatch.omit({
+  labels: true,
+  fixed: true,
+}).extend({
   names: z.string().max(4000).optional(),
+  every: z.string().max(2000).optional(),
 });
+
+/** What every record has, a line for each: “Kind = Manual”. */
+function fixedOf(every: string, offered: FileImportOffer['columns']) {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  return every
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => {
+      const at = line.indexOf('=');
+      const [name, value] = [line.slice(0, at), line.slice(at + 1)].map(
+        (part) => part.trim(),
+      ) as [string, string];
+      const found = offered.filter((one) => same(one.label, name));
+      const choice = found[0]?.options?.find((one) => same(one.label, value));
+      if (
+        at < 1 ||
+        !value ||
+        found.length !== 1 ||
+        (found[0]!.options && !choice)
+      )
+        throw new FileImportDraftError(
+          `The line “${line.trim()}” names no column, or no choice of its list. Write the column, “=” and what every record has, for example “Kind = Manual”.`,
+        );
+      return { column: found[0]!.column, value: choice?.optionId ?? value };
+    });
+}
 
 /** The names a company gives its columns, a line for each, read against the
  * columns of today. A line that names no column, or none twice, is said back. */
@@ -185,23 +234,24 @@ export function fileImportOffers(
             column: c.column,
             label: c.label,
             is: kindOf(c),
+            ...(c.options && { options: c.options }),
           })),
-          ...(step ? [] : lineKindsIn(design)).flatMap((kind) =>
+          ...lineKindsIn(design, step).flatMap((kind) =>
             kind.columns.map((c) => ({
               column: c.column,
               label: `${kind.label}: ${c.label}`,
               is: kindOf(c),
+              ...(c.options && { options: c.options }),
               line: kind.entityId,
             })),
           ),
         ],
-        ...(!step &&
-          lineKindsIn(design).length && {
-            lineTypes: lineKindsIn(design).map((kind) => ({
-              entityId: kind.entityId,
-              label: kind.label,
-            })),
-          }),
+        ...(lineKindsIn(design, step).length && {
+          lineTypes: lineKindsIn(design, step).map((kind) => ({
+            entityId: kind.entityId,
+            label: kind.label,
+          })),
+        }),
         ...(!step && editOf(design, entityId) && { mayReplace: true }),
         ...(now && { now }),
         ...(!now && !pages.length && startsOf(step)),
@@ -252,9 +302,16 @@ function designSentences(
   const labels = new Map(
     [
       ...columnsIn(design, one.entityId, step),
-      ...(one.lines ? lineKindsIn(design) : []).flatMap((kind) => kind.columns),
+      ...(one.lines ? lineKindsIn(design, step) : []).flatMap(
+        (kind) => kind.columns,
+      ),
     ].map((c) => [c.column, c.label]),
   );
+  const optionsOf = (column: string) =>
+    [
+      ...columnsIn(design, one.entityId, step),
+      ...lineKindsIn(design, step).flatMap((kind) => kind.columns),
+    ].find((c) => c.column === column)?.options ?? [];
   const own = new Map(one.columns?.map((c) => [c.column, c.label]));
   const name = (column: string) =>
     `“${own.get(column) ?? labels.get(column) ?? column}”`;
@@ -268,6 +325,22 @@ function designSentences(
     ...(one.columns
       ? [
           `Its columns, in this order: ${one.columns.map((c) => name(c.column) + (own.get(c.column) ? ` (${labels.get(c.column)!})` : '') + (c.month ? ', which stands for its whole month and is stored as the first day' : '')).join('; ')}.`,
+        ]
+      : []),
+    ...(one.fixed
+      ? [
+          `Every record it makes has: ${one.fixed.map(({ column, value }) => `${name(column)} ${optionsOf(column).find(({ optionId }) => optionId === value)?.label ?? value}`).join('; ')}.`,
+        ]
+      : []),
+    ...(one.sides
+      ? [
+          `${name(one.sides.amount)} may stand in one of two columns, ${optionsOf(
+            one.sides.side,
+          )
+            .map(({ label }) => `“${label}”`)
+            .join(
+              ' and ',
+            )}, or in one column where a minus says the second of them.`,
         ]
       : []),
     ...(one.across
@@ -342,6 +415,8 @@ export function fileImportSentences(
   ];
 }
 
+const twoWays = ({ options }: FileImportOffer['columns'][number]) =>
+  options?.length === 2;
 const offerOf = (offer: unknown) => offer as FileImportOffer;
 const shownOf = (offer: unknown): FileImportDesign | undefined =>
   offerOf(offer).now ?? offerOf(offer).starts;
@@ -371,7 +446,11 @@ export const fileImportKind = defineChangeKind({
     input: FileImportDraft,
     toMembers: ({ req, local }) => {
       // What a form leaves empty is not said.
-      const { names = '', ...said } = Object.fromEntries(
+      const {
+        names = '',
+        every = '',
+        ...said
+      } = Object.fromEntries(
         Object.entries(req).filter(
           ([, value]) =>
             value !== undefined &&
@@ -393,15 +472,22 @@ export const fileImportKind = defineChangeKind({
         throw new FileImportDraftError(
           'Choose a step this record type offers for a new record.',
         );
-      if (!offer && names.trim())
+      if (!offer && (names.trim() || every.trim()))
         throw new FileImportDraftError(
           'The columns can be named once the record type takes rows: add it first, or leave the names out.',
         );
       const labels = labelsOf(names, said.columns ?? [], offer?.columns ?? []);
-      return [{ ...said, ...(labels.length && { labels }) }];
+      const fixed = fixedOf(every, offer?.columns ?? []);
+      return [
+        {
+          ...said,
+          ...(labels.length && { labels }),
+          ...(fixed.length && { fixed }),
+        },
+      ];
     },
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made); lineType (a listed lineTypes entityId: rows that agree in `same` are one record, each row one line of it, columns with that `line`); makeMissing (link columns whose missing record may be made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made); lineType (a listed lineTypes entityId: rows that agree in `same` are one record, each row one line of it, columns with that `line`; a step then runs on the record with its lines); every (lines “Column = value” every record has); sideAmount with side (a number and a choice of two: Debit and Credit as two columns); makeMissing (link columns whose missing record may be made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -536,6 +622,40 @@ export const fileImportKind = defineChangeKind({
             label,
           })),
         now: (offer) => shownOf(offer)?.lines?.entityId ?? '',
+      },
+      {
+        name: 'every',
+        label:
+          'What every record has, one on each line, for example: Kind = Manual',
+        control: 'textarea',
+        maxLength: 2000,
+        shown: (offer) => !offerOf(offer).off,
+        now: (offer) =>
+          (shownOf(offer)?.fixed ?? [])
+            .map(({ column, value }) => {
+              const found = offerOf(offer).columns.find(
+                (one) => one.column === column,
+              );
+              return `${found?.label ?? column} = ${found?.options?.find(({ optionId }) => optionId === value)?.label ?? value}`;
+            })
+            .join('\n'),
+      },
+      {
+        name: 'sideAmount',
+        label: 'An amount that stands in one of two columns',
+        control: 'select',
+        options: (offer) =>
+          offerOf(offer).columns.some(twoWays)
+            ? choices(offer, ({ is }) => is === 'number')
+            : [],
+        now: (offer) => shownOf(offer)?.sides?.amount ?? '',
+      },
+      {
+        name: 'side',
+        label: 'The two columns are the choices of',
+        control: 'select',
+        options: (offer) => choices(offer, twoWays),
+        now: (offer) => shownOf(offer)?.sides?.side ?? '',
       },
       {
         name: 'makeMissing',

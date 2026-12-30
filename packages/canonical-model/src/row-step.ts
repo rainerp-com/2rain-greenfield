@@ -1,4 +1,5 @@
 import type { FileImportDesign } from './file-import.js';
+import { journalRowSteps, pinnedJournalStep } from './journal-row-step.js';
 import { linkableMove } from './linked-step.js';
 import {
   openItemRowSteps,
@@ -29,6 +30,11 @@ export interface RowStepAsk {
   readonly fills: readonly string[];
   /** Where the record keeps it afterwards, to find it again. */
   readonly keptIn?: string;
+  /** A page may leave it out. */
+  readonly optional?: true;
+  /** The text of the record it stands in front of, where that is all that is
+   * kept of it. */
+  readonly before?: string;
 }
 export interface RowStep {
   readonly kind: StepKind;
@@ -37,6 +43,17 @@ export interface RowStep {
   readonly posts: boolean;
   /** Its engine shows its figures before the yes (`prepareIssueConfirmation`). */
   readonly reviewed?: true;
+  /** BOOKS-IN-1: it acts on a record with its lines, which this link leads
+   * from: only a page whose rows are those lines has it. */
+  readonly lines?: string;
+  /** Its engine takes rows for a type of ours as for a company's own. */
+  readonly builtIn?: true;
+  /** Numbers of the record or its lines that are money, with the field that
+   * names their currency. */
+  readonly amounts?: readonly {
+    readonly fieldId: string;
+    readonly currencyFieldId: string;
+  }[];
   readonly asks: readonly RowStepAsk[];
   /** What it always sends beside what it asks. */
   readonly constants?: Readonly<Record<string, string>>;
@@ -48,11 +65,19 @@ export interface RowStep {
   readonly key: readonly string[];
   /** The operation that undoes it; none: it is not taken back with its list. */
   readonly undo: string | null;
+  /** The entry of the catalogue that undoes it, where that is no button of its
+   * own operation, and what it is told. */
+  readonly undoneBy?: {
+    readonly kind: StepKind;
+    readonly answers: Readonly<Record<string, string>>;
+  };
   /** The values of a stage field in which it is undone for good. */
   readonly gone?: {
     readonly fieldId: string;
     readonly values: readonly string[];
   };
+  /** What its way back does, for whoever presses it. */
+  readonly undoes?: string;
   /** What it does, for whoever approves it. */
   readonly says: string;
   /** A page for its rows to start from, which a company then changes. */
@@ -152,6 +177,7 @@ export const rowStepsOf = (
 ): readonly RowStep[] =>
   [
     ...openItemRowSteps(def, entityId),
+    ...journalRowSteps(def, entityId),
     ...moveRowSteps(def, entityId),
     ...codeRowSteps(def, entityId),
   ].filter(({ kind }) => STEP_CATALOG[kind].onRow);
@@ -183,6 +209,8 @@ export function pinnedRowStep(
   if (op?.lifecycle !== 'active') return undefined;
   if (op.openItem)
     return pinnedOpenItemStep(operations, entityId, operationId, isText);
+  const journal = pinnedJournalStep(op, entityId);
+  if (journal) return journal;
   if (
     op.effect.kind === 'updateRecordEffect' &&
     op.effect.entity?.targetId === entityId

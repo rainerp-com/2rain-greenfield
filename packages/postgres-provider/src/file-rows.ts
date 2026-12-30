@@ -46,6 +46,7 @@ import { FileReadRefusal } from '../../runtime/src/file-read.js';
 import { readSpreadsheet } from './file-intake.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
+import { sideColumn, twoSided, type Sides } from './two-sided-amount.js';
 
 /** What protects the server, and never how many rows: the bytes of a file and
  * what they unpack to. 50,000 rows of 20 cells are 6 MB, 44 MB unpacked. */
@@ -157,6 +158,8 @@ export interface PlanRequest {
   readonly reads?: readonly (ColumnReads | null)[];
   readonly filled?: readonly string[];
   readonly across?: Across;
+  /** An amount that stands in one of two columns. */
+  readonly sides?: Sides;
   /** What makes two rows the same, by field. */
   readonly keyed?: readonly (Pick<KeyColumn, 'as'> & {
     readonly column: string;
@@ -192,6 +195,10 @@ export interface PlannedRecord {
 }
 export interface PlanHead {
   readonly headers: readonly string[];
+  /** Where each of them goes, and in which currency, if that is not as asked:
+   * two columns became one. */
+  readonly choices?: readonly (string | null)[];
+  readonly currencies?: readonly (string | null)[];
   readonly notes: readonly string[];
   /** Questions; nothing goes on until each has its answer. */
   readonly asks: readonly ColumnAsk[];
@@ -237,32 +244,48 @@ export function plannedFile(
   request: PlanRequest,
   kept: readonly KeptRow[],
 ): PlannedFile {
-  const { fields, choices, across } = request;
+  const { fields, across } = request;
   const byId = new Map(fields.map((field) => [field.fieldId, field]));
   const read = sheetRows(
     request.sheet,
     kept,
     across
       ? undefined
-      : choices?.map((id) => (id === null ? null : (byId.get(id) ?? null))),
+      : request.choices?.map((id) =>
+          id === null ? null : (byId.get(id) ?? null),
+        ),
     request.reads,
   );
+  const sided =
+    request.sides && request.choices && !read.asks.length
+      ? twoSided(read, request.choices, request.currencies, request.sides, byId)
+      : null;
+  const choices = sided?.choices ?? request.choices;
+  const currencies = sided?.currencies ?? request.currencies;
   const wide = across ? spread(read.headers, read.rows, across) : null;
-  const headers = wide?.headers ?? read.headers;
-  const rows = wide?.rows ?? read.rows;
-  const words = wide?.rows ?? read.words;
+  const headers = sided?.headers ?? wide?.headers ?? read.headers;
+  const rows = sided?.rows ?? wide?.rows ?? read.rows;
+  const words = sided?.words ?? wide?.rows ?? read.words;
   const placeOf = (row: number) =>
-    wide ? read.places[wide.origins[row - 2]!.row - 2]! : read.places[row - 2]!;
+    read.places[
+      sided
+        ? sided.origins[row - 2]!.at
+        : wide
+          ? wide.origins[row - 2]!.row - 2
+          : row - 2
+    ]!;
+  const headingOf = (row: number) => (sided ?? wide)?.origins[row - 2]!.heading;
   const profile = profileCsv(headers, rows, 'XXX');
   const chosen = choices?.map((id) =>
     id === null ? null : (byId.get(id) ?? null),
   );
   const empty = {
     headers,
+    ...(sided && { choices: sided.choices, currencies: sided.currencies }),
     notes: [...read.notes, ...(wide?.notes ?? [])],
     asks: read.asks,
     repeated: { groups: 0, some: [] },
-    stops: wide?.stops ?? [],
+    stops: sided?.stops ?? wide?.stops ?? [],
     leftOut: [],
     leftOutCount: 0,
     count: 0,
@@ -299,7 +322,7 @@ export function plannedFile(
     rows,
     plain,
     chosen,
-    request.currencies,
+    currencies,
     new Set(request.filled),
   );
   const out = new Set(good.leftOut.map(({ row }) => row));
@@ -311,7 +334,7 @@ export function plannedFile(
     ]);
   const said = new Set<string>();
   if (!wide)
-    for (const { at, column, reason } of read.problems)
+    for (const { at, column, reason } of (sided ?? read).problems)
       if (!out.has(at + 2)) {
         said.add(`${String(at)}:${String(column)}`);
         refuse(at + 2, headers[column]!, reason);
@@ -436,17 +459,42 @@ export function plannedFile(
           row: placeOf(row),
           cells: cellsOf.get(row) ?? [],
           words: words[row - 2]!,
-          ...(wide && { heading: wide.origins[row - 2]!.heading }),
+          ...((sided ?? wide) && { heading: headingOf(row)! }),
         })),
         ...(reasons.length && { why: reasons.join(' ').slice(0, 1900) }),
       };
     });
-  const amounts = fileAmounts(headers, rows, plain, chosen, request.currencies);
+  const amounts = fileAmounts(headers, rows, plain, chosen, currencies);
+  const sideAt = chosen.findIndex(
+    (field) => field && field.fieldId === request.sides?.side,
+  );
   const sums = Object.fromEntries(
     (request.totals ?? []).map((column) => {
-      const cells = amounts.find(({ fieldId }) => fieldId === column)?.rows;
-      const without = data.find((row) => !cells?.get(row));
-      const sum = data.reduce<ExactDecimal>(
+      // A side of an amount is added up by itself.
+      const side = request.sides
+        ? ([0, 1] as const).find(
+            (which) => sideColumn(request.sides!, which) === column,
+          )
+        : undefined;
+      const cells = amounts.find(
+        ({ fieldId }) =>
+          fieldId === (side === undefined ? column : request.sides!.amount),
+      )?.rows;
+      const option = chosen[sideAt]?.options?.[side ?? 0];
+      const counted =
+        side === undefined
+          ? data
+          : data.filter((row) =>
+              [option?.label, option?.optionId].some(
+                (one) =>
+                  one?.toLowerCase() ===
+                  (cellsOf.get(row) ?? rows[row - 2]!)[sideAt]
+                    ?.trim()
+                    .toLowerCase(),
+              ),
+            );
+      const without = counted.find((row) => !cells?.get(row));
+      const sum = counted.reduce<ExactDecimal>(
         (all, row) => add(all, cells?.get(row)?.value ?? ZERO),
         ZERO,
       );
@@ -461,6 +509,10 @@ export function plannedFile(
   );
   const leftOut = [
     ...good.leftOut.map(({ row, kind }) => ({ row: placeOf(row), kind })),
+    ...(sided?.none ?? []).map((at) => ({
+      row: read.places[at]!,
+      kind: 'nothing on either side',
+    })),
     ...[...copies].map(([row, first]) => ({
       row: placeOf(row),
       kind: `the same as row ${String(placeOf(first))}`,
@@ -471,7 +523,7 @@ export function plannedFile(
       ...empty,
       stops: [
         ...new Set([
-          ...(wide?.stops ?? []),
+          ...empty.stops,
           // As the spreadsheet counts them.
           ...good.stops.map((stop) =>
             stop.replace(
