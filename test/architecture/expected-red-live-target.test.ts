@@ -817,7 +817,7 @@ const CLASSIFIED = 2833;
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 15 GRANT, 9 DO blocks (7 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
- * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
+ * 2 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
@@ -871,6 +871,7 @@ const PINNED_UNCLASSIFIED = [
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
   'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
+  'xp1-every-pair', // ALTER FUNCTION ... SET (0426 how the books' lines join; nothing later states the function anew)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {
