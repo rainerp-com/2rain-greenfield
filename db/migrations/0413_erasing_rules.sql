@@ -15,7 +15,7 @@ CREATE TABLE north_star_internal.erasing_tables (
   schema_name text NOT NULL, table_name text NOT NULL,
   -- A record that such a row names is held: by what, in words. Null: it is not.
   holds text,
-  -- While such a row waits, the whole record waits (erasing_waiting asks it).
+  -- While such a row waits, the whole record waits (erasing_waits asks it).
   waits boolean NOT NULL,
   -- Why the columns that carry no words of a record carry none.
   why text NOT NULL CHECK (why <> ''),

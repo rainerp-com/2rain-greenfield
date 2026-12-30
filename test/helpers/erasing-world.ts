@@ -526,8 +526,13 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         [rule, item],
       )
     ).rows[0];
-  /** A person who may read jobs, and press "Do not erase" where `may`. */
-  const clerk = async (who: SignedInOwner, may: boolean, company = w.west) => {
+  /** A person who may read jobs unless `blind`, and press "Do not erase" where `may`. */
+  const clerk = async (
+    who: SignedInOwner,
+    may: boolean,
+    company = w.west,
+    blind = false,
+  ) => {
     const key = `clerk-${randomUUID()}`;
     await admin.query(
       `WITH r AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,gen_random_uuid(),$3) RETURNING role_id)
@@ -537,7 +542,9 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         ...at,
         key,
         JSON.stringify([
-          [`northstar.app:permission.${JOB}_read`, entity(JOB)],
+          ...(blind
+            ? []
+            : [[`northstar.app:permission.${JOB}_read`, entity(JOB)]]),
           ...(may
             ? [
                 [
