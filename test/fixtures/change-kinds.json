@@ -4912,5 +4912,16 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareMatching": {
+    "change": {
+      "kind": "declareMatching",
+      "days": "3"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

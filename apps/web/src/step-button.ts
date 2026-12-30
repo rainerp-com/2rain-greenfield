@@ -24,6 +24,9 @@ export type { StepButtonGateway, StepButtonShown };
 
 const ANSWER = 'ask:';
 const SEARCH = 'find:';
+/** A tick of an ask for several, and a file as the page sent it. */
+const TICK = 'tick:';
+export const STEP_FILE = 'file:';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
@@ -49,6 +52,12 @@ export interface StepSubmission {
   readonly answers: Readonly<Record<string, string>>;
   readonly search: Readonly<Record<string, string>>;
   readonly yes: StepConfirm;
+  /** Files that came with the form, by ask. */
+  readonly files?: readonly {
+    readonly ask: string;
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }[];
 }
 
 /** What the page's own form sent; null for anything else. */
@@ -74,11 +83,32 @@ export function readStepSubmission(
         name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
       ),
     );
+  const files = Object.entries(named(STEP_FILE)).map(([ask, base64]) => ({
+    ask,
+    name: submission[`fileName:${ask}`] ?? '',
+    bytes: Buffer.from(base64, 'base64'),
+  }));
   return {
     actionId,
     rowId: stepRow || null,
     step,
-    answers: named(ANSWER),
+    answers: {
+      ...named(ANSWER),
+      // Every ask for several sends its name, so that no tick is an answer too.
+      ...Object.fromEntries(
+        (submission.stepSeveral ?? '')
+          .split(',')
+          .filter(Boolean)
+          .map((id) => [
+            id,
+            Object.keys(submission)
+              .filter((name) => name.startsWith(`${TICK}${id}:`))
+              .map((name) => name.slice(TICK.length + id.length + 1))
+              .join(','),
+          ]),
+      ),
+    },
+    ...(files.length && { files }),
     search: named(SEARCH),
     yes: {
       digest: stepDigest,
@@ -165,6 +195,20 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+    case 'file': {
+      // The name alone is shown: where its rows are held is nobody's concern.
+      const held = ask.value.slice(37);
+      return `${held ? `${hidden(ANSWER + ask.id, ask.value)}<span data-step-file>${h(held)}</span> ` : ''}<input type="file" name="${h(STEP_FILE + ask.id)}" aria-label="${h(held ? `Another file for ${ask.label}` : ask.label)}"${ask.required && !held ? ' required' : ''}>`;
+    }
+    case 'several': {
+      const ticked = new Set(ask.value.split(','));
+      return `<span class="step-ticks">${(ask.choices ?? [])
+        .map(
+          (one) =>
+            `<label><input type="checkbox" name="${h(`${TICK}${ask.id}:${one.id}`)}" value="1"${ticked.has(one.id) ? ' checked' : ''}> ${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</label>`,
+        )
+        .join('<br>')}</span>`;
+    }
     case 'yesNo':
       return `<select ${name}><option value="">Choose</option>${options([
         { id: 'yes', label: 'Yes' },
@@ -196,6 +240,7 @@ const acts = ({ label, does, effects, fixed }: StepActShown): string =>
 
 export function stepPage(
   answer: StepAnswer,
+  /** What was answered and is not drawn goes along: an ask whose turn is over. */
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
     readonly yes?: StepConfirm;
   },
@@ -235,8 +280,8 @@ export function stepPage(
   };
   /** The stage stands before the rest: a button of the form that names another
    * one is sent after it, and the last one counts. */
-  const form = (stage: string, inner: string, mark = '') =>
-    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
+  const form = (stage: string, inner: string, mark = '', sends = '') =>
+    `<form method="post"${mark}${sends} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
   const typed = Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
     .join('');
@@ -300,12 +345,17 @@ export function stepPage(
             .map((ask) =>
               ask.type === 'lines'
                 ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
-                : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+                : ask.type === 'several'
+                  ? `<fieldset data-step-several><legend>${h(ask.label)}</legend>${field(ask)}</fieldset>`
+                  : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
             )
             .join(
               '',
-            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
+            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${hidden('stepSeveral', answer.asks.flatMap(({ id, type }) => (type === 'several' ? [id] : [])).join(','))}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
           ' data-step-ask',
+          answer.asks.some(({ type }) => type === 'file')
+            ? ' enctype="multipart/form-data"'
+            : '',
         )}${
           answer.instead
             ? `<form method="post" data-step-instead action="${h(page.url)}">${hidden('stepButton', answer.instead.button.actionId)}${hidden('stepStage', 'edit')}${Object.entries(

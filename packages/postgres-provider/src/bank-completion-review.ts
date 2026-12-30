@@ -82,7 +82,14 @@ interface CompletionReview {
   readonly outstandingItems?: number;
   readonly outstanding?: number | string;
   readonly difference?: number | string;
+  /** BANK-LINES-1: lines of its days that came in later. */
+  readonly notHeld?: number;
   readonly unmatchedLines?: number;
+}
+
+interface DiscardReview {
+  readonly lines?: number;
+  readonly again?: readonly string[];
 }
 
 const ARGUMENTS = ['bankAccountId', 'currency', 'outstanding'] as const;
@@ -131,6 +138,8 @@ export function shownItems(
   minorUnit: number,
   currency: string,
   page = 1,
+  /** The last day of the statement: an entry after it is out the other way round. */
+  periodEnd = '',
 ): string {
   if (items.length === 0) return 'No outstanding items';
   const first = (page - 1) * SHOWN_ITEMS;
@@ -138,7 +147,7 @@ export function shownItems(
     .slice(first, first + SHOWN_ITEMS)
     .map(
       (item) =>
-        `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}`,
+        `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}${periodEnd && item.date > periodEnd ? ' (on this statement already, booked after it ends)' : ''}`,
     );
   const pages = itemPages(items.length);
   const where =
@@ -492,7 +501,7 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         Number(review.unmatchedLines ?? 0) !== 0
       )
         return refused(
-          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage)}.`,
+          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage, review.periodEnd)}.`,
         );
       // Review fix L1 (ruling C): every page of one review comes from the
       // same items. Page 1 starts a review; a later page must carry the
@@ -526,8 +535,14 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         ...(pageInput && { [pageInput]: String(shownPage) }),
       };
       const shown: Record<string, string> = {
-        [countInput]: shownItems(items, minorUnit, currency, shownPage),
-        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.`,
+        [countInput]: shownItems(
+          items,
+          minorUnit,
+          currency,
+          shownPage,
+          review.periodEnd,
+        ),
+        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.${review.notHeld ? ` ${String(review.notHeld)} ${review.notHeld === 1 ? 'line' : 'lines'} of these days came in later and ${review.notHeld === 1 ? 'is' : 'are'} not on it. To take ${review.notHeld === 1 ? 'it' : 'them'}, discard it and start again; otherwise the next one asks.` : ''}`,
         ...(pageInput && {
           [pageInput]: `${String(shownPage)} of ${String(itemPages(items.length))}`,
         }),
@@ -539,6 +554,61 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         shown,
         carried: { [reviewInput]: token },
       };
+    },
+  };
+}
+
+/**
+ * BANK-LINES-1: before a reconciliation is discarded, which statements came
+ * later and counted its typed lines as here already. Those lines go with it, so
+ * they have to come in again. Nothing to say leaves the review as it was; what
+ * the ledger refuses, it refuses itself.
+ */
+export function bankDiscardTaskInputReview(pool: Pool) {
+  return {
+    suggestions: async () => null,
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null> {
+      const inputOf = bankStepInputs(view, action, BANK_CAPABILITY_IDS.discard);
+      if (!inputOf) return null;
+      const typed: Record<string, string> = {};
+      for (const argument of ['bankAccountId', 'currency']) {
+        const input = inputOf.get(argument);
+        if (input && inputs[input] !== undefined)
+          typed[argument] = inputs[input];
+      }
+      const page = bankArgumentsFromPage('discard', typed, () => []);
+      if ('refusal' in page) return null;
+      const review = await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ r: DiscardReview | null }>(
+              'SELECT platform.bank_lines_review($1,$2,$3,$4) AS r',
+              [
+                company.toLowerCase(),
+                view.release.releaseId.toLowerCase(),
+                view.pointer.fence,
+                JSON.stringify({ discard: page.arguments }),
+              ],
+            )
+          ).rows[0]?.r ?? null,
+      ).catch(() => undefined);
+      if (review === undefined)
+        return refused('The reconciliation could not be read. Try again.');
+      return review?.again?.length
+        ? {
+            kind: 'reviewed',
+            inputs: {},
+            shown: {},
+            notice: `Lines typed for this reconciliation go with it: ${String(review.lines)}. These statements came later and did not bring them, because they were here: ${review.again.join(', ')}. Bring them in again afterwards.`,
+          }
+        : null;
     },
   };
 }

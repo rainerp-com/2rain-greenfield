@@ -80,6 +80,7 @@ export async function withMonthlyBooks(
   run: (w: MonthlyBooksWorld) => Promise<void>,
   /** The same company on another base, as it is before its changes. */
   authored = booksAuthored(chain),
+  more: Pick<Parameters<typeof startComposedApplication>[0], 'formFill'> = {},
 ) {
   const compiledApplication = rentalApplication(
     authored as never,
@@ -94,6 +95,7 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({
@@ -245,6 +247,7 @@ async function worldOf(
   return {
     app,
     pool,
+    databaseUrl,
     world,
     tenantId,
     environmentId,

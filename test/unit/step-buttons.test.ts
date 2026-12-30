@@ -6,6 +6,12 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
@@ -311,6 +317,15 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+// BANK-LINES-1 and BANK-MATCH-1: acts on a row of a list of the bank.
+DESIGNS.push(
+  applied(
+    kilns,
+    ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
+      (source) => readyList(source)(kilns as never),
+    ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -474,6 +489,8 @@ const GOOD: Readonly<Record<string, string>> = {
   choice: 'gate',
   record: RECORD,
   company: COMPANY,
+  file: `${randomUUID()} may.csv`,
+  several: 'one,two',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.
@@ -579,6 +596,11 @@ for (const entry of entries)
         said,
         /The button gives nobody a right\. Whoever may open a page it stands on sees it/u,
       );
+    else if (entry.button.ownerOnly)
+      assert.match(
+        said,
+        /The button gives nobody a right\. Only an owner of the business/u,
+      );
     else if (entry.button.rightsByRow)
       assert.match(
         said,
@@ -618,10 +640,15 @@ for (const entry of entries)
     const { needs } = option.target as { readonly needs?: 'any' };
     if (needs && !entry.button.rightsByRow)
       assert.match(said, /the exact right of what was chosen is asked again/u);
-    // No operation carries the right of an act that only reads, nor of one whose
-    // right each row names: its engine alone says no (`may`; `ledger-file-button`
-    // takes that right away in the database).
-    for (const gateway of own || needs || entry.button.readsOnly
+    // No operation carries the right of an act that only reads, of an owner's
+    // own, or of one whose right each row names: its engine alone says no (`may`;
+    // `ledger-file-button` and `ai-limits-button` take that right away in the
+    // database).
+    for (const gateway of own ||
+    needs ||
+    entry.button.readsOnly ||
+    entry.button.ownerOnly ||
+    entry.button.rightsByRow
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -2317,6 +2344,17 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.ownerOnly) {
+      // By an owner's own hand and no other way; its page is a live query.
+      assert.deepEqual(
+        [entry.proposable, entry.ticked, entry.onRow, entry.family],
+        [undefined, undefined, undefined, 'engine'],
+        entry.kind,
+      );
+      assert.match(engines[0]!, /mayChange\(\)/u, entry.kind);
+      assert.equal(rests.length, 0, entry.kind);
+      continue;
+    }
     if (button.button.readsOnly) {
       // It writes nothing: it rests on a live query, whose right it takes, and
       // its engine reaches for nothing that writes.

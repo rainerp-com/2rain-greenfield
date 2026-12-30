@@ -1,4 +1,6 @@
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
+import { STEP_FILE } from './step-button.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_UNTOLD,
@@ -2113,7 +2115,9 @@ async function handleRequest(
       // panel comes along (end review X15).
       writeHtml(
         response,
-        assistant ? withAssistantPanel(customizePage) : customizePage,
+        assistant
+          ? withAssistantPanel(customizePage, assistant)
+          : customizePage,
       );
       return;
     }
@@ -2370,7 +2374,7 @@ async function handleRequest(
       assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(toured, assistant.notice)
+        ? withAssistantPanel(toured, assistant)
         : toured,
     );
   } catch (error) {
@@ -3143,6 +3147,26 @@ async function acceptsImportMultipart(
   )
     // Signed in first: nothing is read from someone who is not.
     return entry.run({ headers: request.headers }, () => true);
+  if (
+    gateways?.stepButtons &&
+    url.pathname === '/' &&
+    (request.headers['content-type'] ?? '').startsWith('multipart/form-data;')
+  ) {
+    const takes = await entry.run({ headers: request.headers }, (view) =>
+      gateways.stepButtons!.takesFiles(view),
+    );
+    // A page of the older import keeps its own reading of what it is sent.
+    if (
+      takes &&
+      !(
+        gateways.recordImports &&
+        (await entry.run({ headers: request.headers }, (view) =>
+          isRecordImportSurface(view, url.href),
+        ))
+      )
+    )
+      return 'button' as const;
+  }
   return Boolean(
     gateways?.recordImports &&
     url.pathname === '/' &&
@@ -3155,28 +3179,76 @@ async function acceptsImportMultipart(
   );
 }
 
+/** EXCEL-IN-1: a file that becomes a job is sent once, as it is. */
+const FILE_IMPORT_UPLOAD_BYTES = 16 * 1024 * 1024;
 /** IMPORT-FILE-1: a 256 KB file in base64, form-encoded, and its choices. */
 const FILE_IMPORT_FORM_BYTES = 640 * 1024;
 
+/** BANK-LINES-1: the form of a button that asks for a file: its fields as ever, and
+ * each file under the name of its ask. A larger one is heard to its end, so that
+ * the page can say it; what is far beyond is not. */
+async function readButtonForm(
+  request: IncomingMessage,
+  contentType: string,
+): Promise<Readonly<Record<string, string>>> {
+  const most = STEP_FILE_BYTES + 256 * 1024;
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const part of request) {
+    const chunk = Buffer.from(part);
+    bytes += chunk.length;
+    if (bytes > 4 * most)
+      throw new Error('The upload exceeds the request limit.');
+    chunks.push(chunk);
+  }
+  const form = await new Response(Buffer.concat(chunks), {
+    headers: { 'content-type': contentType },
+  }).formData();
+  const found: Record<string, string> = {};
+  for (const [key, value] of form.entries()) {
+    if (Object.hasOwn({}, key) || Object.hasOwn(found, key))
+      throw new Error('Invalid upload.');
+    if (typeof value === 'string') found[key] = value;
+    else if (key.startsWith(STEP_FILE)) {
+      // No file was chosen: the browser sends one without a name.
+      if (!value.name && !value.size) continue;
+      found[key] = Buffer.from(await value.arrayBuffer()).toString('base64');
+      found[`fileName:${key.slice(STEP_FILE.length)}`] = value.name;
+    } else throw new Error('Invalid upload.');
+  }
+  return Object.freeze(found);
+}
+
 async function readFormSubmission(
   request: IncomingMessage,
-  importUpload = false,
+  importUpload: boolean | 'button' = false,
   // NUMBERS-MANY-1: 200 saved lines with a number each are about 80 KB.
   maximumBytes = 256 * 1024,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
   const contentType = String(request.headers['content-type'] ?? '');
+  if (importUpload === 'button') return readButtonForm(request, contentType);
   if (importUpload) {
+    const most =
+      maximumBytes === FILE_IMPORT_FORM_BYTES
+        ? FILE_IMPORT_UPLOAD_BYTES
+        : 1024 * 1024;
     const chunks: Buffer[] = [];
     let bytes = 0;
     for await (const part of request) {
       const chunk = Buffer.from(part);
       bytes += chunk.length;
-      if (bytes > 1024 * 1024 + 8192)
+      if (bytes <= most + 8192) chunks.push(chunk);
+      // A person's file is heard to its end, so that the page can say it.
+      else if (
+        maximumBytes !== FILE_IMPORT_FORM_BYTES ||
+        bytes > 8 * FILE_IMPORT_UPLOAD_BYTES
+      )
         throw new Error('Import upload exceeds the request limit.');
-      chunks.push(chunk);
     }
+    if (bytes > most + 8192)
+      return { importAction: 'upload', artifact: '', tooLarge: 'yes' };
     const form = await new Response(Buffer.concat(chunks), {
       headers: { 'content-type': contentType },
     }).formData();
@@ -3190,7 +3262,7 @@ async function readFormSubmission(
     if (
       typeof file !== 'object' ||
       !file ||
-      file.size > 1024 * 1024 ||
+      file.size > most ||
       form.get('importAction') !== 'upload' ||
       asked.length > 64 ||
       [...form.entries()].some(
@@ -3395,7 +3467,11 @@ function writeHtml(
   );
 }
 import { assistantCompany } from './surface-runtime.js';
-export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export {
+  assistantCompany,
+  fileImportPages,
+  type AssistantCompany,
+} from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */

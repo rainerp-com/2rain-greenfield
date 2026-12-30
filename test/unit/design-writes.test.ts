@@ -121,7 +121,13 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'the clock says it': 'clockIn clockOut',
+  'a limit a company sets on its AI, or the end of a job, is the engine’s own record':
+    'addAiLimit liftAiLimit stopBulkJob',
   'the next number is no value of a field': 'giveNumbers',
+  'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
+    'nameStatementAccount bringInStatement takeStatementBack startFromLines',
+  'a match is kept beside the line and the entry; no field of a record is written':
+    'matchLine undoMatch',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };
@@ -182,6 +188,8 @@ const SECTION_EXEMPT: Exempt = {
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'which pages and statements of an engine a company placed': 'placedThings',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'what a match with the bank may miss: days, an amount and an account':
+    'amountMatching',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1048,7 +1056,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

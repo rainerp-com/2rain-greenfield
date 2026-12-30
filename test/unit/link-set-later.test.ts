@@ -216,12 +216,20 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // BULK-1: for one record of a job at its turn, on the revision the person
+    // (or their AI, where no limit asks) said the one yes to. An operation with
+    // a review of its own never gets one here: its review mints it.
+    'packages/postgres-provider/src/bulk-jobs.ts',
     // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
     // shown, spent at the person's own yes.
     'packages/postgres-provider/src/company-moves.ts',
     // BUTTON-ACTS-2: that a paper was sent, or not after all, in the words the
     // person read, at their own yes; its page is deleted.
     'packages/postgres-provider/src/document-mark-action.ts',
+    // EXCEL-IN-1: at the one yes to all rows of a file: bringing back the
+    // archived record of a row, and putting back what a row changed, by the
+    // type’s own Restore and Edit.
+    'packages/postgres-provider/src/file-import-jobs.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',
@@ -274,6 +282,11 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
+    // an account that has statements, and to a reconciliation started on its
+    // lines; it posts nothing. What comes in is bound to the plan that was read,
+    // which the ledger works out again under the lock of the account.
+    'packages/postgres-provider/src/statement-steps.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their

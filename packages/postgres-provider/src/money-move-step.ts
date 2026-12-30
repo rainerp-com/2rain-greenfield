@@ -51,6 +51,7 @@ interface OwnMoney {
     readonly code: string;
     readonly label: string;
     readonly holds: readonly string[];
+    readonly owes: boolean;
   }[];
 }
 interface Journal {
@@ -280,7 +281,7 @@ export function moneyMoveEngine(options: {
           hints:
             money && accounts.length < 2
               ? [
-                  'This company has fewer than two cash or bank accounts in use. Add one on the company page first.',
+                  'This company has fewer than two accounts with statements in use. Add one, or say of another that it has statements.',
                 ]
               : [],
           problem: null,
@@ -335,7 +336,14 @@ export function moneyMoveEngine(options: {
             kind: 'follows',
             sentences: [
               'It is one journal, posted at once. No bank is told: make the payment at your bank yourself.',
-              'Each account finds its own side when it is reconciled. No income, no cost, and no cash comes or goes.',
+              'Each account finds its own side when it is reconciled. It is no income and no cost.',
+              ...money.accounts
+                .filter(({ code, owes }) => owes && [from, to].includes(code))
+                .map(({ code }) =>
+                  code === to
+                    ? `${nameOf(code)} then owes that much less. What was bought on it counted as a cost when that was booked, and does not count again.`
+                    : `${nameOf(code)} then owes that much more.`,
+                ),
               'If it was wrong, turn its journal back.',
             ],
           },

@@ -541,6 +541,7 @@
     "test/unit/starter-complete.test.ts": 207,
     "test/unit/starter-install.test.ts": 15,
     "test/unit/starting-values.test.ts": 17,
+    "test/unit/statement-file.test.ts": 3,
     "test/unit/step-actions.test.ts": 8,
     "test/unit/step-buttons.test.ts": 17,
     "test/unit/step-catalog.test.ts": 7,

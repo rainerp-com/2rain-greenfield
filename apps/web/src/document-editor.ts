@@ -143,6 +143,11 @@ import {
 } from '../../../packages/runtime/src/line-put-back.js';
 import { renderSeries } from './control-semantics.js';
 import {
+  createValuesFor,
+  utcControlValue,
+} from '../../../packages/runtime/src/typed-values.js';
+export { createValuesFor };
+import {
   amountBesideNumbers,
   listedNumbersWords,
   namedNumbers,
@@ -5500,48 +5505,6 @@ function snapshot(
         values.set(referenceKey(line.id, fieldId), line.values[fieldId]);
   return values;
 }
-/**
- * The declared create values a row's save also writes: the header's first
- * create its create values, a line's first create its line create values;
- * never an update or a removal. A literal is sent as declared; the record id
- * is the header row's own, the id its create sends; the instant is the
- * save's and the principal the saving person's. The save plan freezes them
- * with the step, so a retry resends the same values.
- */
-export function createValuesFor(
-  definition: SurfaceDocumentEditor,
-  row: {
-    readonly id: string;
-    readonly record: unknown;
-    readonly removed: boolean;
-  },
-  header: boolean,
-  save: { readonly instant: string; readonly principalId: string },
-): Readonly<Record<string, string>> {
-  if (row.record || row.removed) return {};
-  // A new line writes its declared literals (STOCK-COUNTS): figures the server
-  // sets later, never values the person types.
-  if (!header)
-    return Object.fromEntries(
-      (definition.lineCreateValues ?? []).map((entry) => [
-        entry.fieldId,
-        entry.value.value,
-      ]),
-    );
-  return Object.fromEntries(
-    (definition.createValues ?? []).map((entry) => [
-      entry.fieldId,
-      entry.value.source === 'record'
-        ? row.id
-        : entry.value.source === 'generated'
-          ? save.instant
-          : entry.value.source === 'actor'
-            ? save.principalId
-            : entry.value.value,
-    ]),
-  );
-}
-
 function headerRelationInputs(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -5583,15 +5546,6 @@ export function editorFieldsToSave<F extends { readonly fieldId: string }>(
       throw new Error('Editor field unavailable');
     return true;
   });
-}
-
-// datetime-local omits the zone and may omit zero seconds.
-function utcControlValue(value: string, precision: string | null) {
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) value += 'T00:00:00';
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value)) value += ':00';
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u.test(value))
-    return value + (precision === 'millisecond' ? '.000Z' : 'Z');
-  return value;
 }
 
 function plan(

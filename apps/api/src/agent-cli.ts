@@ -57,6 +57,8 @@ const out = (line: string) => process.stdout.write(`${line}\n`);
 async function approveAtTerminal(plan: PlanForApproval): Promise<boolean> {
   out('');
   out(`Plan ${plan.planId} — ${plan.summary}`);
+  for (const reason of [...(plan.reasons ?? []), ...(plan.more ?? [])])
+    out(`  ${reason}`);
   for (const step of plan.steps) {
     out(
       `  ${String(step.step)}. ${step.operationId.split(':operation.')[1] ?? step.operationId}: ${step.effect}`,

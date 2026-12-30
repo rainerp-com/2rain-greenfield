@@ -22,6 +22,11 @@
 import type { Pool } from 'pg';
 
 import {
+  paperType,
+  type AskedPaper,
+  type PaperQuestion,
+} from './asked-paper.js';
+import {
   buttonContract,
   buttonPlace,
   buttonStands,
@@ -58,6 +63,7 @@ import {
   scannedThing,
   type ScannedThing,
 } from '../../runtime/src/record-codes.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -213,6 +219,11 @@ export interface StepAsking {
   /** An ask that this person is not asked, each with what stands in its place:
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
+  /** Asks whose turn has not come: a column before there is a file. They are not
+   * drawn, and none of them is missing. */
+  readonly later?: readonly string[];
+  /** What an ask holds now that nobody answered it: what the file proposes. */
+  readonly fills?: StepAnswers;
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
 }
@@ -360,6 +371,9 @@ export interface StepEngine {
     | StepOnward
     | StepOpens
   >;
+  /** BANK-LINES-1: what it asks of a paper (a PDF or a picture) that is given to
+   * its ask for a file; without it such a file is no answer. */
+  readonly paper?: PaperQuestion;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,
@@ -592,6 +606,18 @@ export interface StepButtonGateway {
     answers: StepAnswers,
     yes: StepConfirm,
   ): Promise<StepAnswer | null>;
+  /** Whether any page of this release has a button that asks for a file: only
+   * then is one taken in at all. */
+  takesFiles(view: RequestRuntimeView): boolean;
+  /** Holds a file for an ask of this button: its answer, or why not, in words.
+   * Null for no such button or ask, and for who may not press it. */
+  hold(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+    ask: string,
+    file: { readonly name: string; readonly bytes: Uint8Array },
+  ): Promise<{ readonly answer: string } | { readonly problem: string } | null>;
 }
 
 const carried = (
@@ -610,6 +636,21 @@ const carried = (
     return null;
   }
 };
+
+/** The answer to an ask for a file: where its rows are held, and its name. */
+export const heldFileOf = (
+  answer: string,
+): { readonly id: string; readonly name: string } | null => {
+  const [, id, name] = /^([0-9a-f-]{36}) (.{1,200})$/u.exec(answer) ?? [];
+  return id && name && UUID.test(id) ? { id, name } : null;
+};
+/** BANK-LINES-1: where the rows of a file are held from the page that sends it to
+ * the yes. Only its own person reads it back, in the company it was given for. */
+export type StepFiles = Pick<
+  NonNullable<RecordFileImportGateway['jobs']>,
+  'keep' | 'held'
+>;
+export const STEP_FILE_BYTES = 4 * 1024 * 1024;
 
 const DECIMAL = /^\d{1,24}(?:\.\d{1,12})?$/u;
 const realDay = (value: string) =>
@@ -646,6 +687,12 @@ export function wrongAnswer(
       return UUID.test(value) || (scanned && scannedThing(value))
         ? null
         : `Choose “${label}” from the list.`;
+    case 'file':
+      return heldFileOf(value) ? null : `Choose a file for “${label}”.`;
+    case 'several':
+      return value.length <= 20_000 && /^[\w-]+(?:,[\w-]+)*$/u.test(value)
+        ? null
+        : `Tick what you mean in “${label}”.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -743,6 +790,10 @@ export function createStepButtonGateway(options: {
   >;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   readonly engines: StepEngines;
+  /** Null where files are not taken: behind the real sign-in, for now. */
+  readonly files?: () => StepFiles | null;
+  /** Null where nothing reads a paper. */
+  readonly paper?: AskedPaper | null;
 }): StepButtonGateway {
   const { engines } = options;
 
@@ -814,7 +865,9 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    const { company, readsOnly } = entry.button;
+    const { company, readsOnly, ownerOnly } = entry.button;
+    // An owner's own act rests on no operation: its engine asks who it is.
+    if (ownerOnly) return engine.may(view, thing, answers);
     // Its engine asks the exact right of what was answered; and no operation
     // carries the right to read.
     if (target.needs === 'any' || readsOnly)
@@ -1200,9 +1253,10 @@ export function createStepButtonGateway(options: {
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
       value:
+        (answers[key] || asking.fills?.[key]) ??
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
-      ...(['choice', 'record', 'company'].includes(ask.type) && {
+      ...(['choice', 'record', 'company', 'several'].includes(ask.type) && {
         choices: choices ?? [],
       }),
     });
@@ -1222,7 +1276,9 @@ export function createStepButtonGateway(options: {
       asks: worded.top
         .filter(
           ({ ask, open }) =>
-            open && !Object.hasOwn(asking.closed ?? {}, ask.id),
+            open &&
+            !Object.hasOwn(asking.closed ?? {}, ask.id) &&
+            !asking.later?.includes(ask.id),
         )
         .map(({ ask, label }): StepAskShown | StepAskLinesShown => {
           if (ask.type !== 'lines')
@@ -1378,6 +1434,76 @@ export function createStepButtonGateway(options: {
   };
 
   return Object.freeze({
+    takesFiles: (view: RequestRuntimeView) =>
+      Boolean(options.files?.()) &&
+      (
+        (
+          view.projections.surface.payload as {
+            readonly surfaces?: readonly { readonly surfaceId: string }[];
+          }
+        ).surfaces ?? []
+      ).some(({ surfaceId }) =>
+        buttonsOf(view, surfaceId).some(({ entry }) =>
+          entry.button.asks.some(({ type }) => type === 'file'),
+        ),
+      ),
+    async hold(
+      view: RequestRuntimeView,
+      press: StepPress,
+      answers: StepAnswers,
+      asks: string,
+      file: { readonly name: string; readonly bytes: Uint8Array },
+    ) {
+      const found = open(view, press);
+      const files = options.files?.();
+      if (
+        !found ||
+        !files ||
+        !found.button.entry.button.asks.some(
+          ({ id, type }) => id === asks && type === 'file',
+        ) ||
+        !(await mayPress(
+          view,
+          found.button,
+          found.thing,
+          taken(found.button, answers),
+        ))
+      )
+        return null;
+      const { company: by } = found.button.entry.button;
+      const company = by ? answers[by.ask] : found.thing.company;
+      if (!company || !UUID.test(company))
+        return { problem: 'Choose the company first, then the file.' };
+      if (file.bytes.length > STEP_FILE_BYTES)
+        return {
+          problem: `This file is larger than ${String(STEP_FILE_BYTES / 1024 / 1024)} MB. Bring it in two parts.`,
+        };
+      const name =
+        file.name
+          .replaceAll(/[\p{Cc}\p{Cf}]/gu, '')
+          .trim()
+          .slice(0, 200) || 'File';
+      let bytes = file.bytes;
+      if (paperType(bytes)) {
+        const question = engines.of(found.button.entry.kind)?.paper;
+        if (!question || !options.paper)
+          return {
+            problem:
+              'A PDF or a picture cannot be read here. Choose the file as a table or as data.',
+          };
+        const said = await options.paper({ name, bytes }, question);
+        if ('problem' in said) return said;
+        bytes = Buffer.from(said.text);
+      }
+      const kept = await files.keep(view, company, {
+        bytes,
+        name,
+        asSheet: true,
+      });
+      return 'problem' in kept
+        ? kept
+        : { answer: `${kept.job} ${kept.name.trim()}` };
+    },
     async scanned(
       view: RequestRuntimeView,
       at: Parameters<StepButtonGateway['scanned']>[1],

@@ -90,9 +90,14 @@ export async function countBooks(
   /** A count of these items alone, started and counted. */
   const counting = async (
     lines: readonly Counted[],
-    options: { kind?: string; supersedes?: string; location?: string } = {},
+    options: {
+      kind?: string;
+      supersedes?: string;
+      location?: string;
+      id?: string;
+    } = {},
   ) => {
-    const id = randomUUID();
+    const id = options.id ?? randomUUID();
     await world.create(
       'stock_count',
       {
@@ -196,8 +201,8 @@ export async function countBooks(
     }[],
     reason = 'SCRAP',
     at = new Date().toISOString(),
+    id: string = randomUUID(),
   ): Promise<Step> => {
-    const id = randomUUID();
     await world.create(
       'inventory_transaction',
       {

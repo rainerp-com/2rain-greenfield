@@ -73,6 +73,8 @@ export async function recordsOfKeys(
       readonly fieldId: string;
       readonly values: readonly string[];
     };
+    /** EXCEL-IN-1: those that are archived instead of those that are live. */
+    readonly archived?: true;
   },
   wanted: ReadonlySet<string>,
   /** Links to read along: an ordinary read answers fields only. */
@@ -111,7 +113,7 @@ export async function recordsOfKeys(
          FROM north_star_module.${quoted(entity.physicalTableName)} r
         WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()
-          AND r.${quoted(entity.archive.archivedAtColumn)} IS NULL
+          AND r.${quoted(entity.archive.archivedAtColumn)} IS ${of.archived ? 'NOT ' : ''}NULL
           AND ${entity.legalEntity && of.company ? `r.${quoted(entity.legalEntity.column)} = $1::uuid` : '$1::text IS NULL'}
           ${of.gone ? `AND ${columnOf(storage, of.entityId, of.gone.fieldId)}::text <> ALL ($2::text[])` : 'AND $2::text[] IS NULL'}
           ${asked.join(' ')}`,
@@ -138,20 +140,22 @@ export async function recordsOfKeys(
 }
 
 /** Which of these IDs a record of the type has already, and whether that one
- * still stands: an archived one, or one undone for good, does not. */
+ * still stands, is archived, or is undone for good. */
 export async function takenIds(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entityId: string,
   ids: readonly string[],
   gone?: { readonly fieldId: string; readonly values: readonly string[] },
-): Promise<ReadonlyMap<string, 'stands' | 'gone'>> {
+): Promise<ReadonlyMap<string, 'stands' | 'archived' | 'undone'>> {
   const entity = storage.entities.find((e) => e.entityId === entityId)!;
   const id = 'r.' + quoted(entity.recordIdentity.column);
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ id: string; stands: boolean }>(
-      `SELECT ${id}::text AS id, r.${quoted(entity.archive.archivedAtColumn)} IS NULL
-              AND ${gone ? `coalesce(${columnOf(storage, entityId, gone.fieldId)}::text <> ALL ($2::text[]), true)` : '$2::text[] IS NULL'} AS stands
+    client.query<{ id: string; is: 'stands' | 'archived' | 'undone' }>(
+      `SELECT ${id}::text AS id,
+              CASE WHEN ${gone ? `${columnOf(storage, entityId, gone.fieldId)}::text = ANY ($2::text[])` : '$2::text[] IS NOT NULL'} THEN 'undone'
+                   WHEN r.${quoted(entity.archive.archivedAtColumn)} IS NULL THEN 'stands'
+                   ELSE 'archived' END AS is
          FROM north_star_module.${quoted(entity.physicalTableName)} r
         WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()
@@ -159,5 +163,5 @@ export async function takenIds(
       [ids, gone ? gone.values : null],
     ),
   );
-  return new Map(rows.map((row) => [row.id, row.stands ? 'stands' : 'gone']));
+  return new Map(rows.map((row) => [row.id, row.is]));
 }
