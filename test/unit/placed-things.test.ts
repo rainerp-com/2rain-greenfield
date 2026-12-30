@@ -18,6 +18,7 @@ import {
 } from '../../packages/canonical-model/src/placed-things.js';
 import { BANK_LEFT_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
+import { tellsWhatIsDue } from '../../packages/postgres-provider/src/part-clock-due.js';
 import { shippedApplication } from '../helpers/design-in-use.js';
 import { placeButtons } from '../helpers/as-saved.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -73,6 +74,19 @@ test('a page that is placed brings its form, its lines and its acts, and no stat
   );
   assert.ok(![...closed].some((one) => one.includes('bookkeeping_draft')));
   assert.ok(closed.has(id('query', 'bookkeeping_balance_sheet')));
+});
+
+test('what is due by the clock can be told of every part that names its source', () => {
+  const named = engineParts().flatMap(({ partId, clock }) =>
+    clock !== 'none' && clock.due ? [{ partId, due: clock.due }] : [],
+  );
+  assert.ok(named.length > 0, 'no part names what is due');
+  for (const { partId, due } of named)
+    assert.ok(
+      tellsWhatIsDue(due),
+      `${partId} names ${due}, which part-clock-due.ts cannot read: whoever takes it off would be told nothing`,
+    );
+  assert.ok(!tellsWhatIsDue('made.up:source.flying'));
 });
 
 test('the parts name acts that are there, and what they need of another', () => {
@@ -198,7 +212,8 @@ test('a new release that leaves out a page no part closes is not stored', async 
   const family = PROJECTION_FAMILY_IDS.surfaceManifest;
   const { canonicalBytesBase64 } = release.artifacts.find(
     ({ artifactKind, domainTag }) =>
-      artifactKind === 'projectionChunk' && domainTag.endsWith(`/${family}`),
+      artifactKind === 'projectionChunk' &&
+      String(domainTag).endsWith(`/${family}`),
   )!;
   const pages = JSON.parse(
     Buffer.from(String(canonicalBytesBase64), 'base64').toString('utf8'),

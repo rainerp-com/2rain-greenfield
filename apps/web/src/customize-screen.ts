@@ -3553,7 +3553,7 @@ const partsKept = (targets: PartsOffered) =>
 const keepsButtons = (targets: PartsOffered): string => {
   const kept = partsKept(targets);
   return kept.length
-    ? `<form method="post" data-keep-buttons><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareEnginePart"><input type="hidden" name="keep" value="yes"><p>This adds, on the page where they stand today: ${escapeHtml(kept.map(({ label }) => label.replace(/ \(add it\)$/u, '')).join('; '))}. It gives nobody a right, and nothing that is posted changes.</p><button class="primary-action">Keep these buttons</button></form>`
+    ? `<form method="post" data-keep-buttons><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareEnginePart"><input type="hidden" name="keep" value="yes"><p>This adds, on the page where they stand today: ${escapeHtml(kept.map(({ label }) => label.replace(/ \(add it\)$/u, '')).join('; '))}. Until the new version is taken, each of them stands there twice: both do the same. It gives nobody a right, and nothing that is posted changes.</p><button class="primary-action">Keep these buttons</button></form>`
     : '';
 };
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { engineParts } from '../../../canonical-model/src/engine-parts.js';
 import {
-  PopupRevisionSchema,
+  EngineButtonSchema,
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
 import {
@@ -61,7 +61,7 @@ export const laterWords = (input: unknown): readonly string[] => {
 export const EnginePartPatch = EnginePartInput.extend({
   writes: z
     .strictObject({
-      buttons: z.array(PopupRevisionSchema).max(64),
+      buttons: z.array(EngineButtonSchema).max(64),
       lists: z.array(draftId).max(32),
       things: z.array(draftId).max(64),
     })
@@ -234,7 +234,7 @@ export const enginePartKind = defineChangeKind({
       : {
           ...asked,
           writes: {
-            buttons: [...plan.buttons],
+            buttons: plan.buttons.map((one) => EngineButtonSchema.parse(one)),
             lists: [...plan.lists],
             things: [...plan.things],
           },
