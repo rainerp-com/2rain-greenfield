@@ -128,8 +128,10 @@ test(
                 );
               assert.deepEqual(offers('operationId'), [ACCOUNTS_ONLY]);
               assert.equal(offers('inventoryAccount').length, 1);
-              const { costOfSalesAccount: _none, ...chosen } = CHOSEN;
-              const seen = await read({ company: COMPANY, ...chosen });
+              const seen = await read({
+                company: COMPANY,
+                ...CHOSEN,
+              } as Record<string, string>);
               assert.ok(seen?.kind === 'review', JSON.stringify(seen));
               const said = JSON.stringify(seen.parts);
               assert.match(said, /This cannot be undone\. From now on every/u);

@@ -33,6 +33,11 @@
           "file": "test/postgres/ready-before-clicks.test.ts",
           "name": "closing the month, with a reason",
           "expected": "Count the bricks"
+        },
+        {
+          "file": "test/postgres/ready-before-clicks.test.ts",
+          "name": "who went past, without one list each in turn",
+          "expected": "has no row to compare"
         }
       ]
     }

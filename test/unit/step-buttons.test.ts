@@ -1598,6 +1598,71 @@ test('a fault while asking whether it was done is never a “no”', async () =>
   }
 });
 
+test('a list that is open stands on the form of a button, with no yes beside it', () => {
+  // BATCH-295: CLOSE-LIST-1 on a button of BOOKS-PARTS-1.
+  const button = {
+    actionId: 'a',
+    label: 'x',
+    title: 'x',
+    yes: 'x',
+    place: 'record',
+  };
+  const seen = 'a'.repeat(64);
+  const drawn = (mayGoOn: boolean, asked = false) =>
+    stepPage(
+      {
+        kind: 'waits',
+        button,
+        operationId: 'made.up:operation.shut',
+        company: randomUUID(),
+        ready: {
+          label: 'Shut the kiln',
+          day: '2031-05-01',
+          checks: [
+            {
+              key: 'pots',
+              label: 'Pots',
+              surfaceId: 'made.up:surface.pots',
+              standing: {
+                state: 'open',
+                count: 1,
+                rows: [{ name: 'Blue <bowl>', who: null, due: null }],
+                seen,
+              },
+              mayPass: mayGoOn,
+            },
+          ],
+        },
+        answers: { day: '2031-05-01' },
+        past: [],
+        mayGoOn,
+      },
+      { rowId: null, answers: {}, search: {}, asked },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: randomUUID(),
+        readyList: () => (surfaceId) => `/?surface=${surfaceId}`,
+      },
+    ).html;
+  const never = drawn(false);
+  assert.match(never, /Pots: 1 open \(Blue &lt;bowl&gt;\)/u);
+  assert.match(never, /This has to be empty first/u);
+  assert.match(never, /href="\/\?surface=made\.up:surface\.pots"/u);
+  assert.doesNotMatch(never, /readyReason|value="confirm"|Go on with/u);
+  // What was filled in goes along, whatever is still open.
+  assert.match(never, /name="ask:day" value="2031-05-01"/u);
+  const passes = drawn(true, true);
+  assert.match(passes, /name="readyReason:pots"/u);
+  assert.match(
+    passes,
+    new RegExp(`name="readySeen:pots" value="${seen}"`, 'u'),
+  );
+  assert.match(passes, /Say why you go past it/u);
+  assert.doesNotMatch(passes, /value="confirm"/u);
+});
+
 test('a form keeps its key until it has done its work', () => {
   const requestKey = randomUUID();
   const button = {
