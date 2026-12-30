@@ -53,7 +53,7 @@ const chosenWords = new WeakMap<
  * value its own words begin with ("CAD · Canadian dollar") is no code: it
  * stays short.
  */
-function choiceWords(
+export function choiceWords(
   view: RequestRuntimeView,
   fieldId: string,
   value: ImmutableJsonValue,
@@ -274,7 +274,7 @@ const totalMeasures = new WeakMap<
   RequestRuntimeView,
   ReadonlyMap<string, Measured>
 >();
-function totalMeasure(
+export function totalMeasure(
   view: RequestRuntimeView,
   fieldId: string,
 ): Measured | undefined {

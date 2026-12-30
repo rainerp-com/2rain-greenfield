@@ -47,6 +47,7 @@ import {
   previewWorld,
 } from '../helpers/outside-preview-world.js';
 import { putPicture } from '../helpers/outside-pictures-world.js';
+import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
 import { photo } from '../helpers/made-pictures.js';
 import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
 
@@ -210,7 +211,7 @@ test('the preview shows staff what the reader gives, line by line and link by li
       ['What', 'Dig'],
       ['Used machine · Name', 'Digger'],
       ['Rate', '45.5'],
-      ['Charge', '9.9 CAD'],
+      ['Charge', '9.90 CAD'],
       ['Kind', 'Repair'],
       ['Place · Name', 'Yard'],
     ],
@@ -218,7 +219,7 @@ test('the preview shows staff what the reader gives, line by line and link by li
       ['What', 'Posts'],
       ['Used machine · Name', NONE],
       ['Rate', '–'],
-      ['Charge', '100 CAD'],
+      ['Charge', '100.00 CAD'],
       ['Kind', '–'],
       ['Place · Name', NONE],
     ],
@@ -236,6 +237,90 @@ test('the preview shows staff what the reader gives, line by line and link by li
     [(await previewed(cases['many lines'])).lines.length, NONE],
     [100, (await previewed(cases['a machine that was sold'])).name],
   );
+});
+
+test('a choice or a currency that this release does not know is told to nobody, and staff read beside the page that it is left out', async () => {
+  const NOWHERE = 'northstar.app:option.custom_machines_size_of_later';
+  const NO_KIND = 'northstar.app:option.custom_jobs_lines_kind_of_later';
+  const LEFT_OUT = 'Not shown outside: this choice is not known';
+  // A later release took more choices, and was rolled back.
+  for (const [local, id] of [
+    [MACHINE, SIZE],
+    [TASK, KIND],
+    [JOB, CURRENCY],
+  ] as const) {
+    const name = `north_star_module."${table(local).physicalTableName}"`;
+    const { rows } = await w.admin.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint WHERE contype='c' AND conrelid=$1::regclass
+         AND conkey=ARRAY(SELECT attnum FROM pg_attribute WHERE attrelid=$1::regclass AND attname=$2)`,
+      [name, column(local, id)],
+    );
+    for (const { conname } of rows)
+      await w.admin.query(`ALTER TABLE ${name} DROP CONSTRAINT "${conname}"`);
+  }
+  const machine = await w.made(MACHINE, { name: 'Mixer', remark: 'Red' });
+  await put(MACHINE, machine, SIZE, NOWHERE);
+  await put(MACHINE, machine, SITE, true);
+  const job = await w.made(JOB, { name: 'Floor', value: '80' });
+  await put(JOB, job, OF_JOB, machine);
+  await put(JOB, job, CURRENCY, 'later');
+  for (const [at, kind] of [
+    NO_KIND,
+    'northstar.app:option.custom_jobs_lines_kind_paint',
+  ].entries()) {
+    const line = await w.made(
+      TASK,
+      { line_number: String(at + 1), what: `Coat ${String(at)}`, hours: '1' },
+      { parent: job },
+    );
+    await put(TASK, line, KIND, kind);
+    await put(TASK, line, CHARGE, '9.90');
+  }
+  await finish(job);
+  const band = (html: string) =>
+    /<p data-outside-unknown>(.*?)<\/p>/u.exec(html)?.[1];
+  const page = (html: string) => html.slice(html.indexOf('<header'));
+
+  // One record, what it links to and its lines, as the visitor reads them.
+  const { html, ...preview } = await previewed(job);
+  const seen = await visited(job);
+  assert.doesNotMatch(html, /of_later|\blater\b/u, 'an ID or a code is shown');
+  assert.deepEqual(
+    { ...preview, lines: undefined },
+    { ...seen, lines: undefined },
+  );
+  // A line keeps its place; what it lacks leaves an empty cell, no dash.
+  assert.deepEqual(
+    preview.lines.map((line) => line.filter(([, text]) => text !== '')),
+    seen.lines,
+  );
+  assert.deepEqual(preview.lines[0]!.at(-2), ['Kind', '']);
+  assert.ok(!preview.values.some(([label]) => label === 'Machine · Size'));
+  assert.ok(!preview.lines[0]!.some(([label]) => label === 'Charge'));
+  assert.equal(
+    band(html),
+    `${LEFT_OUT}: “Machine · Size” in “What we have done”, “Charge” in “Lines”, “Kind” in “Lines”`,
+  );
+  assert.doesNotMatch(page(html), /Not shown outside|Unknown/u);
+
+  // The records of a view, with a choice of their own and one they link to.
+  for (const view of ['What we rent', 'What we have done']) {
+    const answer = await fetch(
+      `${w.app.baseUrl}/?${new URLSearchParams({ outside: viewIdOf(partShop.design, view), company: COMPANY }).toString()}`,
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+    );
+    const list = await answer.text();
+    assert.equal(answer.status, 200, list.slice(0, 400));
+    assert.doesNotMatch(list, /of_later|\blater\b/u, 'an ID is shown');
+    const card = /<li>(?:(?!<\/li>).)*Mixer.*?<\/li>/su.exec(list)?.[0];
+    assert.ok(card, view);
+    assert.doesNotMatch(card, /Size/u);
+    assert.match(band(list)!, /^Not shown outside: .*Size” in “/u);
+  }
+  // Where all of it is known nothing is said.
+  const known = await w.made(JOB, { name: 'Known', value: '80' });
+  await finish(known);
+  assert.equal(band((await previewed(known)).html), undefined);
 });
 
 test('a picture, an address, lines and links of one view read the same for staff as for a visitor', async () => {

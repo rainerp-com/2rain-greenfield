@@ -9,6 +9,7 @@ import pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
+import { outsideText } from '../../apps/web/src/outside-parts.js';
 import { DOCUMENT_PERMISSIONS } from '../../packages/canonical-model/src/documents.js';
 import {
   OUTSIDE_DOOR_DECISION,
@@ -125,22 +126,13 @@ export async function previewWorld(
 export const NONE = 'Not available';
 export const LIKE_ID =
   'Left out for people outside: it looks like an internal ID, such as “shop.north:gate”';
-/** As the page words a value of the reader: 9.90 and 9.9 are one number. */
-const plain = (text: string) =>
-  text.replace(/(\.\d*?)0+(?=$| )/u, '$1').replace(/\.(?=$| )/u, '');
-const saying = (part: Part & { readonly unit?: string }) => {
-  if (part.notAvailable) return NONE;
-  if (part.value === null) return '–';
-  if (typeof part.value === 'boolean') return part.value ? 'Yes' : 'No';
-  return plain([part.value, part.unit].filter(Boolean).join(' '));
-};
+/** As the shared part of the pages words what a reader answers. */
+const saying = (part: Part) => outsideText(part) ?? '–';
 const clean = (html: string) =>
-  plain(
-    html
-      .replaceAll(/<[^>]*>/gu, '')
-      .replaceAll('&amp;', '&')
-      .trim(),
-  );
+  html
+    .replaceAll(/<[^>]*>/gu, '')
+    .replaceAll('&amp;', '&')
+    .trim();
 /** What the preview shows of one record of the view: its name, its other
  * values and its lines, each by its label. */
 export async function previewed(
