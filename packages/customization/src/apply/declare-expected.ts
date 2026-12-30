@@ -49,7 +49,7 @@ export function applyExpected(
         patch.lastDay ??
         patch.day ??
         patch.party ??
-        patch.amount)
+        patch.amountField)
     )
       return fail(
         'What is counted goes by its list alone. Leave the other choices empty.',
@@ -68,13 +68,13 @@ export function applyExpected(
   const days = patch.firstDay !== undefined || patch.lastDay !== undefined;
   if (
     patch.entity === undefined &&
-    (work || days || (patch.day ?? patch.party ?? patch.amount))
+    (work || days || (patch.day ?? patch.party ?? patch.amountField))
   )
     return fail('A date, a link or an amount goes with a record type.');
   if (days) {
     if (patch.firstDay === undefined || patch.lastDay === undefined)
       return fail('Choose both the first and the last day the paper is for.');
-    if (work || (patch.day ?? patch.party ?? patch.amount))
+    if (work || (patch.day ?? patch.party ?? patch.amountField))
       return fail(
         'A paper that says its days has its own date, party and amount. Choose only its first and its last day.',
       );
@@ -140,7 +140,9 @@ export function applyExpected(
           entityId: patch.entity,
           dayFieldId: patch.day!,
           ...(patch.party !== undefined && { partyRelationId: patch.party }),
-          ...(patch.amount !== undefined && { amountFieldId: patch.amount }),
+          ...(patch.amountField !== undefined && {
+            amountFieldId: patch.amountField,
+          }),
           ...(patch.billed !== undefined && {
             done: {
               ...(patch.stages && { stateIds: [...patch.stages] }),

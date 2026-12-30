@@ -58,7 +58,7 @@ export const ExpectedPatch = z.strictObject({
   entity: draftId.optional(),
   day: draftId.optional(),
   party: draftId.optional(),
-  amount: draftId.optional(),
+  amountField: draftId.optional(),
   /** Finished work without a bill: how a bill names it, and what it comes to. */
   billed: draftId.optional(),
   stages: z.array(draftId).min(1).max(12).optional(),
@@ -343,7 +343,7 @@ export const expectedKind = defineChangeKind({
     code: 'CUSTOMIZE_EXPECTED_INVALID',
     repairable: true,
     rules: [
-      'declareExpected without entity looks at the books, and only one rule may; with entity it needs one of its listed dates (day), and may name a listed link (party) and amount. least and stopAfter are not above months. Finished work without a bill needs entity, day, party, billed and either amount or quantity with price. A paper that says its days needs only entity, firstDay and lastDay. What is counted needs only list, listDay and listMuch, and may name paidDay with paidOn, two dates of one record type. A name that stands keeps what it looks at.',
+      'declareExpected without entity looks at the books, and only one rule may; with entity it needs one of its listed dates (day), and may name a listed link (party) and amountField. least and stopAfter are not above months. Finished work without a bill needs entity, day, party, billed and either amountField or quantity with price. A paper that says its days needs only entity, firstDay and lastDay. What is counted needs only list, listDay and listMuch, and may name paidDay with paidOn, two dates of one record type. A name that stands keeps what it looks at.',
     ],
   },
   replayEntity: (patch) => patch.entity ?? patch.label,
@@ -352,7 +352,7 @@ export const expectedKind = defineChangeKind({
   drafter: {
     input: ExpectedPatch,
     guidance:
-      'Use declareExpected when an owner wants to see what comes every month and did not come this time: a bill, an invoice, a report. Leave out entity for what stands in the books by supplier or customer and account; name a listed entity with its day for any other record type, with party to keep each customer or supplier apart and amount for its money. months, least, stopAfter and from are what counts as regular; leave them out for 6, 5, 2 and 0. Publishing it posts nothing. For finished work whose bill has not come name the type of the work with its day, party (the supplier), amount or quantity with price, and billed (the link of a bill or its lines to it); stages narrows it. For a bill that says which days it is for name its type with firstDay and lastDay. For hours worked and not paid yet name a listed list with listDay and listMuch, and paidDay with paidOn where records say up to when it is paid and since when that is booked; people say the average themselves. To see it, save the list “Expected and not here”. remove yes takes one off by its name.',
+      'Use declareExpected when what comes every month did not come. It shows a bill, an invoice or a report that is missing, finished work without a bill, and hours not paid yet. Leave out entity for what stands in the books by supplier or customer and account; name a listed entity with its day for any other record type, with party to keep each customer or supplier apart and amountField for its money. months, least, stopAfter and from are what counts as regular; leave them out for 6, 5, 2 and 0. Publishing it posts nothing. For finished work whose bill has not come name the type of the work with its day, party (the supplier), amountField or quantity with price, and billed (the link of a bill or its lines to it); stages narrows it. For a bill that says which days it is for name its type with firstDay and lastDay. For hours worked and not paid yet name a listed list with listDay and listMuch, and paidDay with paidOn where records say up to when it is paid and since when that is booked; people say the average themselves. To see it, save the list “Expected and not here”. remove yes takes one off by its name.',
     examples: [
       {
         kind: 'declareExpected',
@@ -386,7 +386,7 @@ export const expectedKind = defineChangeKind({
         options: pick('parties'),
       },
       {
-        name: 'amount',
+        name: 'amountField',
         label: 'Its amount',
         control: 'select',
         options: pick('amounts'),

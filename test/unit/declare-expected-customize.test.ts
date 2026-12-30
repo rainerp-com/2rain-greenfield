@@ -242,7 +242,7 @@ void test('finished work and a paper that says its days stand under the same kin
     /first and the last day/u,
   );
   assert.match(
-    wrong({ ...OUTSIDE, price: undefined, amount: undefined }),
+    wrong({ ...OUTSIDE, price: undefined, amountField: undefined }),
     /quantity and the price of one/u,
   );
 });
