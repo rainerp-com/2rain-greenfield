@@ -1,6 +1,6 @@
 # ACCRUE-2: the last ways one cost could be offered twice
 
-Status: BUILT
+Status: CODE FINAL
 CI tier: pull request
 
 Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/review-ACCRUE-2-code-1`: one must, five shoulds); all are taken. No database function, table, login or right of a person is new; those of ACCRUE-1 have other names (below).
