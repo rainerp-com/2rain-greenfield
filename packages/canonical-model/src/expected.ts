@@ -152,6 +152,13 @@ export interface ExpectedDone {
     readonly stageFieldId: string;
     readonly bookedStageIds: readonly string[];
     readonly voidStageId: string;
+    /** Whose it is, by the paper itself: one that names no work may be for it. */
+    readonly party: {
+      readonly paperQueryId: string;
+      readonly relationId: string;
+      readonly entityId: string;
+      readonly listQueryId: string;
+    };
   };
 }
 export interface BoundExpected {
@@ -634,12 +641,8 @@ function billOf(
   });
   const listQueryId = listsOf(def, [from])[0];
   const paperId = item && String(item.entityId);
-  if (
-    !item ||
-    !listQueryId ||
-    !papersWithParty(def).some((one) => one.entityId === paperId)
-  )
-    return wrong;
+  const paper = papersWithParty(def).find((one) => one.entityId === paperId);
+  if (!item || !listQueryId || !paper?.party) return wrong;
   if (
     done.billedQuantityFieldId !== undefined &&
     !NUMBERS.includes(kindOf(fieldOf(def, from, done.billedQuantityFieldId)))
@@ -671,6 +674,12 @@ function billOf(
       String(states[state]),
     ),
     voidStageId: String(states.void),
+    party: {
+      paperQueryId: paper.listQueryId,
+      relationId: paper.party.relationId,
+      entityId: paper.party.entityId,
+      listQueryId: paper.party.listQueryId,
+    },
   };
 }
 

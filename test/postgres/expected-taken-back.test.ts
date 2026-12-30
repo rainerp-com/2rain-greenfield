@@ -220,6 +220,57 @@ test(
         );
 
         await t.test(
+          'our own entry for the old bill still stands: the new one is looked at first and names it, until the opposite is posted',
+          async () => {
+            const company = await open();
+            const old = await stated(company, today(), '620', ...whole);
+            assert.deepEqual(await postAll(company), [62_000, 0]);
+            await old.void();
+            await stated(company, today(), '650', ...whole);
+            assert.deepEqual(
+              await x.at(company, -1),
+              ['Look first -', 'Twice in this month 620.00'],
+              'the new bill is offered beside our entry for the old one',
+            );
+            assert.match(
+              await x.noteAt(company, 'look'),
+              /^Our entry \d+ of .*, CAD 620\.00, still stands, and “.*”, for which it was made, was taken back since\./u,
+            );
+            const { rowId } = await x.rowAt(company, 'look');
+            const no = await x
+              .press(company, rowId, 'draftExpected')
+              .read({ account: '2300', cost: '6000' });
+            assert.equal(no.kind, 'refused', JSON.stringify(no));
+            assert.equal(
+              await x.post(await x.draft(company, 'both'), company),
+              'succeeded',
+            );
+            assert.deepEqual(await x.at(company, -1), ['Not here 650.00']);
+            assert.equal((await postAll(company))[0], 65_000);
+          },
+        );
+
+        await t.test(
+          'an old bill that said no days is named on the new row, with its day and its amount',
+          async () => {
+            const company = await open();
+            const old = await bill.bill(company, dayIn(-1, '20'), '620');
+            await stated(company, today(), '650', ...whole);
+            assert.doesNotMatch(
+              await x.noteAt(company, 'missing'),
+              /620\.00/u,
+              'a bill that stands is another one',
+            );
+            await old.void();
+            assert.deepEqual(await x.at(company, -1), ['Not here 650.00']);
+            assert.match(
+              await x.noteAt(company, 'missing'),
+              /“.*” of 20 .*, CAD 620\.00, was in the books on .* and taken back since\. It says no days, so nothing is taken off for it/u,
+            );
+          },
+        );
+
+        await t.test(
           'booked before the months that are read, and taken back since: it stood, and it is no credit in an average',
           async () => {
             const company = await w.company();

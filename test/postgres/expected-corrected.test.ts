@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { monthWords } from '../../packages/canonical-model/src/monthly-books.js';
 import { applied } from '../helpers/books-ask-design.js';
 import {
   dayIn,
@@ -293,6 +294,48 @@ test(
               [['Not here 1140.00'], ['Not expected 60.00']],
               'more was taken off than the person was shown',
             );
+          },
+        );
+
+        await t.test(
+          'expected again, said on a later row: the review says that what was said earlier is taken back as well',
+          async () => {
+            const company = await open(-2);
+            await work(company, dayIn(-2, '12'));
+            await x.say(company, 'missing', /does not come any more/u);
+            const both = async () => [
+              await x.at(company, -2),
+              await x.at(company, -1),
+            ];
+            assert.deepEqual(await both(), [
+              ['Not expected 1140.00'],
+              ['Not expected 1140.00'],
+            ]);
+            const review = async (nth: number) => {
+              const { rowId } = await x.rowAt(company, 'dismissed', nth);
+              const seen = await x
+                .press(company, rowId, 'answerExpected')
+                .read({ answer: 'back', reason: 'It comes' });
+              assert.equal(seen.kind, 'review', JSON.stringify(seen));
+              return JSON.stringify(seen);
+            };
+            const words = `Somebody said for ${monthWords(firstOf(-2))} that it does not come any more. That is taken back as well`;
+            assert.ok(
+              (await review(1)).includes(words),
+              'the press takes back more than it says',
+            );
+            assert.ok(!(await review(0)).includes('taken back as well'));
+            await x.say(
+              company,
+              'dismissed',
+              /is expected again/u,
+              'It comes',
+              1,
+            );
+            assert.deepEqual(await both(), [
+              ['Not here 1140.00'],
+              ['Not here 1140.00'],
+            ]);
           },
         );
 

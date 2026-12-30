@@ -17,7 +17,14 @@ import {
   sixBills,
   withExpected,
 } from '../helpers/expected-world.js';
-import { DESIGN, note, RULES, worksWorld } from '../helpers/expected-works.js';
+import {
+  DESIGN,
+  glaze,
+  note,
+  RULES,
+  WORK,
+  worksWorld,
+} from '../helpers/expected-works.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -33,7 +40,7 @@ test(
         const x = expectedWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
-        const { open, work, named, stated, drafted } = worksWorld(w, x);
+        const { open, work, named, paper, stated, drafted } = worksWorld(w, x);
         const rows = async (company: string) =>
           (await x.told(company)).filter(
             (row) => !row.includes(` ${lastDayIn(0)} `),
@@ -158,6 +165,177 @@ test(
             const cost = await x.costIn(company, '6000');
             assert.deepEqual([cost[key(-1)], cost[key(0)]], [62_000, 3_000]);
             assert.deepEqual(offered, []);
+          },
+        );
+
+        const off = (job: string) => x.putAway(WORK, job);
+        const calledOff = async (job: string) => {
+          const done = await w.world.invoke('custom_glaze_job_action_drop', {
+            recordId: job,
+            expectedRevision: 2,
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        };
+        /** What last month holds once all that is offered is posted. */
+        const withAllOffered = async (company: string) => {
+          while ((await rows(company)).some((row) => row.includes('Not here')))
+            assert.equal(
+              await x.post(await drafted(company, { cost: '6000' }), company),
+              'succeeded',
+            );
+          return (await x.costIn(company, '6000'))[key(-1)];
+        };
+        const lookedAt = async (company: string, names: RegExp) => {
+          assert.deepEqual(await x.at(company, -1), ['Look first -']);
+          assert.match(await x.noteAt(company, 'look'), names);
+          const { rowId } = await x.rowAt(company, 'look');
+          const no = await x
+            .press(company, rowId, 'draftExpected')
+            .read({ account: '2300', cost: '6000' });
+          assert.equal(no.kind, 'refused', JSON.stringify(no));
+        };
+
+        await t.test(
+          'the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00',
+          async () => {
+            const company = await open();
+            const old = await work(company, dayIn(-1, '12'));
+            await named(company, dayIn(-1, '20'), '1140', old);
+            await off(old);
+            assert.deepEqual(await rows(company), []);
+            const again = await work(company, dayIn(-1, '12'));
+            assert.equal(await withAllOffered(company), 114_000);
+            assert.deepEqual(await rows(company), []);
+            // With a bill of its own nothing is left either.
+            await named(company, today(), '1140', again);
+            assert.deepEqual(await rows(company), []);
+            // Entered again with an hour more: only that hour is left.
+            const more = await open();
+            const first = await work(more, dayIn(-1, '12'));
+            await named(more, dayIn(-1, '20'), '1140', first);
+            await calledOff(first);
+            await work(more, dayIn(-1, '12'), '13');
+            assert.deepEqual(await x.at(more, -1), ['Not here 95.00']);
+            assert.match(
+              await x.noteAt(more, 'missing'),
+              /“Blue tiles” was called off, and “.*” of 20 .*, CAD 1,140\.00, that names it stood in the books on .*, so it is taken off/u,
+            );
+          },
+        );
+
+        await t.test(
+          'the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00',
+          async () => {
+            const company = await open();
+            const old = await bill.bill(company, dayIn(-1, '20'), '1140');
+            const job = await work(company, dayIn(-1, '12'));
+            // It stands and names nothing: nobody can know it.
+            await lookedAt(
+              company,
+              /of 20 .*, CAD 1,140\.00, names no work and stood in the books on /u,
+            );
+            await old.void();
+            await lookedAt(company, /CAD 1,140\.00, .* taken back since/u);
+            await named(company, today(), '1140', job);
+            assert.equal(await withAllOffered(company), 114_000);
+            assert.deepEqual(await rows(company), []);
+          },
+        );
+
+        await t.test(
+          'an old record of another day, two that could be meant, or a bill of another amount: looked at first, each is named, and a person says that it is something else',
+          async () => {
+            const day = await open();
+            const old = await work(day, dayIn(-1, '12'));
+            await named(day, dayIn(-1, '20'), '1140', old);
+            await off(old);
+            await work(day, dayIn(-1, '14'));
+            await lookedAt(day, /“Blue tiles” was archived, .*CAD 1,140\.00/u);
+            await x.say(day, 'look', /of 12 .* is something else: both are/u);
+            assert.deepEqual(await x.at(day, -1), ['Not here 1140.00']);
+
+            const two = await open();
+            for (const [on, amount] of [
+              ['20', '1140'],
+              ['21', '950'],
+            ] as const) {
+              const one = await work(two, dayIn(-1, '12'));
+              await named(two, dayIn(-1, on), amount, one);
+              await off(one);
+            }
+            await work(two, dayIn(-1, '12'));
+            await lookedAt(
+              two,
+              /CAD 1,140\.00.*CAD 950\.00|CAD 950\.00.*CAD 1,140\.00/u,
+            );
+
+            const amount = await open();
+            const less = await bill.bill(amount, dayIn(-1, '20'), '620');
+            await less.void();
+            const job = await work(amount, dayIn(-1, '12'));
+            await named(amount, today(), '1140', job);
+            await lookedAt(amount, /CAD 620\.00, names no work/u);
+            // Of two new ones nobody knows which stands for the old one.
+            const both = await open();
+            const only = await work(both, dayIn(-1, '12'));
+            await named(both, dayIn(-1, '20'), '1140', only);
+            await off(only);
+            await work(both, dayIn(-1, '12'));
+            await work(both, dayIn(-1, '12'));
+            assert.deepEqual(await x.at(both, -1), [
+              'Look first -',
+              'Look first -',
+            ]);
+          },
+        );
+
+        await t.test(
+          'our own entry for the old record still stands: the new one is looked at first, until the opposite is posted',
+          async () => {
+            const company = await open();
+            const old = await work(company, dayIn(-1, '12'));
+            assert.equal(await withAllOffered(company), 114_000);
+            await off(old);
+            await work(company, dayIn(-1, '12'));
+            assert.deepEqual(await x.at(company, -1), [
+              'Look first -',
+              'Twice in this month 1140.00',
+            ]);
+            assert.match(
+              await x.noteAt(company, 'look'),
+              /our entry \d+ of .*, CAD 1,140\.00, made for it stood/u,
+            );
+            assert.equal(
+              await x.post(await x.draft(company, 'both'), company),
+              'succeeded',
+            );
+            assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+            assert.equal(await withAllOffered(company), 114_000);
+          },
+        );
+
+        await t.test(
+          'other work of the same supplier is asked for as before: another day, name and amount, or archived before it was finished',
+          async () => {
+            const company = await open();
+            const old = await work(company, dayIn(-1, '12'), '10');
+            await named(company, dayIn(-1, '20'), '950', old);
+            const renamed = await w.world.invoke('custom_glaze_job_update', {
+              recordId: old,
+              expectedRevision: 2,
+              patch: { [glaze('name')]: 'Red tiles' },
+            });
+            assert.equal(renamed.outcome, 'succeeded');
+            await off(old);
+            const job = await work(company, dayIn(-1, '14'));
+            assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+            // A bill of another work of that supplier is no question here.
+            const other = await work(company, dayIn(-1, '15'), '3');
+            await named(company, dayIn(-1, '22'), '285', other);
+            await paper(company, dayIn(-1, '23'), '1140', job);
+            assert.deepEqual(await x.at(company, -1), [
+              'Here, not posted 1140.00',
+            ]);
           },
         );
 

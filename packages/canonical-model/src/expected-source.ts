@@ -92,6 +92,7 @@ export function restsOfExpected({
     ...new Set([
       ...(books ? [books.statementQueryId, ...books.journalListIds] : []),
       ...alsoListIds,
+      ...(done ? [done.bill.party.listQueryId] : []),
       ...papers.flatMap(({ listQueryId, party }) => [
         listQueryId,
         ...(party ? [party.listQueryId] : []),
@@ -119,6 +120,10 @@ export function restsOfExpected({
           {
             queryId: done.bill.listQueryId,
             relationId: done.bill.relationId,
+          },
+          {
+            queryId: done.bill.party.paperQueryId,
+            relationId: done.bill.party.relationId,
           },
         ]
       : []),

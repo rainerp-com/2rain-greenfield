@@ -319,6 +319,11 @@ void test('work that is a line of an order rests on the link to the order and on
       queryId: `${NS}:query.custom_fee_note_lines_list`,
       relationId: `${NS}:relation.custom_fee_note_lines_order_line`,
     },
+    // A bill that names no work is known by its supplier (ACCRUE-2).
+    {
+      queryId: `${NS}:query.custom_fee_note_list`,
+      relationId: `${NS}:relation.custom_fee_note_account`,
+    },
   ]);
 });
 

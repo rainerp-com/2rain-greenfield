@@ -18,6 +18,11 @@ import {
   type ExpectedAsk,
   type ExpectedTake,
   type WorkBill,
+  likeWork,
+  owedAfter,
+  paidBefore,
+  type PaidRecord,
+  type WorkFacts,
 } from '../../packages/canonical-model/src/expected-work.js';
 
 const paper = (
@@ -598,6 +603,109 @@ void test('a paper that says its days and was entered again: what the old one le
   assert.deepEqual(at([old('a', { from: '2026-11-01', to: '2026-11-30' })]), [
     65_000n,
   ]);
+});
+
+void test('our own entry for a paper that was taken back stands: the new one is not worked out beside it', () => {
+  const days = { from: '2026-12-01', to: '2026-12-31' };
+  const old: DaysPaper = {
+    id: 'old',
+    day: '2027-01-05',
+    ...days,
+    amount: 62_000n,
+    stood: [
+      { day: '2027-01-05', amount: 62_000n },
+      { day: '2027-01-20', amount: 0n },
+    ],
+  };
+  const again: DaysPaper = {
+    id: 'again',
+    day: '2027-01-20',
+    ...days,
+    amount: 65_000n,
+  };
+  const at = (entry: string, others = [old], day = '2026-12-31') => {
+    const { owed, entered = [] } = owedBeside(
+      again,
+      [...others, again],
+      day,
+      ({ id }) => id === entry,
+    );
+    return [owed, ...entered.map(({ id }) => id)];
+  };
+  assert.deepEqual(at('old'), [null, 'old']);
+  assert.deepEqual(at(''), [65_000n]);
+  // Its own entry, one of a paper that stands, or of other days.
+  assert.deepEqual(at('again'), [65_000n]);
+  assert.deepEqual(at('old', [{ ...old, stood: undefined! }]), [65_000n]);
+  assert.deepEqual(
+    at('old', [{ ...old, from: '2026-11-01', to: '2026-11-30' }]),
+    [65_000n],
+  );
+  assert.deepEqual(at('old', [old], '2027-01-31'), [0n]);
+});
+
+void test('work that was entered again: the same day and name are the same work, one of the three alone may be', () => {
+  const work = (more: Partial<WorkFacts> = {}): WorkFacts => ({
+    id: 'a',
+    day: '2026-12-12',
+    name: 'Blue tiles',
+    amount: 114_000n,
+    ...more,
+  });
+  const like = (one: Partial<WorkFacts>, old: Partial<WorkFacts> = {}) =>
+    likeWork(work(one), work(old));
+  assert.equal(like({ amount: 95_000n }), 'same');
+  assert.equal(like({ day: '2026-12-13' }), 'maybe');
+  assert.equal(like({ name: 'Red tiles' }), 'maybe');
+  assert.equal(
+    like({ day: '2026-12-13', name: 'Red tiles', amount: 1n }),
+    null,
+  );
+  // Without names the amount has to tell it.
+  assert.equal(like({ name: null }, { name: null }), 'same');
+  assert.equal(like({ name: null, amount: 1n }, { name: null }), 'maybe');
+  assert.equal(like({ day: null }, { day: null, name: 'Red tiles' }), 'maybe');
+});
+
+void test('what stood of the same work is taken off once, never below 0.00; of two, or where it is not sure, nothing is worked out', () => {
+  const stood = (left: bigint | null, sure = true) => ({ left, sure });
+  assert.equal(owedAfter(114_000n, []), 114_000n);
+  assert.equal(owedAfter(114_000n, [stood(114_000n)]), 0n);
+  assert.equal(owedAfter(114_000n, [stood(95_000n)]), 19_000n);
+  assert.equal(owedAfter(95_000n, [stood(114_000n)]), 0n);
+  assert.equal(owedAfter(114_000n, [stood(114_000n, false)]), null);
+  assert.equal(owedAfter(114_000n, [stood(null)]), null);
+  assert.equal(owedAfter(114_000n, [stood(1n), stood(1n)]), null);
+  assert.equal(owedAfter(0n, [stood(1n), stood(1n)]), 0n);
+  assert.equal(owedAfter(null, [stood(1n)]), null);
+});
+
+void test('a pay record that was archived in January and entered again was in the books in December', () => {
+  const end = '2026-12-31';
+  const old = { through: end, on: end, gone: '2027-01-05' };
+  const again = { through: end, on: '2027-01-05' };
+  const at = (
+    all: readonly PaidRecord[],
+    through: string | undefined = '2026-12-15',
+    day = end,
+  ) => {
+    const { sure, unsure } = paidBefore(all, day, through);
+    return [sure ? 'sure' : '-', unsure.length];
+  };
+  assert.deepEqual(at([old, again]), ['sure', 0]);
+  assert.deepEqual(at([old, again], undefined), ['sure', 0]);
+  assert.deepEqual(at([again]), ['-', 0]);
+  // Not entered again, up to another day, twice, or called off: not known.
+  assert.deepEqual(at([old]), ['-', 1]);
+  assert.deepEqual(at([old, { ...again, through: '2026-12-30' }]), ['-', 1]);
+  assert.deepEqual(at([old, again, again]), ['-', 1]);
+  assert.deepEqual(at([old, old, again]), ['-', 2]);
+  assert.deepEqual(at([{ ...old, gone: null }, again]), ['-', 1]);
+  // Archived in December, or in the books later: it was not there at its end.
+  assert.deepEqual(at([{ ...old, gone: '2026-12-31' }, again]), ['-', 0]);
+  assert.deepEqual(at([{ ...old, on: '2027-01-02' }, again]), ['-', 0]);
+  // By what counts today that day is paid.
+  assert.deepEqual(at([old, again], end), ['-', 0]);
 });
 
 void test('what a person said at one month-end takes nothing off a month-end before it', () => {

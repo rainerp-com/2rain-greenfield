@@ -56,6 +56,7 @@ import {
   readExpected,
   scopesOf,
   whyWords,
+  unsureOf,
   costAccountOf,
   type Expected,
   type ExpectedAccount,
@@ -939,6 +940,11 @@ export function expectedEngines({
             day >= row.month &&
             !row.why.came.some(({ paperIds }) => paperIds.includes(id)),
         );
+        // Records that may be the very same cost: a person may know better.
+        const others = unsureOf(found)?.each ?? [];
+        // Taking back what is said here takes back what was said earlier, too.
+        const earlier =
+          row.state === 'dismissed' ? neverFrom(now.all, found.thing) : null;
         const options: readonly StepChoice[] = [
           ...(row.state === 'came'
             ? []
@@ -971,6 +977,10 @@ export function expectedEngines({
             id: `apart ${String(i)}`,
             label: `“${alsoName(one)}” is something else: both are owed`,
           })),
+          ...others.map(({ label }, i) => ({
+            id: `other ${String(i)}`,
+            label,
+          })),
         ];
         const chosen = options.find(({ id }) => id === answers.answer);
         const reason = (answers.reason ?? '').trim();
@@ -990,7 +1000,12 @@ export function expectedEngines({
             ...(filled && chosen && { problemAt: 'reason' }),
           };
         const [kind = '', of = '', to = ''] = chosen.id.split(' ');
-        const apart = kind === 'apart' && found.also![Number(of)]!.thing;
+        const apart =
+          kind === 'apart'
+            ? found.also![Number(of)]!.thing
+            : kind === 'other'
+              ? { rule: found.thing.rule, key: others[Number(of)]!.key }
+              : null;
         const words: readonly [string, object][] = apart
           ? [['apart', { rule: apart.rule.id, thing: apart.key }]]
           : kind === 'paper' || kind === 'right'
@@ -1023,9 +1038,10 @@ export function expectedEngines({
                       { month: about, is: true, reason },
                     ],
                   ];
-        const agreed = ({ found: one }: { found: FoundRow }) => ({
+        const agreed = ({ all, found: one }: typeof now) => ({
           rowId: one.rowId,
           state: one.row.state,
+          ...(kind === 'back' && { earlier: neverFrom(all, one.thing) }),
           answer: chosen.id,
           words: words.map(([, said]) => ({ ...said })),
           reason,
@@ -1039,6 +1055,11 @@ export function expectedEngines({
               sentences: [
                 `${chosen.label}.${reason ? ` ${reason}` : ''}`,
                 'It is kept with your name. It counts for everybody in this company, until somebody says it another way.',
+                ...(kind === 'back' && earlier !== null && earlier !== about
+                  ? [
+                      `Somebody said for ${monthWords(earlier)} that it does not come any more. That is taken back as well: from ${monthWords(earlier)} on it is expected again.`,
+                    ]
+                  : []),
                 ...(kind === 'is'
                   ? [
                       'It counts as long as that entry is in the books. Once it is turned back, this is owed again until its paper comes.',
@@ -1059,7 +1080,7 @@ export function expectedEngines({
               ],
             },
           ],
-          agreed: agreed({ found }),
+          agreed: agreed(now),
           locks: null,
           run: (yes) =>
             saying(
@@ -1198,6 +1219,16 @@ export function expectedEngines({
     },
   ];
 }
+/** From which month on somebody said that it does not come any more. */
+const neverFrom = (
+  { words }: Expected,
+  { rule, key }: ExpectedThing,
+): string | null => {
+  const last = words.findLast(
+    (one) => one.kind === 'good' && one.rule === rule.id && one.thing === key,
+  )?.words;
+  return last?.is === true ? String(last.month) : null;
+};
 /** The entries by hand on the account a person chose that may be it. */
 const handOnAccount = ({ maybe = [] }: FoundRow, code: string) =>
   maybe.filter((one) => one.code === code);

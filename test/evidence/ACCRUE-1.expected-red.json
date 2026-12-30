@@ -387,8 +387,8 @@
       "name": "ac1-two-lists",
       "claim": "Two lists that are counted are two things. With one key for both the second is given the draft of the first, and the month is short of it.",
       "file": "packages/postgres-provider/src/expected-read.ts",
-      "original": "            `counted:${counted.sourceId}:${counted.quantityColumnId}`,",
-      "replacement": "            `counted`,",
+      "original": "        `counted:${counted.sourceId}:${counted.quantityColumnId}`,",
+      "replacement": "        `counted`,",
       "test": {
         "files": ["test/postgres/expected-lists.test.ts"]
       },

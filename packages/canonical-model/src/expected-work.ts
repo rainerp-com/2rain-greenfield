@@ -754,6 +754,8 @@ export interface TakenBack<T extends DaysPaper> {
   /** What of it is owed beside them, never below zero; null: which one stands
    * for which is not known, so nobody can work it out. */
   readonly owed: bigint | null;
+  /** Those that were taken back while our own entry for them still stands. */
+  readonly entered?: readonly T[];
 }
 /**
  * What of a paper is owed at the last day of a month. A paper that was taken
@@ -766,6 +768,8 @@ export function owedBeside<T extends DaysPaper>(
   /** All of the same party, account and currency, this one among them. */
   all: readonly T[],
   lastDay: string,
+  /** Whether our own entry for one of them stands at that day. */
+  hasEntry: (old: T) => boolean = () => false,
 ): TakenBack<T> {
   if (one.day <= lastDay) return { papers: [], owed: 0n };
   const earned = earnedThrough(one, lastDay);
@@ -774,6 +778,15 @@ export function owedBeside<T extends DaysPaper>(
   const papers = all.filter(
     (old) => wasTaken(old) && overlap(old, one) && standsAt(old, lastDay),
   );
+  // Beside an entry that stands for the old one the cost would be there twice.
+  const entered = all.filter(
+    (other) =>
+      other.id !== one.id &&
+      wasTaken(other) &&
+      overlap(other, one) &&
+      hasEntry(other),
+  );
+  if (entered.length && earned > 0n) return { papers, entered, owed: null };
   const [old, ...more] = papers;
   if (!old || earned === 0n) return { papers: [], owed: earned };
   const others = all.some(
@@ -788,4 +801,86 @@ export function owedBeside<T extends DaysPaper>(
     return { papers, owed: null };
   const left = earned - stoodAt(old.stood!, lastDay)!;
   return { papers, owed: left > 0n ? left : 0n };
+}
+
+/** Finished work, by what tells one from another. */
+export interface WorkFacts {
+  readonly id: string;
+  readonly day: string | null;
+  /** Null where it has none. */
+  readonly name: string | null;
+  readonly amount: bigint;
+}
+/**
+ * Whether a record of work may be an old one that was entered again. It surely
+ * is where both say the same day and the same name (without names: the same
+ * amount). It may be where only one of the three is the same.
+ */
+export function likeWork(
+  one: WorkFacts,
+  old: WorkFacts,
+): 'same' | 'maybe' | null {
+  const named = one.name !== null && old.name !== null;
+  const day = one.day !== null && one.day === old.day;
+  const name = named && one.name === old.name;
+  const amount = one.amount > 0n && one.amount === old.amount;
+  if (day && (named ? name : amount)) return 'same';
+  return day || name || amount ? 'maybe' : null;
+}
+/** What stood in the books at a month-end and may be for this very work. */
+export interface StoodBefore {
+  /** What it left there; null: in another currency, or our own entry for it
+   * stands, so nothing can be taken off. */
+  readonly left: bigint | null;
+  /** It surely is the same, and can be meant by no other work. */
+  readonly sure: boolean;
+}
+/** What of finished work is owed beside those: less the one that surely is the
+ * same, never below zero; null where it is not known. */
+export function owedAfter(
+  owed: bigint | null,
+  before: readonly StoodBefore[],
+): bigint | null {
+  const [one, ...more] = before;
+  if (!one || owed === null || owed <= 0n) return owed;
+  if (more.length || !one.sure || one.left === null) return null;
+  return owed > one.left ? owed - one.left : 0n;
+}
+
+/** A record that says up to which day it is paid, and since when that is in the
+ * books. */
+export interface PaidRecord {
+  readonly through: string;
+  readonly on: string;
+  /** Archived on this day; null: called off, and nobody knows when. */
+  readonly gone?: string | null;
+}
+/**
+ * The records that said at the last day of a month that more was paid than those
+ * of today do. One that was archived later and entered again, up to the very
+ * same day, surely is the same pay: it was in the books. Of any other nobody
+ * knows whether it was paid.
+ */
+export function paidBefore<T extends PaidRecord>(
+  records: readonly T[],
+  lastDay: string,
+  /** Up to which day it is paid by what counts today. */
+  through: string | undefined,
+): { readonly sure?: T; readonly unsure: readonly T[] } {
+  const old = records.filter(
+    ({ gone, on, through: until }) =>
+      gone !== undefined &&
+      on <= lastDay &&
+      (gone === null || gone > lastDay) &&
+      (through === undefined || until > through),
+  );
+  const [one, ...more] = old;
+  if (!one) return { unsure: [] };
+  const again = records.filter(
+    ({ gone, on, through: until }) =>
+      gone === undefined && until === one.through && on > lastDay,
+  );
+  return !more.length && again.length === 1 && one.gone !== null
+    ? { sure: one, unsure: [] }
+    : { unsure: old };
 }

@@ -369,6 +369,23 @@ export function expectedWorld(w: MarksWorld) {
     );
     assert.equal(rowCount, 1);
   };
+  /** Archived, past every page: a storage step. A page refuses it as long as a
+   * paper names the record. */
+  const putAway = async (typeId: string, record: string) => {
+    const [found] = await w.trusted<{ tbl: string; col: string }>([
+      [
+        `SELECT s->>'physicalTableName' AS tbl,s#>>'{archive,archivedAtColumn}' AS col FROM platform.active_release_pointers p
+           CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target')->'entities') s
+          WHERE (p.tenant_id,p.environment_id)=($1,$2) AND s->>'entityId'=$3`,
+        [...w.scope, typeId],
+      ],
+    ]);
+    const { rowCount } = await w.pool.query(
+      `UPDATE north_star_module."${found!.tbl}" SET "${found!.col}"=now() WHERE record_id=$1`,
+      [record],
+    );
+    assert.equal(rowCount, 1);
+  };
   const noteAt = async (company: string, state: ExpectedState) =>
     String((await rowAt(company, state)).values[EXPECTED.note]);
   return {
@@ -386,5 +403,6 @@ export function expectedWorld(w: MarksWorld) {
     say,
     noteAt,
     relate,
+    putAway,
   };
 }
