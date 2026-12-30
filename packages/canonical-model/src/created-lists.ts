@@ -142,6 +142,37 @@ export const sharesList = (
     tables(two.target as Create).includes(table),
   );
 
+/**
+ * Whether a button that makes a record copies what none did before: several or
+ * chosen lines, choices, addresses, or a date with a time beside anything that
+ * is not the record alone. Its approver reads into which field each thing goes.
+ */
+export const takesNewParts = (
+  target: DocumentGenerationDeclaration['target'],
+  kindOf: (fieldId: string) => string | undefined,
+): boolean => {
+  if (target.kind !== 'create') return false;
+  const lists = createdLists(target);
+  const moment = ({ from }: DocumentGenerationCreateMapping) =>
+    kindOf(from) === 'dateTimeFieldType';
+  const wide = (pair: DocumentGenerationCreateMapping) =>
+    pair.options !== undefined || kindOf(pair.from) === 'addressFieldType';
+  return (
+    target.moreLines !== undefined ||
+    target.header.some(wide) ||
+    lists.some(
+      ({ only, map }) =>
+        only !== undefined || map.some((pair) => wide(pair) || moment(pair)),
+    ) ||
+    // Before, only a button that made one record without lines had a moment.
+    ((lists.length > 0 ||
+      target.perLine !== undefined ||
+      target.perLinked !== undefined ||
+      target.ownLine !== undefined) &&
+      target.header.some(moment))
+  );
+};
+
 /** Whether a runtime of before would leave out part of what it copies. */
 export const declaresCreatedLists = (
   def: Def,
@@ -150,25 +181,7 @@ export const declaresCreatedLists = (
   const kinds = new Map(
     def.fields.map((f) => [f.fieldId as string, f.fieldType.kind]),
   );
-  const wide = (from: string) => kinds.get(from) === 'addressFieldType';
-  return generations.some(
-    ({ target }) =>
-      target.kind === 'create' &&
-      (target.moreLines !== undefined ||
-        createdLists(target).some(({ only }) => only !== undefined) ||
-        target.header.some((p) => p.options !== undefined || wide(p.from)) ||
-        createdLists(target).some(({ map }) =>
-          map.some(
-            (p) =>
-              p.options !== undefined ||
-              wide(p.from) ||
-              kinds.get(p.from) === 'dateTimeFieldType',
-          ),
-        ) ||
-        // A moment beside lines: before, only a button without lines had one.
-        (createdLists(target).length > 0 &&
-          target.header.some(
-            ({ from }) => kinds.get(from) === 'dateTimeFieldType',
-          ))),
+  return generations.some(({ target }) =>
+    takesNewParts(target, (id) => kinds.get(id)),
   );
 };

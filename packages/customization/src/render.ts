@@ -194,6 +194,7 @@ import {
 } from '@north-star/canonical-model';
 import type {
   DocumentGenerationDeclaration,
+  DocumentGenerationMapping,
   DocumentGenerationRelationLines,
   DocumentGenerationTakenLines,
   PostingRuleDeclaration,
@@ -311,6 +312,7 @@ import {
   changedAnswerSentences,
   choiceWords,
 } from './created-lists-words.js';
+import { takesNewParts } from '../../canonical-model/src/created-lists.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -6469,7 +6471,16 @@ function documentGenerationSentence(
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
     );
   }
-  const copies = target.header.map((m) => named(m.from));
+  // OUTSIDE-1-A5: with several lists, partners or addresses it matters into
+  // which field a thing goes. A button of before is read as it always was.
+  const says = takesNewParts(target, (id) => {
+    const type = to.fields.find((f) => f.fieldId === id)?.fieldType;
+    return (type as Json | undefined)?.kind as string | undefined;
+  })
+    ? (pair: DocumentGenerationMapping) =>
+        `${named(pair.from)} into ${named(pair.to)}`
+    : (pair: DocumentGenerationMapping) => named(pair.from);
+  const copies = target.header.map(says);
   const lists = createdLists(target);
   const answer = answerLabels(to.fields);
   const chosen = choiceWords(to.fields, [
@@ -6486,7 +6497,7 @@ function documentGenerationSentence(
       list.shortfall
         ? ` whose ${named(list.shortfall.neededFieldId)} is more than their ${named(list.shortfall.haveFieldId)}`
         : ''
-    } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map((m) => named(m.from)))})` : ''}${
+    } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map(says))})` : ''}${
       list.shortfall
         ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; if no line is short the button refuses`
         : ''
@@ -6556,7 +6567,7 @@ function documentGenerationSentence(
     }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.ownLine
-      ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
+      ? `, with one line made from it (copying ${and(target.ownLine.map.map(says))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
       : '') +
     (lists.length
       ? `, and up to 100 ${lists.length > 1 ? 'lines in all: ' : ''}${lists.map(listWords).join('; ')}, each calculated and checked as if a person added it${lists.length > 1 ? ', and all of it made or nothing' : ''}`

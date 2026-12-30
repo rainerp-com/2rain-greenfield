@@ -825,14 +825,12 @@ function docgenExecutor(
                 ...(copied?.cells ?? []).map((cells) => lineOf(list, cells)),
               );
             }
-            const leftBehind = await linesLeft(
-              client,
-              storage,
-              lists,
-              scope,
-              company,
-              [sourceId],
-            );
+            // Not of a press that was made: today's lines say nothing of it.
+            const leftBehind = replay
+              ? new Map<string, number>()
+              : await linesLeft(client, storage, lists, scope, company, [
+                  sourceId,
+                ]);
             // MAKE-STOCK-1: one line from the record itself, in its item's
             // own unit. The person changes it before anything is confirmed.
             const ownLine = target.ownLine;
@@ -1123,7 +1121,7 @@ function docgenExecutor(
         mapped.forEach((pair, k) => {
           const raw =
             (onLine(pair.from) ? lineValues?.[k] : read.values[k]) ?? null;
-          const value = becomes(pair, raw);
+          const value = becomes(pair, raw, read.replay);
           if (value === undefined)
             refused(`${generation.label}: this record ${NO_PARTNER}`);
           put(created, pair.to, value, values, relations);
@@ -1452,9 +1450,7 @@ function docgenExecutor(
                   ...leftOutWords(chosen?.leftOut ?? []),
                   ...notCopiedWords(own?.notCopied ?? []),
                   ...unseenWords(chosen?.unseen ?? 0),
-                  ...(leftBehind > 0 && !read.replay
-                    ? [leftBehindWords(leftBehind)]
-                    : []),
+                  ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
                 ]
               : [
                   read.left > 0

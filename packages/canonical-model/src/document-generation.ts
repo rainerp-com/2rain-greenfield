@@ -1373,7 +1373,15 @@ export const toldApart = (
   one.mark.fieldId === two.mark?.fieldId &&
   one.mark.optionId !== two.mark.optionId;
 
-/** What a button's record answers for in the once-store (0274, 0328). */
+/**
+ * What a button's record answers for in the once-store (0274, 0328).
+ *
+ * OUTSIDE-1-A5: of a button with several lists it is the first one only. That
+ * holds because no two buttons share a list (`besideProblem`, `sharesList`) and
+ * the lists of a live button cannot be edited. Whoever lets them be edited has
+ * to give the mark another name first: with another first list the store would
+ * no longer know the record, and the next press would make a second one.
+ */
 export const raisedTable = ({
   operationId,
   target,

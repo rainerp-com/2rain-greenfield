@@ -85,13 +85,19 @@ export function copiedCell(
 }
 
 /** What a copied value becomes there: of a choice, the answer's partner.
- * Undefined: an answer that no button knows any more. */
+ * Undefined: an answer that no button knows any more. `made`: the same press
+ * again, whose record stands. Its receipt answers, and what the source says
+ * since then only has to be an answer there, so it never refuses. */
 export const becomes = (
   { options }: DocumentGenerationCreateMapping,
   value: string | null,
+  made: boolean,
 ): string | null | undefined =>
   options && value !== null
-    ? options.find((one) => one.from === value)?.to
+    ? (
+        options.find((one) => one.from === value) ??
+        (made ? options[0] : undefined)
+      )?.to
     : value;
 export const NO_PARTNER =
   'holds an answer that has none beside it on the new record; choose another answer, or let the button say what it becomes. Nothing was made.';
@@ -309,7 +315,8 @@ export async function copiedLines(
   scope: Scope,
   company: string,
   sourceIds: readonly string[],
-  checkUnits: boolean,
+  /** False for a press that was made: neither units nor answers are asked. */
+  asks: boolean,
 ): Promise<ReadonlyMap<string, CopiedLines>> {
   const relation = storage.relations.find(
     (x) => x.relationId === lines.fromRelationId,
@@ -343,7 +350,7 @@ export async function copiedLines(
     : undefined;
   // BUILTIN-LINKS-2 (review S1): the line's unit, its item and its number
   // ride after the copied cells, for the unit check.
-  const unit = checkUnits ? lines.unit : undefined;
+  const unit = asks ? lines.unit : undefined;
   const copied = cells.length;
   if (unit)
     cells.push(
@@ -380,7 +387,7 @@ export async function copiedLines(
     const mine = bySource.get(source) ?? [];
     bySource.set(source, mine);
     lines.map.forEach((pair, k) => {
-      const value = becomes(pair, values[k] ?? null);
+      const value = becomes(pair, values[k] ?? null, !asks);
       if (value === undefined && !strange.has(source))
         strange.set(source, `Line ${spoken} ${NO_PARTNER}`);
       values[k] = value ?? null;
