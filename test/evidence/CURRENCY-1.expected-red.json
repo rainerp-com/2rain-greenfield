@@ -505,12 +505,37 @@
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "paid whole at another rate: the difference is a loss, once",
-          "expected": "settlement.exchangeBack"
+          "expected": "exchangeBack: 2000C0=3000"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "two halves lose the same, together",
+          "expected": "-3000"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "three uneven parts leave no cent, and one of them gains",
+          "expected": "-3000"
         },
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "one payment on three bills is one entry, and one bill alone comes back",
-          "expected": "settlement.exchangeBack"
+          "expected": "exchangeBack: 2000C0=546"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "what is open, its rate, what it carries, and what was gained or lost are read",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the end of the month between the bill and its payment counts nothing twice",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "taken off its bill and voided in one press, and the pair of its money goes back too",
+          "expected": "exchangeBack: 2000C0=400"
         }
       ]
     },
@@ -527,12 +552,22 @@
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "a customer who pays more than was carried is a gain, and is told before the yes",
-          "expected": "44998"
+          "expected": "one entry per transaction"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "what is open, its rate, what it carries, and what was gained or lost are read",
+          "expected": "deep-equal"
         },
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "the end of the month between the bill and its payment counts nothing twice",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
+          "expected": "a credit has a rate no use of it gave"
         }
       ]
     },
@@ -554,7 +589,7 @@
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "the page of a payment asks which account, and what the bank shows on one at home",
-          "expected": "What the bank shows for it"
+          "expected": "ledger.invalidEntry"
         }
       ]
     },
