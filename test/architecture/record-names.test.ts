@@ -58,8 +58,8 @@ const ADMITTED: readonly {
     },
   },
   {
-    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfExpected`).',
-    files: { 'expected-read.ts': 1 },
+    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfExpected`). The second one asks only which of its own journal drafts are archived.',
+    files: { 'expected-read.ts': 2 },
   },
   {
     why: 'No record of a company: columns, constraints, files, the person themself.',

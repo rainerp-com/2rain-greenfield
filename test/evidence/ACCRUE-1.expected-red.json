@@ -38,6 +38,11 @@
           "file": "test/postgres/expected-twice.test.ts",
           "name": "the bill came before the Post: refused, with its name and amount",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/expected-twice.test.ts",
+          "name": "the bill is here and not posted: nothing is drafted beside it, and a draft made before is not posted",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
