@@ -1,8 +1,8 @@
 # BANK-RULES-1: a row of a source fits this condition, so make this
 
-Status: DESIGN
+Status: BUILDING (PAUSED by the owner's order, 30 December 2026; slice 1 is not finished)
 CI tier: pull request
-Branch `packet/BANK-RULES-1` from packet/BANK-LINES-1 at 7319b5eefe. Critical: money, one migration (0439 was named; the loader refuses a gap, so 0414 behind BANK-MATCH-1's 0413). Nothing of it is built yet.
+Branch `packet/BANK-RULES-1` from packet/BANK-LINES-1 at 7319b5eefe. Critical: money, one migration (0439 was named; the loader refuses a gap, so 0414 behind BANK-MATCH-1's 0413). The design read (claude/review-BANK-RULES-1-design) is binding above what stands here; BANK-MATCH-1 is merged at 1f70cd21c3.
 **A company adds this by** placing "Rules for bank lines" where it wants them, or by saying a rule in one sentence, **sees then** its rules and, on a line, "Book", **and without it** a line can only be matched, and nothing asks about rules.
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? Conditions (`condition.ts`), lists over a source, the button block, and one new part of a design, "Row rules". The nearest block, the company rule (`company-rule.ts`), stands on a move of a record and never posts, so it cannot be widened to rows that are no records. The proof is a second source without money: rows of "Harbour logs", a type the test makes, make a "Berth check", another one.
 
@@ -76,3 +76,16 @@ The conditions of a source's rules are asked in one read of its rows; 1,000 line
 **Slices, each lands whole:** (1) conditions, splitting, Book by a person, the makes, the tie and the undo, the second source; (2) `declareRowRule` with its 31 days, the lists, the assistant and "after the second time"; (3) exact proof and by itself, closed, after BANK-MATCH-1's slice 2.
 **Left out:** a rule that makes several records of one row; a rule over two sources; a second currency (CURRENCY-1); whose card it is (CARD-1).
 **Questions for the reader.** (1) Is "by itself" as an AI run of a person right, or does the owner want the robot of 0245 to be able to post? The second needs a wider wall; I build the first. (2) Undoing leaves the row asking for good, never by itself again. I build it so. (3) A rule by itself has to name an amount or "at most". I build it so.
+
+## Paused: where it stands
+- **Built, tests green:** "has these words" and "from day 1 to 7 of its month" for every condition (`condition-words`: unit 5, PostgreSQL 1, both halves on the same rows); splitting and which rule fits (`row-rules`, unit 5); 105 neighbouring unit tests of conditions and reports.
+- **`test/postgres/row-make.test.ts`, run once, on real pages: 8 of 10 steps green:** rent; fuel 80 to 20; two months of a loan (120.00, then 115.60); 851.00 with its reason, a refund and 9,000.00 refused by the fuel rule; parts by hand; two people at one line; closed month, account out of use, another company; no right to post.
+- **Red 1, "one press undoes …":** the list of makes fails once a make stands. `row_makes_source` in 0414 calls `ledger_business_day(company, m.undone_at)` with an empty moment, which raises `ledger.companyUnavailable`: ask it only where `undone_at` is filled in. The undo behind it never ran.
+- **Red 2, "a record of the company makes another one":** the press on the page of a Harbour log answers "Your app is not available". Cause not found. So the second source is not proven.
+- **Written, never run:** migration 0414 beyond those steps (the wall for makes that book nothing, `bank_line_bound`, `bank_lines_matched_stay`, `bank_completion_review`, the check at commit), the undo of a record that was removed before, the form of `declareRowRule`, the words for the approver.
+- **Musts of the read:** 1 is done; 2 and 7 are written, tested in part; 8 is written, not tested. 3: only the key of the rule is taken, nothing is counted yet. 5: no waiting for an earlier row, and the figure is not read again after the locks. 4 and 6 belong to slice 3.
+- **Not begun:** the 31 days before the yes, "Make this a rule?" after the second time, the memory on the form, "Rows and their rules", "Book what the rules know", exact proof, all controls.
+- **Types:** the last full check had two reds: `customization-ai-draft-gates` and `customization-upgrade` do not name the new kind. Not checked since, nor was the second half (`types-postgres`) after the engine was written.
+- **Not done or run:** `regen-shared`, snapshot, `CLASSIFIED`, table count, lists of kinds, the first call's 16,384 bytes, a reader number for the two new conditions, words for `rowMake.*` and `bank.lineBooked`, lint, architecture tests. Reader 305 is provisional.
+- **CARD-1:** slice 1 cannot be merged yet; both sorts of the wall are in 0414, but `make` has no button of its own for "Ask for a paper".
+- **Next:** cure red 1, find red 2, run `row-make` again, then the lists of kinds and the types, then must 3 and 5, the controls, and CODE FINAL for slice 1.
