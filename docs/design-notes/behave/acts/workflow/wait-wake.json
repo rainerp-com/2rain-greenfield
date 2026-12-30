@@ -1,0 +1,702 @@
+{
+  "act": "wait and wake (workflow)",
+  "entry": [
+    "packages/postgres-provider/src/workflow-execution.ts#tick",
+    "packages/postgres-provider/src/workflow-execution.ts#step",
+    "sql:platform.workflow_begin_wait",
+    "sql:platform.workflow_wake_waits",
+    "sql:platform.workflow_wait_day"
+  ],
+  "fixed": {
+    "isEffect(call)": false,
+    "call.kind === 'requestApproval'": false,
+    "call.kind": "waitFor"
+  },
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|bank_\\w+|card_\\w+)$": "another engine, behind a trigger on a shared table",
+    "packages/postgres-provider/src/(?:step-draft|charge-so-far|record-writer-transaction|page-labels|notice-read|company-query-\\w+|source-list\\w*|record-figures\\w*)\\.ts#": "reads what the act made, or the shared transaction: refuses nothing of its own about an answer",
+    "packages/canonical-model/src/(?:normalize|strict-json|surface-\\w+|surface-[\\w-]+|open-item-detail|popup-actions|unique-scope|field-numbering|document-posting|canonicalize|grouped-report)\\.ts#": "the reading of the release's own design: refused when that design was made live, not at a step",
+    "packages/postgres-provider/src/(?:engine-[\\w-]+|report-read-snapshot|grouped-report|release-payload)\\.ts#": "the reader of an engine's list: what it says comes back to readEngine as an answer (`unsupported`, `withheld`), and is listed there",
+    "packages/canonical-model/src/progress\\.ts#": "figures of a list, as above"
+  },
+  "sorted": [
+    {
+      "in": "north_star_internal\\.staff_guard_workflow_retry",
+      "code": "workflow run advance requires its current staff Retry decision",
+      "guard": "^NOT EXISTS \\( SELECT FROM platform\\.staff_decision_receipts d JOIN platform\\.staff_decision_proofs p USING \\(tenant_id,environment_id,proof_id\\) CROSS JOIN LATERAL jsonb_array_elements\\(p\\.terms->'targets'\\) item WHERE d\\.xmin=pg_current_xact_id\\(\\)::xid AND p\\.decision_kind='retry' AND d\\.tenant_id=OLD\\.tenant_id AND d\\.environment_id=OLD\\.environment_id AND p\\.principal_id=nullif\\(current_setting\\('north_star\\.principal_id',true\\),''\\)::uuid AND d\\.request_id=nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid AND item->>'run'=OLD\\.run_id::text AND item->>'release'=OLD\\.release_id::text AND item->>'root'=OLD\\.release_root AND item->>'previousFence'=OLD\\.execution_fence::text AND item->>'fence'=NEW\\.execution_fence::text AND OLD\\.status='SUSPENDED' AND NEW\\.status='RUNNABLE' AND NEW\\.execution_fence>OLD\\.execution_fence\\)$",
+      "kind": "guard",
+      "value": "| signed-in store alone: a run moves to a new version only by its own signed decision"
+    },
+    {
+      "in": "north_star_internal\\.workflow_limit_run",
+      "code": "workflow capacity requires read committed",
+      "guard": "^current_setting\\('transaction_isolation'\\) <> 'read committed'$",
+      "kind": "guard",
+      "value": "| the kind of transaction; nobody chooses it"
+    },
+    {
+      "in": "north_star_internal\\.workflow_limit_run",
+      "code": "workflow capacity scope mismatch",
+      "guard": "^TG_OP = 'INSERT' AND \\(NEW\\.tenant_id, NEW\\.environment_id\\) IS DISTINCT FROM \\(north_star_internal\\.trusted_tenant_id\\(\\), north_star_internal\\.trusted_environment_id\\(\\)\\)$",
+      "kind": "guard",
+      "value": "| customers apart"
+    },
+    {
+      "in": "north_star_internal\\.ai_refuse_ai_decider",
+      "code": "ai_employee\\.notADecider",
+      "guard": "^platform\\.is_ai_employee\\(NEW\\.tenant_id, NEW\\.environment_id, NEW\\.decided_by\\)$",
+      "kind": "guard",
+      "value": "| an assistant's account decides nothing"
+    },
+    {
+      "in": "north_star_internal\\.staff_bind_workflow_decision",
+      "code": "a decided workflow step never changes",
+      "guard": "^TG_OP='UPDATE' AND \\(OLD\\.status<>'PENDING' OR \\(NEW\\.tenant_id,NEW\\.environment_id,NEW\\.run_id,NEW\\.cursor,NEW\\.fence,NEW\\.plan,NEW\\.plan_digest\\) IS DISTINCT FROM \\(OLD\\.tenant_id,OLD\\.environment_id,OLD\\.run_id,OLD\\.cursor,OLD\\.fence,OLD\\.plan,OLD\\.plan_digest\\)\\)$",
+      "kind": "guard",
+      "value": "| a given answer is history"
+    },
+    {
+      "in": "north_star_internal\\.staff_bind_workflow_decision",
+      "code": "workflow decision requires its current staff proof",
+      "guard": "^NEW\\.staff_proof_id IS NULL$",
+      "kind": "guard",
+      "value": "| signed-in store alone: an answer needs the signature of this very press; the page asks for it"
+    },
+    {
+      "in": "north_star_internal\\.workflow_proposal_kept",
+      "code": "workflow\\.nothingDone",
+      "guard": "^p\\.status <> 'done'$",
+      "kind": "guard",
+      "value": "| a yes that did nothing is undone; a person can meet it only when the act left no receipt"
+    },
+    {
+      "in": "north_star_internal\\.workflow_proposal_kept",
+      "code": "workflow\\.changedMeanwhile",
+      "guard": "^EXISTS \\(SELECT FROM jsonb_array_elements\\(p\\.taken_seen\\) s JOIN platform\\.trust_business_change_documents c ON \\(c\\.tenant_id,c\\.environment_id,c\\.record_type,c\\.record_id\\)=\\(p\\.tenant_id,p\\.environment_id,s->>'recordTypeId',s->>'recordId'\\) AND c\\.revision > \\(s->>'revision'\\)::bigint WHERE c\\.writer_xid IS DISTINCT FROM pg_current_xact_id\\(\\)\\)$",
+      "kind": "moment",
+      "value": "| a record it rests on was saved during the press; told as `changed`"
+    },
+    {
+      "in": "assertWorkerRole",
+      "says": "^Workflow scheduler requires the scoped worker login$",
+      "guard": "^!role\\.rows\\[0\\]\\?\\.safe$",
+      "kind": "guard",
+      "value": "| the login of the worker"
+    },
+    {
+      "in": "askedOf",
+      "says": "^`Invalid workflow input for \\$\\{id\\}`$",
+      "guard": "^typeof recordId !== 'string' \\|\\| !UUID\\.test\\(recordId\\) \\|\\| Object\\.keys\\(more\\)\\.length$",
+      "kind": "must",
+      "value": "about which record a list or figure is read"
+    },
+    {
+      "in": "askedOf",
+      "says": "^`Invalid workflow input for \\$\\{id\\}`$",
+      "guard": "^Object\\.keys\\(more\\)\\.length$",
+      "kind": "must",
+      "value": "about which record a list or figure is read"
+    },
+    {
+      "in": "askedOf",
+      "says": "^`Invalid workflow input for \\$\\{id\\}`$",
+      "guard": "^typeof recordTypeId !== 'string' \\|\\| typeof recordId !== 'string' \\|\\| !UUID\\.test\\(recordId\\) \\|\\| Object\\.keys\\(rest\\)\\.length \\|\\| !typesOf\\(reads\\.sources\\.get\\(id\\)!\\)\\.includes\\(recordTypeId\\)$",
+      "kind": "must",
+      "value": "about which record a list or figure is read"
+    },
+    {
+      "in": "tick",
+      "says": "^Workflow run batch failed$",
+      "guard": "^failures\\.length$",
+      "kind": "guard",
+      "value": "| the pass tells the server's log"
+    },
+    {
+      "in": "#flow",
+      "says": "^A flow call without its facts$",
+      "guard": "^!flow$",
+      "kind": "guard",
+      "value": "| the engine's own order, or passes an error on"
+    },
+    {
+      "in": "#flowFacts",
+      "says": "^error$",
+      "kind": "guard",
+      "value": "| the engine's own order, or passes an error on"
+    },
+    {
+      "in": "#dispatch",
+      "says": "^error$",
+      "guard": "^!\\(error instanceof WorkflowEffectSkipped\\)$",
+      "kind": "guard",
+      "value": "| the engine's own order, or passes an error on"
+    },
+    {
+      "in": "#replay",
+      "says": "^unverified-definition$",
+      "guard": "^!run\\.verified_digest$",
+      "kind": "guard",
+      "value": "| `unverified-definition`: only what was checked and approved. Told as \"It could not go on\""
+    },
+    {
+      "in": "#replay",
+      "says": "^unavailable-runtime-version$",
+      "guard": "^!runtimeAvailable\\(run\\)$",
+      "kind": "guard",
+      "value": "| the program was made for another version of the host; a run that waits over an update of the server ends here"
+    },
+    {
+      "in": "#replay",
+      "says": "^runtime-release-pin-mismatch$",
+      "guard": "^view\\.release\\.releaseId !== run\\.release_id \\|\\| view\\.release\\.contentHash !== run\\.release_root \\|\\| String\\(view\\.pointer\\.fence\\) !== run\\.execution_fence \\|\\| view\\.pointer\\.pointerId !== run\\.pointer_id$",
+      "kind": "moment",
+      "value": "| the design changed meanwhile"
+    },
+    {
+      "in": "#replay",
+      "says": "^Unsupported workflow SDK pin$",
+      "guard": "^!supportsWorkflowSdk\\(run\\.sdk_version\\)$",
+      "kind": "guard",
+      "value": "| the engine's own order, or passes an error on"
+    },
+    {
+      "in": "#replay",
+      "says": "^unavailable-sdk-artifact$",
+      "kind": "guard",
+      "value": "| the program was made for another version of the host; a run that waits over an update of the server ends here"
+    },
+    {
+      "in": "#replay",
+      "says": "^unavailable-sdk-artifact$",
+      "guard": "^sha256\\(sdk\\.declarations\\) !== run\\.sdk_digest$",
+      "kind": "guard",
+      "value": "| the program was made for another version of the host; a run that waits over an update of the server ends here"
+    },
+    {
+      "in": "#replay",
+      "says": "^clock$",
+      "kind": "guard",
+      "value": "| no throw of its own: the script reads the word `clock`"
+    },
+    {
+      "in": "setStatus",
+      "says": "^Workflow worker status transition refused$",
+      "guard": "^!rows\\[0\\]\\?\\.applied$",
+      "kind": "guard",
+      "value": "| the engine's own order"
+    },
+    {
+      "in": "runWorkflowIsolate",
+      "says": "^new CompanyCodeNoRoom\\(\\)$",
+      "guard": "^place === 'nowhere'$",
+      "kind": "guard",
+      "value": "| no room for a program just now; next pass"
+    },
+    {
+      "in": "runWorkflowIsolate",
+      "says": "^new WorkflowWatchdogExpired\\(\\)$",
+      "guard": "^said\\.kind === 'time-limit'$",
+      "kind": "guard",
+      "value": "| no answer in time: `host-watchdog-expired`, can go on"
+    },
+    {
+      "in": "assertStepSize",
+      "says": "^Workflow replay exceeds the byte limit$",
+      "guard": "^Buffer\\.byteLength\\(input\\) > MAXIMUM_WORKFLOW_REPLAY_BYTES$",
+      "kind": "must",
+      "value": "at most 128 KB of what was read and done in one run"
+    },
+    {
+      "in": "assertStepSize",
+      "says": "^Workflow executable exceeds the byte limit$",
+      "guard": "^Buffer\\.byteLength\\(executable\\) > MAXIMUM_WORKFLOW_SOURCE_BYTES$",
+      "kind": "guard",
+      "value": "| checked when it was saved"
+    },
+    {
+      "in": "decodeWorkflowRequest",
+      "says": "^Workflow request exceeds the byte limit$",
+      "guard": "^Buffer\\.byteLength\\(request\\) > MAXIMUM_WORKFLOW_EFFECT_BYTES$",
+      "kind": "must",
+      "value": "a call of at most 16 KB"
+    },
+    {
+      "in": "decodeWorkflowRequest",
+      "says": "^Workflow request is not canonical JSON$",
+      "guard": "^canonicalize\\(value\\) !== request$",
+      "kind": "guard",
+      "value": "| made by the host"
+    },
+    {
+      "in": "constructor",
+      "says": "^Workflow journal pin mismatch$",
+      "guard": "^snapshot && snapshot\\.binding !== this\\.#binding$",
+      "kind": "guard",
+      "value": "| history"
+    },
+    {
+      "in": "constructor",
+      "says": "^Workflow journal exceeds the effect limit$",
+      "guard": "^this\\.#prefix\\.length \\+ Number\\(this\\.#pending !== null\\) > MAXIMUM_WORKFLOW_EFFECTS$",
+      "kind": "must",
+      "value": "at most 64 calls in one run"
+    },
+    {
+      "in": "constructor",
+      "says": "^Terminal workflow has a pending request$",
+      "guard": "^this\\.#terminal && this\\.#pending !== null$",
+      "kind": "guard",
+      "value": "| history"
+    },
+    {
+      "in": "constructor",
+      "says": "^encodeResult\\(JSON\\.parse\\(result\\) as ImmutableJsonValue\\)$",
+      "guard": "^Workflow result exceeds the byte limit$",
+      "kind": "guard",
+      "value": "| the engine kept it, so it is small enough"
+    },
+    {
+      "in": "constructor",
+      "says": "^Workflow result is not canonical JSON$",
+      "guard": "^encodeResult\\(JSON\\.parse\\(result\\) as ImmutableJsonValue\\) !== result$",
+      "kind": "guard",
+      "value": "| history"
+    },
+    {
+      "in": "#attempt",
+      "says": "^Workflow effect limit exceeded$",
+      "guard": "^this\\.#prefix\\.length === MAXIMUM_WORKFLOW_EFFECTS$",
+      "kind": "must",
+      "value": "at most 64 calls in one run"
+    },
+    {
+      "in": "#attempt",
+      "says": "^`Workflow \\$\\{call\\.kind\\}: \\$\\{problem\\}`$",
+      "guard": "^problem$",
+      "kind": "must",
+      "value": "a ticket of this run; at most 8 open proposals"
+    },
+    {
+      "in": "#attempt",
+      "says": "^Workflow made an invalid or repeated call$",
+      "kind": "must",
+      "value": "one call at a time, in the form of the SDK"
+    },
+    {
+      "in": "#attempt",
+      "says": "^Workflow isolate CPU limit exceeded$",
+      "kind": "must",
+      "value": "a step within 100 ms of work"
+    },
+    {
+      "in": "#attempt",
+      "says": "^Workflow guest execution failed$",
+      "kind": "must",
+      "value": "a program that does not fail by itself"
+    },
+    {
+      "in": "#admit",
+      "says": "^Workflow guest call was refused$",
+      "kind": "must",
+      "value": "everything below (workflow-sdk.ts)"
+    },
+    {
+      "in": "#assertReplaySize",
+      "says": "^Workflow journal exceeds the replay byte limit$",
+      "guard": "^Buffer\\.byteLength\\(canonicalize\\(\\{ event: this\\.#event, prefix, pending \\}\\)\\) > MAXIMUM_WORKFLOW_REPLAY_BYTES$",
+      "kind": "must",
+      "value": "at most 128 KB of what was read and done"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^A general workflow trigger needs the current SDK$",
+      "guard": "^typeof trigger !== 'string' && version === LEGACY_WORKFLOW_SDK_VERSION$",
+      "kind": "guard",
+      "value": "| an old host"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertRequestRuntimeView\\(view\\)$",
+      "guard": "^request runtime view must be issued by AuthenticatedRequestRuntimeEntryAdapter$",
+      "kind": "guard",
+      "value": "| who asks"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow query grant does not resolve: \\$\\{id\\}`$",
+      "guard": "^query\\?\\.lifecycle !== 'active' \\|\\| \\('readModel' in query && query\\.readModel\\)$",
+      "kind": "moment",
+      "value": "| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow operation has no supported pinned input contract: \\$\\{id\\}`$",
+      "guard": "^operation\\?\\.lifecycle !== 'active' \\|\\| operation\\.tier !== 'o0' \\|\\| !operation\\.inputContract$",
+      "kind": "moment",
+      "value": "| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^A workflow that proposes needs the current SDK$",
+      "guard": "^flows && version === LEGACY_WORKFLOW_SDK_VERSION$",
+      "kind": "guard",
+      "value": "| an old host"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow act cannot be proposed: \\$\\{id\\}`$",
+      "guard": "^operation\\?\\.lifecycle !== 'active' \\|\\| !operation\\.inputContract \\|\\| !Object\\.hasOwn\\(PROPOSED_INPUT, operation\\.effect\\.kind\\)$",
+      "kind": "moment",
+      "value": "| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^readDeclaration\\(known, id\\)$",
+      "guard": "^`Workflow read grant does not resolve: \\$\\{id\\}`$",
+      "kind": "moment",
+      "value": "| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Invalid workflow call envelope$",
+      "guard": "^!isRecord\\(value\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow may not \\$\\{value\\.kind\\}: no such grant`$",
+      "guard": "^!flows$",
+      "kind": "must",
+      "value": "the act or list, stated in Customize"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, FLOW_CALL_ENVELOPES\\[value\\.kind\\]\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow act was never granted to be proposed: \\$\\{String\\(value\\.act\\)\\}`$",
+      "guard": "^!operation \\|\\| !isRecord\\(value\\.input\\)$",
+      "kind": "must",
+      "value": "the act or list, stated in Customize"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow proposal: \\$\\{problem\\}`$",
+      "guard": "^problem$",
+      "kind": "must",
+      "value": "the words of a proposal: one line, at most 500 letters"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow \\$\\{value\\.kind\\}: \\$\\{problem\\}`$",
+      "guard": "^problem$",
+      "kind": "must",
+      "value": "for what it waits: 1 to 8 things; a real day; at most 90 days; a record it may read and its revision"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, WORKFLOW_CALL_ENVELOPES\\[kind\\]\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Invalid workflow call input$",
+      "guard": "^typeof id !== 'string' \\|\\| !isRecord\\(input\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow query grant refused: \\$\\{id\\}`$",
+      "guard": "^!query$",
+      "kind": "must",
+      "value": "the act or list, stated in Customize"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow operation grant refused: \\$\\{id\\}`$",
+      "guard": "^!operation \\|\\| operation\\.tier !== 'o0'$",
+      "kind": "must",
+      "value": "the act or list, stated in Customize"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, WORKFLOW_CALL_ENVELOPES\\.now\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, WORKFLOW_CALL_ENVELOPES\\.sleep\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^duration\\(value\\.milliseconds\\)$",
+      "guard": "^Invalid workflow duration$",
+      "kind": "must",
+      "value": "how long, a whole number"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Workflow sleep exceeds 90 days$",
+      "guard": "^version !== LEGACY_WORKFLOW_SDK_VERSION && milliseconds > 7_776_000_000$",
+      "kind": "must",
+      "value": "at most 90 days"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^new RemovedWorkflowAction\\(\\)$",
+      "guard": "^version !== LEGACY_WORKFLOW_SDK_VERSION$",
+      "kind": "guard",
+      "value": "| a call that was taken out"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, \\['kind', 'eventType', 'timeoutMs'\\]\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Unknown workflow event type$",
+      "guard": "^value\\.eventType !== 'goodsReceiptPosted'$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^duration\\(value\\.timeoutMs\\)$",
+      "guard": "^Invalid workflow duration$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Workflow approval needs a summary$",
+      "guard": "^typeof value\\.summary !== 'string' \\|\\| !value\\.summary\\.trim\\(\\)$",
+      "kind": "must",
+      "value": "the question to the person: one line, not empty"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Workflow approval summary must be a single line without control characters$",
+      "guard": "^version !== LEGACY_WORKFLOW_SDK_VERSION && /\\[\\\\p\\{Cc\\}\\\\u2028\\\\u2029\\]/u\\.test\\(value\\.summary\\)$",
+      "kind": "must",
+      "value": "the question to the person: one line, not empty"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, WORKFLOW_CALL_ENVELOPES\\.requestApproval\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Workflow approval operation grant refused$",
+      "guard": "^!operation \\|\\| operation\\.tier !== 'o0' \\|\\| !isRecord\\(value\\.input\\)$",
+      "kind": "must",
+      "value": "the act or list, stated in Customize"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^`Workflow approval needs an exact operation and input: \\$\\{ workflowKeyProblem\\( value, WORKFLOW_CALL_ENVELOPES\\.requestApproval, \\) \\?\\? '' \\}`$",
+      "guard": "^!legacyApproval$",
+      "kind": "must",
+      "value": "the act and all it fills in, with the question"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^assertKeys\\(value, \\['kind', 'summary'\\]\\)$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "generateWorkflowSdk",
+      "says": "^Unknown workflow call$",
+      "kind": "guard",
+      "value": "| the form of a call, checked with the examples when it is saved"
+    },
+    {
+      "in": "operationDeclaration",
+      "says": "^operationInputDeclaration\\(operation\\)$",
+      "guard": "^`Unsupported workflow operation argument: \\$\\{key\\}`$",
+      "kind": "guard",
+      "value": "| an act the SDK has no words for; not offered"
+    },
+    {
+      "in": "approvalDeclaration",
+      "says": "^operationInputDeclaration\\(operation\\)$",
+      "guard": "^`Unsupported workflow operation argument: \\$\\{key\\}`$",
+      "kind": "guard",
+      "value": "| an act the SDK has no words for; not offered"
+    },
+    {
+      "in": "assertProposedInput",
+      "says": "^assertKeys\\(input, allowed\\.filter\\(\\(key\\) => key !== 'arguments' \\|\\| Object\\.hasOwn\\(in\\)$",
+      "kind": "must",
+      "value": "exactly the values the act takes, no other"
+    },
+    {
+      "in": "assertProposedInput",
+      "code": "MODULE_INPUT_MALFORMED",
+      "says": "^requiredUuid\\(input\\.recordId, 'recordId'\\)$",
+      "kind": "must",
+      "value": "the record (`recordId`)"
+    },
+    {
+      "in": "assertQueryInput",
+      "code": "MODULE_INPUT_MALFORMED",
+      "says": "^requiredUuid\\(input\\.recordId, 'recordId'\\)$",
+      "kind": "must",
+      "value": "the record (`recordId`)"
+    },
+    {
+      "in": "assertQueryInput",
+      "code": "MODULE_INPUT_MALFORMED",
+      "says": "^requiredSearchText\\(input\\.text\\)$",
+      "kind": "must",
+      "value": "the words to search for"
+    },
+    {
+      "in": "assertQueryInput",
+      "says": "^assertKeys\\(input, keys\\)$",
+      "kind": "must",
+      "value": "exactly the values the list takes"
+    },
+    {
+      "in": "assertQueryInput",
+      "says": "^acceptedLegalEntityScopeSelection\\(query, query\\.legalEntityScope, input\\)$",
+      "kind": "must",
+      "value": "the company of the read"
+    }
+  ],
+  "byHand": [
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:445",
+      "kind": "set-up",
+      "in": "step",
+      "code": "retry-decision-missing",
+      "value": "a decision to go on in this version",
+      "note": "\"Let it go on\" by who may approve releases; the words for it are only \"It could not go on\""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:451",
+      "kind": "guard",
+      "in": "step",
+      "code": "journal invalid",
+      "value": "| history; six reasons (1545 to 1581), all told as \"It could not go on\"",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:459",
+      "kind": "moment",
+      "in": "step",
+      "code": "stale-release-pin",
+      "value": "| any new version of the design stops every open run, also when nothing of it changed: F9",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:467",
+      "kind": "guard",
+      "in": "step",
+      "code": "unavailable-receipt-source",
+      "value": "| what began it can no longer be shown",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:473",
+      "kind": "set-up",
+      "in": "step",
+      "code": "clock-person-no-right",
+      "value": "whose clock began it, in the company",
+      "note": "as workflow-gateway.ts:250"
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:509",
+      "kind": "guard",
+      "in": "step",
+      "code": "changed-request",
+      "value": "| the program did something else than before",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:682",
+      "kind": "guard",
+      "in": "#flow",
+      "code": "missing-wait",
+      "value": "| the engine's own row",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:362",
+      "kind": "guard",
+      "in": "#tried",
+      "code": "kept-failing",
+      "value": "| ten tries that ended on a fault nobody explains; \"for a reason that is not the workflow's own\"",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:1024",
+      "kind": "guard",
+      "in": "#withCurrent",
+      "code": "null",
+      "value": "| the run moved while the step was worked out; next pass",
+      "note": ""
+    },
+    {
+      "at": "db/migrations/0394_workflow_proposals.sql:286",
+      "kind": "guard",
+      "in": "workflow_begin_wait",
+      "code": "false",
+      "value": "| the run is at work",
+      "note": ""
+    },
+    {
+      "at": "db/migrations/0394_workflow_proposals.sql:299",
+      "kind": "set-up",
+      "in": "workflow_wait_day",
+      "code": "null",
+      "value": "the calendar of the company",
+      "note": "page \"Calendar\", by who may set it. Without it a wait for a day is never over, and nobody is told: F2, RAN"
+    },
+    {
+      "at": "db/migrations/0394_workflow_proposals.sql:330",
+      "kind": "moment",
+      "in": "workflow_wake_waits",
+      "code": "still waits",
+      "value": "| nothing it waits for came yet; no end of its own",
+      "note": ""
+    },
+    {
+      "at": "db/migrations/0067_workflow_start_limits.sql:77",
+      "kind": "moment",
+      "in": "workflow_limit_run",
+      "code": "CAPACITY_WAIT",
+      "value": "| 200 runs at work: it takes its turn",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:379",
+      "kind": "moment",
+      "in": "#wakeWaiting",
+      "code": "stale-release-pin",
+      "value": "| as workflow-execution.ts:459: F9",
+      "note": ""
+    },
+    {
+      "at": "packages/postgres-provider/src/workflow-execution.ts:761",
+      "kind": "guard",
+      "in": "#flowFacts",
+      "code": "not changed",
+      "value": "| a record the workflow may no longer read counts as \"not changed\": it waits on without a word",
+      "note": ""
+    }
+  ]
+}

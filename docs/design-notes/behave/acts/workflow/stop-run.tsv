@@ -1,0 +1,17 @@
+kind	value	sorted by	at	in	code	note
+guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
+guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
+moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+guard	| a person; and never in a signed-in store: F5	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1075	workflow_stop_run	false	
+moment	| ended already	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1084	workflow_stop_run	false	
+guard	| who may approve releases, or whose failed run it is	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1085	workflow_stop_run	false	
+guard	| not told of the run	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:482	onRun	notFound	
+moment	| "This run has ended already." / "This run did not stop because of a changed design ..."	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:483	onRun	nothing	
+moment	| the database said no: also when the person has no right, which is then told as "something changed"	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:501	onRun	changed	
+guard	| the list of what failed	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:514	answerFailed	notFound	
+must	what should happen (go on, or put away)	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:529	answerFailed	problem	the box "What should happen", marked, starts filled with the first that can
+moment	| as 501	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:552	answerFailed	changed	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1200	runs	trustedContextForRequestRuntimeView(view)	

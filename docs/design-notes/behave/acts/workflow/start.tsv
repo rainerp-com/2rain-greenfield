@@ -1,0 +1,84 @@
+kind	value	sorted by	at	in	code	note
+guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
+guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+moment	| waits its turn, or had it	hand, the script does not see it	db/migrations/0067_workflow_start_limits.sql:94	workflow_limit_run	started already	
+moment	| 200 at work, 10,000 open, 600 an hour, 120 an hour of one workflow: it waits and is told in the list of runs	hand, the script does not see it	db/migrations/0067_workflow_start_limits.sql:120	workflow_limit_run	deferred	
+moment	| 10,000 wait already: dropped, told in the list	hand, the script does not see it	db/migrations/0067_workflow_start_limits.sql:123	workflow_limit_run	rate-limit-overflow	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:142	workflow_resume_capacity	workflow capacity requires read committed	
+guard	| history: one start for one day of one record	hand	db/migrations/0097_scheduled_field_registrations.sql:201	workflow_date_registration_guard	a fired date registration never changes	
+guard	| history: one start for one day of one record	hand	db/migrations/0097_scheduled_field_registrations.sql:206	workflow_date_registration_guard	a date registration keeps its occurrence key	
+guard	| history: one start for one day of one record	hand	db/migrations/0097_scheduled_field_registrations.sql:211	workflow_date_registration_guard	a date registration fires only through its occurrence	
+guard	| customers apart	script, a hand agrees	db/migrations/0097_scheduled_field_registrations.sql:408	workflow_date_anchor_page	date registrations need a worker scope	
+guard	| made by the engine itself	hand	db/migrations/0097_scheduled_field_registrations.sql:409	workflow_date_anchor_page	schedule digest is not a sha256	
+guard	| customers apart	script, a hand agrees	db/migrations/0097_scheduled_field_registrations.sql:481	workflow_date_occurrence	date registrations need a worker scope	
+moment	| the day or the record moved; worked out again	hand, the script does not see it	db/migrations/0097_scheduled_field_registrations.sql:502	workflow_date_occurrence	no row	
+guard	| history: one start for each time a condition turned true	hand, against the script	db/migrations/0098_condition_trigger_states.sql:165	workflow_condition_state_guard	a fired condition state never changes	
+guard	| history: one start for each time a condition turned true	hand, against the script	db/migrations/0098_condition_trigger_states.sql:170	workflow_condition_state_guard	a condition state keeps its key	
+guard	| history: one start for each time a condition turned true	hand, against the script	db/migrations/0098_condition_trigger_states.sql:173	workflow_condition_state_guard	a condition state only advances	
+guard	| history: one start for each time a condition turned true	hand	db/migrations/0098_condition_trigger_states.sql:178	workflow_condition_state_guard	a condition generation is consumed only by its occurrence	
+guard	| history: one start for each time a condition turned true	hand	db/migrations/0098_condition_trigger_states.sql:285	workflow_condition_occurrence_frozen	a condition occurrence keeps its edge and attribution	
+guard	| customers apart	script, a hand agrees	db/migrations/0098_condition_trigger_states.sql:439	workflow_condition_page	condition states need a worker scope	
+guard	| customers apart	script, a hand agrees	db/migrations/0098_condition_trigger_states.sql:483	workflow_condition_documents	condition states need a worker scope	
+guard	| customers apart	script, a hand agrees	db/migrations/0098_condition_trigger_states.sql:544	workflow_condition_commit	condition states need a worker scope	
+moment	| the design moved	hand, the script does not see it	db/migrations/0098_condition_trigger_states.sql:547	workflow_condition_commit	definition	
+moment	| the record moved; next pass	hand, the script does not see it	db/migrations/0098_condition_trigger_states.sql:578	workflow_condition_commit	record	
+guard	| history: one start for each time a condition turned true	hand	db/migrations/0098_condition_trigger_states.sql:590	workflow_condition_commit	condition edges out of order	
+guard	| which save made it true must be known	hand, the script does not see it	db/migrations/0098_condition_trigger_states.sql:616	workflow_condition_commit	attribution	
+guard	| history: one start for each time a condition turned true	hand	db/migrations/0098_condition_trigger_states.sql:656	workflow_condition_commit	condition gap past the stored revision	
+guard	| customers apart	script, a hand agrees	db/migrations/0098_condition_trigger_states.sql:683	workflow_condition_close	condition states need a worker scope	
+guard	| customers apart	script, a hand agrees	db/migrations/0098_condition_trigger_states.sql:702	workflow_condition_definitions	condition states need a worker scope	
+guard	| an assistant's account decides nothing	hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	
+guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
+moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+moment	| 500 open runs of one workflow that waits for people; looked at again after 15 minutes	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:354	workflow_limit_flow	deferred	
+guard	| customers apart; and no clock in a signed-in store: F5	hand	db/migrations/0418_workflow_clock.sql:372	workflow_clock_instance	schedule.startRefused	
+moment	| the clock was changed or its time is over	hand	db/migrations/0418_workflow_clock.sql:383	workflow_clock_instance	schedule.startRefused	
+set-up	whose clock it is: still in the company, and may have a clock	hand	db/migrations/0418_workflow_clock.sql:385	workflow_clock_instance	schedule.holderGone	staff page, or "Set the clock" by somebody else. The clock is suspended with `holder` (0418:899) and its list says so
+moment	| choice "once for a record"	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:397	workflow_clock_instance	null	
+moment	| choice "if the last one still runs: leave it out"	hand	db/migrations/0418_workflow_clock.sql:405	workflow_clock_instance	schedule.stillRuns	
+set-up	whose clock it is, as 385	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:423	workflow_clock_turn	dismissed	one that waited its turn
+moment	| choice "if the last one still runs: wait"	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:441	workflow_clock_turn	deferred	
+set-up	whose clock may be set: a person of the company who may stop runs or owns the workflow	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:467	workflow_clock_set	schedule.unavailable	"Set the clock"; belongs to that act, not to a start
+guard	| reached by the name of a shared table alone; approvals of a move, not of a start	script, a hand agrees	db/migrations/0419_approval_steps.sql:34	record_move_approvals_immutable	a move approval is never deleted	
+guard	| reached by the name of a shared table alone; approvals of a move, not of a start	script, a hand agrees	db/migrations/0419_approval_steps.sql:48	record_move_approvals_immutable	a requested approval is immutable	
+guard	| reached by the name of a shared table alone; approvals of a move, not of a start	script, a hand agrees	db/migrations/0419_approval_steps.sql:50	record_move_approvals_immutable	a withdrawn approval is neither decided nor used	
+guard	| reached by the name of a shared table alone; approvals of a move, not of a start	hand	db/migrations/0419_approval_steps.sql:53	record_move_approvals_immutable	a withdrawal changes nothing else	
+guard	| reached by the name of a shared table alone; approvals of a move, not of a start	script, a hand agrees	db/migrations/0419_approval_steps.sql:57	record_move_approvals_immutable	a move approval decision only moves forward	
+guard	| the server's own time zone data	hand, against the script	packages/canonical-model/src/date-time-field.ts:255	processTzdbVersion	The time-zone database version is unknown.	
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:178	localWallInstant	zoneOffsetSeconds(zone, probe)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:186	localWallInstant	zoneOffsetSeconds(zone, instant)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:193	localWallInstant	zoneOffsetSeconds(zone, localMs - DAY_MS)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:194	localWallInstant	zoneOffsetSeconds(zone, localMs + DAY_MS)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:198	localWallInstant	zoneOffsetSeconds(zone, high)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:201	localWallInstant	zoneOffsetSeconds(zone, middle)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+set-up	the calendar of the company (time zone, begin of the day)	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:299	resolveUnbounded	calendar.undeclared	page "Calendar", by who may set it. `unarmed`: no start, in no list: F2
+must	a day that is a day	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:305	resolveUnbounded	anchor.malformed	the box takes only days; READ, not met
+must	as above	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:312	resolveUnbounded	anchor.malformed	not met
+must	as above	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:326	resolveUnbounded	anchor.malformed	not met
+must	a day in the years 1 to 9999	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:328	resolveUnbounded	anchor.out-of-range	the box; kept as `invalid`, told to nobody
+set-up	a time zone the server knows, in the company's calendar	hand, against the script	packages/canonical-model/src/workflow-schedule.ts:331	resolveUnbounded	zoneOffsetSeconds(zone, instant)	page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+moment	| the record was archived	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:407	deriveScheduleRegistration	archived	
+must	the day on the record that the start stands on	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:408	deriveScheduleRegistration	no-value	the box of that field on the record's own form; may be empty and says nothing of a workflow. Empty: no start, not told
+moment	| the day lay before the workflow went live	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:429	deriveScheduleRegistration	pre-activation	
+moment	| the day was over when it was written down	hand, the script does not see it	packages/canonical-model/src/workflow-schedule.ts:436	deriveScheduleRegistration	already-past	
+set-up	the clock: which workflow, whose	hand, the script does not see it	packages/postgres-provider/src/workflow-clock.ts:140	start	workflowGone	"Set the clock" on the list of clocks
+set-up	the workflow, live and with a start by the clock	hand, the script does not see it	packages/postgres-provider/src/workflow-clock.ts:145	start	workflowGone	Customize; told on the list of clocks
+moment	| a new version went live between two pages; the time is taken up again	hand	packages/postgres-provider/src/workflow-clock.ts:153	startAll	new DesignMoved(occurrenceKey)	
+guard	| takes its turn; ends after ten seconds and is tried again	hand	packages/postgres-provider/src/workflow-clock.ts:158	startAll	`northstar.workflow-clock/v1:${scope.tenant_id}/${scope.environment_id}/${companyId}/${workflowId}`	
+moment	| one row could not be stored now; tried in the next pass	hand	packages/postgres-provider/src/workflow-consumer.ts:311	claim	new WorkflowDateRowsDeferred(deferred, count)	
+moment	| another worker is at it	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:325	claim	0	
+set-up	a live design	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:327	claim	0	Customize
+guard	| only what was checked and approved	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:333	claim	0	
+guard	| no workflow starts by a receipt	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:367	claim	0	
+guard	| the receipt is of an older version, or its chain is not whole; it starts nothing for ever and nobody is told	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:400	claim	INELIGIBLE	
+moment	| saved in an older version than is live now: it never starts and nobody is told: F6	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:544	claimRecordCreations	INELIGIBLE	
+must	the company of the record that begins it	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:549	claimRecordCreations	INELIGIBLE	a record of a type all companies share has none: the design refuses such a start. Doubt: guard
+must	as above	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:915	upsertDateRegistration	anchor.out-of-range	as above
+moment	| a value the database cannot store	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:1061	fireDateRegistrations	fire.refused	
+moment	| the record was archived	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:1518	claimConditionState	record-archived	
+guard	| a workflow does not start itself; kept in a table no page shows	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:1625	recordStartSkip	self-caused	
+guard	| a chain of workflows ends	hand, the script does not see it	packages/postgres-provider/src/workflow-consumer.ts:1627	recordStartSkip	depth-exceeded	
+guard	| the login of the worker	hand	packages/postgres-provider/src/workflow-consumer.ts:1686	assertWorkerRole	Workflow scheduler requires the scoped worker login	
+set-up	the saved view it goes through	hand, the script does not see it	packages/postgres-provider/src/workflow-gateway.ts:197	#found	viewGone	Customize; told on the list of clocks
+set-up	the right of whose clock it is to see all that the view tells	hand, the script does not see it	packages/postgres-provider/src/workflow-gateway.ts:209	#found	noRight	staff page, by the owner; told on the list of clocks

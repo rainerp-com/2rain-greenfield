@@ -1,0 +1,42 @@
+kind	value	sorted by	at	in	code	note
+guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
+guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+set-up	as workflow-acts.ts:332	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:196	workflow_answerable	closed	the store
+guard	| a person, no robot and no assistant	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:197	workflow_answerable	refused	
+guard	| another customer's	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:202	workflow_answerable	refused	
+moment	| answered already	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:204	workflow_answerable	its status	
+moment	| the run ended or the design changed	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:206	workflow_answerable	lapsed	
+moment	| another plan than was read	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:207	workflow_answerable	changed	
+guard	| one yes, one press	hand	db/migrations/0394_workflow_proposals.sql:214	workflow_take_proposal	workflow.oneYesOnePress	
+guard	| the act is this person's own press of this proposal	hand	db/migrations/0394_workflow_proposals.sql:245	workflow_proposal_done	workflow.otherPress	
+guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
+moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+guard	| not told of it: no right to the act or the record. "This is not here for you to answer."	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:180	standing	notFound	
+moment	| answered already; says by which answer	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:183	standing	nothing	
+guard	| it rests on something kept from this person	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:185	standing	withheld	
+moment	| a record it rests on was archived or called off	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:187	standing	gone	
+must	every value the act asks a person for (fields of a move that asks, `requiredWhen`, checks of the record)	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:191	standing	the act's own code	HAND-OVER to the act. The program left it out, "Say yes" has no box (step-catalog.ts:2506 `asks: []`): F1, RAN
+moment	| "Something changed since you looked. Nothing was done."	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:331	sayYes	changed	
+set-up	the store: "Answering a workflow is not open"	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:332	sayYes	closed	a signed-in store takes no answer to a proposal at all (0394:196). No page opens it: F5
+moment	| answered by somebody else during the press	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:335	sayYes	refused	
+moment	| as 331	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:336	sayYes	changed	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:636	rowsOf	trustedContextForRequestRuntimeView(view)	
+guard	| the right to the act, asked of this person in this company, and whether they may touch the record	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:712	toldOf	null	
+moment	| the act or the record is no longer there for this person	hand, against the script	packages/postgres-provider/src/workflow-answers.ts:760	pressed	new SemanticOperationPolicyDeniedError(row.act, own)	
+moment	| the act answered `unsupported`; told as "you do not have the right"	hand	packages/postgres-provider/src/workflow-answers.ts:777	pressed	new SemanticOperationPolicyDeniedError(row.act, own)	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:784	pressed	trustedContextForRequestRuntimeView(view)	
+guard	| what it makes may not be read by whoever presses; told as `withheld`	hand, against the script	packages/postgres-provider/src/workflow-answers.ts:825	pressed	new Unseen()	
+guard	| as at the page	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:957	stopped	withheld	
+moment	| as at the page	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:963	stopped	gone	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1054	read	trustedContextForRequestRuntimeView(view)	
+guard	| what it makes may not be read	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1067	read	withheld	
+must	what the act asks for	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1068	read	the act's own code	HAND-OVER, see workflow-acts.ts:191
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1084	yes	trustedContextForRequestRuntimeView(view)	
+moment	| how the proposal stands now: answered, lapsed, changed, or a signed-in store (`closed`)	hand	packages/postgres-provider/src/workflow-answers.ts:1105	yes	new Standing(taken.answer)	
+moment	| the figures are others than the person read; nothing is done	hand	packages/postgres-provider/src/workflow-answers.ts:1108	yes	new FiguresChanged()	
+must	the act as it was read (its digest)	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1131	yes	changed	filled by the page
+guard	| as above	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1133	yes	withheld	
+guard	| see workflow-acts.ts:332	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1135	yes	closed	
+must	what the act asks for	hand, the script does not see it	packages/postgres-provider/src/workflow-answers.ts:1136	yes	the act's own code	HAND-OVER, see workflow-acts.ts:191

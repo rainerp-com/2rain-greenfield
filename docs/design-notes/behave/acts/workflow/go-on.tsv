@@ -1,0 +1,28 @@
+kind	value	sorted by	at	in	code	note
+guard	| signed-in store: its own signed decision	hand	db/migrations/0055_staff_decision_proofs.sql:394	staff_bind_retry_decision	workflow Retry requires its current staff decision	
+guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
+guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+guard	| an assistant's account decides nothing	hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	
+guard	| retry or cancel, by a person	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:281	workflow_apply_remedy	false	
+guard	| who may approve releases; no design reviewer, no robot	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:290	workflow_apply_remedy	false	
+moment	| moved since it was read	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:300	workflow_apply_remedy	false	
+moment	| only a run that a changed design stopped goes on here	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:303	workflow_apply_remedy	false	
+set-up	the very version the run began in, live again	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:304	workflow_apply_remedy	false	Customize, by who approves releases. A newer design never lets it go on, though the words say "once that design is live again"
+guard	| only what was checked and approved	hand, the script does not see it	db/migrations/0192_staff_owner_seat.sql:306	workflow_apply_remedy	false	
+guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
+moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+guard	| not in a signed-in store: F5	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1046	workflow_try_again	false	
+set-up	the person whose clock began it, in the company	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1049	workflow_try_again	false	staff page, by the owner; else put it away and somebody else sets the clock. The page says so (run-ends.ts:119)
+guard	| a person	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1051	workflow_try_again	false	
+moment	| goes on already, or the design is another	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1056	workflow_try_again	false	
+guard	| who may	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1057	workflow_try_again	false	
+moment	| it does not stand still	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:1065	workflow_try_again	false	
+guard	| not told of the run	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:482	onRun	notFound	
+moment	| "This run has ended already." / "This run did not stop because of a changed design ..."	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:483	onRun	nothing	
+moment	| the database said no: also when the person has no right, which is then told as "something changed"	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:501	onRun	changed	
+guard	| the list of what failed	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:514	answerFailed	notFound	
+must	what should happen (go on, or put away)	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:529	answerFailed	problem	the box "What should happen", marked, starts filled with the first that can
+moment	| as 501	hand, the script does not see it	packages/postgres-provider/src/workflow-acts.ts:552	answerFailed	changed	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:620	call	trustedContextForRequestRuntimeView(view)	
+guard	| who asks is taken from the session	script, a hand agrees	packages/postgres-provider/src/workflow-answers.ts:1200	runs	trustedContextForRequestRuntimeView(view)	

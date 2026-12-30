@@ -1,0 +1,142 @@
+kind	value	sorted by	at	in	code	note
+guard	| signed-in store alone: a run moves to a new version only by its own signed decision	hand	db/migrations/0064_staff_decision_corrections.sql:54	staff_guard_workflow_retry	workflow run advance requires its current staff Retry decision	
+guard	| the kind of transaction; nobody chooses it	hand	db/migrations/0067_workflow_start_limits.sql:66	workflow_limit_run	workflow capacity requires read committed	
+guard	| customers apart	script, a hand agrees	db/migrations/0067_workflow_start_limits.sql:69	workflow_limit_run	workflow capacity scope mismatch	
+guard	| an assistant's account decides nothing	hand	db/migrations/0156_ai_employee_accounts.sql:469	ai_refuse_ai_decider	ai_employee.notADecider	
+guard	| a given answer is history	hand	db/migrations/0276_staff_workflow_decisions.sql:325	staff_bind_workflow_decision	a decided workflow step never changes	
+guard	| signed-in store alone: an answer needs the signature of this very press; the page asks for it	hand	db/migrations/0276_staff_workflow_decisions.sql:337	staff_bind_workflow_decision	workflow decision requires its current staff proof	
+must	the read of one record of the type the act is on, in the design	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:15	workflow_proposals	NOT NULL record_type	an act whose read-back is no such read gives none (workflow-sdk.ts:397): the insert fails, ten tries, `kept-failing`. READ, not met: every act of Customize has one
+guard	| the plan is at most 64 KB; a call is at most 16 KB, so not met	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:16	workflow_proposals	CHECK	
+moment	| the design moved	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:135	workflow_open_proposal	false	
+must	the record the act is on (`recordId`) and an act stated in Customize	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:142	workflow_open_proposal	false	the program; the SDK refused it before
+moment	| no such record, archived, or of another company. A record of a type that all companies share has no company, so it is always refused: F7	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:144	workflow_open_proposal	false	
+moment	| the run is not at work; the program is told `lapsed`	hand, the script does not see it	db/migrations/0394_workflow_proposals.sql:165	workflow_withdraw_proposal	null	
+guard	| a yes that did nothing is undone; a person can meet it only when the act left no receipt	hand	db/migrations/0394_workflow_proposals.sql:269	workflow_proposal_kept	workflow.nothingDone	
+moment	| a record it rests on was saved during the press; told as `changed`	hand	db/migrations/0394_workflow_proposals.sql:273	workflow_proposal_kept	workflow.changedMeanwhile	
+guard	| whose clock it is: the account is being changed; tried again in the next pass (`PZ003`)	script, a hand agrees	db/migrations/0418_workflow_clock.sql:936	workflow_lock_runnable_effect	the account of the clock	
+guard	| whose clock it is: gone; tried again, and then told as `clock-person-no-right`	script, a hand agrees	db/migrations/0418_workflow_clock.sql:939	workflow_lock_runnable_effect	the clock	
+guard	| version, robot and approval at the moment of the write	hand, the script does not see it	db/migrations/0418_workflow_clock.sql:965	workflow_lock_runnable_effect	false	
+moment	| signed-in store alone: the yes no longer stands (`approval-no-longer-stands`); whoever said yes lost the right	hand, against the script	db/migrations/0418_workflow_clock.sql:969	workflow_lock_runnable_effect	workflow approval no longer stands	
+guard	| the login of the worker	hand	packages/postgres-provider/src/workflow-consumer.ts:1686	assertWorkerRole	Workflow scheduler requires the scoped worker login	
+must	about which record a list or figure is read	script, a hand agrees	packages/postgres-provider/src/workflow-engine-reads.ts:166	askedOf	`Invalid workflow input for ${id}`	the program; told as "Its program failed"
+must	about which record a list or figure is read	hand	packages/postgres-provider/src/workflow-engine-reads.ts:170	askedOf	`Invalid workflow input for ${id}`	the program; told as "Its program failed"
+must	about which record a list or figure is read	script, a hand agrees	packages/postgres-provider/src/workflow-engine-reads.ts:180	askedOf	`Invalid workflow input for ${id}`	the program; told as "Its program failed"
+set-up	a query of the company's own that gives rows	hand	packages/postgres-provider/src/workflow-engine-reads.ts:304	readEngine	company-query-gave-no-rows	page "Your calculations and queries"; `company-query-gave-no-rows`, the words say where
+guard	| ten tries that ended on a fault nobody explains; "for a reason that is not the workflow's own"	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:362	#tried	kept-failing	
+set-up	a decision to go on in this version	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:445	step	retry-decision-missing	"Let it go on" by who may approve releases; the words for it are only "It could not go on"
+guard	| history; six reasons (1545 to 1581), all told as "It could not go on"	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:451	step	journal invalid	
+moment	| any new version of the design stops every open run, also when nothing of it changed: F9	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:459	step	stale-release-pin	
+guard	| what began it can no longer be shown	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:467	step	unavailable-receipt-source	
+set-up	whose clock began it, in the company	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:473	step	clock-person-no-right	as workflow-gateway.ts:250
+guard	| the program did something else than before	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:509	step	changed-request	
+guard	| the engine's own row	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:544	step	missing-timer	
+must	a call there is	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:573	step	durable-call-unavailable	the program of an old version
+guard	| the engine's own order, or passes an error on	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:620	#flow	A flow call without its facts	
+moment	| the record is gone, archived or of another company, or the act may not be proposed: the program is told `lapsed` and goes on; nobody sees why	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:641	#flow	proposal-not-possible	
+guard	| the engine's own order, or passes an error on	hand	packages/postgres-provider/src/workflow-execution.ts:762	#flowFacts	error	
+guard	| the engine's own order, or passes an error on	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:792	#dispatch	error	
+moment	| as 459	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:829	#dispatch	stale-release-pin	
+guard	| the run moved while the step was worked out; next pass	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:1024	#withCurrent	null	
+guard	| `unverified-definition`: only what was checked and approved. Told as "It could not go on"	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:1033	#replay	unverified-definition	
+guard	| the program was made for another version of the host; a run that waits over an update of the server ends here	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:1035	#replay	unavailable-runtime-version	
+moment	| the design changed meanwhile	hand	packages/postgres-provider/src/workflow-execution.ts:1043	#replay	runtime-release-pin-mismatch	
+guard	| the engine's own order, or passes an error on	hand, against the script	packages/postgres-provider/src/workflow-execution.ts:1048	#replay	Unsupported workflow SDK pin	
+guard	| the program was made for another version of the host; a run that waits over an update of the server ends here	hand	packages/postgres-provider/src/workflow-execution.ts:1068	#replay	unavailable-sdk-artifact	
+guard	| the program was made for another version of the host; a run that waits over an update of the server ends here	hand	packages/postgres-provider/src/workflow-execution.ts:1071	#replay	unavailable-sdk-artifact	
+guard	| no throw of its own: the script reads the word `clock`	hand	packages/postgres-provider/src/workflow-execution.ts:1146	#replay	clock	
+guard	| as 509	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:1163	#replay	changed-pending-request	
+must	everything the program has to fill in for a call (below, workflow-sdk.ts)	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:1187	#replay	permanent-guest-failure	HERE EVERY NAME IS LOST: the refusal says which value is missing, the run keeps `permanent-guest-failure` and the page says "Its program failed": F4
+guard	| once only	hand	packages/postgres-provider/src/workflow-execution.ts:1231	#readReceipt	Workflow operation receipt input digest mismatch	
+must	the company of the record that is asked a yes for, and it is this run's	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:1251	stageApproval	approval-action-or-company-refused	the program
+must	an answer of at most 16 KB	hand, the script does not see it	packages/postgres-provider/src/workflow-execution.ts:1308	persistEffectResult	oversized-effect-result	what is read is too much at once; a program that proposes is told `unsupported` and goes on
+guard	| the engine's own order	hand	packages/postgres-provider/src/workflow-execution.ts:1650	setStatus	Workflow worker status transition refused	
+moment	| a right moved while it was asked; asked anew	hand, against the script	packages/postgres-provider/src/workflow-gateway.ts:247	#asked	a right moved while it was asked	
+set-up	the right of whose clock began it, today	hand	packages/postgres-provider/src/workflow-gateway.ts:250	#asked	clock-person-no-right	`clock-person-no-right`; staff page, by the owner; then "Go on or put away"
+must	what the workflow may use, stated in Customize (`grants`)	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:270	#ask	definition-grant-refused	`definition-grant-refused`: refused when the program uses another act or list. Doubt: guard
+moment	| the design changed meanwhile	hand	packages/postgres-provider/src/workflow-gateway.ts:295	#ask	stale-release-pin	
+guard	| a role that is not known gives nothing	hand, against the script	packages/postgres-provider/src/workflow-gateway.ts:363	byPerson	current-policy-refused	
+guard	| the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:381	byPerson	asObject(request.decisionInput)	
+guard	| the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:416	#ask	asObject(decisionInput)	
+guard	| who acts	hand	packages/postgres-provider/src/workflow-gateway.ts:474	#ask	Workflow attribution principal mismatch	
+moment	| the design changed meanwhile	hand	packages/postgres-provider/src/workflow-gateway.ts:498	#ask	stale-release-pin	
+set-up	the right to all that the view or list tells, of the robot, of who approved it, or of whose clock it is	hand, against the script	packages/postgres-provider/src/workflow-gateway.ts:522	#ask	current-policy-refused	`current-policy-refused`; staff page, by the owner; then "Go on or put away". A list somebody may see only their own rows of is refused whole
+set-up	the right to all that the view or list tells, of the robot, of who approved it, or of whose clock it is	hand	packages/postgres-provider/src/workflow-gateway.ts:579	#ask	current-policy-refused	`current-policy-refused`; staff page, by the owner; then "Go on or put away". A list somebody may see only their own rows of is refused whole
+guard	| a list made of other lists is not read; the design does not offer it	hand	packages/postgres-provider/src/workflow-gateway.ts:588	#ask	unsupported-read-model	
+guard	| the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:596	#ask	asObject(call.input)	
+guard	| who acts	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:607	#ask	trustedContextForRequestRuntimeView(reader)	
+must	the company of a read, and it is this run's	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:612	#ask	query-company-scope-refused	the program; `query-company-scope-refused`. Also refused for a type that all companies share, which has no company to name: F7
+must	an act that needs no yes: only making a new record	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:658	#ask	confirmation-required	`confirmation-required`: "It tried to do something that a person has to do." Checked when it goes live; a design that changes later stops the run
+guard	| the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:660	#ask	asObject(call.input)	
+must	the company of the new record, and it is this run's	hand, the script does not see it	packages/postgres-provider/src/workflow-gateway.ts:665	#ask	operation-company-scope-refused	the program
+guard	| the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:668	#ask	asObject(input.relations)	
+must	in a link of the new record: the record that began the run	hand, the script does not see it	packages/postgres-provider/src/workflow-gateway.ts:675	#ask	operation-receipt-link-refused	the program; refused when given another. A required link to anything else makes the step impossible: F8. RAN by the existing tests
+guard	| who acts	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:681	#ask	trustedContextForRequestRuntimeView(actor)	
+guard	| companies apart	script, a hand agrees	packages/postgres-provider/src/workflow-gateway.ts:689	#ask	WORKFLOW_OPERATION_COMPANY_SCOPE_REFUSED	
+moment	| HAND-OVER: the act or the list refused the right just now; also when the list keeps rows from the robot	hand	packages/postgres-provider/src/workflow-gateway.ts:717	#ask	current-policy-refused	
+moment	| somebody's account or a right is being changed; next pass	hand	packages/postgres-provider/src/workflow-gateway.ts:725	#ask	new WorkflowTryLater(error.message, { cause: error })	
+moment	| `stale-release-pin`, `run-not-runnable`, `approval-no-longer-stands` or a right that moved	hand, against the script	packages/postgres-provider/src/workflow-gateway.ts:733	#ask	WORKFLOW_STALE_FENCE	
+moment	| the last follow-up is still open: nothing is made and the run goes on	hand	packages/postgres-provider/src/workflow-gateway.ts:746	#ask	new WorkflowEffectSkipped(error.message)	
+must	whatever the new record cannot do without, or may not hold: required boxes, checks, `requiredWhen`, one of a kind	hand	packages/postgres-provider/src/workflow-gateway.ts:754	#ask	new WorkflowPermanentEffectFailure(error.code, { cause: error })	HAND-OVER to the create of that type. QUARANTINED with the act's code; the page says only "A step was refused by the record or the list it was for": F4
+guard	| the stored design	hand	packages/postgres-provider/src/workflow-gateway.ts:805	#loadDefinition	unavailable-release-artifact	
+guard	| no room for a program just now; next pass	hand	packages/postgres-provider/src/workflow-isolate.ts:76	runWorkflowIsolate	new CompanyCodeNoRoom()	
+guard	| no answer in time: `host-watchdog-expired`, can go on	hand	packages/postgres-provider/src/workflow-isolate.ts:91	runWorkflowIsolate	new WorkflowWatchdogExpired()	
+must	at most 128 KB of what was read and done in one run	hand	packages/postgres-provider/src/workflow-isolate.ts:104	assertStepSize	Workflow replay exceeds the byte limit	the program; a long run ends here. As `kept-failing`, whose words blame something else
+guard	| checked when it was saved	hand	packages/postgres-provider/src/workflow-isolate.ts:107	assertStepSize	Workflow executable exceeds the byte limit	
+must	a call of at most 16 KB	hand	packages/postgres-provider/src/workflow-isolate.ts:191	decodeWorkflowRequest	Workflow request exceeds the byte limit	the program
+guard	| made by the host	hand	packages/postgres-provider/src/workflow-isolate.ts:194	decodeWorkflowRequest	Workflow request is not canonical JSON	
+guard	| history	hand	packages/postgres-provider/src/workflow-run.ts:99	constructor	Workflow journal pin mismatch	
+must	at most 64 calls in one run	script, a hand agrees	packages/postgres-provider/src/workflow-run.ts:113	constructor	Workflow journal exceeds the effect limit	the program; a run that waits in a loop ends at the 64th, "Its program failed": F10
+guard	| history	hand, against the script	packages/postgres-provider/src/workflow-run.ts:116	constructor	Terminal workflow has a pending request	
+guard	| the engine kept it, so it is small enough	hand, against the script	packages/postgres-provider/src/workflow-run.ts:120	constructor	encodeResult(JSON.parse(result) as ImmutableJsonValue)	
+guard	| history	hand	packages/postgres-provider/src/workflow-run.ts:121	constructor	Workflow result is not canonical JSON	
+must	at most 64 calls in one run	hand	packages/postgres-provider/src/workflow-run.ts:192	#attempt	Workflow effect limit exceeded	the program; a run that waits in a loop ends at the 64th, "Its program failed": F10
+must	a ticket of this run; at most 8 open proposals	hand	packages/postgres-provider/src/workflow-run.ts:205	#attempt	`Workflow ${call.kind}: ${problem}`	the program
+must	one call at a time, in the form of the SDK	hand	packages/postgres-provider/src/workflow-run.ts:212	#attempt	Workflow made an invalid or repeated call	the program
+must	a step within 100 ms of work	hand	packages/postgres-provider/src/workflow-run.ts:216	#attempt	Workflow isolate CPU limit exceeded	`cpu-limit-exceeded`
+must	a program that does not fail by itself	hand	packages/postgres-provider/src/workflow-run.ts:218	#attempt	Workflow guest execution failed	also when it reads a field that is empty
+must	everything below (workflow-sdk.ts)	hand	packages/postgres-provider/src/workflow-run.ts:234	#admit	Workflow guest call was refused	the sentence with the name is made here and lost at workflow-execution.ts:1187
+must	at most 128 KB of what was read and done	hand	packages/postgres-provider/src/workflow-run.ts:251	#assertReplaySize	Workflow journal exceeds the replay byte limit	the program
+guard	| an old host	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:170	generateWorkflowSdk	A general workflow trigger needs the current SDK	
+guard	| who asks	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:171	generateWorkflowSdk	assertRequestRuntimeView(view)	
+moment	| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`	hand	packages/postgres-provider/src/workflow-sdk.ts:179	generateWorkflowSdk	`Workflow query grant does not resolve: ${id}`	
+moment	| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:195	generateWorkflowSdk	`Workflow operation has no supported pinned input contract: ${id}`	
+guard	| an old host	hand	packages/postgres-provider/src/workflow-sdk.ts:205	generateWorkflowSdk	A workflow that proposes needs the current SDK	
+moment	| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:214	generateWorkflowSdk	`Workflow act cannot be proposed: ${id}`	
+moment	| what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:237	generateWorkflowSdk	readDeclaration(known, id)	
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:250	generateWorkflowSdk	Invalid workflow call envelope	
+must	the act or list, stated in Customize	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:253	generateWorkflowSdk	`Workflow may not ${value.kind}: no such grant`	the program; refused when it is another
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:254	generateWorkflowSdk	assertKeys(value, FLOW_CALL_ENVELOPES[value.kind])	
+must	the act or list, stated in Customize	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:259	generateWorkflowSdk	`Workflow act was never granted to be proposed: ${String(value.act)}`	the program; refused when it is another
+must	the words of a proposal: one line, at most 500 letters	hand	packages/postgres-provider/src/workflow-sdk.ts:263	generateWorkflowSdk	`Workflow proposal: ${problem}`	the program. Words it puts together from a record can be empty or too long: "Its program failed"
+must	for what it waits: 1 to 8 things; a real day; at most 90 days; a record it may read and its revision	hand	packages/postgres-provider/src/workflow-sdk.ts:278	generateWorkflowSdk	`Workflow ${value.kind}: ${problem}`	the program. A day it takes from a record can be empty
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:285	generateWorkflowSdk	assertKeys(value, WORKFLOW_CALL_ENVELOPES[kind])	
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:287	generateWorkflowSdk	Invalid workflow call input	
+must	the act or list, stated in Customize	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:296	generateWorkflowSdk	`Workflow query grant refused: ${id}`	the program; refused when it is another
+must	the act or list, stated in Customize	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:301	generateWorkflowSdk	`Workflow operation grant refused: ${id}`	the program; refused when it is another
+must	the required boxes and links of the new record	hand, the script does not see it	packages/postgres-provider/src/workflow-sdk.ts:302	admitCall	parseMutationInput	the program; the names are in the refusal and are lost: F4
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:312	generateWorkflowSdk	assertKeys(value, WORKFLOW_CALL_ENVELOPES.now)	
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:315	generateWorkflowSdk	assertKeys(value, WORKFLOW_CALL_ENVELOPES.sleep)	
+must	how long, a whole number	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:316	generateWorkflowSdk	duration(value.milliseconds)	the program
+must	at most 90 days	hand	packages/postgres-provider/src/workflow-sdk.ts:321	generateWorkflowSdk	Workflow sleep exceeds 90 days	the program
+guard	| a call that was taken out	hand	packages/postgres-provider/src/workflow-sdk.ts:326	generateWorkflowSdk	new RemovedWorkflowAction()	
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:327	generateWorkflowSdk	assertKeys(value, ['kind', 'eventType', 'timeoutMs'])	
+guard	| the form of a call, checked with the examples when it is saved	hand	packages/postgres-provider/src/workflow-sdk.ts:329	generateWorkflowSdk	Unknown workflow event type	
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:333	generateWorkflowSdk	duration(value.timeoutMs)	
+must	the question to the person: one line, not empty	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:337	generateWorkflowSdk	Workflow approval needs a summary	the program
+must	the question to the person: one line, not empty	hand	packages/postgres-provider/src/workflow-sdk.ts:342	generateWorkflowSdk	Workflow approval summary must be a single line without control characters	the program
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:346	generateWorkflowSdk	assertKeys(value, WORKFLOW_CALL_ENVELOPES.requestApproval)	
+must	the act or list, stated in Customize	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:352	generateWorkflowSdk	Workflow approval operation grant refused	the program; refused when it is another
+must	the required boxes and links of the record it asks a yes for	hand, the script does not see it	packages/postgres-provider/src/workflow-sdk.ts:354	admitCall	parseMutationInput	the program
+must	the act and all it fills in, with the question	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:368	generateWorkflowSdk	`Workflow approval needs an exact operation and input: ${ workflowKeyProblem( value, WORKFLOW_CALL_ENVELOPES.requestApproval, ) ?? '' }`	the program
+guard	| the form of a call, checked with the examples when it is saved	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:376	generateWorkflowSdk	assertKeys(value, ['kind', 'summary'])	
+guard	| the form of a call, checked with the examples when it is saved	hand	packages/postgres-provider/src/workflow-sdk.ts:379	generateWorkflowSdk	Unknown workflow call	
+guard	| an act the SDK has no words for; not offered	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:592	operationDeclaration	operationInputDeclaration(operation)	
+guard	| an act the SDK has no words for; not offered	hand, against the script	packages/postgres-provider/src/workflow-sdk.ts:596	approvalDeclaration	operationInputDeclaration(operation)	
+must	exactly the values the act takes, no other	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:647	assertProposedInput	assertKeys(input, allowed.filter((key) => key !== 'arguments' || Object.hasOwn(in)	the program
+must	the record (`recordId`)	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:651	assertProposedInput	MODULE_INPUT_MALFORMED	the program; a link that is empty gives none: "Its program failed"
+must	the values of a proposed change, in the form of their boxes	hand, the script does not see it	packages/postgres-provider/src/workflow-sdk.ts:669	assertProposedInput	parseMutationInput	the program. What a move asks for and is left out passes here (666) and is refused at the yes: F1
+must	the record (`recordId`)	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:690	assertQueryInput	MODULE_INPUT_MALFORMED	the program; a link that is empty gives none: "Its program failed"
+must	the words to search for	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:694	assertQueryInput	MODULE_INPUT_MALFORMED	the program; empty words are refused
+must	exactly the values the list takes	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:696	assertQueryInput	assertKeys(input, keys)	the program
+must	the company of the read	script, a hand agrees	packages/postgres-provider/src/workflow-sdk.ts:698	assertQueryInput	acceptedLegalEntityScopeSelection(query, query.legalEntityScope, input)	the program
+must	what the list asks for	hand, the script does not see it	packages/postgres-provider/src/workflow-sdk.ts:699	assertQueryInput	bindQueryParameters	the program

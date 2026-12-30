@@ -1,0 +1,263 @@
+# LIST-FLOW-1: every refusal of the workflow engine, opened once. The form is told in ../flow-list.mjs.
+# --- triggers and shared walls
+guard | 0033_definer_search_paths.sql:721 | | the session names its own customer and person
+guard | 0064_staff_decision_corrections.sql:54 | | signed-in store alone: a run moves to a new version only by its own signed decision
+guard | 0067_workflow_start_limits.sql:66,142 | | the kind of transaction; nobody chooses it
+guard | 0067_workflow_start_limits.sql:69 | | customers apart
+guard | 0156_ai_employee_accounts.sql:469 | | an assistant's account decides nothing
+guard | 0276_staff_workflow_decisions.sql:325 | | a given answer is history
+guard | 0276_staff_workflow_decisions.sql:337 | | signed-in store alone: an answer needs the signature of this very press; the page asks for it
+moment | 0276_staff_workflow_decisions.sql:136 | | signed-in store alone: one's own entry, and somebody else can say yes just now. With nobody else it goes through. Words: "decision requires a separate approver"
+guard | 0276_staff_workflow_decisions.sql:163 | | the outcome is `approve` or `decline`, set by the button
+moment | 0276_staff_workflow_decisions.sql:167 | | answered, stopped or changed since it was read
+guard | 0394_workflow_proposals.sql:214 | | one yes, one press
+guard | 0394_workflow_proposals.sql:245 | | the act is this person's own press of this proposal
+guard | 0394_workflow_proposals.sql:269 | | a yes that did nothing is undone; a person can meet it only when the act left no receipt
+moment | 0394_workflow_proposals.sql:273 | | a record it rests on was saved during the press; told as `changed`
+guard | 0418_workflow_clock.sql:936 | | whose clock it is: the account is being changed; tried again in the next pass (`PZ003`)
+guard | 0418_workflow_clock.sql:939 | | whose clock it is: gone; tried again, and then told as `clock-person-no-right`
+moment | 0418_workflow_clock.sql:969 | | signed-in store alone: the yes no longer stands (`approval-no-longer-stands`); whoever said yes lost the right
+guard | workflow-consumer.ts:1686 | | the login of the worker
+# --- answers
+guard | workflow-answers.ts:620,636,784,1054,1084,1153,1200 | | who asks is taken from the session
+moment | workflow-answers.ts:760 | | the act or the record is no longer there for this person
+moment | workflow-answers.ts:777 | | the act answered `unsupported`; told as "you do not have the right"
+guard | workflow-answers.ts:825 | | what it makes may not be read by whoever presses; told as `withheld`
+moment | workflow-answers.ts:1105 | | how the proposal stands now: answered, lapsed, changed, or a signed-in store (`closed`)
+moment | workflow-answers.ts:1108 | | the figures are others than the person read; nothing is done
+# what a person meets at the page: words, no throw
++ say-yes,press-proposal | guard | workflow-acts.ts:180 | standing | notFound | | not told of it: no right to the act or the record. "This is not here for you to answer."
++ say-yes,press-proposal | moment | workflow-acts.ts:183 | standing | nothing | | answered already; says by which answer
++ say-yes,press-proposal | guard | workflow-acts.ts:185 | standing | withheld | | it rests on something kept from this person
++ press-proposal | moment | workflow-acts.ts:187 | standing | gone | | a record it rests on was archived or called off
++ press-proposal | must | workflow-acts.ts:191 | standing | the act's own code | every value the act asks a person for (fields of a move that asks, `requiredWhen`, checks of the record) | HAND-OVER to the act. The program left it out, "Say yes" has no box (step-catalog.ts:2506 `asks: []`): F1, RAN
++ say-yes,press-proposal | moment | workflow-acts.ts:331 | sayYes | changed | | "Something changed since you looked. Nothing was done."
++ press-proposal | set-up | workflow-acts.ts:332 | sayYes | closed | the store: "Answering a workflow is not open" | a signed-in store takes no answer to a proposal at all (0394:196). No page opens it: F5
++ say-yes,press-proposal | moment | workflow-acts.ts:335 | sayYes | refused | | answered by somebody else during the press
++ say-yes,press-proposal | moment | workflow-acts.ts:336 | sayYes | changed | | as 331
++ say-yes | must | workflow-asked.ts:303 | decide | changed | the question as it was read (its digest) | filled by the page, never by a person
++ press-proposal | must | workflow-answers.ts:1131 | yes | changed | the act as it was read (its digest) | filled by the page
++ say-yes | guard | workflow-asked.ts:301 | decide | withheld | | who may not read all of it says no "yes"; a no is taken
++ say-yes,say-no | moment | workflow-asked.ts:314 | decide | changed | | the database took it no more
++ say-yes,say-no | moment | workflow-asked.ts:299 | decide | answered | | told, nothing done twice
++ say-yes,say-no | guard | workflow-asked.ts:297 | decide | null | | not told of it
++ press-proposal,decline-proposal | guard | workflow-answers.ts:712 | toldOf | null | | the right to the act, asked of this person in this company, and whether they may touch the record
++ press-proposal | guard | workflow-answers.ts:957 | stopped | withheld | | as at the page
++ press-proposal | moment | workflow-answers.ts:963 | stopped | gone | | as at the page
++ press-proposal | guard | workflow-answers.ts:1067 | read | withheld | | what it makes may not be read
++ press-proposal | must | workflow-answers.ts:1068 | read | the act's own code | what the act asks for | HAND-OVER, see workflow-acts.ts:191
++ press-proposal | must | workflow-answers.ts:1136 | yes | the act's own code | what the act asks for | HAND-OVER, see workflow-acts.ts:191
++ press-proposal | guard | workflow-answers.ts:1133 | yes | withheld | | as above
++ press-proposal | guard | workflow-answers.ts:1135 | yes | closed | | see workflow-acts.ts:332
++ say-yes,say-no | guard | 0043_workflow_approval_scope.sql:165 | workflow_decide_approval | false | | yes or no, by a person, with a request of its own
++ say-yes,say-no | moment | 0043_workflow_approval_scope.sql:171 | workflow_decide_approval | false | | the design changed meanwhile
++ say-yes,say-no | moment | 0043_workflow_approval_scope.sql:182 | workflow_decide_approval | false | | the run waits no more, or the question is another one
++ say-yes,say-no | set-up | 0043_workflow_approval_scope.sql:182 | workflow_decide_approval | false | somebody who may decide: "may approve releases", and the right to make that record in this company | staff page, by the owner. Asked in 0418:674-716. With nobody the run waits for ever and no list says so: F3
++ say-yes,say-no | set-up | 0418_workflow_clock.sql:669 | workflow_approval_worklist | no row | a second person who may decide, when a clock began the run | the one whose clock it is may not answer, also not with no. Told once when the clock is set (0418:1161)
++ say-yes,say-no | guard | 0418_workflow_clock.sql:670 | workflow_approval_worklist | no row | | no robot decides
++ say-yes,say-no | guard | 0418_workflow_clock.sql:679 | workflow_approval_worklist | no row | | only what was checked and approved
++ say-yes,say-no | guard | 0418_workflow_clock.sql:685 | workflow_approval_worklist | no row | | companies apart
++ say-yes,say-no | guard | 0046_workflow_approval_target_scope.sql:17 | workflow_approval_target_scope | no row | | the shape of the stored type
++ say-yes,say-no | must | 0046_workflow_approval_target_scope.sql:20 | workflow_approval_target_scope | no row | the company in the new record (`legalEntityId`) | given by the program. Left out: the question is in no list and the run waits for ever. The SDK refuses it first (workflow-sdk.ts:354), so READ, not met
++ say-yes,say-no | moment | 0043_workflow_approval_scope.sql:189 | workflow_decide_approval | false | | somebody was first
++ say-yes,say-no | moment | 0276_staff_workflow_decisions.sql:124 | staff_workflow_target | null | | signed-in store: the step waits no more
++ say-yes,say-no | guard | 0276_staff_workflow_decisions.sql:127 | staff_workflow_target | null | | signed-in store: company, right and reading of whoever signs
++ say-yes,say-no | set-up | 0276_staff_workflow_decisions.sql:38 | staff_workflow_deciders | no row | signed-in store: "decisions of workflows" opened for this store | a row of the operator, no page: F5
++ press-proposal,decline-proposal | set-up | 0394_workflow_proposals.sql:196 | workflow_answerable | closed | as workflow-acts.ts:332 | the store
++ press-proposal,decline-proposal | guard | 0394_workflow_proposals.sql:197 | workflow_answerable | refused | | a person, no robot and no assistant
++ press-proposal,decline-proposal | guard | 0394_workflow_proposals.sql:202 | workflow_answerable | refused | | another customer's
++ press-proposal,decline-proposal | moment | 0394_workflow_proposals.sql:204 | workflow_answerable | its status | | answered already
++ press-proposal,decline-proposal | moment | 0394_workflow_proposals.sql:206 | workflow_answerable | lapsed | | the run ended or the design changed
++ press-proposal,decline-proposal | moment | 0394_workflow_proposals.sql:207 | workflow_answerable | changed | | another plan than was read
++ say-no,decline-proposal | guard | workflow-acts.ts:348 | sayNo | notFound | | not told of it
++ say-no,decline-proposal | moment | workflow-acts.ts:350 | sayNo | nothing | | answered already
++ decline-proposal | set-up | workflow-acts.ts:388 | sayNo | closed | as workflow-acts.ts:332 | the store
++ say-no,decline-proposal | moment | workflow-acts.ts:392 | sayNo | refused | | answered by somebody else
++ say-no,decline-proposal | moment | workflow-acts.ts:393 | sayNo | changed | | as above
++ decline-proposal | moment | workflow-answers.ts:1163 | no | closed | | see workflow-acts.ts:388
++ decline-proposal | moment | workflow-answers.ts:1175 | no | changed | | the plan moved
+# --- stop and go on
++ stop-run,go-on | guard | workflow-acts.ts:482 | onRun | notFound | | not told of the run
++ stop-run,go-on | moment | workflow-acts.ts:483 | onRun | nothing | | "This run has ended already." / "This run did not stop because of a changed design ..."
++ stop-run,go-on | moment | workflow-acts.ts:501 | onRun | changed | | the database said no: also when the person has no right, which is then told as "something changed"
++ stop-run,go-on | guard | workflow-acts.ts:514 | answerFailed | notFound | | the list of what failed
++ stop-run,go-on | must | workflow-acts.ts:529 | answerFailed | problem | what should happen (go on, or put away) | the box "What should happen", marked, starts filled with the first that can
++ stop-run,go-on | moment | workflow-acts.ts:552 | answerFailed | changed | | as 501
++ stop-run | guard | 0418_workflow_clock.sql:1075 | workflow_stop_run | false | | a person; and never in a signed-in store: F5
++ stop-run | moment | 0418_workflow_clock.sql:1084 | workflow_stop_run | false | | ended already
++ stop-run | guard | 0418_workflow_clock.sql:1085 | workflow_stop_run | false | | who may approve releases, or whose failed run it is
++ go-on | guard | 0418_workflow_clock.sql:1046 | workflow_try_again | false | | not in a signed-in store: F5
++ go-on | set-up | 0418_workflow_clock.sql:1049 | workflow_try_again | false | the person whose clock began it, in the company | staff page, by the owner; else put it away and somebody else sets the clock. The page says so (run-ends.ts:119)
++ go-on | guard | 0418_workflow_clock.sql:1051 | workflow_try_again | false | | a person
++ go-on | moment | 0418_workflow_clock.sql:1056 | workflow_try_again | false | | goes on already, or the design is another
++ go-on | guard | 0418_workflow_clock.sql:1057 | workflow_try_again | false | | who may
++ go-on | moment | 0418_workflow_clock.sql:1065 | workflow_try_again | false | | it does not stand still
++ go-on,remedy | guard | 0192_staff_owner_seat.sql:281 | workflow_apply_remedy | false | | retry or cancel, by a person
++ go-on,remedy | guard | 0192_staff_owner_seat.sql:290 | workflow_apply_remedy | false | | who may approve releases; no design reviewer, no robot
++ go-on,remedy | moment | 0192_staff_owner_seat.sql:300 | workflow_apply_remedy | false | | moved since it was read
++ go-on,remedy | moment | 0192_staff_owner_seat.sql:303 | workflow_apply_remedy | false | | only a run that a changed design stopped goes on here
++ go-on,remedy | set-up | 0192_staff_owner_seat.sql:304 | workflow_apply_remedy | false | the very version the run began in, live again | Customize, by who approves releases. A newer design never lets it go on, though the words say "once that design is live again"
++ go-on,remedy | guard | 0192_staff_owner_seat.sql:306 | workflow_apply_remedy | false | | only what was checked and approved
+guard | 0055_staff_decision_proofs.sql:394 | | signed-in store: its own signed decision
+# --- remedy
+guard | workflow-execution.ts:847 | | who asks
+guard | workflow-execution.ts:940 | | passes on what is no refusal of the right
+must | workflow-execution.ts:849 | the runs, at most 100 | the operator's call, no page
+guard | workflow-gateway.ts:152 | | the right to approve releases (`${action}-refused`)
++ remedy | moment | workflow-execution.ts:869 | remedy | ineligible | | there is no such run
++ remedy | moment | workflow-execution.ts:881 | remedy | ineligible | | it does not stand still
++ remedy | moment | workflow-execution.ts:911 | remedy | ineligible | | retry alone: another version is live, or it stopped for another reason
++ remedy | moment | workflow-execution.ts:922 | remedy | ineligible | | it moved meanwhile
+# --- start
+guard | 0097_scheduled_field_registrations.sql:201,206,211 | | history: one start for one day of one record
+guard | 0097_scheduled_field_registrations.sql:408,481 | | customers apart
+guard | 0097_scheduled_field_registrations.sql:409 | | made by the engine itself
+guard | 0098_condition_trigger_states.sql:165,170,173,178,285,590,656 | | history: one start for each time a condition turned true
+guard | 0098_condition_trigger_states.sql:439,483,544,683,702 | | customers apart
+guard | 0418_workflow_clock.sql:372 | | customers apart; and no clock in a signed-in store: F5
+moment | 0418_workflow_clock.sql:383 | | the clock was changed or its time is over
+set-up | 0418_workflow_clock.sql:385 | whose clock it is: still in the company, and may have a clock | staff page, or "Set the clock" by somebody else. The clock is suspended with `holder` (0418:899) and its list says so
+moment | 0418_workflow_clock.sql:405 | | choice "if the last one still runs: leave it out"
+guard | 0419_approval_steps.sql:34,48,50,53,57 | | reached by the name of a shared table alone; approvals of a move, not of a start
+guard | date-time-field.ts:255 | | the server's own time zone data
+set-up | workflow-schedule.ts:178,186,193,194,198,201,331 | a time zone the server knows, in the company's calendar | page "Calendar" of the company, by who may set it; that page takes known zones alone, so READ, not met
+moment | workflow-clock.ts:153 | | a new version went live between two pages; the time is taken up again
+guard | workflow-clock.ts:158 | | takes its turn; ends after ten seconds and is tried again
+moment | workflow-consumer.ts:311 | | one row could not be stored now; tried in the next pass
++ start | moment | workflow-consumer.ts:325 | claim | 0 | | another worker is at it
++ start | set-up | workflow-consumer.ts:327 | claim | 0 | a live design | Customize
++ start | guard | workflow-consumer.ts:333 | claim | 0 | | only what was checked and approved
++ start | guard | workflow-consumer.ts:367 | claim | 0 | | no workflow starts by a receipt
++ start | guard | workflow-consumer.ts:400 | claim | INELIGIBLE | | the receipt is of an older version, or its chain is not whole; it starts nothing for ever and nobody is told
++ start | must | workflow-consumer.ts:549 | claimRecordCreations | INELIGIBLE | the company of the record that begins it | a record of a type all companies share has none: the design refuses such a start. Doubt: guard
++ start | moment | workflow-consumer.ts:544 | claimRecordCreations | INELIGIBLE | | saved in an older version than is live now: it never starts and nobody is told: F6
++ start | guard | workflow-consumer.ts:1625 | recordStartSkip | self-caused | | a workflow does not start itself; kept in a table no page shows
++ start | guard | workflow-consumer.ts:1627 | recordStartSkip | depth-exceeded | | a chain of workflows ends
++ start | moment | workflow-consumer.ts:1518 | claimConditionState | record-archived | | the record was archived
++ start | must | workflow-schedule.ts:408 | deriveScheduleRegistration | no-value | the day on the record that the start stands on | the box of that field on the record's own form; may be empty and says nothing of a workflow. Empty: no start, not told
++ start | moment | workflow-schedule.ts:407 | deriveScheduleRegistration | archived | | the record was archived
++ start | set-up | workflow-schedule.ts:299 | resolveUnbounded | calendar.undeclared | the calendar of the company (time zone, begin of the day) | page "Calendar", by who may set it. `unarmed`: no start, in no list: F2
++ start | must | workflow-schedule.ts:305 | resolveUnbounded | anchor.malformed | a day that is a day | the box takes only days; READ, not met
++ start | must | workflow-schedule.ts:312 | resolveUnbounded | anchor.malformed | as above | not met
++ start | must | workflow-schedule.ts:326 | resolveUnbounded | anchor.malformed | as above | not met
++ start | must | workflow-schedule.ts:328 | resolveUnbounded | anchor.out-of-range | a day in the years 1 to 9999 | the box; kept as `invalid`, told to nobody
++ start | must | workflow-consumer.ts:915 | upsertDateRegistration | anchor.out-of-range | as above | as above
++ start | moment | workflow-consumer.ts:1061 | fireDateRegistrations | fire.refused | | a value the database cannot store
++ start | moment | workflow-schedule.ts:429 | deriveScheduleRegistration | pre-activation | | the day lay before the workflow went live
++ start | moment | workflow-schedule.ts:436 | deriveScheduleRegistration | already-past | | the day was over when it was written down
++ start | moment | 0097_scheduled_field_registrations.sql:502 | workflow_date_occurrence | no row | | the day or the record moved; worked out again
++ start | moment | 0098_condition_trigger_states.sql:547 | workflow_condition_commit | definition | | the design moved
++ start | moment | 0098_condition_trigger_states.sql:578 | workflow_condition_commit | record | | the record moved; next pass
++ start | guard | 0098_condition_trigger_states.sql:616 | workflow_condition_commit | attribution | | which save made it true must be known
++ start | moment | 0067_workflow_start_limits.sql:94 | workflow_limit_run | started already | | waits its turn, or had it
++ start | moment | 0067_workflow_start_limits.sql:120 | workflow_limit_run | deferred | | 200 at work, 10,000 open, 600 an hour, 120 an hour of one workflow: it waits and is told in the list of runs
++ start | moment | 0067_workflow_start_limits.sql:123 | workflow_limit_run | rate-limit-overflow | | 10,000 wait already: dropped, told in the list
++ start | moment | 0394_workflow_proposals.sql:354 | workflow_limit_flow | deferred | | 500 open runs of one workflow that waits for people; looked at again after 15 minutes
++ start | set-up | 0418_workflow_clock.sql:423 | workflow_clock_turn | dismissed | whose clock it is, as 385 | one that waited its turn
++ start | moment | 0418_workflow_clock.sql:441 | workflow_clock_turn | deferred | | choice "if the last one still runs: wait"
++ start | moment | 0418_workflow_clock.sql:397 | workflow_clock_instance | null | | choice "once for a record"
++ start | set-up | workflow-clock.ts:140 | start | workflowGone | the clock: which workflow, whose | "Set the clock" on the list of clocks
++ start | set-up | workflow-clock.ts:145 | start | workflowGone | the workflow, live and with a start by the clock | Customize; told on the list of clocks
++ start | set-up | workflow-gateway.ts:197 | #found | viewGone | the saved view it goes through | Customize; told on the list of clocks
++ start | set-up | workflow-gateway.ts:209 | #found | noRight | the right of whose clock it is to see all that the view tells | staff page, by the owner; told on the list of clocks
++ start | set-up | 0418_workflow_clock.sql:467 | workflow_clock_set | schedule.unavailable | whose clock may be set: a person of the company who may stop runs or owns the workflow | "Set the clock"; belongs to that act, not to a start
+# --- a step: the rights and the version
+guard | workflow-execution.ts:336 | | the pass tells the server's log
+guard | workflow-execution.ts:620,762,792,1048 | | the engine's own order, or passes an error on
+guard | workflow-execution.ts:1033 | | `unverified-definition`: only what was checked and approved. Told as "It could not go on"
+guard | workflow-execution.ts:1035,1068,1071 | | the program was made for another version of the host; a run that waits over an update of the server ends here
+moment | workflow-execution.ts:1043 | | the design changed meanwhile
+guard | workflow-execution.ts:1146 | | no throw of its own: the script reads the word `clock`
+guard | workflow-execution.ts:1231 | | once only
+guard | workflow-execution.ts:1650 | | the engine's own order
+moment | workflow-gateway.ts:247 | | a right moved while it was asked; asked anew
+set-up | workflow-gateway.ts:250 | the right of whose clock began it, today | `clock-person-no-right`; staff page, by the owner; then "Go on or put away"
+must | workflow-gateway.ts:270 | what the workflow may use, stated in Customize (`grants`) | `definition-grant-refused`: refused when the program uses another act or list. Doubt: guard
+moment | workflow-gateway.ts:295,498 | | the design changed meanwhile
+guard | workflow-gateway.ts:363 | | a role that is not known gives nothing
+guard | workflow-gateway.ts:381,416,668,660,596 | | the shape of the call; the SDK refused it before. `invalid-effect-input`: "What it filled in cannot be read"
+guard | workflow-gateway.ts:474,607,681 | | who acts
+set-up | workflow-gateway.ts:522,579 | the right to all that the view or list tells, of the robot, of who approved it, or of whose clock it is | `current-policy-refused`; staff page, by the owner; then "Go on or put away". A list somebody may see only their own rows of is refused whole
+guard | workflow-gateway.ts:588 | | a list made of other lists is not read; the design does not offer it
+must | workflow-gateway.ts:612 | the company of a read, and it is this run's | the program; `query-company-scope-refused`. Also refused for a type that all companies share, which has no company to name: F7
+must | workflow-gateway.ts:658 | an act that needs no yes: only making a new record | `confirmation-required`: "It tried to do something that a person has to do." Checked when it goes live; a design that changes later stops the run
+guard | workflow-gateway.ts:689 | | companies apart
+moment | workflow-gateway.ts:717 | | HAND-OVER: the act or the list refused the right just now; also when the list keeps rows from the robot
+moment | workflow-gateway.ts:725 | | somebody's account or a right is being changed; next pass
+moment | workflow-gateway.ts:733 | | `stale-release-pin`, `run-not-runnable`, `approval-no-longer-stands` or a right that moved
+moment | workflow-gateway.ts:746 | | the last follow-up is still open: nothing is made and the run goes on
+must | workflow-gateway.ts:754 | whatever the new record cannot do without, or may not hold: required boxes, checks, `requiredWhen`, one of a kind | HAND-OVER to the create of that type. QUARANTINED with the act's code; the page says only "A step was refused by the record or the list it was for": F4
+guard | workflow-gateway.ts:805 | | the stored design
+set-up | workflow-engine-reads.ts:304 | a query of the company's own that gives rows | page "Your calculations and queries"; `company-query-gave-no-rows`, the words say where
+must | workflow-engine-reads.ts:166,170,180 | about which record a list or figure is read | the program; told as "Its program failed"
++ do-step | must | workflow-gateway.ts:665 | #ask | operation-company-scope-refused | the company of the new record, and it is this run's | the program
++ do-step | must | workflow-gateway.ts:675 | #ask | operation-receipt-link-refused | in a link of the new record: the record that began the run | the program; refused when given another. A required link to anything else makes the step impossible: F8. RAN by the existing tests
++ do-step,wait-wake | set-up | workflow-execution.ts:445 | step | retry-decision-missing | a decision to go on in this version | "Let it go on" by who may approve releases; the words for it are only "It could not go on"
++ do-step,wait-wake | guard | workflow-execution.ts:451 | step | journal invalid | | history; six reasons (1545 to 1581), all told as "It could not go on"
++ do-step,wait-wake | moment | workflow-execution.ts:459 | step | stale-release-pin | | any new version of the design stops every open run, also when nothing of it changed: F9
++ do-step,wait-wake | guard | workflow-execution.ts:467 | step | unavailable-receipt-source | | what began it can no longer be shown
++ do-step,wait-wake | set-up | workflow-execution.ts:473 | step | clock-person-no-right | whose clock began it, in the company | as workflow-gateway.ts:250
++ do-step,wait-wake | guard | workflow-execution.ts:509 | step | changed-request | | the program did something else than before
++ do-step | guard | workflow-execution.ts:544 | step | missing-timer | | the engine's own row
++ do-step | must | workflow-execution.ts:573 | step | durable-call-unavailable | a call there is | the program of an old version
++ do-step | moment | workflow-execution.ts:641 | #flow | proposal-not-possible | | the record is gone, archived or of another company, or the act may not be proposed: the program is told `lapsed` and goes on; nobody sees why
++ wait-wake | guard | workflow-execution.ts:682 | #flow | missing-wait | | the engine's own row
++ do-step | moment | workflow-execution.ts:829 | #dispatch | stale-release-pin | | as 459
++ wait-wake,do-step | guard | workflow-execution.ts:362 | #tried | kept-failing | | ten tries that ended on a fault nobody explains; "for a reason that is not the workflow's own"
++ do-step,wait-wake | guard | workflow-execution.ts:1024 | #withCurrent | null | | the run moved while the step was worked out; next pass
++ do-step | guard | workflow-execution.ts:1163 | #replay | changed-pending-request | | as 509
++ do-step | must | workflow-execution.ts:1187 | #replay | permanent-guest-failure | everything the program has to fill in for a call (below, workflow-sdk.ts) | HERE EVERY NAME IS LOST: the refusal says which value is missing, the run keeps `permanent-guest-failure` and the page says "Its program failed": F4
++ do-step | must | workflow-execution.ts:1251 | stageApproval | approval-action-or-company-refused | the company of the record that is asked a yes for, and it is this run's | the program
++ do-step | must | workflow-execution.ts:1308 | persistEffectResult | oversized-effect-result | an answer of at most 16 KB | what is read is too much at once; a program that proposes is told `unsupported` and goes on
++ do-step | guard | 0418_workflow_clock.sql:965 | workflow_lock_runnable_effect | false | | version, robot and approval at the moment of the write
++ do-step | moment | 0394_workflow_proposals.sql:135 | workflow_open_proposal | false | | the design moved
++ do-step | must | 0394_workflow_proposals.sql:142 | workflow_open_proposal | false | the record the act is on (`recordId`) and an act stated in Customize | the program; the SDK refused it before
++ do-step | moment | 0394_workflow_proposals.sql:144 | workflow_open_proposal | false | | no such record, archived, or of another company. A record of a type that all companies share has no company, so it is always refused: F7
++ do-step | guard | 0394_workflow_proposals.sql:16 | workflow_proposals | CHECK | | the plan is at most 64 KB; a call is at most 16 KB, so not met
++ do-step | must | 0394_workflow_proposals.sql:15 | workflow_proposals | NOT NULL record_type | the read of one record of the type the act is on, in the design | an act whose read-back is no such read gives none (workflow-sdk.ts:397): the insert fails, ten tries, `kept-failing`. READ, not met: every act of Customize has one
++ do-step | moment | 0394_workflow_proposals.sql:165 | workflow_withdraw_proposal | null | | the run is not at work; the program is told `lapsed`
+# --- a step: what the program has to say (every one ends in workflow-execution.ts:1187)
+guard | workflow-isolate.ts:76 | | no room for a program just now; next pass
+guard | workflow-isolate.ts:91 | | no answer in time: `host-watchdog-expired`, can go on
+must | workflow-isolate.ts:104 | at most 128 KB of what was read and done in one run | the program; a long run ends here. As `kept-failing`, whose words blame something else
+guard | workflow-isolate.ts:107 | | checked when it was saved
+must | workflow-isolate.ts:191 | a call of at most 16 KB | the program
+guard | workflow-isolate.ts:194 | | made by the host
+guard | workflow-run.ts:99,116,121 | | history
+must | workflow-run.ts:113,192 | at most 64 calls in one run | the program; a run that waits in a loop ends at the 64th, "Its program failed": F10
+guard | workflow-run.ts:120 | | the engine kept it, so it is small enough
+must | workflow-run.ts:205 | a ticket of this run; at most 8 open proposals | the program
+must | workflow-run.ts:212 | one call at a time, in the form of the SDK | the program
+must | workflow-run.ts:216 | a step within 100 ms of work | `cpu-limit-exceeded`
+must | workflow-run.ts:218 | a program that does not fail by itself | also when it reads a field that is empty
+must | workflow-run.ts:234 | everything below (workflow-sdk.ts) | the sentence with the name is made here and lost at workflow-execution.ts:1187
+must | workflow-run.ts:251 | at most 128 KB of what was read and done | the program
+guard | workflow-sdk.ts:170,205 | | an old host
+guard | workflow-sdk.ts:171 | | who asks
+moment | workflow-sdk.ts:179,195,214,237 | | what the workflow uses is there no more; a design that lacks it lets the workflow rest instead. `unavailable-sdk-artifact`
+guard | workflow-sdk.ts:250,285,287,312,315,327,329,333,346,376,379,254 | | the form of a call, checked with the examples when it is saved
+must | workflow-sdk.ts:253,259,296,301,352 | the act or list, stated in Customize | the program; refused when it is another
+must | workflow-sdk.ts:263 | the words of a proposal: one line, at most 500 letters | the program. Words it puts together from a record can be empty or too long: "Its program failed"
+must | workflow-sdk.ts:278 | for what it waits: 1 to 8 things; a real day; at most 90 days; a record it may read and its revision | the program. A day it takes from a record can be empty
+must | workflow-sdk.ts:316 | how long, a whole number | the program
+must | workflow-sdk.ts:321 | at most 90 days | the program
+guard | workflow-sdk.ts:326 | | a call that was taken out
+must | workflow-sdk.ts:337,342 | the question to the person: one line, not empty | the program
+must | workflow-sdk.ts:368 | the act and all it fills in, with the question | the program
+guard | workflow-sdk.ts:592,596 | | an act the SDK has no words for; not offered
+must | workflow-sdk.ts:647 | exactly the values the act takes, no other | the program
+must | workflow-sdk.ts:651,690 | the record (`recordId`) | the program; a link that is empty gives none: "Its program failed"
+must | workflow-sdk.ts:694 | the words to search for | the program; empty words are refused
+must | workflow-sdk.ts:696 | exactly the values the list takes | the program
+must | workflow-sdk.ts:698 | the company of the read | the program
++ do-step | must | workflow-sdk.ts:302 | admitCall | parseMutationInput | the required boxes and links of the new record | the program; the names are in the refusal and are lost: F4
++ do-step | must | workflow-sdk.ts:354 | admitCall | parseMutationInput | the required boxes and links of the record it asks a yes for | the program
++ do-step | must | workflow-sdk.ts:669 | assertProposedInput | parseMutationInput | the values of a proposed change, in the form of their boxes | the program. What a move asks for and is left out passes here (666) and is refused at the yes: F1
++ do-step | must | workflow-sdk.ts:699 | assertQueryInput | bindQueryParameters | what the list asks for | the program
+# --- wait and wake
++ wait-wake | guard | 0394_workflow_proposals.sql:286 | workflow_begin_wait | false | | the run is at work
++ wait-wake | set-up | 0394_workflow_proposals.sql:299 | workflow_wait_day | null | the calendar of the company | page "Calendar", by who may set it. Without it a wait for a day is never over, and nobody is told: F2, RAN
++ wait-wake | moment | 0394_workflow_proposals.sql:330 | workflow_wake_waits | still waits | | nothing it waits for came yet; no end of its own
++ wait-wake | moment | 0067_workflow_start_limits.sql:77 | workflow_limit_run | CAPACITY_WAIT | | 200 runs at work: it takes its turn
++ wait-wake | moment | workflow-execution.ts:379 | #wakeWaiting | stale-release-pin | | as workflow-execution.ts:459: F9
++ wait-wake | guard | workflow-execution.ts:761 | #flowFacts | not changed | | a record the workflow may no longer read counts as "not changed": it waits on without a word
