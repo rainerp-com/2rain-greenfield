@@ -558,7 +558,7 @@ export function taxReturnEngines({
         account = '',
       } = answers;
       const day = answers.day || through;
-      if (!form) return refused('noForm');
+      if (!form) return refused('form');
       if (!allowed.includes(company)) return refused('notAllowed');
       const days = [office, from, through, account, day];
       const planned = async (

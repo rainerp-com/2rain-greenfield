@@ -128,7 +128,10 @@ const supplierBill = (): readonly unknown[] => [
   },
 ];
 
-export function taxReportApplication() {
+export function taxReportApplication(
+  /** What a company adds beside it, each part read off the design so far. */
+  more: readonly ((authored: Authored) => readonly unknown[])[] = [],
+) {
   const { authored, bindings } = openItemAuthored({
     tax: 'receivable',
     posting: true,
@@ -140,15 +143,27 @@ export function taxReportApplication() {
     ),
   );
   assert.ok(done.status === 'applied', JSON.stringify(done));
-  return installableOpenItems(done.authored as Authored, [
-    ...bindings,
-    ...done.permissionBindings.filter(
-      (entry) =>
-        !bindings.some(
-          (known) => JSON.stringify(known) === JSON.stringify(entry),
-        ),
-    ),
-  ]);
+  let design = done.authored as Authored;
+  const rights = [...done.permissionBindings];
+  for (const part of more) {
+    const next = customization.applyCustomizationPatches(
+      design,
+      part(design).map((patch) =>
+        customization.CustomizationPatchSchema.parse(patch),
+      ),
+    );
+    assert.ok(next.status === 'applied', JSON.stringify(next));
+    design = next.authored as Authored;
+    rights.push(...next.permissionBindings);
+  }
+  const seen = new Set<string>();
+  return installableOpenItems(
+    design,
+    [...bindings, ...rights].filter((entry) => {
+      const known = JSON.stringify(entry);
+      return !seen.has(known) && seen.add(known);
+    }),
+  );
 }
 
 export interface TaxLine {
@@ -162,9 +177,10 @@ export async function taxReportWorld(
   pool: pg.Pool,
   databaseUrl: string,
   slug: string,
+  more: Parameters<typeof taxReportApplication>[0] = [],
 ) {
   const app = await startComposedApplication({
-    compiledApplication: taxReportApplication(),
+    compiledApplication: taxReportApplication(more),
     port: 0,
     tenantSlug: slug,
     databaseUrl,

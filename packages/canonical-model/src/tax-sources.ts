@@ -5,7 +5,12 @@
  * boxes are the company's own words and conditions. It knows no form, no box and
  * no page.
  */
-import { BOOKS_COLUMNS, paperColumns, statementOf } from './books-sources.js';
+import {
+  BOOKS_COLUMNS,
+  listsOf,
+  paperColumns,
+  statementOf,
+} from './books-sources.js';
 import {
   registerEngineSourceProvider,
   wholeLists,
@@ -13,9 +18,10 @@ import {
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
-import { rows } from './record-fact.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import { active, rows } from './record-fact.js';
 
-export const TAX_PROVIDER = 'northstar.tax';
+export const TAX_PROVIDER = 'northstar.taxbooks';
 export const TAX_ROWS_SOURCE = `${TAX_PROVIDER}:source.tax_rows`;
 export const TAX_RETURNS_SOURCE = `${TAX_PROVIDER}:source.returns`;
 export const TAX_RETURN_BOXES_SOURCE = `${TAX_PROVIDER}:source.return_boxes`;
@@ -78,7 +84,6 @@ export const TAX_WHAT = {
   claimedByHand: 'Claimed back by hand',
   byHand: 'Paid or moved by hand',
   broughtOver: 'Brought over at the start',
-  moved: 'Moved when a return was filed',
 } as const;
 /** What a return holds and its entry moves. */
 export const TAX_OWED_WHAT: readonly (keyof typeof TAX_WHAT)[] = [
@@ -94,7 +99,6 @@ export const TAX_HELD = {
   late: 'Late: it counts in the next return',
   open: 'Not filed yet',
   before: 'Older than the first return, in none',
-  moved: 'In none: it is what a filing moved',
 } as const;
 export const TAX_RETURN_STANDING = {
   filed: 'Filed',
@@ -147,18 +151,28 @@ export const taxSources = (
   const statement = statementOf(definition);
   if (statement === undefined) return [];
   const C = TAX_COLUMNS;
-  const common = {
-    parts: [
-      {
-        partId: `${TAX_PROVIDER}:part.tax`,
-        label: 'The tax of the books',
-        rests: wholeLists([statement]),
-      },
-    ],
-    companies: 'one' as const,
-  };
+  const parts = (queryIds: readonly string[]) => [
+    {
+      partId: `${TAX_PROVIDER}:part.tax`,
+      label: 'The tax of the books',
+      rests: wholeLists(queryIds),
+    },
+  ];
+  const common = { parts: parts([statement]), companies: 'one' as const };
+  // A list stands over one of the company's own lists: that of its journals.
+  const journals = listsOf(
+    definition,
+    rows(definition, 'operations').flatMap((one) => {
+      const post = one.documentPosting as
+        { engine?: unknown; header?: { entity?: unknown } } | undefined;
+      return active(one) && post?.engine === JOURNAL_ENGINE
+        ? [String(post.header?.entity)]
+        : [];
+    }),
+  ).slice(0, 1);
+  const listed = { ...common, parts: parts([...journals, statement]) };
   const wear: EngineSourceDeclaration = {
-    ...common,
+    ...listed,
     sourceId: TAX_WEAR_SOURCE,
     label: 'Wear for tax: classes and first year',
     row: 'one class, for things acquired and first used in these days',
@@ -206,7 +220,7 @@ export const taxSources = (
       label: 'Tax in the books',
       row: 'one tax of one entry, for one tax code of its paper; tax to pay above zero, tax claimed back below',
       explains:
-        'A paper counts on the day of its entry. One that comes late, with a day in a return that was filed, counts on the first day after it, and says for which days it is late.',
+        'A paper counts on the day of its entry. One that comes late, with a day in a return that was filed, counts on the first day after it, and says for which days it is late. The entry of a return itself is not here: it stands in the posted lines of the books.',
       speaksOf: 'period',
       columns: [
         col(C.day, 'Counts on', 'date'),
@@ -241,7 +255,7 @@ export const taxSources = (
       limits: { rows: 1_000_000 },
     },
     {
-      ...common,
+      ...listed,
       sourceId: TAX_RETURNS_SOURCE,
       label: 'Tax returns filed',
       row: 'one return as it was filed',
@@ -292,7 +306,7 @@ export const taxSources = (
       ],
     },
     {
-      ...common,
+      ...listed,
       sourceId: TAX_RETURN_BOXES_SOURCE,
       label: 'Boxes of the tax returns filed',
       row: 'one box of one return, as it was filed',
