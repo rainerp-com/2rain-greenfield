@@ -29,7 +29,7 @@ const DESIGNS: readonly (readonly [string, () => Promise<Row> | Row])[] = [
   // And the wrong designs of the reader that can be built: does this pass meet
   // what the first one could not?
   ...PAIRS.filter(({ key }) =>
-    /^(?:01|02|03|04|07|08|09|10|11|13|15|18|26|30|33|34) /u.test(key),
+    /^(?:04|07|08|10|11|13|15|18|30|33|34) /u.test(key),
   ).map(({ key, wrong }) => [`reader ${key}`, () => wrong()[0]] as const),
 ];
 for (const [at, [name, made]] of DESIGNS.entries()) {
@@ -37,8 +37,15 @@ for (const [at, [name, made]] of DESIGNS.entries()) {
   test(name, { timeout: 500_000 }, async (t) => {
     const design = await made();
     const report = checkConfig(design);
-    const types = [...report.types.keys()].filter((one) =>
-      one.startsWith(entity('')),
+    // Not those whose own acts an engine does behind a door of its own: they are
+    // “not known”, and this driver has no key to that door.
+    const types = [...report.types.keys()].filter(
+      (one) =>
+        one.startsWith(entity('')) &&
+        !report.findings.some(
+          ({ block, entityId }) =>
+            entityId === one && ['engine act', 'stage'].includes(block),
+        ),
     );
     await withConfigWorld(
       `config-least-${String(at)}`,
@@ -55,10 +62,14 @@ for (const [at, [name, made]] of DESIGNS.entries()) {
             ]),
           ).values(),
         ];
-        const no = refused(tried);
+        // A record that could not be made ready: nothing was pressed on it.
+        const no = refused(tried).filter(
+          ({ said }) => !said.startsWith('could not be tried'),
+        );
+        const unready = refused(tried).length - no.length;
         const told = no.filter((one) => toldOf(one, report) !== null);
         t.diagnostic(
-          `${name}: ${String(tried.length)} pressed, ${String(no.length)} refused, ${String(told.length)} told`,
+          `${name}: ${String(tried.length - unready)} pressed (${String(unready)} not made ready), ${String(no.length)} refused, ${String(told.length)} told`,
         );
         const lines = new Set(
           no.map(

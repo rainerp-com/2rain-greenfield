@@ -311,9 +311,6 @@ registerConfigBlock({
       'no two records may say the same: who changes it then, and where',
     'fields.businessKey.scope':
       'no two records may say the same: who changes it then, and where',
-    'fields.numbering.assignOn': 'the number is empty until that action',
-    'fields.numbering.onMoves':
-      'the number is empty until one of those actions',
     'fields.numbering.earlier': 'what stands before it without a number',
     'fields.numbering.notCounted': 'which records get no number',
     'fields.tellsFieldId': 'who does not see that other value',
@@ -664,7 +661,7 @@ registerConfigBlock({
     },
   },
   reads: {
-    fields: 'numbering(assignOn(transitionId) onMoves)',
+    fields: 'numbering(assignOn onMoves)',
     rollups: 'fieldId lifecycle',
     derivedTotals: 'fieldId lifecycle',
     derivedDecimals: 'fieldId lifecycle',
@@ -673,6 +670,9 @@ registerConfigBlock({
       'fieldId entityId referenceValueFieldId basisFieldId lifecycle',
   },
   quiet: {
+    'which action gives it: it is empty until then, whichever that is': {
+      fields: 'numbering(assignOn(transitionId))',
+    },
     'it is worked out, and asks nobody': {
       rollups: `label entityId relationId aggregandFieldId filter@condition
         materialize=onRead|stored maximumLines operator=count|max|min|sum scale

@@ -556,3 +556,26 @@ test('a rule of the clocks is not known for the types that have a clock, and for
   assert.deepEqual(verdicts(design), ['holds', 'holds']);
   assert.deepEqual(verdicts(clocked), ['notKnown', 'holds']);
 });
+
+test('a number that an action gives is not known only where something asks for it', () => {
+  const asked = (on: string) => {
+    const design = structuredClone(
+      designOf([
+        type('Paper', [words('Number'), words('Other')]),
+        stages('paper', ['Written', 'Sent', 'Send'], ['Sent', 'Filed', 'File']),
+        waits('paper', 'File', { kind: 'textGiven', field: field(on) }),
+      ]),
+    );
+    (design.fields as Row[]).find(
+      ({ fieldId }) => fieldId === field('paper_number'),
+    )!.numbering = {
+      ...{ kind: 'documentSequence', sequenceId: 'papers', start: 1 },
+      assignOn: { transitionId: id('transition.custom_paper_send') },
+    };
+    return about(design, 'paper').some(
+      ({ subject }) => subject === field('paper_number'),
+    );
+  };
+  assert.equal(asked('paper_number'), true);
+  assert.equal(asked('paper_other'), false);
+});

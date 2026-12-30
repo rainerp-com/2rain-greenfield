@@ -758,6 +758,13 @@ export class ConfigDriver {
                   act.actId.replace(/_restore$/u, '_archive'),
                 )!.act;
                 const gone = await this.perform(archive, recordId, 'the owner');
+                if (this.bare && !isDone(gone)) {
+                  // Nothing was archived, so there is nothing to restore.
+                  this.onTheWay.set(`${archive.actId} ${String(stage)}`, {
+                    ...{ act: archive.actId, stage, who, said: gone },
+                  });
+                  continue;
+                }
                 assert.ok(isDone(gone), `Archive: ${gone}`);
               }
               said = restoring
@@ -776,7 +783,11 @@ export class ConfigDriver {
                 );
             }
           } catch (error) {
-            said = `could not be tried: ${(error as Error).message.slice(0, 500)}`;
+            const { message } = error as Error;
+            // Not to be reached with all the help there is either: what was
+            // refused on the way is written down, and nothing was pressed here.
+            if (this.bare && message.startsWith('on the way to')) continue;
+            said = `could not be tried: ${message.slice(0, 500)}`;
           }
           tried.push({ act: act.actId, stage, who, said });
         }

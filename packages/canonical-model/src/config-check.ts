@@ -3144,6 +3144,17 @@ function walked(
       });
     return found !== null;
   };
+  const waits = (act: Act, stage: string | null, need: Need) => {
+    if (
+      WAITS.has(need.want.kind) &&
+      need.otherwise === 'refuse' &&
+      askedAt(need, stage)
+    )
+      hint(
+        act.actId,
+        `“${act.label}”: ${need.says}. Until then it is refused.`,
+      );
+  };
   /** What nobody does in this company, and somebody does in another one. */
   const absent = new Set<string>();
   const later: {
@@ -3163,7 +3174,12 @@ function walked(
       const stands = stage === null || real.at(act.entityId).has(stage);
       const primary =
         act.by.kind === 'step' || act.unasked ? [] : free.stoppedAt(act, stage);
-      if (act.by.kind === 'step' || act.unasked) continue;
+      if (act.by.kind === 'step') continue;
+      if (act.unasked) {
+        // Nobody asked for it, so it is no fault; what it waits for is said.
+        if (stands) for (const need of act.needs) waits(act, stage, need);
+        continue;
+      }
       asked += act.needs.length + 1;
       for (const { need, said } of primary) {
         const nobody = need === null && real.nobodyPresses(act);
@@ -3240,11 +3256,7 @@ function walked(
         const said = real.meets(act, stage, need, true);
         if (said.can === 'yes' && stands) {
           if (need.want.kind === 'answer' && ever(act, stage, need)) continue;
-          if (WAITS.has(need.want.kind))
-            hint(
-              act.actId,
-              `“${act.label}”: ${need.says}. Until then it is refused.`,
-            );
+          waits(act, stage, need);
         }
         // What another record waits for is that record's own fault, or a ring.
         if (said.can === 'no' && said.waitsFor?.length) {
