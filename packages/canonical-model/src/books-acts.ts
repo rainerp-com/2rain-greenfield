@@ -80,6 +80,9 @@ export interface BooksAct {
   readonly offersFrom?: readonly string[];
   /** Of these questions, each optional by itself, one has to say something. */
   readonly oneOf?: readonly string[];
+  /** What is typed for `from` goes with what is ticked for `of`; it is no
+   * argument of its own. */
+  readonly joins?: { readonly of: string; readonly from: string };
   /** What is ticked for `of` is added up as this argument. */
   readonly adds?: { readonly of: string; readonly as: string };
   /** One pick that answers two arguments: `12:3` is entry 12, line 3. */
@@ -343,9 +346,18 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
         'Bank lines and what they are in the books (matches)',
         'bankAccountId',
       ),
+      {
+        ...text(
+          'others',
+          'An entry that is not listed: line of the statement = number of the entry',
+          true,
+        ),
+        most: 2_000,
+      },
       several('unmatch', 'Take these matches back', 'bankAccountId'),
     ],
-    oneOf: ['pairs', 'unmatch'],
+    oneOf: ['pairs', 'others', 'unmatch'],
+    joins: { of: 'pairs', from: 'others' },
     posts: true,
     offersFrom: [BANK_LEFT_SOURCE],
     undo: { entry: 'matchBankLines' },

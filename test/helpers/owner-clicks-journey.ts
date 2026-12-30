@@ -1,3 +1,4 @@
+import { dayText } from '../../packages/canonical-model/src/day-text.js';
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { booksActCalled } from './books-act-press.js';
@@ -189,12 +190,22 @@ export async function companyTask(
   const act = booksActCalled(label);
   if (act && !onOrdersDesign()) {
     const read = await reviewAct(o, label, values);
-    for (const [name, value] of Object.entries(shown))
-      assert.equal(
-        read[act.labels[name] ?? name],
-        value,
-        label + ' review: ' + name,
+    for (const [name, value] of Object.entries(shown)) {
+      const asked = act.labels[name] ?? name;
+      const ask = booksAct(act.kind)!.asks.find((one) => one.label === asked);
+      const says = read[asked];
+      // BOOKS-EASE-1: a day as every page writes it, an account by its number
+      // and name, a choice by its words.
+      assert.ok(
+        says !== undefined &&
+          (says === value ||
+            says === dayText(value) ||
+            says === ask?.options?.[value] ||
+            says.startsWith(value + ' ') ||
+            (['yes', 'no'].includes(value) && says.toLowerCase() === value)),
+        `${label} review: ${name} says ${String(says)}, not ${value}`,
       );
+    }
     assert.match(await sayYes(o, label), /Done: /u, label + ' did not finish');
     await o.press('Back');
     return;

@@ -369,29 +369,34 @@ export const flatAsks = (
       : []),
   ]);
 
-/** BOOKS-EASE-1: the sources the questions of the buttons of these pages are
- * picked from. */
+/** BOOKS-EASE-1: the sources the buttons of these pages read: those their
+ * questions are picked from, which they cannot be asked without; and with
+ * `offers` also those an engine only betters its offers by. */
 export const askedSources = (
   surfaces: readonly {
     readonly lifecycle?: string;
     readonly popupActions?: readonly unknown[];
   }[],
+  offers = false,
 ): readonly string[] =>
   surfaces.flatMap(({ lifecycle, popupActions = [] }) =>
     lifecycle === 'retired'
       ? []
       : (popupActions as readonly PopupRevision[]).flatMap(
-          ({ status, target }) =>
-            status === 'active' && target.kind === 'engineAction'
+          ({ status, target }) => {
+            const button =
+              status === 'active' && target.kind === 'engineAction'
+                ? buttonEntry(target.action)?.button
+                : undefined;
+            return button
               ? [
-                  ...(buttonEntry(target.action)?.button.offersFrom ?? []),
-                  ...flatAsks(
-                    buttonEntry(target.action)?.button.asks ?? [],
-                  ).flatMap(({ ask }) =>
+                  ...((offers && button.offersFrom) || []),
+                  ...flatAsks(button.asks).flatMap(({ ask }) =>
                     ask.type !== 'lines' && ask.from ? [ask.from.sourceId] : [],
                   ),
                 ]
-              : [],
+              : [];
+          },
         ),
   );
 

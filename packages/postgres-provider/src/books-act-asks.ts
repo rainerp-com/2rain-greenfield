@@ -529,6 +529,14 @@ export function booksActAsks(options: {
         ];
       };
       const open = lines.filter(({ match }) => !match);
+      /** Of these lines the review counts more entries than anybody lists. */
+      const more =
+        left?.kind === 'offered'
+          ? []
+          : open.filter(
+              (line) =>
+                Number(line.candidateCount ?? 0) > line.candidates.length,
+            );
       const meant = open.map((line) => ({ line, entries: candidates(line) }));
       /** One line and one entry that fit each other alone. */
       const sure = meant.flatMap(({ line, entries }) =>
@@ -584,8 +592,16 @@ export function booksActAsks(options: {
             ];
           }),
         },
+        known: {
+          ...asked.known,
+          ...(!more.length && { others: { value: '', says: '' } }),
+        },
         hints: [
           ...asked.hints,
+          ...more.map((line) => ({
+            ask: 'others',
+            says: `${String(line.line)} is ${said(line)}: ${String(Number(line.candidateCount) - line.candidates.length)} more entries have this amount.`,
+          })),
           ...lines.flatMap((line) =>
             line.match || line.candidates.length
               ? []

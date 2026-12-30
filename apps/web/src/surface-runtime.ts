@@ -1,3 +1,9 @@
+import {
+  loadFieldPicks,
+  pickedValue,
+  picksOfForm,
+  type FieldPicks,
+} from './field-picks.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -2849,6 +2855,16 @@ async function renderSurfaceRuntimeWithDataInContext(
     : entry?.shared
       ? entry.selected
       : null;
+  // BOOKS-EASE-1: what the boxes of a form are picked from, for its company.
+  if (selection.selected.surfaceRole === 'form')
+    await picksOfForm(
+      view,
+      gateways.rowsOfRecord,
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : workspaceContext?.selectedRecordId,
+      formFieldIds(selection.selected),
+    );
   if (binding.query.legalEntityScope && legalEntitySelection.length === 0) {
     return renderSelectedSurface(
       view,
@@ -11786,6 +11802,39 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
+  // however it was typed.
+  const [ownCompany] = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  const pickedFrom =
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update')
+      ? await loadFieldPicks(
+          view,
+          gateways.rowsOfRecord,
+          ownCompany,
+          formFieldIds(selection.selected),
+        )
+      : {};
+  let notPicked: FormFieldRefusal | null = null;
+  for (const [fieldId, choices] of Object.entries(pickedFrom)) {
+    const part = input.values ? 'values' : 'patch';
+    const values = input[part] as
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
+    const typed = values?.[fieldId];
+    if (typeof typed !== 'string' || !typed) continue;
+    const found = pickedValue(choices, typed);
+    if ('value' in found)
+      input = { ...input, [part]: { ...values, [fieldId]: found.value } };
+    else
+      notPicked ??= {
+        ...formFieldRefusal([fieldId], input),
+        message: found.says,
+      };
+  }
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -11820,6 +11869,7 @@ async function submitSurfaceRuntimeIntentInContext(
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) return drawnAgain(blankRequired);
+  if (notPicked) return drawnAgain(notPicked);
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'

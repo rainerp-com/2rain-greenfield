@@ -417,8 +417,9 @@ export interface StepButton {
   /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
    * the arguments of. No page offers that act as a bare command. */
   readonly asksFor?: string;
-  /** BOOKS-EASE-1: the sources its engine works its offers out from, beside
-   * those its questions name (`StepAsk.from`). */
+  /** BOOKS-EASE-1: the sources its engine betters its offers by, beside those
+   * its questions name (`StepAsk.from`). It does without them where the person
+   * may not read them, or what they rest on is not placed. */
   readonly offersFrom?: readonly string[];
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */

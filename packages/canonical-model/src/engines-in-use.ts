@@ -127,12 +127,15 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(read);
   }
   // BOOKS-EASE-1: a question of a button names the list it is picked from.
-  for (const sourceId of askedSources(surfaces)) sources.add(sourceId);
+  for (const sourceId of askedSources(surfaces, true)) sources.add(sourceId);
+  // BOOKS-EASE-1: a field of a record's form is picked from a source.
+  const catalogue = engineCatalogue(definition);
+  for (const { sourceId, fills } of catalogue.sources.values())
+    if (fills?.length) sources.add(sourceId);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)
     return null;
-  const catalogue = engineCatalogue(definition);
   return Object.freeze({
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)

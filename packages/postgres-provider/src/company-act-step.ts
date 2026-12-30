@@ -279,8 +279,8 @@ export function companyActEngines(options: {
       },
     ],
   });
-  const argumentsOf = ({ asks, found = [], pages }: BooksAct) => [
-    ...asks.map(({ id }) => id),
+  const argumentsOf = ({ asks, found = [], pages, joins }: BooksAct) => [
+    ...asks.flatMap(({ id }) => (id === joins?.from ? [] : [id])),
     ...found.map(({ id }) => id),
     ...(pages ? [pages] : []),
   ];
@@ -327,7 +327,8 @@ export function companyActEngines(options: {
     /** What a person picked is called, by the question. */
     named: StepAnswers,
   ) => {
-    const { asks, found = [], pages, says } = act;
+    const { asks: every, found = [], pages, says, joins } = act;
+    const asks = every.filter(({ id }) => id !== joins?.from);
     let inputs: Record<string, string> = Object.fromEntries(
       asks.map(({ id }) => [id, answers[id] ?? '']),
     );
@@ -541,6 +542,10 @@ export function companyActEngines(options: {
         const all: Record<string, string> = { ...answers };
         for (const [id, { value }] of Object.entries(now?.known ?? {}))
           all[id] = answers[id] || value;
+        if (act.joins)
+          all[act.joins.of] = [all[act.joins.of], all[act.joins.from]]
+            .filter(Boolean)
+            .join(',');
         const calls: Record<string, string> = { ...named };
         for (const { id, company: other, agrees, options: of } of act.asks) {
           if (of && all[id]) calls[id] ??= of[all[id]] ?? all[id];

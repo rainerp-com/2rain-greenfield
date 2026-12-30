@@ -1,3 +1,4 @@
+import { formPicks, pickControl, type FieldPicks } from './field-picks.js';
 import { MENU_MOST } from '../../../packages/canonical-model/src/ask-list.js';
 import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
@@ -8999,6 +9000,7 @@ function renderFormFields(
               // held one, or whose value cannot be shown, still saves.
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
               ...(describedBy ? { describedBy } : {}),
+              picks: formPicks(context.view, fieldId),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -9264,6 +9266,8 @@ export function renderFormControl(
     readonly currencyHeader?: {
       readonly values: Readonly<Record<string, unknown>>;
     };
+    /** BOOKS-EASE-1: the rows a text is picked from. */
+    readonly picks?: FieldPicks[string] | undefined;
   } = {},
 ): RenderedFormControl {
   const name =
@@ -9354,6 +9358,11 @@ export function renderFormControl(
         // kind, not the scale, and a guessed step REJECTS values the field admits.
         return `<input type="number" inputmode="decimal" step="any"${kind} name="${name}" value="${current}" autocomplete="off">`;
       case 'textFieldType':
+        if (control.picks)
+          return pickControl(control.picks, renderedValue, {
+            name,
+            attributes: kind,
+          });
         return `<input type="text"${kind} name="${name}" value="${current}" autocomplete="off">`;
     }
   })();
