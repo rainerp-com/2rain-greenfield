@@ -145,6 +145,23 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
       assert.match(page.said, /<a href="[^"]+">Weir<\/a>/u);
     });
 
+    await t.test('the changes on a page of their own', async () => {
+      const whole = await visit(PRESSED);
+      const alone = await visit(PRESSED, 'manager', f.scope, {
+        changed: 'alone',
+      });
+      assert.equal(alone.status, 200, alone.text.slice(0, 400));
+      assert.deepEqual(alone.lines, whole.lines);
+      assert.deepEqual(alone.rows, [], 'the report stands on its own page');
+      assert.match(alone.html, /Back to the report/u);
+      // Of two lists nothing is won by it, so it is no question there.
+      assert.equal(
+        (await visit(CARRIED, 'manager', f.scope, { changed: 'alone' })).rows
+          .length > 0,
+        true,
+      );
+    });
+
     await t.test('the file holds the figures alone', async () => {
       const page = await visit(PRESSED);
       const href = /href="([^"]*export=csv[^"]*)"/u.exec(page.html)![1]!;
@@ -287,6 +304,11 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
         page.said,
         /Not everything it could be taken apart by is shown to you/u,
       );
+      const alone = await visit(PRESSED, 'buyer', f.scope, {
+        changed: 'alone',
+      });
+      assert.deepEqual(alone.lines, page.lines);
+      assert.doesNotMatch(alone.html, /Weir|Moss|Tarn|Fell|Orchard, the/u);
       // The next column to try is taken: the apple.
       const north = page.lines.find(([name]) => name!.startsWith('North'))!;
       assert.equal(north[1], 'By Apple:');

@@ -16,7 +16,16 @@ import {
 } from '../../canonical-model/src/source-explain.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 import { besideSideSql, type BesideSql } from './source-beside-sql.js';
-import { figureSqlText, parts, type SqlInput } from './source-report-sql.js';
+import {
+  figureSqlText,
+  parts,
+  SUMS,
+  type SqlInput,
+} from './source-report-sql.js';
+import {
+  figureColumnsOf,
+  type SourceSorted,
+} from '../../canonical-model/src/source-report-read.js';
 
 const words = z.string().nullable();
 const figure = z.string().regex(/^-?\d+(?:\.\d+)?$/u);
@@ -46,6 +55,56 @@ const rowsFound = z.array(
 const identity = (all: readonly string[]) =>
   `(${all.map((one) => `coalesce(length(${one})||'='||${one},'-')`).join('||')}) COLLATE "C"`;
 
+/** The columns of the ranked causes as they come out, and what is made of them. */
+const placedSql = (by: readonly string[], names: readonly string[]) =>
+  `placed AS (SELECT *,a-b AS d,row_number() OVER (PARTITION BY ${by.join(',')} ORDER BY abs(a-b) DESC,${names
+    .map((one) => `${one} COLLATE "C" NULLS LAST`)
+    .join(',')}) AS place FROM each_cause)`;
+const ranked = ({ most }: SourceExplain, asked: readonly number[]) =>
+  `count(*)::int AS answers,${figureSqlText('sum(abs(d))')} AS moved,
+      count(*) FILTER (WHERE d<>0 AND place>${String(most)})::int AS others,
+      ${figureSqlText(`coalesce(sum(d) FILTER (WHERE place>${String(most)}),0)`)} AS other,
+      jsonb_agg(jsonb_build_object('k',jsonb_build_array(${asked
+        .map((at) => `c${String(at)}`)
+        .join(',')}),'l',jsonb_build_array(${asked
+        .map((at) => `l${String(at)}`)
+        .join(
+          ',',
+        )}),'a',${figureSqlText('a')},'b',${figureSqlText('b')}) ORDER BY place) FILTER (WHERE d<>0 AND place<=${String(most)}) AS parts`;
+/** What came out for one line, column by column, or for those that go together. */
+function foundOf(
+  explain: SourceExplain,
+  asked: readonly number[],
+  rows: readonly z.infer<typeof rowsFound>[number][],
+): readonly CausesFound[] {
+  const names = asked.map((at) => `c${String(at)}`);
+  const ids = causeColumns(explain);
+  return setsOf(explain, names).map((set): CausesFound => {
+    // The bits of GROUPING say which columns were left out, the first the highest.
+    const bits = names.reduce(
+      (all, one) => all * 2 + (set.includes(one) ? 0 : 1),
+      0,
+    );
+    const of = set.map((one) => names.indexOf(one));
+    const one = rows.find((row) => row.g === bits);
+    return {
+      columns: of.map((at) => ids[asked[at]!]!),
+      answers: one?.answers ?? 0,
+      moved: one?.moved ?? '0',
+      rest: { causes: one?.others ?? 0, change: one?.other ?? '0' },
+      parts: (one?.parts ?? []).map(({ k, l, a, b }) => ({
+        keys: of.map((at) => k[at]!),
+        labels: of.map((at) => l[at]!),
+        now: a,
+        before: b,
+      })),
+    };
+  });
+}
+/** Columns that go together are one set; of those to try each is its own. */
+const setsOf = (explain: SourceExplain, names: readonly string[]) =>
+  explain.by ? [names] : names.map((one) => [one]);
+
 interface Asked {
   /** Both columns of the report: side, id, value, and the causes c0, c1, … with
    * what each is called, l0, l1, … */
@@ -65,8 +124,7 @@ async function causesStatement(
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const wide = 2 + (over[0]?.keys.length ?? 0);
   const names = asked.map((at) => `c${String(at)}`);
-  // Columns that go together are one set; of those to try each is its own.
-  const sets = explain.by ? [names] : names.map((one) => [one]);
+  const sets = setsOf(explain, names);
   const text = `WITH wanted AS MATERIALIZED (
       SELECT (o-1)::int AS n,${identity(
         Array.from({ length: wide }, (_, i) =>
@@ -90,42 +148,16 @@ async function causesStatement(
       .join(',')},
         coalesce(sum(value) FILTER (WHERE side=0),0) AS a,coalesce(sum(value) FILTER (WHERE side=1),0) AS b
       FROM hit GROUP BY GROUPING SETS (${sets.map((set) => `(n,${set.join(',')})`).join(',')})),
-    placed AS (SELECT *,a-b AS d,row_number() OVER (PARTITION BY n,g ORDER BY abs(a-b) DESC,${names
-      .map((one) => `${one} COLLATE "C" NULLS LAST`)
-      .join(',')}) AS place FROM each_cause)
-    SELECT n,g,count(*)::int AS answers,${figureSqlText('sum(abs(d))')} AS moved,
-      count(*) FILTER (WHERE d<>0 AND place>${String(explain.most)})::int AS others,
-      ${figureSqlText(`coalesce(sum(d) FILTER (WHERE place>${String(explain.most)}),0)`)} AS other,
-      jsonb_agg(jsonb_build_object('k',jsonb_build_array(${names.join(',')}),'l',jsonb_build_array(${asked
-        .map((at) => `l${String(at)}`)
-        .join(
-          ',',
-        )}),'a',${figureSqlText('a')},'b',${figureSqlText('b')}) ORDER BY place) FILTER (WHERE d<>0 AND place<=${String(explain.most)}) AS parts
-    FROM placed GROUP BY n,g`;
+    ${placedSql(['n', 'g'], names)}
+    SELECT n,g,${ranked(explain, asked)} FROM placed GROUP BY n,g`;
   const { rows } = await client.query(text, values);
   const found = rowsFound.parse(rows);
-  const ids = causeColumns(explain);
-  // The bits of GROUPING say which columns were left out, the first the highest.
-  const bits = sets.map((set) =>
-    names.reduce((all, one) => all * 2 + (set.includes(one) ? 0 : 1), 0),
-  );
   return over.map((_, n) =>
-    sets.map((set, i): CausesFound => {
-      const of = set.map((one) => names.indexOf(one));
-      const one = found.find((row) => row.n === n && row.g === bits[i]);
-      return {
-        columns: of.map((at) => ids[asked[at]!]!),
-        answers: one?.answers ?? 0,
-        moved: one?.moved ?? '0',
-        rest: { causes: one?.others ?? 0, change: one?.other ?? '0' },
-        parts: (one?.parts ?? []).map(({ k, l, a, b }) => ({
-          keys: of.map((at) => k[at]!),
-          labels: of.map((at) => l[at]!),
-          now: a,
-          before: b,
-        })),
-      };
-    }),
+    foundOf(
+      explain,
+      asked,
+      found.filter((row) => row.n === n),
+    ),
   );
 }
 
@@ -240,4 +272,150 @@ export function causesOfLists(
         )
         .join(',')} FROM (${sides(values)}) z`,
   });
+}
+
+const linesRead = z.array(
+  z.object({
+    side: count,
+    col: count,
+    per: words,
+    ks: z.array(words),
+    net: figure,
+    came: figure,
+    went: figure,
+    unknown: count,
+    filled: z.boolean(),
+  }),
+);
+const causesRead = z.array(
+  z.object({
+    fig: count,
+    per: words,
+    ks: z.array(words),
+    ...rowsFound.element.shape,
+  }),
+);
+/**
+ * The whole of it at once: both times of a report and by what each of its lines
+ * could be taken apart, the source read once for each time. It is for a page of
+ * its own, where the report itself is not at stake. Null: too many lines.
+ */
+export async function timesAtOnce(
+  client: PoolClient,
+  both: readonly [SqlInput, SqlInput],
+  { explain, asked }: Pick<Asked, 'explain' | 'asked'>,
+): Promise<{
+  readonly readings: readonly { readonly sorted: SourceSorted }[];
+  readonly found: (
+    over: readonly LineOver[],
+  ) => readonly (readonly CausesFound[])[];
+} | null> {
+  const [{ choices, hidden, most }] = both;
+  const { rows: into, figures } = choices;
+  const columns = figureColumnsOf(choices).filter((id) => !hidden.has(id));
+  const limited = figures.flatMap(({ columnId, show }, fig) =>
+    columns.includes(columnId) &&
+    explain.limits.some((l) => l.columnId === columnId && l.show === show)
+      ? [{ fig, col: columns.indexOf(columnId), show }]
+      : [],
+  );
+  if (!limited.length || !asked.length) return null;
+  const values: unknown[] = [];
+  const wide = into.kind === 'by' ? into.columns.length : 2;
+  const ks = Array.from({ length: wide }, (_, i) => `k${String(i)}`);
+  const names = asked.map((at) => `c${String(at)}`);
+  const time = (input: SqlInput, side: 0 | 1) => {
+    const p = parts(input, values);
+    const line = into.kind === 'lines' ? p.lineSql(into.lines) : 'NULL::text';
+    const own =
+      into.kind === 'lines' && into.restBy ? p.text(into.restBy) : 'NULL::text';
+    const keys =
+      into.kind === 'by'
+        ? into.columns.map(({ columnId }) => p.text(columnId))
+        : ['y.line', `CASE WHEN y.line IS NULL THEN ${own} END`];
+    return `SELECT ${String(side)} AS side,f.col,CASE WHEN f.value IS NOT NULL OR ${into.kind === 'lines' ? 'true' : 'false'} THEN f.per END AS per,f.value,${p.back} AS back,${keys
+      .map((one, i) => `${one} AS ${ks[i]!}`)
+      .join(',')},${asked
+      .map((at) => `${p.text(causeColumns(explain)[at]!)} AS c${String(at)}`)
+      .join(',')}
+      FROM (${p.from}) r CROSS JOIN LATERAL (SELECT ${line} AS line) y
+        CROSS JOIN LATERAL (VALUES ${columns
+          .map(
+            (id, col) => `(${String(col)},${p.raw(id)}::numeric,${p.per(id)})`,
+          )
+          .join(',')}) f(col,value,per)
+      WHERE ${p.counts(input.choices.keep)}`;
+  };
+  const array = `ARRAY[${ks.map((k) => `${k}::text`).join(',')}]`;
+  const by = ['fig', 'per', ...ks];
+  const text = `WITH src AS MATERIALIZED (${time(both[0], 0)} UNION ALL ${time(both[1], 1)}),
+    summed AS (SELECT side,col,per,${array} AS ks,${SUMS},count(*) FILTER (WHERE value IS NULL)::int AS unknown,
+        coalesce(bool_or(value<>0),false) AS filled FROM src GROUP BY side,col,per,${ks.join(',')} LIMIT ${String(2 * most + 1)}),
+    each_cause AS (SELECT ${by.join(',')},GROUPING(${names.join(',')}) AS g,${names.join(',')},${asked
+      .map((at) => `c${String(at)} AS l${String(at)}`)
+      .join(',')},
+        coalesce(sum(v) FILTER (WHERE side=0),0) AS a,coalesce(sum(v) FILTER (WHERE side=1),0) AS b
+      FROM (SELECT s.*,w.fig,CASE WHEN w.show='net' THEN s.value WHEN s.value<>0 AND ((s.value>0)<>s.back)=(w.show='in') THEN CASE w.show WHEN 'in' THEN s.value ELSE -s.value END END AS v
+        FROM src s JOIN (VALUES ${limited
+          .map(
+            ({ fig, col, show }) => `(${String(fig)},${String(col)},'${show}')`,
+          )
+          .join(',')}) w(fig,col,show) ON w.col=s.col) x WHERE v IS NOT NULL
+      GROUP BY GROUPING SETS (${setsOf(explain, names)
+        .map((set) => `(${[...by, ...set].join(',')})`)
+        .join(',')})),
+    ${placedSql([...by, 'g'], names)}
+    SELECT 'line' AS what,to_jsonb(t) AS one FROM summed t
+    UNION ALL SELECT 'cause',to_jsonb(t) FROM (SELECT 0 AS n,fig,per,${array} AS ks,g,${ranked(explain, asked)}
+      FROM placed GROUP BY ${by.join(',')},g HAVING sum(d)<>0) t`;
+  const { rows } = await client.query<{ what: string; one: unknown }>(
+    text,
+    values,
+  );
+  const of = (what: string) =>
+    rows.flatMap((row) => (row.what === what ? [row.one] : []));
+  const lines = linesRead.parse(of('line'));
+  if (lines.length > 2 * most) return null;
+  const causes = new Map<string, z.infer<typeof causesRead>[number][]>();
+  const keyed = (fig: number, per: string | null, all: readonly unknown[]) =>
+    JSON.stringify([fig, per, ...all]);
+  for (const one of causesRead.parse(of('cause'))) {
+    const key = keyed(one.fig, one.per, one.ks);
+    causes.set(key, [...(causes.get(key) ?? []), one]);
+  }
+  return {
+    readings: [0, 1].map((side) => {
+      const mine = lines
+        .filter((one) => one.side === side)
+        .map(({ col, per, ks: keys, net, came, went, unknown, filled }) => ({
+          figureId: columns[col]!,
+          per,
+          keys,
+          net,
+          in: came,
+          out: went,
+          unknown,
+          filled,
+        }));
+      return {
+        sorted: {
+          lines:
+            into.kind === 'lines'
+              ? mine.map(({ keys: [line, own], ...one }) => ({
+                  ...one,
+                  line: line ?? null,
+                  own: own ?? null,
+                }))
+              : [],
+          groups: into.kind === 'by' ? mine : [],
+          bundles: [],
+          bundleCount: [],
+        },
+      };
+    }),
+    found: (over) =>
+      over.map(({ figure: fig, per, keys }) =>
+        foundOf(explain, asked, causes.get(keyed(fig, per, keys)) ?? []),
+      ),
+  };
 }

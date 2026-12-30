@@ -118,8 +118,8 @@
       "name": "xp1-rest-loses-a-cause",
       "claim": "The causes and the rest make the change to the last place, or nothing of them is told. The mutant loses the largest cause of the rest.",
       "file": "packages/postgres-provider/src/source-explain-sql.ts",
-      "original": "coalesce(sum(d) FILTER (WHERE place>${String(explain.most)}),0)",
-      "replacement": "coalesce(sum(d) FILTER (WHERE place>${String(explain.most + 1)}),0)",
+      "original": "coalesce(sum(d) FILTER (WHERE place>${String(most)}),0)",
+      "replacement": "coalesce(sum(d) FILTER (WHERE place>${String(most + 1)}),0)",
       "test": {
         "files": ["test/postgres/report-explain-sql.test.ts"]
       },

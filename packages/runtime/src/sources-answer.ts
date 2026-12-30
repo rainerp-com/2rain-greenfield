@@ -685,6 +685,21 @@ async function answerFound(
   if (answer.kind !== 'source' && answer.kind !== 'rows')
     return none(found.queryId, answer, label);
 
+  // What changed did not fit beside the figures: asked once more by itself.
+  // Not where a start and an end stand beside them: those are of this reading.
+  if (
+    answer.kind === 'source' &&
+    !choices.balance &&
+    answer.explained?.lines.some(({ why }) => why.kind === 'tooMuch')
+  ) {
+    const reading = askedSourceReport(host.sources!, choices, taking);
+    const alone =
+      reading &&
+      (await host.run(reading, { ...parameters, changed: 'alone' }, taking));
+    // All of it from the one reading, so that the two never disagree.
+    if (alone?.kind === 'source' && alone.changedOnly) answer = alone;
+  }
+
   // A line taken apart is held against the report itself. Somebody may have
   // written in between: then both are read once more.
   let agrees: boolean | undefined;

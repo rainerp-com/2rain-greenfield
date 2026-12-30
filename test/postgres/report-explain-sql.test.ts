@@ -35,6 +35,7 @@ import { explainLines } from '../../packages/postgres-provider/src/source-explai
 import {
   causesOfLists,
   causesOfTimes,
+  timesAtOnce,
 } from '../../packages/postgres-provider/src/source-explain-sql.js';
 import {
   sortSourceStatement,
@@ -587,11 +588,49 @@ test('what changed, taken apart by the database', async (t) => {
             compared({ explain: together }),
             relation([...now, ...before]),
           );
-          lines += agree(
-            explained,
-            (row) => parts[0]!.rows[row]!.keys[0]!,
-            now,
-            before,
+          const nameOf = (row: number) => parts[0]!.rows[row]!.keys[0]!;
+          lines += agree(explained, nameOf, now, before);
+          // The same by itself, each time read once: the report and its causes.
+          const rows = relation([...now, ...before]);
+          const choices = compared({
+            explain: together,
+            figures: [
+              { columnId: c('worth'), label: 'Sold', show: 'net' },
+              { columnId: c('worth'), label: 'Came', show: 'in' },
+              { columnId: c('tons'), label: 'Tons', show: 'net' },
+            ],
+          });
+          const both = [JUNE, MAY].map((period) =>
+            inputOf(choices, LOADS, rows, period),
+          ) as [SqlInput, SqlInput];
+          const { explain } = choices;
+          const all = (await timesAtOnce(client, both, {
+            explain: explain!,
+            asked: [0, 1],
+          }))!;
+          const whole = await times(client, choices, rows);
+          const alone = composeSourceReport({
+            source: LOADS,
+            choices,
+            readings: all.readings,
+          });
+          assert.deepEqual(
+            alone,
+            whole.parts,
+            'by itself it says other figures',
+          );
+          assert.deepEqual(
+            await explainLines(client, {
+              source: LOADS,
+              choices,
+              lines: linesOfTimes(alone),
+              kept: () => false,
+              remaining: plenty,
+              known: true,
+              read: ({ over }) => Promise.resolve(all.found(over)),
+            }),
+            whole.explained,
+            'by itself it is taken apart in another way',
           );
         }
         assert.ok(lines > 150, `only ${String(lines)} lines were tried`);

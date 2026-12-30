@@ -36,6 +36,8 @@ export async function explainLines(
     lines,
     kept,
     remaining,
+    spent = 0,
+    known,
     read,
   }: {
     readonly source: EngineSourceDeclaration;
@@ -46,6 +48,10 @@ export async function explainLines(
     /** Whether the column at this place is kept from this person. */
     readonly kept: (columnId: string, at: number) => boolean;
     readonly remaining: () => number;
+    /** How long the report itself took, in milliseconds. */
+    readonly spent?: number;
+    /** What is asked is known already: it needs no more of the time. */
+    readonly known?: true;
     readonly read: (asks: {
       readonly over: readonly LineOver[];
       readonly explain: SourceExplain;
@@ -87,8 +93,11 @@ export async function explainLines(
     });
   if (!over.length) return answer([]);
   if (!asked.length) return answer('notShown');
+  if (known) return answer(await read({ over, explain, asked }));
   const time = Math.floor(remaining()) - KEPT_BACK_MS;
-  if (time < LEAST_MS) return answer('tooMuch');
+  // The same rows are read once more, and there is more to do with them. What
+  // cannot fit is not begun, so nobody waits for nothing.
+  if (time < Math.max(LEAST_MS, spent)) return answer('tooMuch');
   await client.query('SAVEPOINT what_changed');
   try {
     await client.query(

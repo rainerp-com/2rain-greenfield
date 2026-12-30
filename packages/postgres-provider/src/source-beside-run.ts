@@ -346,7 +346,9 @@ export async function runBeside(
           : null;
       // A figure that is kept has no rows for this person either.
       if (open && !opened) return { kind: 'hidden' } as const;
+      const began = performance.now();
       const reading = open ? null : await besideStatement(client, input);
+      const spent = performance.now() - began;
       if (!open && !reading) return tooMuch(asks !== null || !partly.size);
       const answersOf = [];
       if (reading)
@@ -390,6 +392,7 @@ export async function runBeside(
                   ),
                 ),
               remaining,
+              spent,
               read: (asks) => causesOfLists(client, input, asks),
             });
       return {

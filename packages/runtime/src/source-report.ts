@@ -88,6 +88,8 @@ export interface SourceReportPage {
   readonly workedOut?: WorkedOutMark;
   /** EXPLAIN-1: the lines over their limit, taken apart. */
   readonly explained?: SourceExplained;
+  /** Only the changes were asked for: the report stands on its own page. */
+  readonly changedOnly?: true;
   readonly resultDigest: string;
 }
 /** The choices of a report over a source, or null for every other report. */
@@ -97,6 +99,11 @@ export const sourceChoicesOf = (
   const { body } = report.revision;
   return body.version === SOURCE_REPORT_VERSION ? body.engine : null;
 };
+
+/** Whether what changed can be asked for by itself. Of two lists each is read
+ * twice whatever is asked, so nothing would be won. */
+export const changesAlone = ({ explain, beside }: SourceReportChoices) =>
+  explain !== undefined && beside === undefined;
 
 /** The days a report asks for beside its own choice, or null. */
 export const daysAskedBy = (choices: SourceReportChoices): number | null =>
@@ -118,6 +125,8 @@ export function sourceReportAsk(
   /** REPORT-TWO-1: rows that differ by more than this, or all of them. */
   readonly more: string | null;
   readonly open: AskedFigure | null;
+  /** EXPLAIN-1: only what changed, on a page of its own. */
+  readonly changed: boolean;
 } | null {
   const own = daysAskedBy(choices);
   const ask = choices.rows.kind === 'by' ? (choices.rows.ask ?? []) : [];
@@ -149,6 +158,7 @@ export function sourceReportAsk(
     ...(own === null ? [] : ['days']),
     ...(choices.beside ? ['open', 'openFrom'] : []),
     ...(choices.beside?.differs ? ['more'] : []),
+    ...(changesAlone(choices) ? ['changed'] : []),
   ]);
   const listed = new Set([
     ...ask.map((_, i) => `only${String(i)}`),
@@ -176,6 +186,7 @@ export function sourceReportAsk(
   if (open === undefined) return null;
   return {
     more: more ?? null,
+    changed: parameters.changed !== undefined,
     open,
     ...(from !== undefined && { from }),
     ...(through !== undefined && { through }),

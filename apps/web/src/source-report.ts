@@ -23,6 +23,7 @@ import type {
 import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
 import {
   periodWords,
+  changesAlone,
   daysAskedBy,
   saidWith,
   type SourceReportPage,
@@ -82,6 +83,7 @@ export function sourceReportParameters(
     ...(asksTime(engine) ? ['from', 'through'] : []),
     ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
     ...besideParameters(engine),
+    ...(changesAlone(engine.choices) ? ['changed'] : []),
   ];
   const { rows } = engine.choices;
   const many = [
@@ -321,7 +323,7 @@ export function sourceReportHtml(
   const page = answer.kind === 'source' ? answer : null;
   const kept = new URLSearchParams(url.search);
   for (const name of ['export', 'result', 'after']) kept.delete(name);
-  for (const name of BESIDE_OPENS) kept.delete(name);
+  for (const name of [...BESIDE_OPENS, 'changed']) kept.delete(name);
   const asks = [
     ...['from', 'through', 'days', 'also', 'only0', 'only1', 'only2'],
     ...BESIDE_ASKS,
@@ -412,6 +414,12 @@ export function sourceReportHtml(
     const { rows: all } = page.beside ?? page.parts[part]!;
     return all[row]!.keys.map((key) => key ?? 'Not given').join(', ');
   };
+  if (page.changedOnly)
+    return panel(
+      `${form}<p><a href="${h(`/?${kept.toString()}`)}">Back to the report</a></p><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(`${page.times.map((_, at) => periodWords(page, at)).join(', beside ')}. Made ${page.made}. ${saidWith(page).join(' ')}`)}</p>${explainedHtml(engine, page.explained, lineName, hrefOf)}`,
+    );
+  const alone = new URLSearchParams(kept);
+  alone.set('changed', 'alone');
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
@@ -442,7 +450,7 @@ export function sourceReportHtml(
           : page.parts
               .map((part) => partHtml(engine, page, part, report.label, hrefOf))
               .join('')
-    }${empty ? '' : explainedHtml(engine, page.explained, lineName, hrefOf)}<details><summary>How it is made</summary><ul>${sourceReportWords(
+    }${empty ? '' : explainedHtml(engine, page.explained, lineName, hrefOf, changesAlone(engine.choices) ? `/?${alone.toString()}` : null)}<details><summary>How it is made</summary><ul>${sourceReportWords(
       engine.source,
       // What is kept from the reader is not even named.
       page.explained?.passedOver

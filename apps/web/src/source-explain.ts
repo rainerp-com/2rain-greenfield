@@ -42,6 +42,8 @@ export function explainedHtml(
   /** What the line is called on the page. */
   lineName: (part: number, row: number) => string,
   hrefOf: (record: SourceRecord) => string | null,
+  /** Where the changes can be read by themselves, when they do not fit here. */
+  alone: string | null = null,
 ): string {
   if (!explained) return '';
   const { lines, said, passedOver } = explained;
@@ -67,7 +69,9 @@ export function explainedHtml(
               ? `<li>${h(`The rest, ${String(why.rest.causes)} of them: ${moreOrLess(why.rest.change)}`)}</li>`
               : ''
           }</ul>`
-        : `<p>${h(CHANGE_WORDS[why.kind])}</p>`;
+        : why.kind === 'tooMuch' && alone
+          ? ''
+          : `<p>${h(CHANGE_WORDS[why.kind])}</p>`;
     return `<li id="${h(placeOf(one))}" data-changed="${h(why.kind)}"><h4>${h(name)}</h4>${causes}</li>`;
   };
   return `<section data-what-changed><h3>What changed by more than the limit</h3>${
@@ -76,6 +80,10 @@ export function explainedHtml(
       : said.length
         ? ''
         : '<p>No line changed by more than that.</p>'
+  }${
+    alone && lines.some(({ why }) => why.kind === 'tooMuch')
+      ? `<p>${h('The figures of this report need all the time there is.')} <a href="${h(alone)}">Take these changes apart on a page of their own</a></p>`
+      : ''
   }${[
     // Where nothing was left to ask, each line says so itself.
     ...(passedOver && lines.some(({ why }) => why.kind !== 'notShown')

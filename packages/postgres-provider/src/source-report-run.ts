@@ -68,10 +68,13 @@ import {
   withoutReadSnapshot,
   withTrustedRequestRead,
 } from './request-context.js';
-import { linesOfTimes } from '../../canonical-model/src/source-explain.js';
+import {
+  askedCauses,
+  linesOfTimes,
+} from '../../canonical-model/src/source-explain.js';
 import { runBeside } from './source-beside-run.js';
 import { explainLines } from './source-explain-run.js';
-import { causesOfTimes } from './source-explain-sql.js';
+import { causesOfTimes, timesAtOnce } from './source-explain-sql.js';
 import {
   listSourceRows,
   sortLevelStatement,
@@ -486,8 +489,58 @@ export async function runSource(
           ? listed
           : ({ kind: 'listed', listed, ...answered() } as const);
       }
-      const readings: SourceReading[] = [];
+      const kept = (id: string) =>
+        // A name of which this person has only their own is kept, too.
+        mine.kept.has(id) || mine.limited.has(id);
+      const partsOf = (from: readonly SourceReading[]) =>
+        composeSourceReport({
+          source,
+          choices,
+          readings: from,
+          hidden,
+          only: asked.only,
+        });
       const inputs: SqlInput[] = [];
+      // EXPLAIN-1: the changes alone, on a page of their own.
+      if (asked.changed && choices.explain && times.length === 2) {
+        for (const [at, before] of ready.entries()) {
+          const found = await reading(times[at], before, (input) => {
+            inputs.push(input);
+            return Promise.resolve({ found: true });
+          });
+          if ('kind' in found) return found;
+        }
+        const { explain } = choices;
+        const { asked: by } = askedCauses(explain, kept);
+        await budget(client);
+        const [now, before] = inputs;
+        const all = await timesAtOnce(client, [now!, before!], {
+          explain,
+          asked: by,
+        });
+        if (all) {
+          const parts = partsOf(all.readings);
+          const explained = await explainLines(client, {
+            source,
+            choices,
+            lines: linesOfTimes(parts),
+            kept,
+            remaining,
+            known: true,
+            read: ({ over }) => Promise.resolve(all.found(over)),
+          });
+          return {
+            kind: 'read',
+            parts,
+            explained,
+            changedOnly: true,
+            ...answered(),
+          } as const;
+        }
+        inputs.length = 0;
+      }
+      const readings: SourceReading[] = [];
+      const began = performance.now();
       for (const [at, before] of ready.entries()) {
         const time = times[at];
         const lines: SourceSorted | None = await reading(
@@ -509,13 +562,7 @@ export async function runSource(
         if ('kind' in closing) return closing;
         readings.push({ sorted: lines, opening, closing });
       }
-      const parts: SourceReportPart[] = composeSourceReport({
-        source,
-        choices,
-        readings,
-        hidden,
-        only: asked.only,
-      });
+      const parts: SourceReportPart[] = partsOf(readings);
       const [one, two] = inputs;
       const explained =
         run.figuresOnly || !one || !two
@@ -524,12 +571,18 @@ export async function runSource(
               source,
               choices,
               lines: linesOfTimes(parts),
-              // A name of which this person has only their own is kept, too.
-              kept: (id) => mine.kept.has(id) || mine.limited.has(id),
+              kept,
               remaining,
+              spent: performance.now() - began,
               read: (asks) => causesOfTimes(client, [one, two], asks),
             });
-      return { kind: 'read', parts, explained, ...answered() } as const;
+      return {
+        kind: 'read',
+        parts,
+        explained,
+        changedOnly: false,
+        ...answered(),
+      } as const;
     });
   }).catch((error: unknown): None => {
     const why =
@@ -571,5 +624,6 @@ export async function runSource(
     said: answer.said,
     ...(answer.workedOut && { workedOut: answer.workedOut }),
     ...(explained && { explained }),
+    ...(answer.changedOnly && { changedOnly: true as const }),
   };
 }
