@@ -45,7 +45,15 @@ Customize, "A page of your own", New page: a name, who sees it, under "Question 
 
 A page that asks nothing makes no read more; the pinned numbers of `own-pages-speed` stand.
 
-## What ran, on the last tree of the files it touches
+## Where this stands: the read at 2f2aa2b362 is answered
+Musts 1 to 3 and shoulds 1, 3, 4, 5, 6 and 9 are cured, each with its test; 2, 7 and 8 stand under Limits. Nothing merged, C7 not begun. **Ran on this tree:**
+- PostgreSQL, 10 files, at most three at once, green: `try-it` (18), `try-it-count` (5), `try-it-clicks` (2), `own-pages` (20), `own-pages-clicks` (20), `own-pages-talk`, `own-pages-speed`, `first-page`, `booking-availability`, `outside-door` (34).
+- Unit and integration: the 72 files that name what changed, with the size of the assistant's first call: 1,200 tests, green. Both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`.
+- The 8 controls over the changed files, each red and back. The three `closed-*` were not run again: their lines and files did not change.
+- Preflight: 18 of 19 steps green. The one red, `lock-observability`, is two cases that need a folder nobody may write to, and this sandbox works as root; without root's right to pass over file permissions both are green. No file of theirs is touched.
+- Not run again: the whole of test/architecture beyond preflight, and the times above.
+
+## What ran at the first CODE FINAL (2f2aa2b362)
 - **PostgreSQL, 20 files, each green, at most three at once:** new `try-it` (12), `try-it-clicks` (2, in a browser, once without any script), `try-it-count` (3: with three free and with two, the same answer to the byte); `outside-door` (34, one new), `outside-preview`, `own-pages`, `own-pages-clicks`, `own-pages-talk`, `own-pages-speed`, `first-page`, `booking-availability`, `role-choices`, `approval-steps-closed`, `staff-finished-goods-closed`, `staff-open-kinds`, `staff-open-sets`, `staff-signin`, `application-grants`, `migrations`, `trust-substrate`. `own-pages-talk` was red once beside the controls (15 seconds ran out) and green with two others beside it.
 - **Unit, compiler, integration, web:** 145 files that name what changed and all of `test/compiler`, with `try-it` (8), the language coverage and its ledger: green. The compile budget wants an idle machine and is green alone.
 - **Architecture, whole:** green but for five cases this sandbox cannot run: the three "matrix ..." in `dependency-boundaries`, "matrix lock and legacy-process waits" in `repository-hygiene` (a real Docker), and "a job whose tests name an older commit" in `ci-checkout` (this clone is shallow).
