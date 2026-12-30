@@ -33,10 +33,20 @@ import type {
   RecordAnswer,
   SiteAnswer,
 } from '../../apps/api/src/site-pages.js';
+import { serverTimes } from '../../apps/api/src/site-server.js';
+import {
+  MOST_ASKED,
+  MOST_CHOICES,
+  MOST_LABEL,
+  MOST_SEARCHED,
+} from '../../apps/web/src/outside-seek.js';
+import { MAX_OUTSIDE_NARROWS } from '../../packages/canonical-model/src/outside-view.js';
+import { LabelSchema } from '../../packages/canonical-model/src/schemas.js';
 import { loadedBy } from '../helpers/loaded-by.js';
 
 const NOW = Date.parse('2026-12-30T12:00:00Z');
 const DAY = 86_400_000;
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const HOST = 'shop.harbour.test';
 const newKey = () => randomBytes(32).toString('hex');
 const [FIRST, SECOND] = [newKey(), newKey()];
@@ -275,6 +285,8 @@ async function asking(
     ) => Promise<Got>,
     calls: string[],
     failures: string[],
+    /** Of each answer, how long it still has. */
+    lefts: (() => number)[],
   ) => Promise<void>,
   file = `1 ${FIRST}`,
   {
@@ -289,6 +301,7 @@ async function asking(
 ) {
   const calls: string[] = [];
   const failures: string[] = [];
+  const lefts: (() => number)[] = [];
   const all: SiteReader = {
     site: () => Promise.resolve(OPEN),
     page: (address) => Promise.resolve(address === 'our-zibbets' ? PAGE : null),
@@ -303,23 +316,27 @@ async function asking(
       Promise.resolve(view === VIEW && record === RECORD ? COPY : null),
     ...answers,
   };
-  const reader = Object.fromEntries(
-    Object.entries(all).map(([name, ask]) => [
-      name,
-      (...given: unknown[]) => {
-        calls.push(
-          [
-            name,
-            ...given.map((one) =>
-              typeof one === 'object' && one ? JSON.stringify(one) : one,
-            ),
-          ].join(' '),
-        );
-        return (ask as (...with_: unknown[]) => Promise<unknown>)(...given);
-      },
-    ]),
-  ) as unknown as SiteReader;
+  const reader = (left: () => number) => {
+    lefts.push(left);
+    return Object.fromEntries(
+      Object.entries(all).map(([name, ask]) => [
+        name,
+        (...given: unknown[]) => {
+          calls.push(
+            [
+              name,
+              ...given.map((one) =>
+                typeof one === 'object' && one ? JSON.stringify(one) : one,
+              ),
+            ].join(' '),
+          );
+          return (ask as (...with_: unknown[]) => Promise<unknown>)(...given);
+        },
+      ]),
+    ) as unknown as SiteReader;
+  };
   const server = createServer(
+    serverTimes(),
     siteHandler({
       host: HOST,
       reader,
@@ -361,6 +378,7 @@ async function asking(
         }),
       calls,
       failures,
+      lefts,
     );
   } finally {
     server.close();
@@ -746,7 +764,7 @@ test('what an address asks and the page does not offer is not looked at', () =>
       'list=1x&find=x',
       'list=1&by:Size=Later&by:Name=Mixer&by:Size+(2)=Yes&secret=1',
       'list=1&find=%00%0A+',
-      `list=1&find=x&by:Size=${'y'.repeat(4_000)}`,
+      `list=1&find=x&by:Size=${'y'.repeat(MOST_ASKED)}`,
       '%ff%fe=%zz&list',
     ])
       assert.equal(await asks(query), ' {}', query.slice(0, 60));
@@ -762,6 +780,59 @@ test('what an address asks and the page does not offer is not looked at', () =>
       assert.equal(plainly.at(-1), `records ${DOOR} ${VIEW}  {}`);
     });
   }));
+
+test('the longest names, words and search that a design and a form allow are asked whole, and nothing of it is dropped', async () => {
+  assert.equal(MOST_CHOICES, MAX_OUTSIDE_NARROWS);
+  const long = (letter: string) => letter.repeat(MOST_LABEL / letter.length);
+  assert.ok(LabelSchema.safeParse(long('語')).success);
+  assert.ok(!LabelSchema.safeParse(`${long('語')}語`).success);
+  const names = ['', ' (2)', ' (15)', ' (16)'].map(
+    (twin) => `${long('語')}${twin}`,
+  );
+  const narrow = names.map((name) => ({
+    name,
+    label: long('語'),
+    words: [long('字'), long('𠀀')],
+  }));
+  const page: PageAnswer = {
+    ...PAGE,
+    parts: LOOKING.parts.map((part) =>
+      part.kind === 'records' ? { ...part, narrow } : part,
+    ),
+  };
+  await asking({ page: () => Promise.resolve(page) }, async (get, calls) => {
+    const search = '𠀀'.repeat(MOST_SEARCHED);
+    const by = Object.fromEntries(names.map((name) => [name, long('字')]));
+    const query = new URLSearchParams([
+      ['list', '1'],
+      ['find', search],
+      ...Object.entries(by).map(([name, word]) => [`by:${name}`, word]),
+    ] as [string, string][]);
+    const { status, body } = await get(`/our-zibbets?${query.toString()}`);
+    assert.equal(status, 200);
+    const asks = JSON.stringify({ search, by });
+    assert.equal(calls.at(-1), `records ${DOOR} ${VIEW}  ${asks}`);
+    // And the page after it, which says where it goes on as well.
+    const next = /<a href="([^"#]*)[^"]*">Show more/u.exec(decoded(body))![1]!;
+    assert.ok(next.length > 18_000 && next.length < MOST_ASKED);
+    assert.equal((await get(next)).status, 200);
+    assert.equal(calls.at(-1), `records ${DOOR} ${VIEW} ${FULL.id} ${asks}`);
+  });
+});
+
+test('all questions of one answer share its two seconds', () =>
+  asking(
+    { records: () => pause(60).then(() => ({ records: [], more: false })) },
+    async (get, _calls, _failures, lefts) => {
+      await get('/');
+      const [left] = lefts;
+      assert.equal(lefts.length, 1);
+      assert.ok(left!() <= 1_945, String(left!()));
+      // The next answer begins with all of it.
+      await get('/');
+      assert.ok(lefts[1]!() > left!());
+    },
+  ));
 
 test('styles and fonts are the same for everybody and kept for a year', () =>
   asking({ site: () => Promise.resolve(null) }, async (get) => {

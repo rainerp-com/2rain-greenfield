@@ -17,7 +17,7 @@ import {
   readSiteKeys,
 } from '../../apps/api/src/site-address.js';
 import { writeSiteHost } from '../../apps/api/src/site-host.js';
-import { sitePool } from '../../apps/api/src/site-main.js';
+import { sitePool, siteReader } from '../../apps/api/src/site-main.js';
 import type { SiteAnswer } from '../../apps/api/src/site-pages.js';
 import { dateTimeComponentId } from '../../packages/canonical-model/src/date-time-field.js';
 import {
@@ -322,11 +322,13 @@ siteTest(
 );
 
 /** Closes the pages while `ask` stands between its two askings of the door: it
- * was told that they are open, and has not answered yet. */
+ * was told that they are open, and has not answered yet. `second`: while it
+ * stands before the second one. */
 async function closedInBetween<T>(
   w: SiteWorld,
   ask: (client: pg.Client) => Promise<T>,
   meanwhile: () => Promise<unknown>,
+  second = false,
 ): Promise<T> {
   const { pool, connection } = await database;
   const out = 'north_star_internal.outside_out(platform.outside_doors)';
@@ -334,10 +336,13 @@ async function closedInBetween<T>(
     CREATE TABLE north_star_internal.gate ();
     ALTER FUNCTION ${out} RENAME TO outside_out_kept;
     CREATE FUNCTION north_star_internal.outside_out(d platform.outside_doors) RETURNS jsonb LANGUAGE plpgsql AS $$
-    DECLARE goes jsonb := north_star_internal.outside_out_kept(d); BEGIN
-      IF session_user = 'north_star_visitor' AND coalesce(current_setting('test.asked', true), '') = '' THEN
-        PERFORM set_config('test.asked', 'once', true);
-        LOCK TABLE north_star_internal.gate IN ACCESS SHARE MODE; END IF;
+    DECLARE goes jsonb; here boolean := false; BEGIN
+      IF session_user = 'north_star_visitor' THEN
+        here := coalesce(current_setting('test.asked', true), '') = '${second ? 'x' : ''}';
+        PERFORM set_config('test.asked', coalesce(current_setting('test.asked', true), '') || 'x', true); END IF;
+      IF here AND ${String(second)} THEN LOCK TABLE north_star_internal.gate IN ACCESS SHARE MODE; END IF;
+      goes := north_star_internal.outside_out_kept(d);
+      IF here AND NOT ${String(second)} THEN LOCK TABLE north_star_internal.gate IN ACCESS SHARE MODE; END IF;
       RETURN goes; END $$`);
   const holding = await pool.connect();
   const client = new pg.Client({ ...connection, user: 'north_star_visitor' });
@@ -397,11 +402,68 @@ siteTest(
       language: 'en',
     });
     await w.worker();
+    // One that was checked in between, and shows a page that waits for a yes:
+    // the site is open, and there again in a moment.
+    const changed = structuredClone(design);
+    (changed.outsidePages as Json[]).find(
+      ({ address }) => address === WORK,
+    )!.title = 'What we do now';
+    const checked = async (to: Json) => {
+      await w.live(to);
+      await w.worker();
+    };
+    assert.deepEqual(
+      await closedInBetween(w, site, () => checked(changed), true),
+      { state: 'shortly', language: 'en' },
+    );
+    assert.equal((await w.site())?.state, 'open');
+    await checked(design);
     assert.equal(await closedInBetween(w, page, () => w.live(design)), null);
     await w.worker();
     assert.deepEqual(await closedInBetween(w, site, () => w.close()), NONE);
     await w.open();
     assert.equal(await closedInBetween(w, page, () => w.close()), null);
+  },
+);
+
+siteTest(
+  'the database itself ends a question when the time of its answer is over, whatever is left of the two seconds of the login',
+  async (w) => {
+    const { pool, connection } = await database;
+    await w.open();
+    const visitors = sitePool({ ...connection, user: 'north_star_visitor' });
+    const settings = {
+      origin: new URL(`https://${WEST}`),
+      restoreNumber: w.number,
+      proxies: new Set<string>(),
+    };
+    const holding = await pool.connect();
+    try {
+      await holding.query('BEGIN');
+      await holding.query('LOCK TABLE platform.outside_sites');
+      const from = performance.now();
+      await assert.rejects(siteReader(visitors, settings, () => 200).site(), {
+        code: '57014',
+      });
+      const took = performance.now() - from;
+      assert.ok(took > 150 && took < 1_500, String(took));
+      const { rowCount } = await pool.query(
+        "SELECT FROM pg_stat_activity WHERE usename='north_star_visitor' AND state='active'",
+      );
+      assert.equal(rowCount, 0);
+      // Nothing is asked any more when nothing is left.
+      await assert.rejects(siteReader(visitors, settings, () => 0).site(), {
+        code: 'LATE',
+      });
+      await holding.query('ROLLBACK');
+      // The next answer has its own time.
+      const next = siteReader(visitors, settings, () => 2_000);
+      assert.equal((await next.site())?.state, 'open');
+    } finally {
+      await holding.query('ROLLBACK');
+      holding.release();
+      await visitors.end();
+    }
   },
 );
 

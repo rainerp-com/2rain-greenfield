@@ -8,14 +8,22 @@ import type pg from 'pg';
 import type { SiteAsked } from '../../apps/api/src/site-pages.js';
 import { dateTimeComponentId } from '../../packages/canonical-model/src/date-time-field.js';
 import type { Json } from './outside-door-world.js';
-import { viewIdOf } from './outside-fixture.js';
+import { jobStage, viewIdOf } from './outside-fixture.js';
 import {
   CHANGES_OF_LINES,
+  JOB_NAME,
   keptIn,
   linesWorld,
   makeLineTables,
+  OF_JOB,
 } from './outside-lines-world.js';
-import { makeRecordTables, shopWith } from './outside-visitor-world.js';
+import {
+  JOB,
+  makeRecordTables,
+  NAME,
+  shopWith,
+  SIZE,
+} from './outside-visitor-world.js';
 import { entity, field } from './role-reads-fixture.js';
 
 export const ZIBBET = 'custom_zibbets';
@@ -42,6 +50,24 @@ export const sizeOf = (local: string) =>
   `northstar.app:option.${ZIBBET}_size_${local}`;
 export const ALL_ZIBBETS = 'Zibbets';
 export const PAGE_TITLE = 'All zibbets';
+/** Jobs with parts of the machine they name before and between their own. */
+export const MIXED = 'Work by turns';
+export const ESTIMATE = field(`${JOB}_estimate`);
+export const MIXED_LABELS = [
+  'Machine · Name',
+  'Name',
+  'Machine · Size',
+  'Estimate',
+] as const;
+export const mixed = (now: Json, more: Json = {}): Json => ({
+  kind: 'declareOutsideView',
+  entity: entity(JOB),
+  audience: 'everyone',
+  title: MIXED,
+  stages: [jobStage(now, 'Done')],
+  fields: [`${OF_JOB}>${NAME}`, JOB_NAME, `${OF_JOB}>${SIZE}`, ESTIMATE],
+  ...more,
+});
 /** What a view of them can be ordered by, with the kind the reader names. */
 export const ORDERED = [
   'name',
@@ -116,6 +142,13 @@ export const CHANGES_OF_MORE: Parameters<typeof shopWith> = [
     zoneSource: { kind: 'perRecordIana', version: 'v1' },
   },
   zibbets(LOOKING),
+  (now: Json) => mixed(now),
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: MIXED,
+    parts: [`table ${viewIdOf(now, MIXED)}`],
+  }),
   (now: Json) => ({
     kind: 'declareOutsidePage',
     audience: 'everyone',
@@ -129,17 +162,21 @@ export const CHANGES_OF_MORE: Parameters<typeof shopWith> = [
 ];
 export const moreShop = shopWith(...CHANGES_OF_MORE);
 export const ZIBBETS = viewIdOf(moreShop.design, ALL_ZIBBETS);
+export const MIXED_VIEW = viewIdOf(moreShop.design, MIXED);
 export const zibbetTable = keptIn(moreShop).table(ZIBBET);
 export const zibbetColumn = (id: string) => keptIn(moreShop).column(ZIBBET, id);
 export const makeMoreTables = async (admin: pg.Pool | pg.PoolClient) => {
   await makeLineTables(admin, moreShop);
   await makeRecordTables(admin, [zibbetTable]);
 };
-/** The design with its view of the zibbets changed. */
-export const withView = (change: (view: Json) => Json): Json => {
+/** The design with one view changed, that of the zibbets. */
+export const withView = (
+  change: (view: Json) => Json,
+  view = ZIBBETS,
+): Json => {
   const design = structuredClone(moreShop.design);
   design.outsideViews = (design.outsideViews as Json[]).map((one) =>
-    one.viewId === ZIBBETS ? change(one) : one,
+    one.viewId === view ? change(one) : one,
   );
   return design;
 };

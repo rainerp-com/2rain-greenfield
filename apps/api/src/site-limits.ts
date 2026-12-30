@@ -4,7 +4,8 @@
  * once from everybody. It is counted here, before the database is asked.
  *
  * What it knows of a visitor is a count beside their address, in the memory of
- * this process: gone with the minute it is for, never in a log or a table.
+ * this process, and how long the database worked for it: gone with the minute it
+ * is for, never in a log or a table.
  */
 export const SITE_LIMITS = Object.freeze({
   /** `address`, `network`: in a minute. `open`: of one address at the same time,
@@ -19,7 +20,9 @@ export const SITE_LIMITS = Object.freeze({
   rushMs: 3_000,
   lasting: 0.5,
   minuteMs: 60_000,
-  waitMs: 1_000,
+  /** Longer than one page may take of the database (ANSWER_MS of
+   * site-http.ts), so that whoever is next in turn gets a place. */
+  waitMs: 3_000,
   /** So many addresses are counted; what comes after them in the same minute is
    * held by `atOnce` alone, so that no flood fills the memory. */
   counted: 50_000,
@@ -58,90 +61,163 @@ export interface SiteGate {
   /** A place for one question, given back by what it answers; null: too many. */
   enter(asked: SiteAsked, address: string): Promise<(() => void) | null>;
 }
+/** One question that runs or waits. For whose address and network its time is
+ * counted: the network of an IPv4 address is the address itself. */
+interface Question {
+  readonly own: string;
+  readonly network: string;
+  /** Whether it got a place. */
+  readonly answer: (came: boolean) => void;
+}
 
 export function siteGate(
   limits: Limits = SITE_LIMITS,
   /** Never the time of day, which can jump. */
   now: () => number = () => performance.now(),
 ): SiteGate {
-  const counts = new Map<string, number>();
+  /** Of an address or a network in this minute: how often it asked, and how
+   * long the database worked for it. */
+  const counts = new Map<string, { asked: number; ms: number }>();
   const open = new Map<string, number>();
-  const halls = {
-    page: { running: 0, queue: [] as (() => void)[] },
-    picture: { running: 0, queue: [] as (() => void)[] },
-  };
+  const hall = () => ({
+    running: new Set<Question>(),
+    queue: [] as Question[],
+  });
+  const halls = { page: hall(), picture: hall() };
   let left = limits.rushMs;
   let seen = now();
   /** How many of a kind may run now. Each that runs uses the time up, and what
    * lasts of it comes back. Asked before each change of what runs. */
   const roomFor = (asked: SiteAsked): number => {
     const at = now();
-    const running = halls.page.running + halls.picture.running;
+    const running = halls.page.running.size + halls.picture.running.size;
     left += (at - seen) * (limits.lasting - running);
     left = Math.min(limits.rushMs, Math.max(0, left));
     seen = at;
     return left > 0 ? limits[asked].atOnce : 1;
   };
-  /** Whether it is one of those that may still ask in this minute. */
-  const counted = (all: readonly (readonly [string, number])[]): boolean => {
-    if (all.some(([key, most]) => (counts.get(key) ?? 0) >= most)) return false;
+  const count = (key: string, asked: number, ms: number): void => {
     // The minute begins with the first question, and all of it is forgotten
     // with its end, also when nobody asks any more.
     if (counts.size === 0)
       setTimeout(() => counts.clear(), limits.minuteMs).unref();
-    for (const [key] of all)
-      if (counts.has(key) || counts.size < limits.counted)
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+    const one = counts.get(key);
+    if (one) {
+      one.asked += asked;
+      one.ms += ms;
+    } else if (counts.size < limits.counted) counts.set(key, { asked, ms });
+  };
+  /** Whether it is one of those that may still ask in this minute. */
+  const counted = (all: readonly (readonly [string, number])[]): boolean => {
+    if (all.some(([key, most]) => (counts.get(key)?.asked ?? 0) >= most))
+      return false;
+    for (const [key] of all) count(key, 1, 0);
     return true;
+  };
+  /** Who waits, in the order in which they get a place: an address that has
+   * another question running or waiting before this one comes after all that
+   * have none; then whose network, and whose address, the database worked for
+   * least in this minute; and then who came first. So nobody who asks all they
+   * may keeps the others from their page. */
+  const inTurn = (asked: SiteAsked): Question[] => {
+    const { running, queue } = halls[asked];
+    const met = new Set([...running].map(({ own }) => own));
+    return queue
+      .map((question, came) => {
+        const others = met.has(question.own);
+        met.add(question.own);
+        const [network, own] = [question.network, question.own].map(
+          (key) => counts.get(key)?.ms ?? 0,
+        ) as [number, number];
+        return { question, by: [Number(others), network, own, came] };
+      })
+      .sort((a, b) => {
+        const at = a.by.findIndex((one, n) => one !== b.by[n]);
+        return a.by[at]! - b.by[at]!;
+      })
+      .map(({ question }) => question);
+  };
+  /** Who leaves a queue that is full: of the network, and in it of the address,
+   * that has the most waiting there, the last in turn. */
+  const tooManyOf = (asked: SiteAsked): Question => {
+    let among = inTurn(asked);
+    for (const by of ['network', 'own'] as const) {
+      const waiting = Map.groupBy(among, (question) => question[by]);
+      const most = Math.max(...[...waiting.values()].map((all) => all.length));
+      among = among.filter(
+        (question) => waiting.get(question[by])!.length === most,
+      );
+    }
+    return among.at(-1)!;
+  };
+  const outOfQueue = (asked: SiteAsked, question: Question): void => {
+    const { queue } = halls[asked];
+    queue.splice(queue.indexOf(question), 1);
+  };
+  /** Gives the free places away, as many as there is room for. */
+  const fill = (asked: SiteAsked, room: number): void => {
+    const { running, queue } = halls[asked];
+    while (running.size < room && queue.length) {
+      const next = inTurn(asked)[0]!;
+      outOfQueue(asked, next);
+      running.add(next);
+      next.answer(true);
+    }
   };
 
   return {
     enter: async (asked, address) => {
       const most = limits[asked];
-      const { own, network } = sourcesOf(address);
-      const key = `${asked} ${own}`;
-      const held = open.get(key) ?? 0;
+      const sources = sourcesOf(address);
+      const own = `${asked} ${sources.own}`;
+      const network = sources.network ? `${asked} ${sources.network}` : own;
+      const held = open.get(own) ?? 0;
       if (
         held >= most.open ||
         !counted([
-          [key, most.address],
-          ...(network ? [[`${asked} ${network}`, most.network] as const] : []),
+          [own, most.address],
+          ...(network === own ? [] : [[network, most.network] as const]),
         ])
       )
         return null;
-      open.set(key, held + 1);
+      open.set(own, held + 1);
       const leave = () => {
-        const others = open.get(key)! - 1;
-        if (others) open.set(key, others);
-        else open.delete(key);
+        const others = open.get(own)! - 1;
+        if (others) open.set(own, others);
+        else open.delete(own);
       };
-      const hall = halls[asked];
-      if (hall.running >= roomFor(asked)) {
-        const come =
-          hall.queue.length < most.waiting &&
-          (await new Promise<boolean>((resolve) => {
-            const next = () => {
-              clearTimeout(late);
-              hall.running += 1;
-              resolve(true);
-            };
-            const late = setTimeout(() => {
-              hall.queue.splice(hall.queue.indexOf(next), 1);
-              resolve(false);
-            }, limits.waitMs);
-            hall.queue.push(next);
-          }));
-        if (!come) {
-          leave();
-          return null;
-        }
-      } else hall.running += 1;
+      const { running, queue } = halls[asked];
+      let question!: Question;
+      let late: NodeJS.Timeout | undefined;
+      const came = new Promise<boolean>((resolve) => {
+        question = { own, network, answer: resolve };
+      });
+      queue.push(question);
+      fill(asked, roomFor(asked));
+      if (queue.length > most.waiting) {
+        const last = tooManyOf(asked);
+        outOfQueue(asked, last);
+        last.answer(false);
+      }
+      if (queue.includes(question))
+        late = setTimeout(() => {
+          if (!queue.includes(question)) return;
+          outOfQueue(asked, question);
+          question.answer(false);
+        }, limits.waitMs);
+      const placed = await came;
+      clearTimeout(late);
+      if (!placed) {
+        leave();
+        return null;
+      }
+      const from = now();
       return () => {
         leave();
         const room = roomFor(asked);
-        hall.running -= 1;
-        // Whoever waited longest comes next, as many as there is room for.
-        while (hall.running < room && hall.queue.length) hall.queue.shift()!();
+        running.delete(question);
+        for (const key of new Set([own, network])) count(key, 0, now() - from);
+        fill(asked, room);
       };
     },
   };

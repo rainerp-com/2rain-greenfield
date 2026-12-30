@@ -15,7 +15,10 @@ import { COMPANY } from '../agent/agent-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
 import {
   CHANGES_OF_MORE,
+  ESTIMATE,
   HOUR,
+  mixed,
+  MIXED_LABELS,
   PAGE_TITLE,
   sizeOf,
   Z,
@@ -24,6 +27,14 @@ import {
   zibbetColumn,
   zibbetTable,
 } from '../helpers/outside-more-world.js';
+import {
+  DONE,
+  JOB,
+  keptIn,
+  MACHINE,
+  OF_JOB,
+  STAGE,
+} from '../helpers/outside-lines-world.js';
 import { previewWorld } from '../helpers/outside-preview-world.js';
 import {
   addressOf,
@@ -43,6 +54,13 @@ const ORDERS = [
   ['length', undefined],
 ] as const;
 const titled = (one: string) => `By ${one}`;
+/** Jobs with parts of their machine among their own: as they come, and in an
+ * order, up and down. */
+const TURNS = [
+  ['Turns', {}],
+  ['Turns up', { orderBy: ESTIMATE }],
+  ['Turns down', { orderBy: ESTIMATE, orderDown: 'yes' }],
+] as const;
 const CHANGES: Parameters<typeof shopWith> = [
   ...CHANGES_OF_MORE,
   // Ben's role does not see these two.
@@ -61,8 +79,18 @@ const CHANGES: Parameters<typeof shopWith> = [
       parts: [`table ${viewIdOf(now, titled(one))}`],
     }),
   ]),
+  ...TURNS.flatMap(([title, more]) => [
+    (now: Json) => mixed(now, { title, ...more }),
+    (now: Json) => ({
+      kind: 'declareOutsidePage',
+      audience: 'everyone',
+      title,
+      parts: ['table', 'cards'].map((as) => `${as} ${viewIdOf(now, title)}`),
+    }),
+  ]),
 ];
-const { design } = shopWith(...CHANGES);
+const made = shopWith(...CHANGES);
+const { design } = made;
 let w: Awaited<ReturnType<typeof previewWorld>>;
 let site: Awaited<ReturnType<typeof startedSite>>;
 const ids: string[] = [];
@@ -220,6 +248,48 @@ test('in every order, also of values that do not go out, both show the same', as
     const { pages, seen } = await alike(titled(one));
     assert.equal(pages, 3, one);
     assert.equal(new Set(seen).size, 57, one);
+  }
+});
+
+test('with fields of a linked record among its own both show them in the order of the design, whether or not the records have one', async () => {
+  const { table, column } = keptIn(made);
+  for (const [name, estimate] of [
+    ['Fence', '3'],
+    ['Gate', '1'],
+    ['Roof', '2'],
+  ] as const) {
+    const machine = await w.made(MACHINE, { name: `For ${name}` });
+    const job = await w.made(JOB, { name, value: '80', estimate });
+    await w.admin.query(
+      `UPDATE north_star_module."${table(JOB).physicalTableName}" SET "${column(JOB, OF_JOB)}"=$2, "${column(JOB, STAGE)}"=$3 WHERE record_id=$1`,
+      [job, machine, DONE],
+    );
+  }
+  for (const [title, names] of [
+    ['Turns', null],
+    ['Turns up', ['Gate', 'Roof', 'Fence']],
+    ['Turns down', ['Fence', 'Roof', 'Gate']],
+  ] as const) {
+    const at = pageOf(title);
+    const [staff, visitors] = await Promise.all([
+      previewed(at.preview),
+      site.get(at.site),
+    ]);
+    const main = mainOf(visitors.text);
+    assert.equal(mainOf(staff), main, title);
+    const cells = (tag: string) =>
+      [...main.matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, 'gu'))].map(
+        ([, cell]) => cell!.replaceAll(/<[^>]*>/gu, ''),
+      );
+    assert.deepEqual(cells('th'), MIXED_LABELS, title);
+    const rows = cells('td');
+    assert.equal(rows.length, 12, title);
+    if (names)
+      assert.deepEqual(
+        [1, 5, 9].map((n) => rows[n]),
+        names,
+        title,
+      );
   }
 });
 

@@ -60,8 +60,8 @@
       "name": "c4-ten-thousand-calls",
       "claim": "However many call, the database gets a few questions at once, so staff do not wait for visitors.",
       "file": "apps/api/src/site-limits.ts",
-      "original": "if (hall.running >= roomFor(asked)) {",
-      "replacement": "if (hall.running < 0) {",
+      "original": "while (running.size < room && queue.length) {",
+      "replacement": "while (queue.length) {",
       "test": {
         "files": ["test/unit/site-limits.test.ts"],
         "namePattern": "^(?:ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number)$"
@@ -269,6 +269,42 @@
           "file": "test/unit/site-limits.test.ts",
           "name": "a rush that lasts leaves the database to the staff: one question at a time once its share is used up",
           "expected": "\\d !== 0"
+        }
+      ]
+    },
+    {
+      "name": "c3-order-of-records-over-fields",
+      "claim": "In what order the records come says nothing of the order of their fields.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "          'sorted', CASE WHEN i ? 'orderBy'",
+      "replacement": "          'order', CASE WHEN i ? 'orderBy'",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:the order of the records leaves the fields of a record in the order of the design, those of a linked record among them)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "the order of the records leaves the fields of a record in the order of the design, those of a linked record among them",
+          "expected": "ascending"
+        }
+      ]
+    },
+    {
+      "name": "c4-whoever-came-first",
+      "claim": "In a rush that lasts whoever asks all they may does not keep the others from their page.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "by: [Number(others), network, own, came]",
+      "replacement": "by: [came]",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer",
+          "expected": "only \\d+ of 60 were answered"
         }
       ]
     }

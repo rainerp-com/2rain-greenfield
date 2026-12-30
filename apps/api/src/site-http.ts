@@ -6,6 +6,7 @@ import type { SiteAddresses } from './site-address.js';
 import {
   askedList,
   askedOf,
+  MOST_ASKED,
   type OutsideAsked,
 } from '../../web/src/outside-seek.js';
 import type { SiteAsked as GateAsked, SiteGate } from './site-limits.js';
@@ -73,10 +74,8 @@ const HEADERS = Object.freeze({
 export const pictureCaching = (audience: 'customer' | 'everyone'): string =>
   audience === 'everyone' ? 'private, max-age=300' : 'no-store';
 const RETRY_AFTER_SECONDS = '30';
-/** A page of many views is not read on after this. */
+/** What one answer may take of the database, all its questions together. */
 const ANSWER_MS = 2_000;
-/** Longer than any form of a page makes it. */
-const MOST_ASKED = 4_000;
 const PAGE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 type Answer = {
@@ -103,7 +102,8 @@ const moved = (to: string): Answer => html(301, '', { location: to });
 export function siteHandler(options: {
   /** As a browser names it: with the port, where it is not the usual one. */
   readonly host: string;
-  readonly reader: SiteReader;
+  /** For one answer; `left`: the time that it still has. */
+  readonly reader: (left: () => number) => SiteReader;
   readonly addresses: SiteAddresses;
   readonly gate: SiteGate;
   /** The address of whoever asks: of the connection, or as our own server in
@@ -114,7 +114,7 @@ export function siteHandler(options: {
   /** The number of an error, never its words: they can hold a value. */
   readonly failed: (code: string) => void;
 }) {
-  const { host, reader, addresses, gate, from, takenMs, failed } = options;
+  const { host, addresses, gate, from, takenMs, failed } = options;
   /** `door` stands in the address of a picture. */
   const linksOf = (door: string): SiteLinks => ({
     record: (view, record) => `/r/${addresses.write('record', [view, record])}`,
@@ -158,6 +158,8 @@ export function siteHandler(options: {
         : null;
     if (kind ? !named : page !== '' && !(page.length <= 80 && PAGE.test(page)))
       return notHere;
+    const end = performance.now() + ANSWER_MS;
+    const reader = options.reader(() => end - performance.now());
     const site = await reader.site();
     if (site?.state === 'shortly') return shortly;
     if (site?.state !== 'open') return notHere;
@@ -196,7 +198,6 @@ export function siteHandler(options: {
     if (!asked || asked.door !== door) return notHere;
     const further = askedIn(query, asked);
     const read = new Map<string, RecordsAnswer | null>();
-    const end = performance.now() + ANSWER_MS;
     // One after the other: the login has few connections, for everybody.
     for (const part of asked.parts)
       if (part.kind === 'records' && !read.has(part.view)) {

@@ -1,6 +1,7 @@
 import type { Server } from 'node:https';
 import type { Socket } from 'node:net';
 
+import { MOST_ASKED } from '../../web/src/outside-seek.js';
 import { canonicalAddress } from './client-address.js';
 import { sourcesOf } from './site-limits.js';
 
@@ -27,6 +28,8 @@ type Bounds = { readonly [K in keyof typeof SITE_CONNECTIONS]: number };
 
 /** What a server is made with, beside its key and its certificate. */
 export const serverTimes = (bounds: Bounds = SITE_CONNECTIONS) => ({
+  // What a browser says of itself, beside the longest address (outside-seek.ts).
+  maxHeaderSize: MOST_ASKED + 12_000,
   handshakeTimeout: bounds.arriveMs,
   headersTimeout: bounds.arriveMs,
   requestTimeout: bounds.arriveMs,

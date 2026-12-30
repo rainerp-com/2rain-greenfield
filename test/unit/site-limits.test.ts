@@ -127,17 +127,30 @@ test('the database gets so many questions at once, and one address does not fill
       return leave;
     }),
   );
-  // The queue is full for whoever comes now.
-  assert.equal(await enter('203.0.113.1'), null);
+  // The queue is full: whoever comes now takes the last place of the address that
+  // has the most there.
+  const last = enter('203.0.113.1');
+  assert.equal(
+    await Promise.race([first.at(-1), pause(20).then(() => 'waits')]),
+    null,
+  );
+  others.push(
+    last.then((leave) => {
+      if (leave) came += 1;
+      return leave;
+    }),
+  );
   assert.equal(came, 0);
-  // Places go to those who waited longest: the first address, then others.
+  // Places go to the others, who have nothing else there, and of the first
+  // address one waits on behind them, though it came before them.
   for (const leave of running) leave!();
-  for (const one of first.slice(atOnce)) (await one)!();
   await pause(1);
   assert.equal(came, atOnce);
   // Nobody waits longer than the time for it, and a place is free after all.
   const rest = await Promise.all(others);
   assert.equal(rest.filter(Boolean).length, atOnce);
+  const kept = await Promise.all(first.slice(atOnce));
+  assert.equal(kept.filter(Boolean).length, 0);
   for (const leave of rest) leave?.();
   const again = await Promise.all(
     Array.from({ length: atOnce }, (_, n) => enter(`203.0.113.${String(n)}`)),
@@ -179,6 +192,81 @@ test('a rush that lasts leaves the database to the staff: one question at a time
   time += (4 * rushMs) / lasting;
   assert.equal(await six(rushMs), page.atOnce);
   assert.equal(await six(0), 1);
+});
+
+test('beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const STEP = 100;
+  const MINUTES = 2;
+  const ASKED = (MINUTES * SITE_LIMITS.minuteMs) / 2_000;
+  const settled = () => new Promise((done) => setImmediate(done));
+  /** How many of what the visitor asked were answered, and the most questions
+   * that ran at once. */
+  const beside = async (
+    asked: 'page' | 'picture',
+    who: 'address' | 'network',
+    takes: number,
+    atOnce: boolean,
+  ) => {
+    let time = 0;
+    // Nothing comes back: it is a rush that lasts from the beginning.
+    const gate = siteGate(
+      { ...SITE_LIMITS, rushMs: 0, lasting: 0 },
+      () => time,
+    );
+    const running = new Set<{ until: number; leave: () => void }>();
+    let most = 0;
+    let got = 0;
+    const ask = (address: string, ms: number, count = 0) =>
+      void gate.enter(asked, address).then((leave) => {
+        if (!leave) return;
+        got += count;
+        running.add({ until: time + ms, leave });
+        most = Math.max(most, running.size);
+      });
+    const aMinute = SITE_LIMITS[asked][who];
+    const each = (aMinute * STEP) / SITE_LIMITS.minuteMs;
+    let due = 0;
+    let n = 0;
+    while (time < MINUTES * SITE_LIMITS.minuteMs) {
+      if (!atOnce) due += each;
+      else if (time % SITE_LIMITS.minuteMs === 0) due = aMinute;
+      for (; due >= 1; due -= 1) {
+        n += 1;
+        ask(
+          who === 'address'
+            ? '192.0.2.7'
+            : `2001:db8:1:${(n % 300).toString(16)}::1`,
+          takes,
+        );
+      }
+      if (time % 2_000 === 0) ask('198.51.100.9', 200, 1);
+      await settled();
+      time += STEP;
+      for (const one of running)
+        if (one.until <= time) {
+          running.delete(one);
+          one.leave();
+        }
+      t.mock.timers.tick(STEP);
+      await settled();
+    }
+    for (const { leave } of running) leave();
+    return { got, most };
+  };
+  for (const asked of ['page', 'picture'] as const)
+    for (const who of ['network', 'address'] as const)
+      for (const takes of [200, 2_000])
+        for (const atOnce of [false, true]) {
+          const { got, most } = await beside(asked, who, takes, atOnce);
+          const what = `${asked}, one ${who}, ${String(takes)} ms${atOnce ? ', all at once' : ''}`;
+          t.diagnostic(`${what}: ${String(got)} of ${String(ASKED)}`);
+          assert.ok(
+            got >= ASKED * 0.9,
+            `${what}: only ${String(got)} of ${String(ASKED)} were answered`,
+          );
+          assert.equal(most, 1, what);
+        }
 });
 
 test('no more than so many addresses are kept, and none after its minute', async (t) => {
@@ -244,7 +332,7 @@ async function bound(
     serverTimes(bounds),
     siteHandler({
       host: HOST,
-      reader,
+      reader: () => reader,
       addresses,
       gate: siteGate(),
       from: clientAddressOf(servers),

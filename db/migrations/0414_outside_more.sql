@@ -80,7 +80,8 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
       'items', encode(sha256(convert_to(d.signed::text, 'UTF8')), 'hex'))); END $$;
 
 -- 2. Whether a site is there: outside_site whole, and it asks the door again
--- before it answers, as every other question of a visitor does.
+-- before it answers, as every other question of a visitor does. Pages that are
+-- open and were written anew in between are there again in a moment.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_site_now(host text, restore_number uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE s platform.outside_sites; d platform.outside_doors; x platform.outside_plans; dark text; goes jsonb; first text; name text; BEGIN
@@ -104,18 +105,19 @@ DECLARE s platform.outside_sites; d platform.outside_doors; x platform.outside_p
   SELECT * INTO d FROM platform.outside_doors o WHERE o.door_id = d.door_id;
   IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o
       WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages) = (d.tenant_id, d.environment_id, d.door_id, x.pages)) THEN
-    RETURN jsonb_build_object('state', CASE WHEN north_star_internal.outside_dark(d) = 'checking' THEN 'shortly' ELSE 'none' END, 'language', s.language); END IF;
+    RETURN jsonb_build_object('state', CASE WHEN coalesce(north_star_internal.outside_dark(d), 'checking') = 'checking' THEN 'shortly' ELSE 'none' END, 'language', s.language); END IF;
   RETURN jsonb_build_object('state', 'open', 'language', s.language, 'door', d.door_id, 'name', name, 'look', x.look, 'first', first); END $$;
 
 -- 3. Looking further. By which of its shown fields a view is ordered, by which
 -- it can be narrowed and whether its texts can be searched stands in the plan,
--- by item, after outside_plan_says by its name. No yes covers it, as with the
--- order of the parts: it only ever works on what goes out.
+-- by item, after outside_plan_says by its name. The order of the records is
+-- `sorted`: `order` is the place of each part among the fields. No yes covers
+-- it, as with the order of the parts: it only ever works on what goes out.
 CREATE FUNCTION north_star_internal.outside_plan_seeks() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NEW.reads = '{}' THEN RETURN NEW; END IF;
   SELECT coalesce(jsonb_object_agg(v.key, v.value || coalesce((SELECT jsonb_strip_nulls(jsonb_build_object(
-          'order', CASE WHEN i ? 'orderBy' THEN jsonb_build_object('item', v.key || ' field ' || (i->>'orderBy'), 'down', i->'down') END,
+          'sorted', CASE WHEN i ? 'orderBy' THEN jsonb_build_object('item', v.key || ' field ' || (i->>'orderBy'), 'down', i->'down') END,
           'narrow', (SELECT jsonb_agg(v.key || ' field ' || n) FROM jsonb_array_elements_text(i->'narrowBy') n), 'search', i->'search'))
         FROM (SELECT n.note->d.audience->v.key AS i) one), '{}')), '{}') INTO NEW.reads
     FROM jsonb_each(NEW.reads) v, platform.outside_notes n JOIN platform.outside_doors d USING (tenant_id, environment_id)
@@ -198,9 +200,9 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
       WHEN f.value->>'kind' IN ('integerFieldType','exactDecimalFieldType','moneyFieldType','quantityFieldType','dateFieldType','timeFieldType','dateTimeFieldType')
         THEN format('r.%I', f.value->>'column') END AS said
       FROM jsonb_array_elements(place->'fields') WITH ORDINALITY f CROSS JOIN LATERAL (SELECT place #> ARRAY['says', f.value->>'item'] AS s) s)
-  SELECT (SELECT c.said FROM compared c WHERE c.item = place #>> '{order,item}'),
+  SELECT (SELECT c.said FROM compared c WHERE c.item = place #>> '{sorted,item}'),
       (SELECT string_agg(c.said, ', ' ORDER BY c.at) FROM compared c WHERE c.kind = 'textFieldType' AND c.said IS NOT NULL) INTO by_value, texts;
-  in_order := CASE WHEN by_value IS NULL THEN '' ELSE 'r.outside_by' || CASE WHEN place #> '{order,down}' = 'true' THEN ' DESC' ELSE '' END || ' NULLS LAST, ' END
+  in_order := CASE WHEN by_value IS NULL THEN '' ELSE 'r.outside_by' || CASE WHEN place #> '{sorted,down}' = 'true' THEN ' DESC' ELSE '' END || ' NULLS LAST, ' END
     || format('r.%I', place->>'id');
   -- What was asked, as outside_asked resolved it: words that each must be found,
   -- and what a field is kept by where it reads as was chosen.
@@ -217,7 +219,7 @@ DECLARE at_most constant integer := 24; lines_at_most constant integer := 100; f
   IF after IS NOT NULL THEN
     further := further || CASE WHEN by_value IS NULL THEN format(' AND r.%I > $5', place->>'id')
       ELSE format(' AND CASE WHEN %4$s IS NULL THEN %1$s IS NULL AND r.%2$I > $5 ELSE %1$s IS NULL OR %1$s %3$s %4$s OR %1$s = %4$s AND r.%2$I > $5 END',
-        by_value, place->>'id', CASE WHEN place #> '{order,down}' = 'true' THEN '<' ELSE '>' END, format('(SELECT %s %s AND r.%I = $5)', by_value, found_rows, place->>'id')) END; END IF;
+        by_value, place->>'id', CASE WHEN place #> '{sorted,down}' = 'true' THEN '<' ELSE '>' END, format('(SELECT %s %s AND r.%I = $5)', by_value, found_rows, place->>'id')) END; END IF;
   -- A choice nobody signed, a kind of field nobody named here and an amount
   -- whose currency the record does not say in plain letters are left out, and
   -- so is a text offered as a choice whose words nobody signed: what it is

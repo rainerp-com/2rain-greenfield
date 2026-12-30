@@ -113,17 +113,30 @@ export async function assertSiteLogin(
     );
 }
 
+/** `left`: the milliseconds that this answer still has. The database itself
+ * ends a question after them, so that a place that is given back is free. */
 export function siteReader(
-  pool: Pick<pg.Pool, 'query'>,
+  pool: Pick<pg.Pool, 'connect'>,
   { origin, restoreNumber }: SiteSettings,
+  left: () => number,
 ): SiteReader {
-  const ask = async <T>(call: string, values: readonly unknown[]) =>
-    (
-      await pool.query<{ answer: T | null }>(
+  const ask = async <T>(call: string, values: readonly unknown[]) => {
+    const client = await pool.connect();
+    try {
+      const ms = Math.floor(left());
+      if (ms < 1) throw Object.assign(new Error('too long'), { code: 'LATE' });
+      await client.query(`SET statement_timeout = ${String(ms)}`);
+      const { rows } = await client.query<{ answer: T | null }>(
         `SELECT platform.${call} AS answer`,
         [...values],
-      )
-    ).rows[0]!.answer;
+      );
+      client.release();
+      return rows[0]!.answer;
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+  };
   return {
     site: () => ask('outside_site($1, $2)', [origin.hostname, restoreNumber]),
     page: (address) => ask('outside_page($1, $2)', [origin.hostname, address]),
@@ -184,7 +197,7 @@ export async function startSite(environment: NodeJS.ProcessEnv): Promise<{
       { ...serverTimes(), key: key!, cert: cert! },
       siteHandler({
         host: origin.host,
-        reader: siteReader(pool, settings),
+        reader: (left) => siteReader(pool, settings, left),
         addresses: siteAddresses(siteKeys, origin.hostname, Date.now),
         gate: siteGate(),
         from: clientAddressOf(proxies),

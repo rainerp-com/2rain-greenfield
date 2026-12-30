@@ -16,9 +16,13 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import type { Json } from '../helpers/outside-door-world.js';
+import { JOB_NAME, OF_JOB } from '../helpers/outside-lines-world.js';
 import {
+  ESTIMATE,
   HOUR,
   makeMoreTables,
+  MIXED_LABELS,
+  MIXED_VIEW,
   moreShop,
   moreWorld,
   ORDERED,
@@ -167,6 +171,56 @@ moreTest(
         );
         assert.ok(new Set(seen.map((r) => told(r, LABELS[one]))).size > 5);
       }
+  },
+);
+
+moreTest(
+  'the order of the records leaves the fields of a record in the order of the design, those of a linked record among them',
+  async (w) => {
+    const door = await w.open();
+    for (const [name, estimate] of [
+      ['Fence', 3],
+      ['Gate', 1],
+      ['Roof', 2],
+    ] as const) {
+      const machine = await w.machine({ [NAME]: `For ${name}` });
+      await w.job({
+        [JOB_NAME]: name,
+        [ESTIMATE]: estimate,
+        [OF_JOB]: machine,
+      });
+    }
+    for (const [direction, names] of [
+      [null, null],
+      ['ascending', ['Gate', 'Roof', 'Fence']],
+      ['descending', ['Fence', 'Roof', 'Gate']],
+    ] as const) {
+      await w.live(
+        withView(
+          (view) => ({
+            ...view,
+            ...(direction && { order: { fieldId: ESTIMATE, direction } }),
+          }),
+          MIXED_VIEW,
+        ),
+      );
+      await w.worker();
+      const { records } = (await w.page(door, null, null, MIXED_VIEW))!;
+      assert.equal(records.length, 3);
+      for (const { fields } of records) {
+        assert.deepEqual(
+          fields.map(({ label }) => label),
+          MIXED_LABELS,
+          String(direction),
+        );
+        assert.equal(fields[0]!.value, `For ${String(fields[1]!.value)}`);
+      }
+      if (names)
+        assert.deepEqual(
+          records.map(({ fields }) => fields[1]!.value),
+          names,
+        );
+    }
   },
 );
 

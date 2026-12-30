@@ -44,6 +44,18 @@ export interface OutsideSeek {
 /** As long as the reader looks (migration `outside_more`). */
 export const MOST_SEARCHED = 80;
 export const YES_NO = ['yes', 'no'] as const;
+/** The longest that a form or a link of a page makes of what is asked, in the
+ * letters of an address: `list`, the search, four choices with the longest name
+ * and word that a design can have, and where it goes on. A letter takes nine
+ * signs in some scripts, and one that counts as two takes twelve. */
+export const MOST_CHOICES = 4;
+export const MOST_LABEL = 240;
+export const MOST_ASKED =
+  'list=99&find='.length +
+  12 * MOST_SEARCHED +
+  MOST_CHOICES * ('&by%3A+%2816%29='.length + 2 * 9 * MOST_LABEL) +
+  '&after='.length +
+  1_410;
 
 /** Which view the address asks about, or null. */
 export function askedList(params: URLSearchParams): number | null {
