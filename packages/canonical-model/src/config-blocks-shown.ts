@@ -424,16 +424,21 @@ asksNothing(
     storageClass=dedicatedTable|generatedTyped storageMappingId`,
   OURS,
 );
-asksNothing('hashAlgorithm', 'how it is written down', '', OURS);
-asksNothing('kind', 'how it is written down', '', OURS);
-asksNothing('languageVersion', 'how it is written down', '', OURS);
-asksNothing('normalizationProfileVersion', 'how it is written down', '', OURS);
-asksNothing(
-  'canonicalizationProfileVersion',
-  'how it is written down',
-  '',
-  OURS,
-);
+
+registerConfigBlock({
+  block: 'how it is written down',
+  nature: OURS,
+  reads: {},
+  quiet: {
+    'how it is written down': {
+      '': `kind=applicationPackageRevision hashAlgorithm=sha256
+        languageVersion=v0-experimental|v1|v2|v3|v4|v5|v6
+        canonicalizationProfileVersion=northstar.canonical-json/v0-experimental
+        normalizationProfileVersion=northstar.normalization/v0-experimental|northstar.normalization/v1|northstar.normalization/v2|northstar.normalization/v3|northstar.normalization/v4|northstar.normalization/v5|northstar.normalization/v6`,
+    },
+  },
+  states: () => ({}),
+});
 for (const [place, because] of [
   ['recordCodes.makes', 'a code that makes a record: its required values'],
   ['documentCategories.required', 'a file that has to be there, and when'],

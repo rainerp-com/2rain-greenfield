@@ -7,48 +7,22 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { NO_BLOCK } from '../../packages/canonical-model/src/config-blocks.js';
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import { configBlocks } from '../../packages/canonical-model/src/config-contract.js';
-import { VersionedNormalizedApplicationPackageSchema } from '../../packages/canonical-model/src/schemas.js';
 import { shippedDesigns } from './config-designs.js';
 import { kindsStand, type KindStands } from './config-kinds.js';
+import { silentIn, sweep } from './config-sweep.js';
 
 const BASELINE = 'test/architecture/config-statements.baseline.json';
 export interface NewWork {
   readonly kinds: readonly KindStands[];
-  /** Sections, keys and conditions that not even one honest line speaks of. */
+  /** Keys and answers, at any depth, that not even one honest line speaks of. */
   readonly silent: readonly string[];
   /** Those that say “not known, because …”. */
   readonly honest: readonly string[];
   /** Kinds that do not say whether they touch money, stock or a right. */
   readonly unsaid: readonly string[];
   readonly newFaults: readonly string[];
-}
-
-/** Every section a design can have, by the schema and not by an example. */
-export function sectionsOfDesigns(): readonly string[] {
-  const found = new Set<string>();
-  const visit = (one: unknown): void => {
-    const { shape, options, def } = one as {
-      shape?: Record<string, unknown>;
-      options?: readonly unknown[];
-      def?: { in?: unknown; innerType?: unknown };
-    };
-    if (shape) for (const key of Object.keys(shape)) found.add(key);
-    else if (options) options.forEach(visit);
-    else if (def?.innerType ?? def?.in) visit(def?.innerType ?? def?.in);
-  };
-  visit(VersionedNormalizedApplicationPackageSchema);
-  return [...found];
-}
-/** Of these places, those that no block and no reason speaks of. */
-export function silentPlaces(places: readonly string[]): readonly string[] {
-  const said = new Set([
-    ...configBlocks().flatMap(({ reads }) => reads),
-    ...Object.keys(NO_BLOCK),
-  ]);
-  return [...new Set(places)].filter((place) => !said.has(place)).sort();
 }
 
 export function faultsNow(): readonly string[] {
@@ -71,10 +45,8 @@ export function newWork(): NewWork {
   const blocks = configBlocks();
   return {
     kinds,
-    silent: silentPlaces([...unknown, ...sectionsOfDesigns()]),
-    honest: blocks.flatMap(({ reads, notKnown }) =>
-      notKnown === undefined ? [] : reads,
-    ),
+    silent: [...new Set([...unknown, ...silentIn(sweep())])].sort(),
+    honest: [...new Set(blocks.flatMap(({ open }) => Object.keys(open ?? {})))],
     unsaid: blocks.filter(({ nature }) => !nature).map(({ block }) => block),
     newFaults: faultsNow().filter((one) => !known.has(one)),
   };
@@ -89,7 +61,7 @@ export function refusal(
   return [
     ...silent.map(
       (place) =>
-        `Nothing says yet what “${place}” asks for, so the check of a set-up says “not known” of every design that has it. If you can say it: registerConfigBlock beside the kind. If not, that passes too, with one honest line in the list “Places nobody has stated yet” at the end of packages/canonical-model/src/config-blocks.ts:\n  ['${place}', 'why it is not known yet'],`,
+        `Nothing says yet what “${place}” asks for, so the check of a set-up says “not known” of every design that has it. If you can say it: name the key beside the block that reads it (\`reads\`, or \`quiet\` with the reason), or registerConfigBlock beside a new kind. If not, that passes too, with one honest line in the list “Places nobody has stated yet” at the end of packages/canonical-model/src/config-blocks.ts:\n  ['${place}', 'why it is not known yet'],`,
     ),
     ...(newFaults.length
       ? [
@@ -117,7 +89,7 @@ export function listed({
     line('say “not known” for a part of theirs', of('by hand')),
     line('were not tried, for no part exists', of('not tried')),
     line('places say “not known, because”', honest),
-    line('sections, keys and conditions say nothing at all', silent),
+    line('keys and answers, at any depth, say nothing at all', silent),
     line('do not say whether they touch money, stock or a right', unsaid),
     line('new faults in the shipped application and company', newFaults),
   ].join('\n');

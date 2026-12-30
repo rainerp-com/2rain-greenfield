@@ -319,9 +319,16 @@ registerConfigBlock({
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
     'createOnlyFields.keepsSaved': 'what an edit may still do to it',
-    'operations.effect.keeps.afterArchive':
+    'operations.effect:archiveRecordEffect.keeps.afterArchive':
       'a link that stays when its record is archived',
-    'operations.effect.gatedWrites': 'which value an engine writes there',
+    'operations.effect:registeredCapabilityEffect.gatedWrites':
+      'which value an engine writes there',
+    'operations.effect:deleteRecordEffect':
+      'nothing of ours takes a record away',
+    'operations.effect:destroyRecordEffect':
+      'nothing of ours takes a record away',
+    'operations.effect:purgeRecordEffect':
+      'nothing of ours takes a record away',
     'operations.orderAction': 'engine: what an order asks for',
     'operations.stockBinding': 'engine: accounts and values of a stock move',
     'operations.custody': 'engine: who has it, and how much',
@@ -1455,10 +1462,11 @@ const stepsOf = (approval: Json): readonly Approver[] => {
   const own = [
     ...(approval.lines ? [(approval.lines as Json).approver as Approver] : []),
     ...rows(approval, 'steps').map((one) => one.approver as Approver),
-    ...rows(approval.inOrder, 'steps').map((one) => ({
-      ...(one.approver as Approver),
-      ...(one.when === undefined ? {} : { when: one.when }),
-    })),
+    ...rows(approval.inOrder, 'steps').map((one) =>
+      one.when === undefined
+        ? (one.approver as Approver)
+        : { ...(one.approver as Approver), when: one.when },
+    ),
   ];
   if (own.length) return own;
   return [(approval.approver as Approver | undefined) ?? { kind: 'anybody' }];
@@ -1724,8 +1732,9 @@ registerConfigBlock({
       gateWhen(facts(kind=choice|field|link|yes field link is=empty|filled options))
       target:create(entityId backLinkRelationId header(from to) stampFieldIds
         mark(fieldId optionId) perLinked(relationId stateIds) perLine(relationId)
-        lines(fromRelationId toRelationId map(from to)))
-      target(entityId documentEntityId)`,
+        lines(fromRelationId toRelationId
+          backLinkRelationId map(from to)))
+`,
   },
   quiet: {
     'its words, and how often it may be pressed': {
@@ -1741,6 +1750,12 @@ registerConfigBlock({
       ].map((kind) => [
         `documentGenerations.target:${kind}`,
         'engine: what a document of the books, of hours or of stock needs',
+      ]),
+    ),
+    ...Object.fromEntries(
+      ['lines.shortfall', 'lines.unit', 'ownLine'].map((key) => [
+        `documentGenerations.target:create.${key}`,
+        'a value it works out for a line, and what if it cannot',
       ]),
     ),
     'documentGenerations.rules': 'what is asked of the figures it takes over',
@@ -1948,9 +1963,11 @@ registerConfigBlock({
                           to: String(pair.to),
                           from: String(pair.from),
                         })),
-                        // The new record, and the number of the line.
+                        // The new record, the line it came from, and its number.
                         gives: [
-                          { to: String(lined!.toRelationId) },
+                          ...[lined!.toRelationId, lined!.backLinkRelationId]
+                            .filter((to) => typeof to === 'string')
+                            .map((to) => ({ to })),
                           ...live(design, 'fields')
                             .filter(
                               (one) =>
@@ -2131,19 +2148,19 @@ registerConfigBlock({
   },
   reads: {
     logicBlocks: `logicBlockId label
-      inputs(key optional type=boolean|date|integer|rows|text) outputs(key type)
+      inputs(key optional) outputs(key type)
       uses(entityId inputs(port fieldId link=filled)
         sets(port fieldId decimals when=always|whenEmpty)
         proposes(transitionId position steps(port step(${STEP_READS}))))`,
     // What programs state, until the piece RING gives it a place.
-    codeRings: `logicBlockId answers(*(kind=between|oneOf|yesNo least most places values))
-      refuses(reason says helps:act(actId) helps:change(fieldIds))`,
+    codeRings: `logicBlockId answers(*(kind=between|oneOf|yesNo least most values))
+      reasonPort refuses(reason says helps:act(actId) helps:change(fieldIds))`,
   },
   quiet: {
     'what the program is, and how it was tried': {
       logicBlocks: `description body compiled(executable)
-        examples(label input(*) output(*))
-        inputs(label columns(key label optional type=boolean|date|integer|text))
+        examples(label input@any output@any)
+        inputs(label type=boolean|date|integer|rows|text columns(key label optional type=boolean|date|integer|text))
         outputs(label type=boolean|date|integer|picture|rows|text
           columns(key label optional type=boolean|date|integer|text))`,
     },
@@ -2290,7 +2307,7 @@ registerConfigBlock({
     takenOff: { none: 'It is no block of its own.' },
   },
   reads: {
-    stateMachines: 'transitions(conditions(kind relationId stateIds))',
+    stateMachines: 'transitions(conditions)',
   },
   states: (design): Statement => ({
     open:

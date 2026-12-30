@@ -1142,10 +1142,8 @@ class Walk {
   stillOpen(act: Act, stage: string | null, must: Need): boolean {
     const { want, where } = must;
     if (want.kind !== 'filled') return false;
-    if (where.at !== 'own')
-      return (this.#givers.get(want.value) ?? []).some(
-        (one) => !one.makes && this.can(one),
-      );
+    // On another record nobody stands before the box when it is needed.
+    if (where.at !== 'own') return false;
     return (
       showsIn(asItStood(act), want.value) ||
       this.#changers(act.entityId, want.value, stage).length > 0
@@ -1356,9 +1354,9 @@ class Walk {
     );
   }
   /**
-   * Whether the record gets out of here without this act: to an end, or to a
-   * stage where what is wrong can be put right (`opens`). A way that only
-   * leads round is none.
+   * Whether the record gets out of here without this act: to a stage where what
+   * is wrong can be put right (`opens`), or to another outcome (`#outcome`). A
+   * way that only leads round to here again is none.
    */
   #otherWay(
     act: Act,
@@ -1368,31 +1366,52 @@ class Walk {
     passes: (other: Act, stage: string) => boolean = () => true,
   ): boolean {
     if (stage === null) return false;
-    const seen = new Set([stage]);
-    for (const at of seen) {
-      const on = (this.whole.of.get(act.entityId) ?? []).filter(
-        (one) => one.to !== undefined && (one.from ?? []).includes(at),
-      );
-      if (at !== stage && (opens(at) || !on.length || this.#ends(act, at)))
-        return true;
-      for (const one of on)
-        if (
-          one.actId !== act.actId &&
-          this.possible.get(one.actId)?.has(at) === true &&
-          passes(one, at)
-        ) {
-          this.spend();
-          seen.add(one.to!);
-        }
-    }
-    return false;
-  }
-  #ends(act: Act, stage: string): boolean {
-    return (
-      this.whole.stages
-        .get(act.entityId)
-        ?.states.some(({ stateId, end }) => end && stateId === stage) === true
+    const next = new Map<string, readonly string[]>();
+    const from = (start: string, enters = (_: string) => true) => {
+      const seen = new Set([start]);
+      for (const at of seen) {
+        const to =
+          next.get(at) ??
+          (this.whole.of.get(act.entityId) ?? []).flatMap((one) =>
+            one.to !== undefined &&
+            one.actId !== act.actId &&
+            (one.from ?? []).includes(at) &&
+            this.possible.get(one.actId)?.has(at) === true &&
+            passes(one, at)
+              ? [one.to]
+              : [],
+          );
+        next.set(at, to);
+        this.spend();
+        for (const one of to) if (enters(one)) seen.add(one);
+      }
+      return seen;
+    };
+    return [...from(stage)].some(
+      (at) =>
+        at !== stage &&
+        (opens(at) ||
+          !from(at, this.#outcome(act.entityId, stage, at)).has(stage)),
     );
+  }
+  /** How many actions each stage is away from the first one. */
+  #far(entityId: string): ReadonlyMap<string, number> {
+    const steps = new Map([[this.first(entityId), 0]]);
+    for (const [at, far] of steps)
+      for (const one of this.whole.of.get(entityId) ?? [])
+        if (one.to && one.from?.includes(at) && !steps.has(one.to))
+          steps.set(one.to, far + 1);
+    return steps;
+  }
+  /**
+   * A record that got to `at` is out of `stage` when it cannot come back to it,
+   * or only by beginning again: “Declined”, from where somebody may ask once
+   * more. Then these are the stages it can come back over without that.
+   */
+  #outcome(entityId: string, stage: string, at: string) {
+    const far = this.#far(entityId);
+    const [here, there] = [far.get(stage) ?? 0, far.get(at) ?? 0];
+    return (to: string) => there < here || (far.get(to) ?? 0) >= here;
   }
   #mendable(act: Act, stage: string | null, values: readonly string[]) {
     const here = (at: string | null) =>
@@ -1424,6 +1443,7 @@ class Walk {
   ): { readonly where: string; readonly words: string } | null {
     const { want, where } = need;
     if (stage === null || !act.to || act.by.kind === 'step') return null;
+    if (this.#leadsBack(act, stage)) return null;
     if (where.at === 'own' || where.relationId.includes(' ')) return null;
     const relation = this.#relations.get(where.relationId);
     if (!relation) return null;
@@ -1523,6 +1543,7 @@ class Walk {
     const follow = (
       from: Iterable<readonly [string, string]>,
       without?: Act,
+      enters = (_: string) => true,
     ): Map<string, readonly [string, string]> => {
       const seen = new Map(
         [...from].map((one) => [pair(...one), one] as const),
@@ -1550,7 +1571,7 @@ class Walk {
             else if (next !== does.to && !step.mayStay) next = undefined;
             if (next === undefined) break;
           }
-          if (next !== undefined) add(one.to, next);
+          if (next !== undefined && enters(one.to)) add(one.to, next);
         }
       }
       return seen;
@@ -1569,20 +1590,28 @@ class Walk {
       asks(act).every((some) => some.includes(other));
     for (const [at, other] of follow(starts).values()) {
       if (at !== stage || passes(other)) continue;
-      const on = follow([[at, other]], act);
-      const free = [...on.values()].some(
+      const on = [...follow([[at, other]], act).values()];
+      const free = on.some(
         ([own, now]) =>
-          (own === stage && passes(now)) ||
+          (act.from?.includes(own) && passes(now)) ||
           (own !== stage &&
-            ((act.from?.includes(own) && passes(now)) ||
-              this.#ends(act, own) ||
-              !this.whole.of
-                .get(act.entityId)!
-                .some((one) => one.to && one.from?.includes(own)))),
+            ![
+              ...follow(
+                [[own, now]],
+                act,
+                this.#outcome(act.entityId, stage, own),
+              ).values(),
+            ].some(([back]) => back === stage)),
       );
       if (!free) return { where: other, words: words(other) };
     }
     return null;
+  }
+  /** An action that only takes a record back to where it was before: nobody
+   * stands still because it is refused. */
+  #leadsBack(act: Act, stage: string): boolean {
+    const far = this.#far(act.entityId);
+    return (far.get(act.to!) ?? 0) < (far.get(stage) ?? 0);
   }
   /** Whether a link can be changed while the two stand so. */
   #free(one: Act, own: string, other: string, where: Need['where']): boolean {
@@ -3096,8 +3125,11 @@ function walked(
     ]);
   };
   /** Stuck for ever, because of what another record became. */
+  const stuck = new Set<string>();
   const ever = (act: Act, stage: string | null, need: Need): boolean => {
+    if (stuck.has(act.actId)) return true;
     const found = real.waitsForEver(act, stage, need);
+    if (found) stuck.add(act.actId);
     if (found)
       add({
         answer: 'doesNotHold',
@@ -3327,8 +3359,8 @@ function walked(
             story: `“${by}” may answer ${[...said].map(([key, one]) => `“${real.name(sayCase(one))}” for “${real.name(key)}”`).join(' and ')}. Then “${act.label}” can never pass its checks.`,
             cure: 'Let the program not answer that, or change the check.',
           });
-        const stuck = real.stuck(act, stage);
-        if (stuck === 'tooMany')
+        const held = real.stuck(act, stage);
+        if (held === 'tooMany')
           add({
             answer: 'notKnown',
             question: 'open',
@@ -3337,14 +3369,14 @@ function walked(
             story: `“${act.label}” hangs on more values than are followed, so whether a record can get stuck there is not known.`,
             cure: 'Ask for fewer values in one check.',
           });
-        else if (stuck)
+        else if (held)
           add({
             answer: 'doesNotHold',
             question: 'when',
-            block: stuck.need.block,
+            block: held.need.block,
             subject: act.actId,
-            of: [...stuck.given.keys()][0]!,
-            story: `${real.story(act.entityId, stage)} ${[...stuck.given].map(([key, one]) => `“${real.name(key)}” is ${real.name(sayCase(one))}`).join(' and ')}, and nobody can change that any more. “${act.label}”: ${stuck.need.says}. It never does, and no other action leads on.`,
+            of: [...held.given.keys()][0]!,
+            story: `${real.story(act.entityId, stage)} ${[...held.given].map(([key, one]) => `“${real.name(key)}” is ${real.name(sayCase(one))}`).join(' and ')}, and nobody can change that any more. “${act.label}”: ${held.need.says}. It never does, and no other action leads on.`,
             cure: `Ask for it before the record gets to “${real.name(stage!)}”, let it be changed there, or give the record a way back.`,
           });
         for (const step of act.also ?? []) {

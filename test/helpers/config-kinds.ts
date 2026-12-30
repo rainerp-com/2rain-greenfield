@@ -9,7 +9,11 @@ import {
   checkConfig,
   unstated,
 } from '../../packages/canonical-model/src/config-check.js';
-import { configBlocks } from '../../packages/canonical-model/src/config-contract.js';
+import {
+  configBlocks,
+  namedKeys,
+} from '../../packages/canonical-model/src/config-contract.js';
+import { unnamedIn } from '../../packages/canonical-model/src/config-keys.js';
 import { BLOCKS, CARRIER_KINDS } from './block-pairs.js';
 import type { Row } from './company-rule-fixture.js';
 import { companyAuthored } from './part-pairs-company.js';
@@ -30,6 +34,15 @@ export interface KindStands {
   readonly places: readonly string[];
 }
 
+/** What stands at each place that is not known, however deep. */
+function standsAt(design: Row): ReadonlyMap<string, string> {
+  const at = new Map<string, unknown[]>();
+  unnamedIn(design, namedKeys(), '', (place, what) => {
+    const name = place.slice(1);
+    at.set(name, [...(at.get(name) ?? []), what]);
+  });
+  return new Map([...at].map(([place, what]) => [place, JSON.stringify(what)]));
+}
 export function kindsStand(): {
   readonly kinds: readonly KindStands[];
   /** Places that no block states, not even as “not known, because”. */
@@ -39,13 +52,14 @@ export function kindsStand(): {
   const of = new Map<string, (readonly string[])[]>();
   const unknown = new Set<string>();
   const honest = new Set(
-    configBlocks().flatMap(({ reads, notKnown }) =>
-      notKnown === undefined ? [] : reads,
-    ),
+    configBlocks().flatMap(({ open }) => Object.keys(open ?? {})),
   );
   const open = (design: Row) => {
     const places = new Set(unstated(design).map(({ subject }) => subject));
-    for (const place of places) if (!honest.has(place)) unknown.add(place);
+    for (const { subject, why } of unstated(design))
+      if (!honest.has(subject) && why.startsWith('Nothing says'))
+        unknown.add(subject);
+    const what = standsAt(design);
     return new Map(
       checkConfig(design)
         .findings.filter(
@@ -54,18 +68,9 @@ export function kindsStand(): {
         )
         .map(({ subject, story }) =>
           places.has(subject)
-            ? ([subject, rowsAt(design, subject)] as const)
+            ? ([subject, what.get(subject) ?? ''] as const)
             : ([`inside ${subject}`, story] as const),
         ),
-    );
-  };
-  const rowsAt = (design: Row, place: string) => {
-    const [section, key] = place.split('.');
-    const rows = design[section!];
-    return JSON.stringify(
-      Array.isArray(rows) && key
-        ? (rows as Row[]).filter((row) => row[key] !== undefined)
-        : rows,
     );
   };
   const start = open(companyAuthored());

@@ -6,11 +6,12 @@
  *
  * It is written as the design is: `approval(decider@ref steps(approver(…)))`.
  * `kind=a|b` is a closed list: another answer is not known either. `effect:x(…)`
- * is what `effect` holds when its `kind` is x. `*` stands for any key of a
+ * is what `effect` holds when its `kind` (or `source`) is x. `*` stands for any key of a
  * map, and `@name` for a shape that is used in many places (`SHAPES`).
  */
 type Json = Readonly<Record<string, unknown>>;
-/** By the place in a design: `section`, or further down with dots. */
+/** By the place in a design: `section`, or further down with dots; '' is the
+ * design itself. */
 export type Keys = Readonly<Record<string, string>>;
 
 /** How a key stands: read by a block, asking nothing, or said to be open. */
@@ -35,13 +36,18 @@ const OPERAND =
   'kind=field|link|literal|path|today|engine fieldId relationId relationIds select=value|textLength expression@expression scalar(kind=boolean|date|decimal|integer|text value currency precision scale unit) of=day|month|week add valueId';
 /** Shapes the language of a design uses again and again. */
 const SHAPES: Keys = {
+  // Values of an example: a row may hold rows.
+  any: '*@any',
   ref: `kind=${REF_KINDS} targetId`,
   condition: `kind=required|comparison|not|all|any operator=equal|notEqual|lessThan|lessThanOrEqual|greaterThan|greaterThanOrEqual operand(${OPERAND}) left(${OPERAND}) right(${OPERAND}) term@condition terms@condition`,
   guard:
-    'kind=allPredicate|anyPredicate|booleanPredicate|fieldComparisonPredicate|notPredicate field@ref operator=equals|greaterThan|greaterThanOrEqual|lessThan|lessThanOrEqual|notEquals term@guard terms@guard value(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|queryParameterReference|textValue|timeValue value baseUnit@ref currencyCode minorUnit parameterId)',
+    'kind=allPredicate|anyPredicate|booleanPredicate|fieldComparisonPredicate|notPredicate field@ref operator=equals|greaterThan|greaterThanOrEqual|lessThan|lessThanOrEqual|notEquals term@guard terms@guard value(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|queryParameterReference|textValue|timeValue value baseUnit@ref currencyCode=CAD|USD minorUnit parameterId)',
   test: 'kind=all|any|compare|not|yes operator=equal|notEqual|lessThan|lessThanOrEqual|greaterThan|greaterThanOrEqual left@expression right@expression term@test terms@test of@expression',
-  given:
-    'datasetId field inputId slotId source=booking|generated|input|literal|record|selected|step|timeClock|viewer stepId value',
+  given: `value:literal(value) value:record(field) value:input(inputId)
+    value:selected(field datasetId) value:step(stepId field)
+    value:generated(value=instant|scope|uuid) value:viewer(field=displayName)
+    value:booking(slotId field=bookingId|revision|state|resource|start|end|holdUntil|recorded|recordedBookingId|recordedRevision|evidenceId|evidenceRevision|pauseState|pausedBookingId|pausedRevision|lastPauseId|lastPauseRevision|stopState|collectedState|stopId|stopRevision|collectedId|collectedRevision|momentId|momentRevision|stopEntry|collectedEntry)
+    value:timeClock(field=myName|myOpenEntryId|myOpenRevision|myOpenSince|myOpenElsewhere|myOpenElsewhereStale|myBreakSince)`,
   expression:
     'kind=arithmetic|calendarCount|call|choose|conditional|dateLiteral|dayCount|decimalLiteral|duration|field|greatest|least|path|round|shift|test|textLiteral|yesNoLiteral amount@expression args@expression as=choice|date|text|yesNo cases(then@expression when@test) count=days|months|weeks days=weekdays|weekendDays else@expression emptyIs=no fieldId from@expression left@expression name=abs|average|concat|day|edate|eomonth|find|iferror|int|isblank|largest|left|len|lower|mean|mid|mod|month|only|power|right|smallest|sqrt|substitute|text|today|total|trim|upper|value|year operand@expression operator=add|divide|multiply|subtract relationIds right@expression rounding=awayFromZero|ceiling|floor|halfAwayFromZero|halfEven|towardZero scale then@expression to@expression unit=days|hours|minutes value@expression when@test',
 };
@@ -62,6 +68,10 @@ function shapeOf(name: string): KeyNode {
   const node = fresh();
   shapes.set(name, node);
   write(node, text, () => undefined);
+  // A shape that is one of several is written under one name.
+  for (const [kind, own] of node.keys.get('value')?.kinds ?? [])
+    if (name === 'given') node.kinds.set(kind, own);
+  if (name === 'given') node.keys.delete('value');
   if (name === 'condition')
     for (const side of ['left', 'right', 'operand'])
       node.keys
@@ -119,8 +129,9 @@ export interface Named {
 /** What all blocks name together. */
 export function keyTree(blocks: readonly Named[]): KeyNode {
   const root = fresh();
+  const stepsOf = (place: string) => (place ? place.split('.') : []);
   const placeOf = (place: string) =>
-    place.split('.').reduce((node, key) => childOf(node, key), root);
+    stepsOf(place).reduce((node, key) => childOf(node, key), root);
   // Read wins over quiet, and quiet over nothing at all; “not known” is said
   // on purpose, and wins over both.
   const RANK = { quiet: 1, read: 2, open: 3 } as const;
@@ -136,7 +147,7 @@ export function keyTree(blocks: readonly Named[]): KeyNode {
     for (const [place, text] of Object.entries(keys)) {
       const node = placeOf(place);
       // The place itself, and what leads there, is named with it.
-      place.split('.').reduce((at, key) => {
+      stepsOf(place).reduce((at, key) => {
         const next = childOf(at, key);
         if (!next.stands) how(next);
         return next;
@@ -165,16 +176,24 @@ export function keyIn(
   kind: unknown,
 ): KeyNode | undefined {
   // How it is written down, everywhere.
-  if (key === 'schemaVersion' || (key === 'kind' && node.kinds.size))
+  const shape = node.keys.get('@');
+  if (
+    key === 'schemaVersion' ||
+    ((key === 'kind' || key === 'source') && kindsOf(node).size)
+  )
     return VERSION;
-  const own = typeof kind === 'string' ? node.kinds.get(kind) : undefined;
   return (
-    own?.keys.get(key) ??
+    kindsOf(node).get(String(kind))?.keys.get(key) ??
     node.keys.get(key) ??
-    node.keys.get('@')?.keys.get(key) ??
-    node.keys.get('*')
+    shape?.keys.get(key) ??
+    node.keys.get('*') ??
+    shape?.keys.get('*')
   );
 }
+/** What tells the shapes of one key apart. */
+export const kindsOf = (node: KeyNode): ReadonlyMap<string, KeyNode> =>
+  node.kinds.size ? node.kinds : (node.keys.get('@')?.kinds ?? node.kinds);
+export const kindOf = (row: Json): unknown => row.kind ?? row.source;
 const VERSION: KeyNode = {
   ...fresh(),
   stands: 'quiet',
@@ -182,7 +201,9 @@ const VERSION: KeyNode = {
 };
 /** Whether an object of this kind stands in no list of the block's. */
 export const kindIsNew = (node: KeyNode, kind: unknown): boolean =>
-  node.kinds.size > 0 && typeof kind === 'string' && !node.kinds.has(kind);
+  kindsOf(node).size > 0 &&
+  typeof kind === 'string' &&
+  !kindsOf(node).has(kind);
 
 /**
  * Every place under this value that nobody has named, or that is said to be
@@ -196,7 +217,8 @@ export function unnamedIn(
 ): void {
   if (value === null || value === undefined) return;
   if (node.stands === 'open') {
-    put(place, value, node.because);
+    // “No” to what it could ask for asks for nothing.
+    if (value !== false) put(place, value, node.because);
     return;
   }
   if (Array.isArray(value)) {
@@ -213,21 +235,18 @@ export function unnamedIn(
     return;
   }
   const row = value as Json;
-  const own = node.kinds.get(String(row.kind));
-  const at = own ? `${place}:${String(row.kind)}` : place;
-  if (own?.stands === 'open' || kindIsNew(node, row.kind)) {
-    put(`${place}:${String(row.kind)}`, row, own?.because);
+  const kind = String(kindOf(row));
+  const own = kindsOf(node).get(kind);
+  const at = own ? `${place}:${kind}` : place;
+  if (own?.stands === 'open' || kindIsNew(node, kindOf(row))) {
+    put(`${place}:${kind}`, row, own?.because);
     return;
   }
   for (const key in row) {
-    const next = keyIn(node, key, row.kind);
-    if (next)
-      unnamedIn(
-        row[key],
-        next,
-        `${own?.keys.has(key) ? at : place}.${key}`,
-        put,
-      );
-    else if (row[key] !== undefined) put(`${at}.${key}`, row[key]);
+    const next = keyIn(node, key, kind);
+    const is = row[key];
+    const from = own?.keys.has(key) || !next ? at : place;
+    if (next) unnamedIn(is, next, `${from}.${key}`, put);
+    else if (is !== undefined) put(`${from}.${key}`, is);
   }
 }

@@ -162,14 +162,23 @@ function statedCases(
     const fraction = size.slice(size.length - places).padEnd(scale, '0');
     return `${value < 0 ? '-' : ''}${whole}${scale ? `.${fraction}` : ''}`;
   };
+  // A fixed whole number beside an answer with decimals: not told apart here.
+  if (scale && leaf.kinds.has('integer')) return null;
   for (const value of [stated.least, stated.most]) {
     const scalar: ValidationScalar =
       like?.kind === 'decimal'
         ? { ...like, scale, value: written(value) }
-        : { kind: 'integer', value: written(value) };
+        : scale
+          ? {
+              ...{ kind: 'decimal', precision: 38, scale },
+              ...{ currency: null, unit: null, value: written(value) },
+            }
+          : { kind: 'integer', value: written(value) };
     known.set(JSON.stringify(scalar), scalar);
   }
-  const kinds = leaf.kinds.size ? leaf.kinds : new Set<Kind>(['integer']);
+  const kinds = leaf.kinds.size
+    ? leaf.kinds
+    : new Set<Kind>([scale ? 'decimal' : 'integer']);
   const all = allCases({ ...leaf, kinds, literals: known }, any);
   return (
     all?.filter((one) => {

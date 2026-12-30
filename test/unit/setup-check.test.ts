@@ -679,7 +679,7 @@ const shop = {
 const withOilActs = (work: () => void) => {
   registerConfigBlock({
     block: 'oil',
-    reads: ['oilActs'],
+    reads: { oilActs: 'actId inside@any' },
     states: (design) => ({
       acts: rows(design, 'oilActs').map((one): Act => {
         const machine = rows(design, 'stateMachines').find((m) =>
@@ -849,7 +849,7 @@ test('a value that is a file, and a right of the platform that stands in no desi
   const states = (must: boolean) => {
     registerConfigBlock({
       block: 'files box (test)',
-      reads: ['documentFields'],
+      reads: { documentFields: 'fieldId' },
       states: () => ({
         values: [
           { id: photos, label: 'Photos', is: 'file', entityId: entity('job') },
