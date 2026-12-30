@@ -1,3 +1,7 @@
+import {
+  declaresCreatedFiles,
+  DOCGEN_FILES_SURFACE_READER,
+} from '../../canonical-model/src/created-files.js';
 import { declaresCreatedLists } from '../../canonical-model/src/created-lists.js';
 import { createdLists } from '../../canonical-model/src/document-generation-schema.js';
 import {
@@ -1743,6 +1747,10 @@ export function lowerBaseProjectionPayloads(
           generations,
         )
           ? DOCGEN_LISTS_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // OUTSIDE-1-A6: the files that go along.
+        declaresCreatedFiles(generations)
+          ? DOCGEN_FILES_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)

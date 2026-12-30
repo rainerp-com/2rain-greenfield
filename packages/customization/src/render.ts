@@ -312,6 +312,7 @@ import {
   changedAnswerSentences,
   choiceWords,
 } from './created-lists-words.js';
+import { changedFilesSentences } from './button-files-draft.js';
 import { takesNewParts } from '../../canonical-model/src/created-lists.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -1841,6 +1842,7 @@ export function renderReleaseDiff(input: {
         ...changedReadySentences(to, before, generation),
         ...changedConditionSentences(to, before, generation),
         ...changedAnswerSentences(from.fields, to.fields, before, generation),
+        ...changedFilesSentences(to, before, generation),
         ...(JSON.stringify(before.rules ?? null) ===
         JSON.stringify(generation.rules ?? null)
           ? []
@@ -1854,7 +1856,10 @@ export function renderReleaseDiff(input: {
         );
       continue;
     }
-    lines.push(documentGenerationSentence(to, generation));
+    lines.push(
+      documentGenerationSentence(to, generation),
+      ...changedFilesSentences(to, undefined, generation),
+    );
   }
   lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.

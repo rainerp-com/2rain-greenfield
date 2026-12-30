@@ -733,6 +733,8 @@ function scanForBypass(
     'apps/web/src/customize-line-move-form.ts',
     // OUTSIDE-1-A5: the parts of the button forms for lists and answers.
     'apps/web/src/customize-button-lists-form.ts',
+    // OUTSIDE-1-A6: which files such a button takes along.
+    'apps/web/src/customize-button-files-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

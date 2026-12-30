@@ -737,6 +737,7 @@ function applyRefusal(
                 patch.target.kind === 'ready' ||
                 patch.target.kind === 'condition' ||
                 patch.target.kind === 'answers' ||
+                patch.target.kind === 'files' ||
                 patch.target.kind === 'takeBack' ||
                 patch.target.kind === 'moveLines' ||
                 patch.target.kind === 'rules'

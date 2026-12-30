@@ -321,6 +321,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'answers',
       'kind=answers',
       'addresses',
+      // OUTSIDE-1-A6: files that go along.
+      'files',
+      'kind=files',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     // FORMULAS-1: and a rule with a formula.
@@ -662,6 +665,9 @@ const onNoForm = (change: unknown): boolean => {
             'answers',
             'kind=answers',
             'addresses',
+            // OUTSIDE-1-A6: files that go along.
+            'files',
+            'kind=files',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

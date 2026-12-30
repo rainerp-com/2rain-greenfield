@@ -877,6 +877,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.answerButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
+    // OUTSIDE-1-A6: which files go along.
+    ...(targets.fileButtons?.length
+      ? [
+          'Live buttons that can take files along (declareDocumentGeneration with kind, the listed label and buttonFiles: {button, files: [{from: {field, kind?}, to: {field, kind?}}], left?}; from a listed place, to one of its into; every place not said stops going, none takes all off; left stop, the default, makes nothing when a file may not go, goOn makes the record without it):',
+          ...targets.fileButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     // STAGE-BILLS-1: what the lines of a live billing button are.
     ...(targets.billRules?.length
       ? [
