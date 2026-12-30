@@ -232,10 +232,14 @@ test(
                 list('custom_what_if_list', ORDER, COMPANY, { actor: 'buyer' });
               const told =
                 /20 EA .{0,40}40\.00 CAD 80 EA .{0,40}160\.00 CAD 60 EA 120\.00 CAD/u;
+              // Taken back only once it was done: a refusal of the way back
+              // would be told in place of what went wrong.
+              let hidden = false;
               try {
                 assert.match(await theirs(), told);
                 // What the price is asked in: without it no price is known.
                 await hides([field(`${SUPPLIER_PRICES}_currency`)]);
+                hidden = true;
                 // What goes live gives the example people their own role again.
                 await alone();
                 const text = await theirs();
@@ -251,10 +255,12 @@ test(
                 );
                 assert.match(await list('custom_what_if_list'), told);
               } finally {
-                await hides([]);
-                await alone();
                 try {
-                  assert.match(await theirs(), told);
+                  if (hidden) {
+                    await hides([]);
+                    await alone();
+                    assert.match(await theirs(), told);
+                  }
                 } finally {
                   await back();
                 }
@@ -584,7 +590,11 @@ test(
                 const asked = await dreams.ask(await dreams.open(), [
                   fair.recordId,
                 ]);
-                assert.match(asked.text, /You may not read all of/u, who);
+                assert.match(
+                  asked.text,
+                  /You may not read all of/u,
+                  `${who}: ${asked.text}`,
+                );
                 assert.doesNotMatch(asked.text, /VASE/u, who);
               };
               const ask = queryGateway.previewEligibility.bind(queryGateway);

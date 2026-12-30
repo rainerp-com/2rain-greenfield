@@ -347,6 +347,16 @@
           "file": "test/postgres/expected-need-what-if.test.ts",
           "name": "5,000 items and three plans; 21 plans",
           "expected": "What if Show archived All 15000"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "why there is no list is said, and names nothing that is hidden",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not open the items, or not see their name, is told none by the press",
+          "expected": "without the list of items: .*Tick the rows first"
         }
       ]
     },

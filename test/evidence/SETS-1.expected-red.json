@@ -126,6 +126,11 @@
           "file": "test/postgres/line-stock-sets-later.test.ts",
           "name": "a part by hand never takes the place of goods of the line itself",
           "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "goods of the line out, and a part linked by hand: nothing more is offered, and what is out is to be put back",
+          "expected": "left the stock from the line itself[\\s\\S]*'it was not refused'"
         }
       ]
     },
