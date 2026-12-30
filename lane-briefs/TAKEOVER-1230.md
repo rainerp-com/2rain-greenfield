@@ -1,0 +1,40 @@
+# TAKEOVER-1230: for every lane that takes over a paused branch (30 December 2026)
+
+All builders of 29 December have ended. You TAKE OVER the existing branch packet/<YOUR ID> of rainerp-com/2rain-greenfield. The last note "FOR THE LANE" on it only said stop: THAT ORDER IS LIFTED. The note before it holds your work order.
+
+1. `git fetch --unshallow || true; git fetch origin; git switch packet/<YOUR ID>`.
+2. Read AGENTS.md (RULE ZERO first), then in `git show origin/claude/lane-briefs:lane-briefs/<name>.md`: RULE-ZERO, BLOCKS-ROUND (its base does not hold for you), your own brief <YOUR ID>, BOOKS-PLAN if your brief names it, and "INSTALLS" and "POSTGRES IN THE SANDBOX" of FIELD-MEANING-1.
+3. Read your record docs/execution/packets/<YOUR ID>.md whole; look for "Paused", "Handover", "Next". It says what is tested, what is written and untested, what is red. Then `git log --grep="FOR THE LANE"`: the newest order before the stop, and the whole review file it names (branch origin/claude/review-..., under reviews/).
+4. Do what the order and the record's "Next" ask, and the line for your ID below. Nothing more. Written and untested code is tested before anything new is written.
+
+How to work
+- Push each step only to your branch. Never to main, never forced, no pull request, no run on GitHub. Commit and push often: the account may change at any moment, so keep "where this stands" in the record current.
+- In your cloud machine you may install PostgreSQL, Node 22.22.2 and the project's locked packages, nothing else.
+- Run the types and the tests your lines touch, all of them. Run what does not depend on each other side by side as far as the machine bears it; a file that ran out of time beside others is run again alone. Never weaken a test, a control or a limit to get through.
+- Fetch your branch after every piece: new notes FOR THE LANE answer you or change your order. Never end your turn while something still runs: wait in the foreground.
+- New functions, logins, rights and tables stand on top of the record in plain sentences. Everything stays closed.
+- The repository is public: invented names and amounts only, no secrets. Never use an advisor tool.
+- End with the commit line named below. Commit messages end with: Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+| ID | Your order in short | Last commit line |
+|---|---|---|
+| CHOICE-MEMORY-1 | the three shoulds of the last note | CODE FINAL CHOICE-MEMORY-1 LAST |
+| BOOKS-ASK-1 | the two small things of the last note. For (2) `bulk-agent`: another lane cured the same test in ae2833660d on packet/AI-SEND-1 (its date went by the UTC day); see whether that is the whole cause, and take the same cure | CODE FINAL BOOKS-ASK-1 LAST |
+| BOOKS-PARTS-1 | finish slice 2: its last gates and the shoulds of the note | CODE FINAL BOOKS-PARTS-1 SLICE 2 |
+| BANK-MATCH-1 | finish slice 2 (built, not final), with the notes before the stop note; then stop, slice 3 comes after its read | CODE FINAL BANK-MATCH-1 SLICE 2 |
+| BANK-RULES-1 | slice 1: the two reds named in the record, then musts 3 and 5, then controls; say in the record when CARD-1 can merge it | CODE FINAL BANK-RULES-1 SLICE 1 |
+| CURRENCY-1 | the order of the last note, slices 2 and 3 | CODE FINAL CURRENCY-1 |
+| CARD-1 | slices 1 and 2: run the migration FIRST, it never ran; then write their tests. Slice 3 waits for BANK-RULES-1 slice 1 | CODE FINAL CARD-1 SLICE 2 |
+| BOOKS-READ-1 | merge packet/BOOKS-HANDS-1 at e012b682fb (accepted), then the runs your record names as owed | CODE FINAL BOOKS-READ-1 |
+| SAY-ENTRY-1 | merge packet/BOOKS-HANDS-1 at e012b682fb (accepted), then what your record names as owed | CODE FINAL SAY-ENTRY-1 |
+| BOOKS-IN-1 | test the last commit and finish part 1, then stop for its read | CODE FINAL BOOKS-IN-1 PART 1 |
+| BOOKS-EASE-1 | the five steps of your record; slices 1 and 2 are closed first, by themselves | CODE FINAL BOOKS-EASE-1 SLICE 1, then CODE FINAL BOOKS-EASE-1 |
+| BOOKS-START-1 | slice 1; merge packet/BOOKS-PARTS-1 at 6d55fb11a6 or a newer accepted head | CODE FINAL BOOKS-START-1 SLICE 1 |
+| BILL-IN-1 | the three shoulds, then slice D (its design first, in 30 lines, without waiting) | DESIGN READY BILL-IN-1 D, then CODE FINAL BILL-IN-1 D |
+| TAX-BOXES-1 | the two-sided code with its page and tests, the shared files, the record | CODE FINAL TAX-BOXES-1 |
+| COUNT-SPEED-1 | the runs and measurements the record and the five musts ask for | CODE FINAL COUNT-SPEED-1 |
+| CHARGE-SPEED-1 | every test on the new code is still to run: the figures must be the same to the cent, old beside new | CODE FINAL CHARGE-SPEED-1 |
+| FIRST-GUESS-1 | merge packet/CHOICE-MEMORY-1 when it says CODE FINAL CHOICE-MEMORY-1 LAST (look every 15 minutes), then the final gates | CODE FINAL FIRST-GUESS-1 |
+| TOGETHER-1 | the last gates of slice 1, then go on with slice 2 without waiting | CODE FINAL TOGETHER-1 SLICE 1, then CODE FINAL TOGETHER-1 |
+| AI-SEND-1 | slice 1 on the join: "What comes next, for whoever goes on" and the three small things under point (a). Nothing of slices 2 and 3 | CODE FINAL AI-SEND-1 slice 1 on the join |
+| OUTSIDE-1-A8 | only the closing checks your record names as open | CODE FINAL OUTSIDE-1-A8 |
