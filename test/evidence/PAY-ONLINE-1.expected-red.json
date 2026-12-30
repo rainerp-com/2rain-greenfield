@@ -399,6 +399,11 @@
           "file": "test/postgres/online-account-again.test.ts",
           "name": "an answer that was on its way when the account changed hands is nobody’s",
           "expected": "part payment"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "a first connection asks for nothing from before it was made; the same company again asks since its first",
+          "expected": "since its first connection"
         }
       ]
     },
@@ -442,6 +447,11 @@
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "the account goes to another company and comes back while a payout is on its way: with money of the other in it no sum is told; a return of a payment it confirmed is heard",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
