@@ -275,12 +275,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // that were read. By itself (closed, nothing calls it) nobody reads them: it
     // stands on the owner's list, and the database asks for the run and the rule.
     'packages/postgres-provider/src/match-steps.ts',
-    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
-    // journal it writes, marks ready and posts, all in one transaction.
-    'packages/postgres-provider/src/money-move-step.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction; so does
+    // the yes to a match of the two lines that are that money (BANK-MATCH-1).
+    'packages/postgres-provider/src/own-money-journal.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
