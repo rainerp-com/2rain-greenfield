@@ -154,7 +154,7 @@ export function forgetChoiceEngine(options: Options): StepEngine {
               )
             ).get(rowId)
           : undefined;
-      if (!company || !rowId || !one)
+      if (!company || !rowId || !one?.stored)
         return { kind: 'refused', reason: 'notFound' };
       const field = [...rememberingFields(view).values()].find(({ rule }) =>
         isOfField(rowId, rule.fieldId),

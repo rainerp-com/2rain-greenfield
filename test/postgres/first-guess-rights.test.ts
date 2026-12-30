@@ -6,8 +6,11 @@
  * case only; no code names them.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { CHECKED } from '../../packages/canonical-model/src/starting-value.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ReleaseRoutingOperationGateway } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { guessModel, type Script } from '../helpers/guess-model.js';
 import {
@@ -146,4 +149,67 @@ test('a linked record that is not theirs is on no list, and its name is told to 
   assert.match(JSON.stringify(his.asked), /Job of Ben/u);
   assert.doesNotMatch(JSON.stringify(his.asked), /Job of Ana/u);
   assert.deepEqual(his.found, []);
+});
+
+test('his yes to a guess is checked, and undoes no correction he could not see', async () => {
+  const w = await world();
+  const machine = await w.made(MACHINE, { name: 'Kiln' });
+  const other = await w.made(MACHINE, { name: 'Oven' });
+  const job = (cause: string, technician: string, on = machine) =>
+    w.made(
+      JOB,
+      { name: 'Job', value: '1', cause },
+      { machine: on, technician },
+    );
+  await job('Soot', w.ben.worker, other);
+  await job('Frost', w.ana.worker);
+  const name = { [field(`${JOB}_name`)]: 'Smells' };
+  const his = await guess(w, w.ben, { [ON]: machine }, name, () => 'Soot');
+  assert.equal(his.found[0]?.value, 'Soot');
+  // As his form sends it: what it had shown, and that he kept it.
+  const recordId = randomUUID();
+  const done = await w.run(w.ben.actor, (view) => {
+    const { operationGateway, operationMediation } = w.world.runtime;
+    return operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: `${N}operation.${JOB}_create`,
+        input: {
+          recordId,
+          legalEntityId: COMPANY,
+          values: { ...name, [field(`${JOB}_value`)]: '1', [CAUSE]: 'Soot' },
+          relations: {
+            [ON]: machine,
+            [relation(`${JOB}_technician`)]: w.ben.worker,
+          },
+          proposed: { [CAUSE]: 'Soot' },
+        } as never,
+        idempotencyKey: randomUUID(),
+        confirmationGrant: null,
+      },
+      operationMediation.issueInvocation(view, 'UI', COMPANY),
+    );
+  });
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  assert.equal(
+    (await w.get(w.ana, JOB, recordId))!.values[`${CAUSE}_comes_from`],
+    CHECKED,
+  );
+  const proposed = async (who: Person) =>
+    w.run(who.actor, async (view) => {
+      const [one] = await w.world.runtime.operationGateway.proposeChoices(
+        view,
+        {
+          entityId: entity(JOB),
+          fieldId: CAUSE,
+          company: COMPANY,
+          same: [{ [ON]: machine }],
+        },
+      );
+      return one?.value;
+    });
+  assert.equal(await proposed(w.ana), 'Frost', 'a yes undid a correction');
+  // To him it is the memory from now on.
+  assert.equal(await proposed(w.ben), 'Soot');
 });

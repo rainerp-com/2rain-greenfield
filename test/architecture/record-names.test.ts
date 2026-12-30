@@ -22,7 +22,10 @@ const ADMITTED: readonly {
   {
     why: 'The shared namer itself, the title of the pressed record, and timelines, which a type kept to own records cannot have.',
     files: {
-      'module-runtime-interpreter.ts': 6,
+      // FIRST-GUESS-1: the seventh is the list a guess is made from: whose each
+      // record is stands in the statement, after the read of its type and of
+      // its title was asked (`guessListOf`; control first-guess-records-of-others).
+      'module-runtime-interpreter.ts': 7,
     },
   },
   {

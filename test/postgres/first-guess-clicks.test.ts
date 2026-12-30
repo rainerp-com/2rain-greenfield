@@ -143,6 +143,11 @@ test(
             return found && (found.values[of('bed')] ?? null);
           };
 
+          const wordsOf = async (name: string) =>
+            (await world.list(`${N}query.${PLANTINGS}_list`)).find(
+              (one) => one.values[of('name')] === name,
+            )?.values[of('bed_comes_from')];
+
           await t.test('without a model the form saves as before', async () => {
             await fill('First', 'Fern');
             await save();
@@ -161,6 +166,7 @@ test(
             assert.equal(await bedOf('Second'), undefined);
             await save();
             assert.equal(await bedOf('Second'), option('shade'));
+            assert.equal(await wordsOf('Second'), 'Checked by a person');
             assert.equal(asked.length, 1, 'the second press asked again');
           });
 

@@ -25,9 +25,14 @@ import {
   type ChosenTold,
 } from '../../canonical-model/src/starting-value.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import {
+  agentDelegationOf,
+  standingAuthorityOf,
+  type TrustedRequestContext,
+} from '../../runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { TrustedInvocationChannel } from '../../runtime/src/semantic-operation-gateway.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
-import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   asTrustedRuntimeLogin,
   auditFieldId,
@@ -262,6 +267,8 @@ export function countedRecords(
     day: day
       ? `to_char(${day.via === undefined ? 's' : parents.get(day.via)!}.${q(columnOf(storage, day.entityId, day.fieldId).name)}, 'YYYY-MM-DD')`
       : 'NULL',
+    /** Given before the field remembered: nothing beside it says by whom. */
+    unsaid: `${basis} IS NULL`,
     id: `s.${q(entity.recordIdentity.column)}`,
     parent: line ? `s.${q(line.relationColumn.physicalName)}::text` : 'NULL',
     parentType: line?.targetEntityId ?? null,
@@ -300,14 +307,14 @@ export const samePrint = (
 export const choicePrint = (choice: string): string => print(spelled(choice));
 
 /** By the print of the values and of the choice: up to which change it was
- * forgotten, and on which day. */
+ * forgotten, and on which day. Null: whatever the values. */
 type Forgotten = ReadonlyMap<
   string,
   { readonly order: bigint; readonly on: string }
 >;
 async function forgottenOf(
   asked: MemoryAsked,
-  prints: readonly string[],
+  prints: readonly string[] | null,
 ): Promise<Forgotten> {
   const { client, scope, entityId, fieldId, company } = asked;
   const zone = await zoneOf(asked);
@@ -317,7 +324,7 @@ async function forgottenOf(
               max(to_char(forgotten_at AT TIME ZONE $7, 'YYYY-MM-DD')) AS "on"
          FROM platform.choice_memory_forgotten
         WHERE tenant_id = $1 AND environment_id = $2 AND entity_id = $3 AND field_id = $4
-          AND legal_entity_id IS NOT DISTINCT FROM $5::uuid AND same_print = ANY($6::text[])
+          AND legal_entity_id IS NOT DISTINCT FROM $5::uuid AND ($6::text[] IS NULL OR same_print = ANY($6::text[]))
         GROUP BY same_print, choice_print`,
       [
         scope.tenantId,
@@ -325,7 +332,7 @@ async function forgottenOf(
         entityId,
         fieldId,
         company,
-        [...new Set(prints)],
+        prints && [...new Set(prints)],
         zone,
       ],
     ),
@@ -360,9 +367,7 @@ interface Chosen {
   readonly order: string;
   readonly at: Date;
   readonly document: string;
-  /** `person`: it is what the words say; `checked`: the program wrote it and a
-   * person said yes to it; `program`: nobody did. */
-  readonly writer: 'person' | 'checked' | 'program';
+  readonly writer: Writer;
   /** A file made the record, and nobody changed the field here since. */
   readonly brought: boolean;
   /** The day it was stored, by the company's calendar. */
@@ -389,7 +394,35 @@ const zoneOf = (asked: MemoryAsked): Promise<string> => {
   zones.set(asked, known);
   return known;
 };
-const WRITER = `CASE WHEN i.channel NOT IN ('AGENT','SYSTEM','WORKFLOW')
+
+/** `person`: it is what the words say; `checked`: the program wrote it and a
+ * person said yes to it; `program`: nobody did. */
+export type Writer = 'person' | 'checked' | 'program';
+/** The ways in by which the program writes, also in the name of a person: a
+ * chat with the assistant signs as whoever talks to it. */
+const NO_PERSON: readonly TrustedInvocationChannel[] = [
+  'AGENT',
+  'SYSTEM',
+  'WORKFLOW',
+];
+/** Who gives a value, one rule told twice: here for the words that are written
+ * on the record, in `WRITER` for the change that is read again later. No
+ * channel: nothing is written. */
+export const writerOf = (
+  context: TrustedRequestContext,
+  channel: TrustedInvocationChannel | null,
+): Writer => {
+  const agent = agentDelegationOf(context);
+  return channel !== null &&
+    !NO_PERSON.includes(channel) &&
+    !agent &&
+    !standingAuthorityOf(context)
+    ? 'person'
+    : agent?.approvingHumanId
+      ? 'checked'
+      : 'program';
+};
+const WRITER = `CASE WHEN i.channel NOT IN (${NO_PERSON.map((one) => `'${one}'`).join(',')})
                          AND x.execution_principal_kind = 'HUMAN' THEN 'person'
                     WHEN x.approving_human_id IS NOT NULL THEN 'checked'
                     ELSE 'program' END`;
@@ -399,17 +432,40 @@ const DOCUMENTS = `platform.trust_business_change_documents x
                 = (x.tenant_id, x.environment_id, x.invocation_id)
             WHERE x.tenant_id = $1::uuid AND x.environment_id = $2::uuid`;
 
-/** A change that wrote the field, or the words beside it (a person said yes). */
-const wrote = ({ fieldId, basisFieldId }: MemoryAsked) =>
+/** The field, and the words beside it, as a change names them. */
+const written = ({ fieldId, basisFieldId }: MemoryAsked) =>
   [fieldId, basisFieldId].map((id) =>
     JSON.stringify([{ fieldId: auditFieldId(id) }]),
   );
+/** A change that gave the field another value than it had, or the words beside
+ * it (a person said yes). A form sends what nobody touched as well, with the
+ * same old and new value: that is no choice. `field` and `words` are the places
+ * of `written`. */
+const changed = (
+  { storage, entityId, fieldId }: MemoryAsked,
+  of: string,
+  field: string,
+  words: string,
+) => {
+  const told = (state: string) => `nullif(c->'${state}'->>'value', '')`;
+  // "12.5" is typed where "12.50" is stored.
+  const type = columnOf(storage, entityId, fieldId).type;
+  const as = type.startsWith('numeric') ? '::numeric' : '';
+  return `((${of}.changes @> ${field}::jsonb OR ${of}.changes @> ${words}::jsonb)
+           AND EXISTS (SELECT FROM jsonb_array_elements(${of}.changes) c
+                 WHERE CASE c->>'fieldId'
+                       WHEN ${field}::jsonb->0->>'fieldId'
+                       THEN (${told('newState')})${as} IS DISTINCT FROM (${told('oldState')})${as}
+                       WHEN ${words}::jsonb->0->>'fieldId'
+                       THEN ${told('newState')} IS DISTINCT FROM ${told('oldState')}
+                       ELSE false END))`;
+};
 
 /** The last such change of each record. A line made together with its record
  * has none of its own: it was chosen when that record was made. */
 async function chosenAt(
   asked: MemoryAsked,
-  found: readonly Candidate[],
+  found: readonly Pick<Candidate, 'id' | 'parent'>[],
   parentType: string | null,
 ): Promise<ReadonlyMap<string, Chosen>> {
   const zone = await zoneOf(asked);
@@ -426,7 +482,7 @@ async function chosenAt(
            SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer, ${BROUGHT} AS brought, ${on('$9')} AS "on"
              FROM ${DOCUMENTS}
               AND x.record_type = $5 AND x.record_id = c.id
-              AND (x.changes @> $6::jsonb OR x.changes @> $7::jsonb)
+              AND ${changed(asked, 'x', '$6', '$7')}
             ORDER BY x.stored_order DESC LIMIT 1) d ON true
          LEFT JOIN LATERAL (
            SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer, ${BROUGHT} AS brought, ${on('$9')} AS "on"
@@ -441,7 +497,7 @@ async function chosenAt(
         found.map(({ id }) => id),
         found.map(({ parent }) => parent),
         asked.entityId,
-        ...wrote(asked),
+        ...written(asked),
         parentType,
         zone,
       ],
@@ -633,7 +689,7 @@ async function walkedBack(
       client.query(
         `WITH step AS MATERIALIZED (
            SELECT d.record_id, d.stored_order, d.change_document_id,
-                  (d.changes @> $4::jsonb OR d.changes @> $5::jsonb) AS wrote
+                  ${changed(asked, 'd', '$4', '$5')} AS wrote
              FROM platform.trust_business_change_documents d
             WHERE d.tenant_id = $1::uuid AND d.environment_id = $2::uuid
               AND d.record_type = $3
@@ -652,7 +708,7 @@ async function walkedBack(
           asked.scope.tenantId,
           asked.scope.environmentId,
           asked.entityId,
-          ...wrote(asked),
+          ...written(asked),
           before,
           zone,
         ],
@@ -791,9 +847,104 @@ export async function forgottenFor(
   );
 }
 
+/** One choice for one set of same values, by one record that has it. */
+export interface ChoiceRow {
+  readonly recordId: string;
+  /** What the column `about` holds there. */
+  readonly about: string | null;
+}
+/**
+ * The rows of a list, before anybody counts them or cuts a page: without what
+ * was forgotten and without what only the program wrote. A choice that is too
+ * far back to be found stays, and is described as such. Null: more than `most`.
+ */
+export async function choiceRows(
+  asked: MemoryAsked,
+  about: number | null,
+  /** Of the column `about`: these alone. */
+  only: readonly string[] | null,
+  most: number,
+): Promise<readonly ChoiceRow[] | null> {
+  const values: unknown[] = [];
+  const { chosen, id, parent, parentType, unsaid, from, where, same } =
+    countedRecords(asked, values);
+  const link = about === null ? null : same[about]!.column;
+  if (only) values.push(only);
+  // One record speaks for all that have the choice: its ID, a space, and the
+  // record it stands on.
+  const { rows } = await asked.client.query<{
+    one: string;
+    about: string | null;
+    said: string[];
+    choice: string;
+    unsaid: boolean;
+    n: number;
+  }>(
+    `SELECT min(${id}::text || ' ' || coalesce(${parent}, '')) AS one,
+            ${link ? `min(${link}::text)` : 'NULL::text'} AS about,
+            ARRAY[${same.map(({ said }) => said).join(', ')}]::text[] AS said,
+            ${chosen} AS choice, bool_and(${unsaid}) AS unsaid, count(*)::int AS n
+       FROM ${from}
+      WHERE ${[
+        ...where,
+        ...same.map(({ said }) => `${said} IS NOT NULL`),
+        ...(only ? [`${link!} = ANY($${String(values.length)}::uuid[])`] : []),
+      ].join(' AND ')}
+      GROUP BY ${[...same.map(({ said }) => said), chosen].join(', ')}
+      LIMIT ${String(2 * most + 1)}`,
+    values,
+  );
+  if (rows.length > 2 * most) return null;
+  const groups = rows.map(({ one, ...row }) => ({
+    ...row,
+    id: one.slice(0, one.indexOf(' ')),
+    parent: one.slice(one.indexOf(' ') + 1) || null,
+    same: samePrint(asked, row.said),
+  }));
+  const forgotten = await forgottenOf(asked, null);
+  const isForgotten = ({ same: of, choice }: (typeof groups)[number]) =>
+    forgotten.get(`${of} ${choicePrint(choice)}`);
+  // The words beside a value say whether a person gave it. Who did is looked up
+  // where there are none, and when, where the choice was forgotten once.
+  const open = groups.filter(
+    (one) => one.unsaid || isForgotten(one) !== undefined,
+  );
+  const when = open.length
+    ? await chosenAt(asked, open, parentType)
+    : new Map<string, Chosen>();
+  // Where that one record does not count, the others are asked, by the very
+  // function that proposes.
+  const unsure = open.filter((one) => {
+    const change = when.get(one.id);
+    const through = isForgotten(one);
+    return (
+      change?.writer === 'program' ||
+      (through !== undefined &&
+        // What was brought in goes by its day, which is looked up there.
+        (change?.brought || BigInt(change?.order ?? -1) <= through.order))
+    );
+  });
+  const said = new Map(unsure.map((one) => [one.same, one.said]));
+  const answers = await chosenBefore(asked, [...said.values()]);
+  const found = new Map([...said.keys()].map((of, at) => [of, answers[at]!]));
+  const many = new Map<string, number>();
+  for (const { same: of, n } of groups) many.set(of, (many.get(of) ?? 0) + n);
+  const gone = new Set(
+    unsure.filter(
+      (one) =>
+        !found.get(one.same)!.some(({ choice }) => choice === one.choice) &&
+        (isForgotten(one) !== undefined ||
+          many.get(one.same)! <= REMEMBERED_AT_MOST),
+    ),
+  );
+  const left = groups.filter((one) => !gone.has(one));
+  return left.length > most
+    ? null
+    : left.map((one) => ({ recordId: one.id, about: one.about }));
+}
+
 /** What some records say and chose, with everything that was chosen for the same
- * values: the rows of a list, each by one record that has the choice. One that
- * counts no more is left out. */
+ * values: the rows of a list, each by one record that has the choice. */
 export async function choicesOfRecords(
   asked: MemoryAsked,
   recordIds: readonly string[],
@@ -803,7 +954,9 @@ export async function choicesOfRecords(
     readonly said: readonly (string | null)[];
     /** As they are stored, to be read. */
     readonly raw: readonly (string | null)[];
-    readonly stored: RememberedChoice;
+    /** Null: it counts no more, or it is too far back to be found. */
+    readonly stored: RememberedChoice | null;
+    readonly choice: string;
     readonly all: readonly RememberedChoice[];
   }[]
 > {
@@ -823,13 +976,24 @@ export async function choicesOfRecords(
       WHERE ${where.join(' AND ')} AND ${id} = ANY($${String(values.length)}::uuid[])`,
     values,
   );
-  const answers = await chosenBefore(
-    asked,
-    rows.map(({ said }) => said),
+  // Many rows of a page hold the same values: that is one question.
+  const questions = new Map(
+    rows.map(({ said }) => [JSON.stringify(said), said]),
   );
-  return rows.flatMap(({ id: recordId, choice, said, raw }, at) => {
-    const stored = answers[at]!.find((one) => one.choice === choice);
-    return stored ? [{ recordId, said, raw, stored, all: answers[at]! }] : [];
+  const found = await chosenBefore(asked, [...questions.values()]);
+  const answers = new Map(
+    [...questions.keys()].map((of, n) => [of, found[n]!]),
+  );
+  return rows.map(({ id: recordId, choice, said, raw }) => {
+    const all = answers.get(JSON.stringify(said))!;
+    return {
+      recordId,
+      said,
+      raw,
+      choice,
+      stored: all.find((one) => one.choice === choice) ?? null,
+      all,
+    };
   });
 }
 

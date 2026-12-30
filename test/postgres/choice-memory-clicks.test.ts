@@ -212,6 +212,23 @@ test(
             assert.equal(await newest('Fifth'), null);
           });
 
+          await t.test('corrected while the form is open', async () => {
+            await open();
+            await box('name').fill('Sixth');
+            await box('place').fill('Yard');
+            await save();
+            assert.equal(await box('reason').inputValue(), 'Service');
+            await made('Yard', 'Warranty');
+            await save();
+            assert.equal(await newest('Sixth'), 'Service');
+            // Its yes was to the older one: the correction is still proposed.
+            await open();
+            await box('name').fill('Seventh');
+            await box('place').fill('Yard');
+            await save();
+            assert.equal(await box('reason').inputValue(), 'Warranty');
+          });
+
           await t.test('taken off, the form is as it was', async () => {
             await change(() =>
               page.locator('select[name="remove"]').selectOption('yes'),

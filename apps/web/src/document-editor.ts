@@ -17,7 +17,10 @@ import {
   proposalNote,
   startsAsNotes,
 } from './starting-value-words.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { ruleNotes } from './rule-notes.js';
 import {
   lineCountField,
@@ -184,8 +187,8 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
-  /** CHOICE-MEMORY-1: those of them that were chosen before, or guessed. */
-  remembered?: Set<string>;
+  /** CHOICE-MEMORY-1: what was proposed as chosen before, or guessed, by field. */
+  remembered?: Map<string, ImmutableJsonValue>;
   /** FIRST-GUESS-1: a guess was asked for with these words already. */
   guessedFrom?: string;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
@@ -1132,6 +1135,7 @@ async function editorResponse(
           enteredValues: new Set(line.enteredValues),
         }),
         ...(line.leftEmpty && { leftEmpty: new Set(line.leftEmpty) }),
+        ...(line.remembered && { remembered: new Map(line.remembered) }),
       }));
       line.values[numberField] = entries[0]!.number;
       line.values[quantityField] = entries[0]!.quantity;
@@ -2584,7 +2588,7 @@ async function editorResponse(
       (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
       // Emptied after it was seen, it stays empty.
       if (one.told || one.guess !== undefined)
-        (draft.remembered ??= new Set()).add(fieldId);
+        (draft.remembered ??= new Map()).set(fieldId, one.value);
       any = true;
     };
     /** FIRST-GUESS-1: what is still blank, of every new row in one question. */
@@ -5462,7 +5466,7 @@ const leftEmptyIn = (row: DraftRow): readonly string[] =>
   [
     ...new Set([
       ...(row.leftEmpty ?? []),
-      ...[...(row.remembered ?? [])].filter(
+      ...[...(row.remembered?.keys() ?? [])].filter(
         (id) => row.values[id] === undefined || !String(row.values[id] ?? ''),
       ),
     ]),
@@ -5841,6 +5845,9 @@ function plan(
           ...(Object.keys(relations).length ? { relations } : {}),
           ...(leftEmptyIn(row).length
             ? { [LEFT_EMPTY_INPUT]: leftEmptyIn(row) }
+            : {}),
+          ...(row.remembered?.size
+            ? { [PROPOSED_INPUT]: Object.fromEntries(row.remembered) }
             : {}),
         };
     if (

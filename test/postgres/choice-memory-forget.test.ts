@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { CHOICES } from '../../packages/canonical-model/src/choice-source.js';
+import { CHOSEN } from '../../packages/canonical-model/src/starting-value.js';
 import { REMEMBERED_SOURCE } from '../../packages/canonical-model/src/starting-value-schema.js';
 import type { StepPress } from '../../packages/postgres-provider/src/step-engines.js';
 import { engineGateway, partOf } from '../helpers/engine-press.js';
@@ -128,6 +129,46 @@ const pressOf = async (
   rowId,
 });
 
+/** Saved by a form that sends every field, with another name alone. */
+const savedAgain = async (w: World, id: string) => {
+  const record = (await w.get(w.ana, JOB, id))!;
+  const done = await w.act(w.ana, JOB, 'update', id, {
+    patch: {
+      [field(`${JOB}_name`)]: 'Renamed',
+      [CAUSE]: record.values[CAUSE],
+    },
+  });
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+};
+/** Where a job is stored, its cause and the words beside it. */
+const stored = async (w: World, id: string) => {
+  const { rows: tables } = await w.admin.query<{ name: string }>(
+    `SELECT format('%I', table_name) AS name FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+  );
+  for (const { name: table } of tables) {
+    const { rows } = await w.admin.query<{ row: Record<string, unknown> }>(
+      `SELECT to_jsonb(t) AS row FROM north_star_module.${table} t WHERE record_id = $1`,
+      [id],
+    );
+    if (!rows[0]) continue;
+    const named = (value: string) =>
+      `"${Object.entries(rows[0]!.row).find((one) => one[1] === value)![0]}"`;
+    const { rows: own } = await w.admin.query<{ columns: string }>(
+      `SELECT string_agg(quote_ident(column_name), ', ') AS columns FROM information_schema.columns
+        WHERE table_schema = 'north_star_module' AND format('%I', table_name) = $1 AND is_generated = 'NEVER'`,
+      [table],
+    );
+    return {
+      table,
+      columns: own[0]!.columns,
+      cause: named('Wear'),
+      words: named(CHOSEN),
+    };
+  }
+  throw new Error('the job is not stored');
+};
+
 test('a company reads what was chosen before, forgets one, and is told what comes next', async () => {
   const w = await world();
   const press = engineGateway(w.world.runtime);
@@ -181,6 +222,7 @@ test('a company reads what was chosen before, forgets one, and is told what come
     'review',
   );
   const before = await w.get(w.ana, JOB, last);
+  const all = await rowsOf(w, w.ana);
   const key = randomUUID();
   const yes = () =>
     w.run(w.ana.actor, (view) => press.agree(view, at, {}, review, key));
@@ -193,6 +235,21 @@ test('a company reads what was chosen before, forgets one, and is told what come
   assert.deepEqual(await proposed(w, machine), ['Wear', 2]);
   assert.deepEqual(await about(), [['Wear', 2, 'Ana Ruiz', 'true']]);
   assert.deepEqual(await w.get(w.ana, JOB, last), before);
+  // No row is left behind, not even an empty one.
+  const left = await rowsOf(w, w.ana);
+  assert.deepEqual(
+    left.map(({ rowId }) => rowId).sort(),
+    all
+      .map(({ rowId }) => rowId)
+      .filter((rowId) => rowId !== oil.rowId)
+      .sort(),
+    'what was forgotten stays as an empty row',
+  );
+  assert.ok(left.every(({ choice }) => choice));
+  // Saved again in a form that sends all fields, it is not chosen again.
+  await savedAgain(w, last);
+  assert.deepEqual(await proposed(w, machine), ['Wear', 2]);
+  assert.equal((await rowsOf(w, w.ana)).length, left.length);
   // The same form again does nothing more.
   const again = await yes();
   assert.match(JSON.stringify(again), /forgotten already/u);
@@ -204,6 +261,7 @@ test('a company reads what was chosen before, forgets one, and is told what come
   await job('oil');
   await job('Oil');
   assert.deepEqual(await proposed(w, machine), ['Oil', 1]);
+  assert.equal((await rowsOf(w, w.ana)).length, left.length + 2);
 });
 
 test('what was chosen again since the page was read is not forgotten', async () => {
@@ -290,4 +348,72 @@ test('without one list, each in turn, no other choice', async () => {
   });
   assert.ok(asked.includes('northstar.choices:source.remembered'));
   assert.ok(away > 0);
+});
+
+test('a choice only the program wrote is no row, and one too far back says so', async () => {
+  const w = await world();
+  const machine = await w.made(MACHINE, { name: 'Drill' });
+  const job = (cause: string) =>
+    w.made(
+      JOB,
+      { name: 'Job', value: '1', cause },
+      { machine, technician: w.ana.worker },
+    );
+  const drill = async () =>
+    (await rowsOf(w, w.ana))
+      .filter(({ same }) => same.includes('Drill'))
+      .map(({ choice, next }) => [choice, next])
+      .sort();
+  const dust = await job('Dust');
+  const wear = await job('Wear');
+  const oil = await job('Oil');
+  const { table, cause, words, columns } = await stored(w, wear);
+  const asAdmin = async (sql: string, values: unknown[]) => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await client.query(sql, values);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  // As the assistant wrote it before the field remembered: without words.
+  await asAdmin(
+    `UPDATE platform.trust_action_invocations SET channel = 'AGENT'
+      WHERE invocation_id IN (SELECT invocation_id FROM platform.trust_business_change_documents WHERE record_id = $1)`,
+    [oil],
+  );
+  await asAdmin(
+    `UPDATE north_star_module.${table} SET ${words} = NULL WHERE record_id = $1`,
+    [oil],
+  );
+  assert.deepEqual(await drill(), [
+    ['Dust', 'false'],
+    ['Wear', 'true'],
+  ]);
+  // More than 2,000 with the same machine, all from before changes were kept.
+  await asAdmin(
+    `INSERT INTO north_star_module.${table} (${columns})
+     SELECT ${columns} FROM (
+       SELECT (jsonb_populate_record(t, to_jsonb(t) || jsonb_build_object(
+                'record_id', gen_random_uuid(), '${cause.slice(1, -1)}', 'Rust'))).*
+         FROM north_star_module.${table} t, generate_series(1, 2001) WHERE t.record_id = $1) x`,
+    [wear],
+  );
+  await w.admin.query('ANALYZE');
+  assert.deepEqual(await proposed(w, machine), ['Wear', 1]);
+  assert.deepEqual(await drill(), [
+    ['Dust', 'false'],
+    ['Oil (too far back: not counted and not proposed)', 'false'],
+    ['Rust (too far back: not counted and not proposed)', 'false'],
+    ['Wear', 'true'],
+  ]);
+  // Among so many too, a form that sends all fields chooses nothing.
+  await savedAgain(w, dust);
+  assert.deepEqual(await proposed(w, machine), ['Wear', 1]);
 });

@@ -34,9 +34,13 @@ import {
   type FiguresOfRecord,
   type SourceRowsOfRecord,
 } from './engine-answers/index.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
+  proposedOf,
   SUGGESTED_FIRST,
   proposalNote,
   SUGGESTION_SEEN,
@@ -14350,9 +14354,11 @@ function operationInput(
     const systemInput = createSystemInput(operation, legalEntitySelection);
     // LINK-START-1: blank is filled in; ticked "leave empty" is not.
     const leftEmpty = leftEmptyOf(submission);
+    const proposed = proposedOf(submission);
     return {
       recordId: submission.recordId ?? '',
       ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),
+      ...(Object.keys(proposed).length ? { [PROPOSED_INPUT]: proposed } : {}),
       relations: relationInput(submission),
       ...systemInput,
       values,
@@ -14744,7 +14750,7 @@ type FormFieldRefusal = {
   proposedRelations?: Readonly<Record<string, unknown>>;
   leftEmpty?: readonly string[];
   suggested?: Readonly<Record<string, string>>;
-  remembered?: readonly string[];
+  remembered?: Readonly<Record<string, unknown>>;
   suggestedOptions?: Readonly<Record<string, SurfaceRelationPickerOption>>;
   /** ROLE-SHARED-2: records of that name, and the company a tick was for. */
   sameName?: SameNameAsked;
@@ -14911,19 +14917,34 @@ async function suggestionsFor(
     suggested: Object.fromEntries(
       found.map((one) => [one.fieldId, proposalNote(one)]),
     ),
-    remembered: found.flatMap(({ fieldId, told, guess }) =>
-      told || guess !== undefined ? [fieldId] : [],
-    ),
+    remembered: {
+      ...refusal.remembered,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, told, guess, value }) =>
+          told || guess !== undefined ? [[fieldId, value]] : [],
+        ),
+      ),
+    },
   };
 }
 
-/** LINK-START-1: a refused form comes back with its boxes as they were. */
+/** LINK-START-1: a refused form comes back with its boxes as they were, and with
+ * what it had proposed. */
 const leftEmptyShown = (
   input: SurfaceOperationInput,
-): { readonly leftEmpty?: readonly string[] } =>
-  Array.isArray(input[LEFT_EMPTY_INPUT])
+): {
+  readonly leftEmpty?: readonly string[];
+  readonly remembered?: Readonly<Record<string, unknown>>;
+} => ({
+  ...(Array.isArray(input[LEFT_EMPTY_INPUT])
     ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
-    : {};
+    : {}),
+  ...(input[PROPOSED_INPUT]
+    ? {
+        remembered: input[PROPOSED_INPUT] as Readonly<Record<string, unknown>>,
+      }
+    : {}),
+});
 
 /** The address an edit was sent from, with its record: the form's own address
  * names none, and leads to an empty form for a new one. */

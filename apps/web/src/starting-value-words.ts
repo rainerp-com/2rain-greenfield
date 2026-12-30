@@ -98,8 +98,9 @@ export function startsAsNotes(
 
 /** Before the ID of a link whose suggestion the person has seen. */
 export const SUGGESTION_SEEN = 'suggested:';
-/** CHOICE-MEMORY-1, before the ID of a field that held a proposal: a person who
- * empties it has seen it, and it stays empty. */
+/** CHOICE-MEMORY-1, before the ID of a field that held a proposal; its value is
+ * what was proposed. A person who empties the field has seen it, and it stays
+ * empty; one who keeps it checked it. */
 export const PROPOSAL_SEEN = 'proposed:';
 /** Under a link that is already chosen for the person. */
 export const suggestedFrom = (from: string): string =>
@@ -138,12 +139,24 @@ export const leftEmptyOf = (
 ): readonly string[] =>
   Object.entries(submission)
     .flatMap(([key, value]) => {
-      if (value !== 'yes') return [];
-      if (key.startsWith(LEAVE_EMPTY)) return [key.slice(LEAVE_EMPTY.length)];
-      if (!key.startsWith(PROPOSAL_SEEN)) return [];
+      if (key.startsWith(LEAVE_EMPTY))
+        return value === 'yes' ? [key.slice(LEAVE_EMPTY.length)] : [];
+      if (!key.startsWith(PROPOSAL_SEEN) || !value) return [];
       const id = key.slice(PROPOSAL_SEEN.length);
       return submission[`value:${id}`] || submission[`relation:${id}`]
         ? []
         : [id];
     })
     .filter((id, at, all) => all.indexOf(id) === at);
+
+/** CHOICE-MEMORY-1: what the form had proposed, by field. */
+export const proposedOf = (
+  submission: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(submission).flatMap(([key, value]) =>
+      key.startsWith(PROPOSAL_SEEN) && value
+        ? [[key.slice(PROPOSAL_SEEN.length), value]]
+        : [],
+    ),
+  );

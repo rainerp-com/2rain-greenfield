@@ -67,6 +67,11 @@
           "file": "test/postgres/first-guess.test.ts",
           "name": "old records count with their own day, and never beat what was chosen here since",
           "expected": "shade"
+        },
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "an old record that comes after \"Forget\" does not bring the choice back",
+          "expected": "shade"
         }
       ]
     },
@@ -118,6 +123,23 @@
           "file": "test/postgres/first-guess-rights.test.ts",
           "name": "a linked record that is not theirs is on no list, and its name is told to nobody",
           "expected": "Job of Ana"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-yes-is-checked",
+      "claim": "A yes to a guess is checked, and never the newest choice for everybody.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            Object.hasOwn(input.proposed, fieldId) &&",
+      "replacement": "            Object.hasOwn(input.proposed, fieldId) && fieldId === '' &&",
+      "test": {
+        "files": ["test/postgres/first-guess-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess-rights.test.ts",
+          "name": "his yes to a guess is checked, and undoes no correction he could not see",
+          "expected": "Chosen by a person"
         }
       ]
     }
