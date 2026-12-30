@@ -70,7 +70,7 @@ The ledger's own function runs first and unchanged under the lock, then the list
 
 ## Checks
 - PostgreSQL, green, some before the last small changes: the three files above, `ledger-close` (23 cases, the same before and after), `linked-step`, `approved-linked-step`, `linked-step-move`, `guard-move`, `source-lists`, `source-list-clicks`, `books-gaps-month`, `books-gaps-money`, `money-asks-void`, `bank-reconciliation`, `step-posting-approval`, `document-stock-issue`, `unit-stock-custody`, `line-stock`, `booking-edges-exchange`, `clock-corrections`, `work-log`, `record-parts-rights`, `trust-substrate`, `staff-open-kinds`, `workflow-engine-transition`, `migrations`.
-- Unit, compiler, integration and architecture ran whole once, on slice 1; what was red was put right and run again with its neighbours. For slice 2 every file that touches it ran again, not the whole. Left red here and not by this packet: tests that need the pinned Node 22.22.2 or a real docker (zone-data entries, container guard). "Ready before" goes together with every other part of Customize (part-pairs, none refused).
+- Unit, compiler, integration and architecture ran whole once, on slice 1; what was red was put right and run again with its neighbours. For slice 2 every file that touches it ran again, not the whole. Left red here and not by this packet: tests that need the pinned Node 22.22.2, a real docker, or a sign-in that is not root (zone-data entries, container guard, three of the locks; the base fails the same three here). "Ready before" goes together with every other part of Customize (part-pairs, none refused).
 - Types (both), ESLint, Prettier, regen --check, expected-red list: clean. No full run was started.
 
 ## Test it yourself
