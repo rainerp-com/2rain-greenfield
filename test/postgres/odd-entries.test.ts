@@ -1,4 +1,4 @@
-// postgres-suite: postgres-868 (estimate 120 s)
+// postgres-suite: postgres-867 (estimate 120 s)
 /**
  * EXPLAIN-1: what a company calls worth a look, on types the test makes up and
  * without any money: casks by litres, their growers, and a type on which "it is

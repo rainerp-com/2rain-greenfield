@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 60 s)
+// postgres-suite: postgres-868 (estimate 60 s)
 /**
  * EXPLAIN-1: the same rules over the posted lines of the books. An entry booked
  * twice is found once, however many lines it has; what was taken back and booked
@@ -160,7 +160,7 @@ test(
           const [found, ...more] = await under('Booked twice');
           assert.ok(found);
           assert.deepEqual(more, [], 'one entry stands under a rule twice');
-          assert.match(String(found.title), /Journal entry \d+/u);
+          assert.equal(found.title, 'By hand', 'the entry is not named');
           assert.match(String(found.about), /Account number: \d{4}/u);
           assert.match(String(found.beside), /2 are alike/u);
         });
