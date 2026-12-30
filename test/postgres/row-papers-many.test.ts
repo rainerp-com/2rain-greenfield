@@ -152,6 +152,64 @@ test(
         ),
       );
       said.files = `${String(parts.length)} files, the first of ${String(parts[0]!.paperIds.length)} papers and ${String(Math.round(bytes.length / 1024))} KB`;
+
+      // ---- papers of many lines: a line for each month nobody else has
+      const { rows: days } = await pool.query<{ name: string }>(
+        `SELECT column_name AS name FROM information_schema.columns
+          WHERE table_schema='north_star_module' AND table_name=$1 AND data_type='date'`,
+        [rounds.name],
+      );
+      assert.equal(days.length, 1);
+      const dayColumn = days[0]!.name;
+      const lines = (year: number, papersOfIt: number, each: number) =>
+        manyRows(pool, rounds, papersOfIt * each, {
+          [at(rounds, first.recordId)]: id(`(n-1)/${String(each)}+1`),
+          [at(rounds, 'MM')]:
+            `'BILL-'||lpad(((n-1)%${String(each)}+1)::text,4,'0')`,
+          [dayColumn]: `'${String(year)}-03-01'::date`,
+        });
+      const of = (year: number) =>
+        papersOf(w, design.report, {
+          from: `${String(year)}-01-01`,
+          through: `${String(year)}-12-31`,
+        });
+      await t.test(
+        'a paper longer than any PDF is refused at the look, by name and lines',
+        async () => {
+          await lines(2024, 1, 800);
+          await assert.rejects(
+            of(2024).look(),
+            /The paper of “Warden 0001” is longer than one that can be printed, which has at most 20 pages; it has 800 lines\. .*Nothing was made\./u,
+            'a paper was offered that nobody can ever open',
+          );
+        },
+      );
+      await t.test(
+        'every file of 25 papers of 120 lines each opens',
+        async () => {
+          await lines(2025, 25, 120);
+          const long = of(2025);
+          const seen = await long.look();
+          assert.equal(seen.papers, 25);
+          assert.deepEqual(await long.make(seen), { kind: 'made' });
+          const { parts: files, count } = await long.standing();
+          assert.equal(count, 25);
+          assert.equal(files.at(-1)!.last, 25);
+          for (const { paperIds, first: from, last } of files) {
+            const file = await w
+              .as('manager', (view) =>
+                madeBy(w).print(view, scope, paperIds, documentDeadline()),
+              )
+              .catch((error: unknown) => {
+                assert.fail(
+                  `the file of papers ${String(from)} to ${String(last)} does not open: ${String(error)}`,
+                );
+              });
+            assert.ok(file.length > 0);
+          }
+          said.long = `${String(files.length)} files for 25 papers of 120 lines`;
+        },
+      );
       t.diagnostic(JSON.stringify(said));
     }, wardenRelease(design));
   },

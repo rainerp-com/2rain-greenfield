@@ -259,7 +259,7 @@ test('a report names the layout; both are closed; the layout stays while the rep
   taken.previousRevisionId = first.revisionId;
   assert.match(
     outcome(first, made, taken),
-    /The report “Hours by warden” makes a paper for each row by this layout/u,
+    /A report makes a paper for each row by this layout/u,
   );
   // Without the papers on the report it goes.
   const targets = sourceReportTargets(

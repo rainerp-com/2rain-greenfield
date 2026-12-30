@@ -136,10 +136,23 @@ test(
           headers,
           redirect: 'manual',
         });
-      const pressed = await press();
-      assert.equal(pressed.status, 303, await pressed.text());
-      const after = pressed.headers.get('location')!;
-      assert.match(after, /papersSaid=made/u);
+      // Pressed twice before the first has answered.
+      const twoPresses = await Promise.all([press(), press()]);
+      const answers = twoPresses.map(
+        (one) => one.headers.get('location') ?? '',
+      );
+      assert.deepEqual(
+        twoPresses.map(({ status }) => status),
+        [303, 303],
+      );
+      const after = answers.find((one) => /papersSaid=made/u.test(one))!;
+      const theOther = answers.find((one) => one !== after)!;
+      assert.match(theOther, /papersSaid=making/u);
+      const told = await (
+        await fetch(app.baseUrl + theOther, { headers })
+      ).text();
+      assert.match(told, /being made by a press before this one/u);
+      assert.doesNotMatch(told, /Nothing was made/u);
       const made = await (await fetch(app.baseUrl + after, { headers })).text();
       assert.match(made, /3 papers, the newest of each/u);
       // The answer got lost on the way: the same press gives the same papers.

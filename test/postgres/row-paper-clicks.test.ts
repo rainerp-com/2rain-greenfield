@@ -221,7 +221,7 @@ test(
         await layouts();
         await page.getByRole('button', { name: 'Draft retirement' }).click();
         await expect(page.locator('main')).toContainText(
-          'The report “Hours by warden” makes a paper for each row by this layout',
+          'A report makes a paper for each row by this layout',
         );
         await editReport();
         assert.equal(

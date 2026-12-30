@@ -688,10 +688,11 @@ export class PostgresRowPapers implements RowPapersGateway {
       const count = { fresh: 0, figures: 0, words: 0, same: 0 };
       const every: unknown[] = [];
       // Held against what the renderer takes, before anybody can say yes.
-      const shares = drawn.papers.map((content) => shareOf(drawn.look, content));
+      const shares = drawn.papers.map((content) =>
+        shareOf(drawn.look, content),
+      );
       const long = rows.papers.filter((_, at) => shares[at] === null);
-      if (long.length)
-        return refuse(422, tooLong(long));
+      if (long.length) return refuse(422, tooLong(long));
       for (const [at, row] of rows.papers.entries()) {
         const content = drawn.papers[at]!;
         const id = `${row.record.typeId} ${row.record.recordId}`;
