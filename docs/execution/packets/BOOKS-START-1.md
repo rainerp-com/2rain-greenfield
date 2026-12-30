@@ -1,13 +1,21 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4, not read by anybody yet; slices 2 to 4 are the design below, mended after its read at c9369cb254)
+Status: BUILT (slice 1 of 4, read at d713bc26d7: REVISE, and cured since, which nobody has read yet; slices 2 to 4 are the design below)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 6d55fb11a6. What is said of the code was read in it.
 
 **A company adds this by** nothing: it is offered once, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
 
 ## Slice 1, as it is built
-**New for the owner, nothing else:** three functions for the login `north_star_runtime` (`ready_set_read`, `ready_set_keep`, `ready_set_go`, migration `0408_ready_sets.sql`, provisional) and four tables no login may read or write. No right, role or login. All closed in the real sign-in: the pages are wired in the local app only (`readySets` is absent from `pilot-composition-root.ts`), and `declareReadySet` waits for its own review (`staff-review-kinds.ts`).
+**FOR THE OWNER, all that is new:** four functions, for the login `north_star_runtime` only, and four tables no login may read or write. No right, role, login or kind of account. All closed in the real sign-in: the pages are wired in the local demo only, and `declareReadySet` waits for its own review (`staff-review-kinds.ts`).
+- `ready_set_read`: shows a person who holds every right of the set, and of all that was done by it, what was filled in, agreed to and done. Who holds only some learns which are missing and that somebody began; who holds none learns nothing.
+- `ready_set_keep`: saves half-filled answers, for who holds every right; or this person's own "Not for me", for who holds one of them.
+- `ready_set_go`: keeps a person's one yes, lets that person's next step through, notes why a step stopped, and takes back. Never for an AI or a robot.
+- **`ledger_account_used` (new with the cures, must 4):** tells who may set up a company's accounts whether the books use one by now: an entry stands on it, a setting names it, or nothing. No amount. It changes nothing. No ledger function was changed.
+- Tables: `ready_set_runs`, `ready_set_versions`, `ready_set_stops`, `ready_set_passed`. Rows are only added.
+
+**The migration number.** The order says 0420. Migrations have to follow each other without a gap, and this branch ends at 0407: as 0420 nothing starts here. So the file is `0408_ready_sets.sql` on this branch, and the joiner makes it 0420 with `scripts/renumber-migrations.mjs`. The number also stands in `ready-set-words.ts` and in the controls.
+
 **A company makes one itself** in Customize, "New set", or by a sentence to the assistant: it picks acts, and the set asks what they need. Its design holds it (`readySets`), and it is changed and taken off there. Nothing of ours is shipped yet: "Start the books" is slice 2.
 | Where | What |
 |---|---|
@@ -21,25 +29,36 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 - **Everything an act says is compared**, not only its figures: also a changed company name stops it, and both are shown.
 - **First day:** until slice 2 can take it off, it stays, and so do the accounts of the same set (must 2). That is said before the yes. An account by itself is switched off, and switched on again when the set is done anew.
 
-**Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). `needs` is said to the database by the program, as for file imports (0377); each act asks its own right again.
+**The four musts, cured**
+1. *Taking back that stopped can be read and agreed to again.* What stands is always told in the order it was done, and compared in one way. Test: the second of three renamed after the yes; a second person finishes another one.
+2. *Taking back that is finished is over by that alone.* A run with nothing left to go counts as ended in `ready_set_now`; there is no second write any more. Test: the server goes away after the last COMMIT is on disk and before its answer. That test found one more fault: such a loss drew a fault page, not "not known yet"; cured. Where all that is left has to stay, a yes to that ends it too; before, the set was blocked there as well.
+3. *A set changed after the yes.* Every step keeps the right of its act, every version all rights it takes to read it, and both are asked beside those of today, in the database. Acts are known from the set and from what was done. A step is named by its place and its act. Test: `ready-set-changed`.
+4. *What the books use stays, with the reason,* before the yes and again at the step, under the lock of the account. The act says that it asks (`unlessUsed`), its engine answers (`usedBy`), the runner knows no act. Uses are found by the foreign keys to the account, so a new table that names one counts by itself; a test names the five columns without one and why they need none.
+
+**Shoulds taken:** 1, 2, 3, 5, 7, 8, 9 (4,000,000 characters), 10, 12. For 5, no test makes a release that gives an act another operation. 4, 6 and 11 stand in the design under Slices.
+**Known limit:** whose right comes from a tick for one company cannot use a set: the database says that the right is missing.
+
+**Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). The rights of today's set are said to the database by the program, as for file imports (0377); each act asks its own right again.
 
 ## Test it yourself
 1. Customize, "New set": "Open the yard", acts "Set books start" and "Put account", offered while there are no records of a type you have none of. Publish.
 2. Today offers it. Fill in half, "Save for later", close the browser, come back: it is there.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back".
 
-## For the reader
-1. `ready_set_go`: may anything but the next step of one's own yes come through? 2. Is `needs`, said by the program, enough for `ready_set_read`? A caller that leaves a right out could read answers, never do an act. 3. `ready-set-run.ts` rehearses an act and undoes it: does any act that may stand in a set leave something outside the transaction? The two of today leave nothing.
+## Next
 **Next:** slice 2 waits for BOOKS-EASE-1 and FIRST-STOCK-1 (batch 290), as ordered.
 
-## Gates
-- **PostgreSQL:** `ready-set-clicks` (10 parts: offered; kept for the next day; read whole; cut off by a lost server and gone on with, two presses at once, each act once; a refusal known before the yes; taken back but not what somebody changed since; begun again; an act that says something else than agreed; a cut-off taking back put back; a second company gets nothing) and `ready-set-people` (5 parts: who lacks a right, who holds none, a second person's own yes, the walls of the database by themselves, "Not for me"). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `merge-records`, `file-import-rights`, `migrations`, `staff-open-kinds`, `bill-first-today`: green.
-- **Unit:** `declare-ready-set-customize` (form and assistant make the same set; every refusal in words) and those that walk every kind of change. **Architecture and compiler:** every file. Types, lint, `regen-shared --check`: clean. Both schema snapshots made anew from PostgreSQL.
-- **Controls:** 7 red and restored (`test/evidence/BOOKS-START-1.expected-red.json`): answers without every right; a step under another's yes; an AI that says yes; what is done rewritten; other than agreed; a yes to something else; another company's set.
-- **Looked at** in a browser: the offer, the form, what is read before the yes.
+## Gates (of the cures; what ran at d713bc26d7 and was not touched was not run again)
+- **PostgreSQL, green:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.
+- **Unit and architecture:** 28 files these lines touch, 354 of 355 parts green. Lint of the touched files and `regen-shared --check`: clean. `db/schema.snapshot.json` made anew from PostgreSQL; the other snapshot did not change.
+- **Controls:** 13, each red and restored (`test/evidence/BOOKS-START-1.expected-red.json`). The 7 of before, and: told in another order; a taking back that never ends; taken back while used; who may learn that an account is used; the rights of today's set alone; another act in the same place.
+- **One test changed its claim, by should 3:** who lacks a right was refused "Not for me"; now they can send the offer away for themselves.
 
-**Red, and not from here:** `staff-review-kinds` (part 2) wants a line for `declareEnginePart`, and `link-set-later` (part 7) one for `company-act-step.ts`: both of BOOKS-PARTS-1, cured on its newer commits, which nobody has accepted yet. `repository-hygiene` (1) and `dependency-boundaries` (3) need real docker.
-**Not checked here:** `test-lock-observability`: 13 parts green, part 8 red (root may write everywhere) and then it hangs; the same at 6d55fb11a6. A real assistant, and a person who had not seen it before. The whole PostgreSQL suite was not run. The shipped record forms were not compared by picture: `step-button.ts` only hands two of its functions on.
+**Red, and not from here:**
+- Types: one error, `test/unit/placed-things.test.ts` line 201 (`domainTag` is unknown), of BOOKS-PARTS-1; the same at d713bc26d7, though this record then said "clean". Two more that stood there were of this lane and are cured.
+- `link-set-later` (one part) wants a line for `company-act-step.ts`, and `staff-review-kinds` (part 2) one for `declareEnginePart`: both of BOOKS-PARTS-1 and cured on its newer commits. `repository-hygiene` (1) and `dependency-boundaries` (3) need real docker; not run again.
+
+**Not checked here:** the whole PostgreSQL suite; a real assistant; a person who had not seen it before; the pages in a browser after the cures; `test-lock-observability` (part 8 is red as root and then it hangs, the same at 6d55fb11a6).
 
 # The design
 
@@ -104,7 +123,7 @@ I call its steps 1 to 3 and, if wished, 4 (history), each callable by itself. Ty
 ## Undo
 - **"Take back the start"**, one yes, last step first: balances and papers by their exact opposite, the opening count by its reversal, accounts out of use, parts off. Possible until the first entry that the start did not make; then: "Invoice INV-1 of 4 January is in the books. From now on each thing is changed by its own button."
 - **First day and accounts go together (must 2).** The undo takes the first day off, and then the accounts go out of use: the company issues again as before. Once stock accounts are chosen the first day has to stay, and all accounts of the start stay in use with it; that is said before the first yes.
-- Each step of the undo asks again under the lock of the company's row. An entry of the company in between: it stops, says which, and offers to put back what it had taken back. It takes out only what the start made and nobody changed since; the rest stays, by name.
+- Each step of the undo asks again under the lock of the company's row. An entry of the company in between: it stops, says which, and offers to put back what it had taken back. It takes out only what the start made and nobody has changed or used since; the rest stays, by name and with the reason.
 - **The first day may move or go** when, under that lock, every entry is of the opening kind, every single day comes to 0.00 for each account and currency, nothing is closed and no bank statement is started. Never once a stock movement exists.
 - **What stays, said before the first yes:** the entries and their opposites, the invoice type (empty), confirmed rates, and the two stock accounts, which can never be changed. Stock is therefore not ticked by itself.
 
@@ -120,4 +139,5 @@ I call its steps 1 to 3 and, if wished, 4 (history), each callable by itself. Ty
 
 ## Slices, and what each waits for
 1 the set that asks, is kept, acts and is taken back, on the made-up set (BOOKS-PARTS-1); acts that may stand in a set say so themselves in the catalogue, with how they are taken back, and are the first day and the account · 2 "Start the books" without a file, and the taxes (BOOKS-EASE-1; FIRST-STOCK-1 with the owner's yes, else no stock question) · 3 old books and typed balances (BOOKS-IN-1 part 2) · 4 the talk (AI-JOIN-1).
+**Into slice 2, from the read of slice 1:** (should 4) once all is done, a set of a company's own offers "Begin again"; one with a first day does not, and says so. (should 6) a rehearsal goes on from the step that goes another way, by a savepoint, in place of beginning again; one set of 100 rows is measured and written down, and one that ran out of time says that, not "somebody else is working". (should 11) a row that is done and then changed in the answers says that the change does nothing.
 **Left out:** several currencies, filing tax, history before the year, a set across several companies.

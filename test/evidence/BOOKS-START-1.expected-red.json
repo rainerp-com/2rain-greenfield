@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/ready-set-people.test.ts",
           "name": "the database lets nothing else through",
-          "expected": "onlyAPerson"
+          "expected": "is_standing_robot"
         }
       ]
     },
