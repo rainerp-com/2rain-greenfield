@@ -7,7 +7,7 @@
       "claim": "The parts of an amount add up to the whole. The mutant rounds each part down by itself.",
       "file": "packages/operations-agent/src/divide.ts",
       "original": "    const minor = now - before;",
-      "replacement": "    const minor = (of.whole * share) / sum;",
+      "replacement": "    const minor = (whole * share) / sum;",
       "test": { "files": ["test/unit/divide-amount.test.ts"] },
       "kills": [
         {
@@ -149,6 +149,21 @@
           "file": "test/unit/said-entry.test.ts",
           "name": "what the assistant came to by itself is told from what was said",
           "expected": "amount"
+        }
+      ]
+    },
+    {
+      "name": "se1-own-word-forgotten",
+      "claim": "What the assistant wrote itself in a chat gives no amount or account to a later line, however many records it saw since: the card marks them. The mutant remembers only the last 50 records.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "|| !get || this.#wrote.has(id)) continue;",
+      "replacement": "|| !get || this.#touched.get(id)?.wrote) continue;",
+      "test": { "files": ["test/postgres/say-entry-limits.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "what it wrote itself is no source, however much it read since",
+          "expected": "deepStrictEqual|deep-equal"
         }
       ]
     }

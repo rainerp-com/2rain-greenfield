@@ -288,6 +288,62 @@ test(
         );
 
         await t.test(
+          'what it wrote itself is no source, however much it read since',
+          async () => {
+            const a = assistantOf(w);
+            const more = (id: string) => [
+              line(
+                {
+                  number: '1',
+                  account_code: '6500',
+                  side: 'debit',
+                  amount: '777',
+                },
+                id as never,
+              ),
+              line(
+                {
+                  number: '2',
+                  account_code: '1010',
+                  side: 'credit',
+                  amount: '777',
+                },
+                id as never,
+              ),
+            ];
+            const marked = async (one: typeof a, id: string) => {
+              await one.look(DRAFT, id);
+              await one.planned(...more(id));
+              return one.cards
+                .at(-1)!
+                .steps.map(({ effect }) => /worked out by the/u.test(effect));
+            };
+            const by = await w.journal(firstOf(0), '777', FUEL);
+            a.session.noteRequest('Cover from the bank');
+            const [own] = await a.does(head({ date: firstOf(0), memo: '777' }));
+            for (let at = 0; at < 50; at += 1)
+              await a.look(
+                DRAFT,
+                await w.journal(firstOf(0), `Seen ${String(at)}`, FUEL),
+              );
+            assert.ok(
+              !a.session
+                .touchedRecords()
+                .some(({ recordId }) => recordId === own),
+            );
+            // Another session of the same chat knows it as well.
+            const next = assistantOf(w);
+            next.session.learnNews(a.session.takeNews()!);
+            next.session.noteRequest('Cover from the bank');
+            for (const one of [a, next]) {
+              assert.deepEqual(await marked(one, own!), [true, true]);
+              // The same words by a person are a source.
+              assert.deepEqual(await marked(one, by), [false, false]);
+            }
+          },
+        );
+
+        await t.test(
           'a Post by hand is a plan of its own, and says a day to come',
           async () => {
             const a = assistantOf(w);

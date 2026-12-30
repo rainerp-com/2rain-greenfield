@@ -63,6 +63,18 @@ test('only what the money goes through is an account that the person named', () 
     ['Bank.', '1010'],
     ['Pay Slate Hollow\n\n1010 Bank', '1010'],
     ["Don't wait: pay it from the till", '1000'],
+    ['Pay it from the bank account on Friday', '1010'],
+    ['Pay it from the bank for me and tell them', '1010'],
+    ['Use the bank\n\nThe statement comes later', '1010'],
+    // Something else of the bank.
+    ['Book what is missing from the bank statement'],
+    ['Pay it with the bank fee'],
+    ['Use the bank line of Tuesday'],
+    ['Take it from the bank account statement'],
+    ["Pay it with the bank's fee"],
+    ['Book it from the bank-statement'],
+    ['Pay it via account 1010.50'],
+    ['Pay it with the bank fee from the till', '1000', '1010'],
     // Two of them, an amount, somebody else, the other way round, nothing.
     ['Move it from the bank through the till', '1000', '1010'],
     ['Pay Slate Hollow 1010'],
@@ -355,12 +367,25 @@ test('several currencies and accounts: what a paper rests on decides, else the p
           relations: {},
         });
         const linked = { [hand.link(PAID, 'order')]: from };
+        const number = randomUUID();
+        await hand.made(`${ORDER}_create`, {
+          recordId: number,
+          legalEntityId: COMPANY,
+          values: hand.own(ORDER, {
+            name: 'Has a number',
+            currency: 'CAD',
+            account: '1010',
+          }),
+          relations: {},
+        });
         for (const [target, waiting] of [
           [await made({ account: '1010' }), false],
           [await made({}, linked), false],
           [await made({ account: '1000 Till' }), true],
           [await made({ account: '1000 Till' }, linked), true],
           [await made({ account: 'The usual one' }), true],
+          // There a bare number may be our number with somebody else.
+          [await made({}, { [hand.link(PAID, 'order')]: number }), true],
         ] as const)
           assert.equal(
             (await waits(pays, issue('1010', target))).waits,
@@ -386,6 +411,40 @@ test('several currencies and accounts: what a paper rests on decides, else the p
             .results.map(({ recordId }) => recordId!);
         })();
         assert.equal((await waits(pays, issue('1010', own))).waits, true);
+
+        // A job over many records writes the assistant's word as well.
+        const many = [await made({}), await made({})];
+        const spared = await made({ account: '1010' });
+        a.session.noteRequest('Fill in the account of these payments');
+        const job = await a.plan({
+          operationId: op(`${PAID}_update`),
+          selection: { queryId: `${NS}:query.${PAID}_list`, recordIds: many },
+          change: { account: { set: '1010' } },
+        });
+        assert.equal(typeof job.planId, 'string', JSON.stringify(job));
+        const filled = await a.session.carryOut(String(job.planId));
+        assert.match(JSON.stringify(filled), /"done":2/u);
+
+        // Nor is its own word forgotten after 50 other records, or when the
+        // run goes on in another process.
+        for (let at = 0; at < 50; at += 1)
+          await a.look(ORDER, await order(`Other ${String(at)}`, 'CAD'));
+        assert.ok(
+          !a.session.touchedRecords().some((one) => one.recordId === own),
+        );
+        const next = await ready({ kept: true });
+        next.session.learnNews(a.session.takeNews()!);
+        for (const one of [a, next])
+          for (const [target, waiting] of [
+            [own!, true],
+            [many[1]!, true],
+            [spared, false],
+          ] as const) {
+            await one.look(PAID, target);
+            one.session.noteRequest(pays);
+            const said = await one.plan(issue('1010', target));
+            assert.equal(said.waits, waiting, JSON.stringify(said));
+          }
 
         // And the yes books it there.
         a.session.decide(open.planId, true);

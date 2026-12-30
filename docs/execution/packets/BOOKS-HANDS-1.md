@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f08017a (on main b4d5630f7b) is merged. Design read: ACCEPT at 1163bc5045 with two additions, both built. Code read: REVISE at 5764d9eae3, two musts and one should, cured (see *After the code read*). A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
+Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head 293d33724d (on main b4d5630f7b) is merged. Design read: ACCEPT at 1163bc5045 with two additions, both built. Code read: REVISE at 5764d9eae3, two musts and one should, cured; difference read: REVISE at 77ebf94735, one must in two parts and one should, cured (see *After the code read*). A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
 
 ## For the owner
 - The assistant now books a bill, a journal, a payment from a named bank account, and that payment on several bills, equal to the cent to a person's clicks. Your yes is asked where it was asked before, and in one case more: when nobody said which bank account the money goes through. The assistant may then propose one, and the card names it with its number; nothing is booked before your yes.
@@ -29,8 +29,8 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f0
 ## After the code read
 - **Limits (M1).** The limits are told the type of the lines a step writes as well as the money it acts on. "Never" and "ask first" on the lines of money hold for putting on and taking off, for all steps and for a named one, kept chat or not.
 - **Who chooses the account (M2, ruling). This replaces "the assistant asks the person and never picks" of the design.** The assistant may propose an account. It is taken without a question only when the person's words in this request say it, or a record the plan rests on does. Else the plan waits as a card, also in a chat or for an AI employee that needs no yes otherwise. The same for the cost that ends early.
-  - Words: the whole answer ("1010", "Bank"), or what the money goes through ("from the bank", "via account 1010"). A bare number, "not from", a longer name ("Bank Street Supplies") or two accounts say nothing. Said for one payment, not for the next request.
-  - Records: the paper itself and those it is linked to, by a field whose name ends in "account". What the assistant wrote itself in this chat says nothing.
+  - Words: the whole answer ("1010", "Bank"), or what the money goes through ("from the bank", "via account 1010"). After the name only the end, punctuation, "account" or one of "today, please, and, on, for, to" may follow: "the bank statement", "the bank fee" and "the bank line" ask. A bare number, "not from", a longer name or two accounts say nothing. Said for one payment, not for the next request.
+  - Records: the paper itself and those it is linked to, by a field whose name ends in "account"; on a linked record a bare number says nothing, it may be our number with somebody else. What the assistant wrote itself in this run says nothing: kept without a bound, handed on after a summary and a restart, and with it each job over many records that the run began, asked when it counts (`BulkJobs.wrote`).
 - **Currency (should).** What a paper comes from goes before the only currency the company knows.
 
 ## The walk
@@ -62,11 +62,12 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f0
 - `session.ts` is also changed by BOOKS-ASK-1. Here `#query` has one line more (`archived`).
 
 ## Controls (`test/evidence/BOOKS-HANDS-1.expected-red.json`)
-`bh1-account-picked` (new claim and mutant), `bh1-limit-on-lines`, `bh1-only-currency-first`, and the older `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reasons and green again, on d2406b1e0.
+`bh1-own-word-forgotten`, `bh1-words-go-on` (both new), `bh1-account-picked`, `bh1-account-by-part`, `bh1-limit-on-lines`, `bh1-only-currency-first`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reasons and green again; the first four were run after the difference read, the others on d2406b1e0.
 
 ## Gates (sandbox, 4 cores, PostgreSQL 16)
-After the code read, on d2406b1e0: `books-hands` 1/1, `books-hands-choices` 11/11 (with its nine parts), `books-hands-walk` 44/44; neighbours `agent-run-worker` 25, `agent-limits-amount` 29, `ai-five-together` 7, `returned-unit-assistant` 8, `money-to-bank` 1, `operations-agent` 21, `general-blocks` and `agent-run-rights` 25, none red. Both type projects, eslint and prettier on the touched files. The other suites were not run again.
+After the difference read, with 293d33724d merged: `books-hands` 1/1, `books-hands-choices` 11/11, `books-hands-walk` 44/44, `agent-run-worker` 25/25, `agent-run-talk` 12/12, both type projects, eslint and prettier on the touched files. `bulk-agent` 10/12, **red the same way on 7bf2d5eb0, before these cures**: it dates its bills by the UTC day, which in the evening is tomorrow for the company (`openItemPost.forwardDate`). Left as it is; it is not of this packet.
 
+After the code read, on d2406b1e0: neighbours `agent-run-worker` 25, `agent-limits-amount` 29, `ai-five-together` 7, `returned-unit-assistant` 8, `money-to-bank` 1, `operations-agent` 21, `general-blocks` and `agent-run-rights` 25, none red. The other suites were not run again.
 On the merged tree, before the cures:
 - `books-hands` 1/1, `books-hands-choices` 8/8, `books-hands-walk` 44/44. Neighbours: `agent-run-worker` 25, `agent-limits-amount` 29, `ai-five-together` 7, `document-sends` 17, `money-to-bank` 1, `returned-unit-assistant` 8, `price-lists` 6, none red.
 - Both type projects, eslint and prettier on the touched files, `regen-shared --check`, `check-expected-red`; 11 architecture files that read what changed 179/179; `operations-agent`, `business-map`, `capability-coverage`, `ai-coverage-reachability` 80/80.

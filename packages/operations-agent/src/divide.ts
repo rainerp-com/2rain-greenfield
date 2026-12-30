@@ -15,7 +15,6 @@ import {
   monthsOn,
 } from '../../canonical-model/src/monthly-books.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
-import { spreadEqualPeriods } from '../../domain/src/schedules/spread.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { isRecord } from './catalog.js';
 
@@ -150,6 +149,21 @@ function divided(each: Intent): Divided | readonly string[] {
   return each.months === undefined ? overParts(each, of) : overMonths(each, of);
 }
 
+/** The whole in parts by their shares: each the difference of two running
+ * totals, rounded down. */
+function runningParts(whole: bigint, shares: readonly bigint[]): bigint[] {
+  const sum = shares.reduce((a, b) => a + b, 0n);
+  let run = 0n;
+  let before = 0n;
+  return shares.map((share) => {
+    run += share;
+    const now = (whole * run) / sum;
+    const minor = now - before;
+    before = now;
+    return minor;
+  });
+}
+
 function overMonths(
   each: Intent,
   of: Omit<Divided, 'parts'>,
@@ -169,20 +183,19 @@ function overMonths(
   if (!Number.isInteger(on) || on < 1 || on > 31)
     wrong.push('"day" is the day of the month, 1 to 31.');
   if (wrong.length) return wrong;
-  const lines = spreadEqualPeriods({
-    totalMinor: of.whole,
-    start: `${from!}-01`,
-    periods: months,
-  });
-  if (lines.some(({ amountMinor }) => amountMinor === 0n))
+  const cut = runningParts(
+    of.whole,
+    Array.from({ length: months }, () => 1n),
+  );
+  if (cut.some((minor) => minor === 0n))
     return [
       `${of.currency} ${moneyText(text(of.whole, of.places))} is too little for ${String(months)} months: a month would be 0.00.`,
     ];
   return {
     ...of,
-    parts: lines.map(({ amountMinor }, at) => ({
-      amount: text(amountMinor, of.places),
-      minor: amountMinor,
+    parts: cut.map((minor, at) => ({
+      amount: text(minor, of.places),
+      minor,
       day: dayInMonth(monthsOn(`${from!}-01`, at), on),
       said: {},
     })),
@@ -258,15 +271,7 @@ function overParts(
     return [
       `${listed(read.map(percent))} are ${percent(sum)} and not 100 %: ${percent(sum > full ? sum - full : full - sum)} ${sum > full ? 'too much' : 'is missing'}. Ask how the whole is shared.`,
     ];
-  let run = 0n;
-  let before = 0n;
-  const cut = read.map((share) => {
-    run += share;
-    const now = (of.whole * run) / sum;
-    const minor = now - before;
-    before = now;
-    return minor;
-  });
+  const cut = runningParts(of.whole, read);
   if (cut.some((minor) => minor === 0n))
     return [
       `${of.currency} ${money(of.whole)} is too little for these parts: one of them would be 0.00.`,
