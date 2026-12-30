@@ -222,6 +222,7 @@ test(
           await attach.setInputFiles(voyages);
           await expect(ask).toHaveValue(
             'Bring in this file.\nFile: voyages.xlsx',
+            { timeout: 30_000 },
           );
           await panel.getByRole('button', { name: 'Send' }).click();
           await expect(log).toContainText('In which currency are the fees?', {

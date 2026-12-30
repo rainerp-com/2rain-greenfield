@@ -35,7 +35,6 @@ import {
   FILE_IMPORT_LIMITS,
   FileImportUnavailable,
   type FileImportFile,
-  type FileImportWhose,
   type FileImportFilled,
   type FileImportGivenBack,
   type FileImportReplaced,
@@ -145,12 +144,6 @@ import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines
 import type { BulkJobs } from './bulk-jobs.js';
 import { fileImportJobs } from './file-import-jobs.js';
 import { fileImportReturns, type StoodBefore } from './file-import-return.js';
-import {
-  partnerCodesNamed,
-  partnersNamed,
-  thingsOf,
-  type LinkedRecord,
-} from '../../runtime/src/partner-codes.js';
 import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
 import { partnerCodeTakenSentence } from './partner-code-guard.js';
 import { partnerCodeStandsFor } from './partner-code-refusal.js';
