@@ -639,7 +639,7 @@ async function booksAsked(
           ),
           unmatch: lines.flatMap((line) => {
             if (!line.match) return [];
-            const books = `Entry ${entryName(line.match)}`;
+            const books = `Entry ${(line.match.parts ?? [line.match]).map(entryName).join(' and ')}`;
             return [
               {
                 id: String(line.line),

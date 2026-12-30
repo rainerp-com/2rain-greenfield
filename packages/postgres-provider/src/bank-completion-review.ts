@@ -250,7 +250,12 @@ export interface MatchReview {
     readonly date: string;
     readonly amount: number | string;
     readonly description: string;
-    readonly match: { entryNumber: number | string; lineNumber: number } | null;
+    readonly match: {
+      entryNumber: number | string;
+      lineNumber: number;
+      /** BANK-MATCH-1: all of them, where a line stands for several entries. */
+      parts?: readonly { entryNumber: number | string; lineNumber: number }[];
+    } | null;
     readonly candidates: readonly MatchEntry[];
     /** How many candidates there are (at most 5 are listed). */
     readonly candidateCount?: number;

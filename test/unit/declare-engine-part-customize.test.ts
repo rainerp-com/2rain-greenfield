@@ -188,6 +188,44 @@ test('the books bring their pages and statements, and leave what the bank needs'
   assert.ok(!labels(off).includes(called('setUpChart')));
 });
 
+test('BATCH-295: a page that shows something of a part says so before the part goes, and nothing offers it meanwhile', () => {
+  const BOOKS = 'northstar.ledger:part.books';
+  const withBooks = press(base, BOOKS, true);
+  const shows = (design: Design, title?: string) =>
+    targetsOf(design)
+      .firstPageOffers!.filter(
+        (one) =>
+          one.roleKey === undefined &&
+          !one.side &&
+          (one as { page?: { title: string } }).page?.title === title,
+      )
+      .flatMap(({ parts }) => parts)
+      .filter(({ label }) => label.startsWith('Button: new journal'));
+  const [made] = shows(withBooks);
+  assert.ok(made, 'the books are placed, and their button is not offered');
+  assert.deepEqual(shows(base), []);
+  const office = asSaved(withBooks, {
+    kind: 'declareFirstPage',
+    title: 'Office',
+    roles: [
+      (withBooks.staffRoles as { readonly roleKey: string }[])[0]!.roleKey,
+    ],
+    parts: [made.value],
+  });
+  const without = press(office, BOOKS, false);
+  const said = (from: Design, to: Design) =>
+    enginePartSentences(from as never, to as never).filter((one) =>
+      one.includes('“Office”'),
+    );
+  assert.deepEqual(said(office, without), [
+    'What “Office” shows of it is not there meanwhile, and comes back with the part.',
+  ]);
+  assert.deepEqual(said(withBooks, press(withBooks, BOOKS, false)), []);
+  // A new page is not offered it; the page that has it keeps it in its form.
+  assert.deepEqual(shows(without), []);
+  assert.deepEqual(shows(without, 'Office'), [made]);
+});
+
 test('a full page refuses the part and names what has no room', () => {
   const full = structuredClone(press(base, KITES, true));
   const page = pageOf(full);

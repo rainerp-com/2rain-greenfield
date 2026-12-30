@@ -45,10 +45,10 @@ export const OWN_RIGHT_ACTION_SURFACE_READER = 289;
 export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
 /** BOOKS-PARTS-1: more buttons in one place than sixteen, which a lower runtime
  * refuses to compile again. */
-export const FULL_PAGE_SURFACE_READER = 315;
+export const FULL_PAGE_SURFACE_READER = 314;
 /** BOOKS-EASE-1: a question that a company lets be picked from a list, which a
  * lower runtime does not know. */
-export const PICKED_ASK_SURFACE_READER = 314;
+export const PICKED_ASK_SURFACE_READER = 315;
 const FULL_BEFORE = 16;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
@@ -1269,6 +1269,7 @@ const startsTask = ({ kind }: PopupRevision['target']): boolean =>
 export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
   const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
   if (!acts.length) return 0;
+  // The highest is answered first: a full page with such a question needs both.
   if (acts.some(({ inputs }) => inputs.some(({ from }) => from)))
     return PICKED_ASK_SURFACE_READER;
   const places = new Map<string, number>();

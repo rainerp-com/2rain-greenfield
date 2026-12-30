@@ -9,7 +9,10 @@ import {
   placedActs,
   placedThingsOf,
   restsOnPage,
+  unplacedThings,
 } from '../../../canonical-model/src/placed-things.js';
+import { firstPagesOf } from '../../../canonical-model/src/first-page.js';
+import { ownPagesOf } from '../../../canonical-model/src/own-page.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
 import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
 import { partsInTasks } from '../acts-that-go.js';
@@ -122,6 +125,33 @@ const quoted = (all: readonly string[]) =>
   all.map((one) => `“${one}”`).join(', ');
 const nameOf = (act: string) => buttonEntry(act)?.button.label ?? act;
 
+/** The pages a company put together itself that show something which goes. */
+function pagesThatLose(from: Row, to: Row): string[] {
+  const before = unplacedThings(from);
+  const lost = new Set(
+    [...unplacedThings(to)].filter((one) => !before.has(one)),
+  );
+  if (!lost.size) return [];
+  const loses = ({ parts }: { readonly parts: readonly object[] }) =>
+    parts.some((one) => 'surface' in one && lost.has(String(one.surface)));
+  const roles = new Map(
+    rows(to, 'staffRoles').map((one) => [String(one.roleKey), one.label]),
+  );
+  const names = [
+    ...ownPagesOf(to)
+      .filter(loses)
+      .map(({ title }) => title),
+    ...firstPagesOf(to)
+      .filter(loses)
+      .map(({ roleKey }) => `First page of ${String(roles.get(roleKey))}`),
+  ];
+  return names.length
+    ? [
+        `What ${quoted(names)} ${names.length === 1 ? 'shows' : 'show'} of it is not there meanwhile, and comes back with the part.`,
+      ]
+    : [];
+}
+
 /** What whoever approves it reads, told from the two designs. */
 export function enginePartSentences(from: Row, to: Row): string[] {
   const pages = (design: Row, acts: readonly string[]) =>
@@ -142,7 +172,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
     );
   const before = placedActs(from);
   const after = placedActs(to);
-  return engineParts().flatMap((part) => {
+  const told = engineParts().flatMap((part) => {
     const { acts = [], needs = [], label } = part;
     // One button alone is told by the button itself.
     const whole = (design: ReadonlySet<string>) =>
@@ -212,6 +242,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
     }
     return lines;
   });
+  return [...told, ...pagesThatLose(from, to)];
 }
 
 /** BOOKS-PARTS-1 descriptor: one schema for the form and the drafter. */

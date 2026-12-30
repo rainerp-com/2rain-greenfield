@@ -10,7 +10,8 @@
  * | 2    |    180.00 | 180 x 0.6 / 12 =  9.00 |        15.00 | 15.00 |
  *
  * 12 x 22.50 + 12 x 15.00 = 270.00 + 180.00 = 450.00. A rate put right after the
- * cart is in the books moves neither its cost nor a month of its wear.
+ * cart is in the books moves neither its cost nor a month of its wear. After a
+ * year it goes back to stock at what is left: 450.00 - 270.00 = 180.00.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -200,6 +201,24 @@ test(
               const books = await w.ledger();
               assert.equal(books['1500'], '450.00');
               assert.equal(books['1590'], '-270.00');
+              assert.equal(books['6300'], '270.00');
+              assert.deepEqual(await w.reconciled(), [
+                { difference: '0', first: null },
+              ]);
+            },
+          );
+
+          await t.test(
+            'after a year it goes back to stock at 180.00, and nothing of it stays behind',
+            async () => {
+              assert.match(
+                await w.agreed('backToStock', unit, {}),
+                /comes back at CAD 180\.00: it cost CAD 450\.00 and CAD 270\.00 is worn/u,
+              );
+              assert.deepEqual(await w.held(item), ['1', '180.00']);
+              const books = await w.ledger();
+              assert.equal(books['1500'] ?? '0.00', '0.00');
+              assert.equal(books['1590'] ?? '0.00', '0.00');
               assert.equal(books['6300'], '270.00');
               assert.deepEqual(await w.reconciled(), [
                 { difference: '0', first: null },

@@ -34,6 +34,8 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   engineButtonReader,
+  FULL_PAGE_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   engineButtonsReader,
   OWN_RIGHT_ACTION_SURFACE_READER,
   everyPageButtons,
@@ -2586,6 +2588,24 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
     [many(0), many(3), many(4)],
     [0, ENGINE_ACTION_SURFACE_READER, OWN_RIGHT_ACTION_SURFACE_READER],
   );
+  // BATCH-295: a question picked from a list needs the newer reader, also on a
+  // page that is as full as only the reader before it takes.
+  const picked = {
+    ...one!,
+    inputs: [
+      { ...one!.inputs[0], from: { source: 'x:source.a', value: 'x:b' } },
+    ],
+  } as unknown as PopupRevision;
+  const full = Array.from({ length: 17 }, () => one!);
+  assert.deepEqual(
+    [full, [...full, picked], [picked]].map(engineButtonReader),
+    [
+      FULL_PAGE_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+    ],
+  );
+  assert.ok(PICKED_ASK_SURFACE_READER > FULL_PAGE_SURFACE_READER);
 });
 
 /** An answer of type `record` is read for its shape only; that this person could

@@ -39,6 +39,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -177,6 +178,7 @@ export function companyActEngines(options: {
     stockSetupTaskInputReview(pool),
     bankCompletionTaskInputReview(pool),
     bankMatchTaskInputReview(pool),
+    bankDiscardTaskInputReview(pool),
     bankDepositTaskInputReview(pool),
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
