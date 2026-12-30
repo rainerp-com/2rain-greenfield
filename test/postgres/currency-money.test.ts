@@ -107,7 +107,7 @@ test(
             for (const [code, currency] of [
               ['1020', 'USD'],
               ['1030', 'eur'],
-            ])
+            ] as const)
               assert.match(
                 (
                   await on(says.actionId).yes(

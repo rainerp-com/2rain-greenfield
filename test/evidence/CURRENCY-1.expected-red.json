@@ -312,7 +312,27 @@
         {
           "file": "test/postgres/currency-month-end.test.ts",
           "name": "month one: said before the yes, booked, and what papers settle turned back",
-          "expected": "did not match"
+          "expected": "does not follow from its rate"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "months two and three: the loan and the money are not worked out twice",
+          "expected": "does not follow from its rate"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "a corrected rate books only what is missing, and of two at once one",
+          "expected": "does not follow from its rate"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "the account in between is never worked out",
+          "expected": "does not follow from its rate"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "refused in words, and past every door",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -329,7 +349,7 @@
         {
           "file": "test/postgres/currency-month-end.test.ts",
           "name": "the account in between is never worked out",
-          "expected": "did not match"
+          "expected": "does not follow from its rate"
         }
       ]
     },
@@ -346,7 +366,22 @@
         {
           "file": "test/postgres/currency-month-end.test.ts",
           "name": "month one: said before the yes, booked, and what papers settle turned back",
-          "expected": "is not at the rate of"
+          "expected": "Shut the monthDone"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "months two and three: the loan and the money are not worked out twice",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "a corrected rate books only what is missing, and of two at once one",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "the account in between is never worked out",
+          "expected": "strictly deep-equal"
         }
       ]
     },

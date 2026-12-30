@@ -69,7 +69,7 @@ export async function useOtherCurrencies(
       Record<string, readonly [id: string, currency: string]>
     >;
     /** Where several tenants of one database have a company of that ID. */
-    readonly tenant?: string | null;
+    readonly tenant?: string | null | undefined;
   } = {},
 ): Promise<void> {
   const client = await pool.connect();
