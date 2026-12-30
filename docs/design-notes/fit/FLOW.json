@@ -1,0 +1,920 @@
+{
+ "lane": "FLOW",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "flow.core",
+   "name": "Pressing an action on a record",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "confirm step",
+     "page": "every record with an action",
+     "words": "Confirm Finish / Check the details, then confirm.",
+     "at": "packages/customization/src/apply/lifecycle.ts:843",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "confirm step",
+     "page": "an action added later",
+     "words": "Confirm ...",
+     "at": "packages/customization/src/apply/lifecycle.ts:394",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "after a press",
+     "words": "... complete.",
+     "at": "apps/web/src/surface-composition.ts:9141",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page",
+     "page": "journal drafts of a company without books",
+     "words": "Mark ready, Reopen; Draft, Ready, Posted",
+     "at": "packages/domain/src/bookkeeping/draft.ts:36",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Nothing to add: a company that has any record with an action has it.",
+   "takeOff": "Cannot be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.stages",
+   "name": "Stages of your own",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "A new record type, States and actions",
+     "words": "State 1 name to State 8 name; Action 1 name to Action 12 name (65 boxes, 8 lists of choices)",
+     "at": "apps/web/src/customize-screen.ts:4146",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "Lines and actions",
+     "words": "Lines and actions",
+     "at": "apps/web/src/customize-screen.ts:4071",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "What moves mean",
+     "words": "What Kettles moves mean",
+     "at": "apps/web/src/customize-screen.ts:4080",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "Where it can be edited",
+     "words": "Where ... can be edited",
+     "at": "apps/web/src/customize-screen.ts:4097",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "Customize",
+     "page": "One more action",
+     "words": "One more action on Kettles",
+     "at": "apps/web/src/customize-screen.ts:11067",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "list of the record type",
+     "words": "Status",
+     "at": "packages/customization/src/apply/lifecycle.ts:580",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page part",
+     "page": "record page",
+     "words": "Record progression; Current, Upcoming; Cancelled as the last step",
+     "at": "packages/customization/src/apply/lifecycle.ts:982",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "one for each action that starts here",
+     "at": "apps/web/src/surface-composition.ts:3386",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role, Permissions",
+     "words": "Open, Close, Cancel (without the name of the record type)",
+     "at": "apps/web/src/component-registry.ts:4488",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "ready-made set",
+     "page": "Buy, stock and sell goods: orders",
+     "words": "Draft, Open, Closed, Cancelled",
+     "at": "packages/customization/src/linked-document-draft.ts:1040",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "ready-made set",
+     "page": "Buy, stock and sell goods: receipts",
+     "words": "Draft, Ready, Received; Mark ready, Reopen",
+     "at": "packages/customization/src/linked-document-draft.ts:927",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareLifecycle",
+     "at": "packages/customization/src/ai-draft-kinds.ts:492",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "extendLifecycle",
+     "at": "packages/customization/src/ai-draft-kinds.ts:497",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareLifecycle",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:101",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "extendLifecycle",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:102",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Records from before stand in the first stage. Their history before that day has no stage. RAN on a made-up type.",
+   "takeOff": "A stage or action is never renamed, moved or removed, and the whole cannot be taken off; only rolling back the LATEST change hides it (records are kept).",
+   "oneWay": true
+  },
+  {
+   "id": "flow.check",
+   "name": "A check when saving",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Rules and permissions",
+     "words": "Add validation: Item, Location, Party",
+     "at": "apps/web/src/customize-screen.ts:4782",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "refusal",
+     "page": "any form",
+     "words": "the company's own sentence",
+     "at": "apps/web/src/validation-refusal.ts:1",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "addValidation",
+     "at": "packages/customization/src/ai-draft-kinds.ts:562",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "addValidation",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:97",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From that day at every save. Old records are left alone (validation-draft.ts:489, READ).",
+   "takeOff": "No form takes one off, and the same rule is refused a second time (apply/validation.ts, READ).",
+   "oneWay": true
+  },
+  {
+   "id": "flow.wait",
+   "name": "An action waits for something",
+   "core": false,
+   "needs": [
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Rule on an action",
+     "words": "Rule on an action: ... the same one is never dealt with twice",
+     "at": "apps/web/src/customize-screen.ts:9082",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "refusal",
+     "page": "pressing the action",
+     "words": "what it waits for",
+     "at": "packages/postgres-provider/src/move-conditions.ts:31",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "guardMove",
+     "at": "packages/customization/src/ai-draft-kinds.ts:567",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "guardMove",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:103",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From that day at every press; records already past the action stay as they are.",
+   "takeOff": "No form that takes one off was found, but for a signature that is retired (guard-move.ts, READ).",
+   "oneWay": true
+  },
+  {
+   "id": "flow.limit",
+   "name": "Others may not take more than there is",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "The limit of a total",
+     "words": "May not go above (choose nothing: no limit)",
+     "at": "packages/customization/src/change-kinds/declare-taken-limit.ts:199",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "saving a record that takes",
+     "words": "the company's own sentence",
+     "at": "packages/postgres-provider/src/taken-limits.ts:1",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareTakenLimit",
+     "at": "packages/customization/src/change-kinds/declare-taken-limit.ts:179",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareTakenLimit",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:178",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Asked at the next write; what is over already stays and is not listed.",
+   "takeOff": "Taken off in the same form.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.kept",
+   "name": "What cannot end yet, and what is no longer offered",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Kept while others need it",
+     "words": "Records are kept ...",
+     "at": "packages/customization/src/change-kinds/declare-kept-while.ts:101",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "Customize",
+     "page": "No longer offered",
+     "words": "Can be archived (no longer offered) while these still name it",
+     "at": "packages/customization/src/change-kinds/declare-kept-links.ts:96",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "ending or archiving a record",
+     "words": "which record still needs it",
+     "at": "packages/postgres-provider/src/kept-records.ts:3",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareKeptWhile",
+     "at": "packages/customization/src/change-kinds/declare-kept-while.ts:101",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareKeptLinks",
+     "at": "packages/customization/src/change-kinds/declare-kept-links.ts:79",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareKeptWhile",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:150",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareKeptLinks",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:149",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Asked at the moment of ending, from the stored records, so old ones count (READ).",
+   "takeOff": "Taken off in the same form; records keep their links.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.link_later",
+   "name": "Changing a link after saving",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "These links",
+     "words": "May be changed later",
+     "at": "packages/customization/src/change-kinds/declare-link-later.ts:77",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "the change of the link, always with a yes",
+     "at": "packages/customization/src/apply/declare-link-later.ts:262",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareLinkLater",
+     "at": "packages/customization/src/change-kinds/declare-link-later.ts:64",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareLinkLater",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:155",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old records can change their link from that day.",
+   "takeOff": "The action is retired, the links stay as they are.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.approval",
+   "name": "Somebody else has to say yes",
+   "core": false,
+   "needs": [
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Approval of a move",
+     "words": "Journal draft: Mark ready, Journal draft: Reopen (all it offers in an empty company)",
+     "at": "apps/web/src/component-registry.ts:3247",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "New record with a booked period",
+     "words": "Who approves the quote; May the person who asks also approve it",
+     "at": "apps/web/src/component-registry.ts:3466",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "account menu of EVERY person",
+     "words": "Record approvals",
+     "at": "apps/web/src/surface-runtime.ts:23179",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "pressing the action",
+     "words": "Open needs an approval",
+     "at": "apps/web/src/surface-runtime.ts:19809",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "page part",
+     "page": "record page",
+     "words": "Approval requests, Pending, Approve, Decline, Reason",
+     "at": "apps/web/src/surface-composition.ts:4377",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "ready lists",
+     "words": "Approvals that wait",
+     "at": "packages/canonical-model/src/approval-source.ts:256",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role, Permissions",
+     "words": "Approve Open",
+     "at": "packages/customization/src/apply/approval.ts:177",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "ready-made set",
+     "page": "Buy, stock and sell goods",
+     "words": "A change after opening needs an approval",
+     "at": "packages/domain/src/starters/trade-steps.ts:205",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "requireApproval",
+     "at": "packages/customization/src/ai-draft-kinds.ts:502",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "requireApproval",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:21",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Records past the action stay. Nobody is asked about old ones.",
+   "takeOff": "The right is retired and a waiting request disappears without a word (said in test/postgres/owner-clicks-approval-people.test.ts).",
+   "oneWay": false
+  },
+  {
+   "id": "flow.approval_amount",
+   "name": "Who says yes goes by the amount",
+   "core": false,
+   "needs": [
+    "flow.approval"
+   ],
+   "notBeside": [
+    "flow.approval with one named approver on the same action"
+   ],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Approval of a move",
+     "words": "from which amount, and who",
+     "at": "apps/web/src/component-registry.ts:3318",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "page part",
+     "page": "record page",
+     "words": "the steps and who can give them",
+     "at": "apps/web/src/surface-composition.ts:4393",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "later",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "What waits is asked again.",
+   "takeOff": "Back to one approver by taking the approval off first.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.together",
+   "name": "One press does more",
+   "core": false,
+   "needs": [
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Rules and permissions",
+     "words": "A move on Kettles also sets a field",
+     "at": "apps/web/src/customize-screen.ts:9764",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "Rules and permissions",
+     "words": "linked steps",
+     "at": "apps/web/src/customize-screen.ts:9664",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "confirm step",
+     "page": "pressing the action",
+     "words": "every step in words",
+     "at": "apps/web/src/linked-step-review.ts:308",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "addLinkedStep",
+     "at": "packages/customization/src/ai-draft-kinds.ts:428",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "addLinkedStep",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:120",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the next press.",
+   "takeOff": "Each step is taken off by itself; what it made stays.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.follow",
+   "name": "A record that goes with another",
+   "core": false,
+   "needs": [
+    "flow.stages"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "A record that always goes with another",
+     "words": "and this date of it follows",
+     "at": "packages/customization/src/change-kinds/declare-follower.ts:237",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "declareFollower",
+     "at": "packages/customization/src/change-kinds/declare-follower.ts:209",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the installer opens the kind for the real sign-in",
+     "words": "declareFollower",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:146",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "NOT CHECKED: whether old records get theirs.",
+   "takeOff": "Taken off in the same form; made records stay.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.back",
+   "name": "Taking an action back",
+   "core": false,
+   "needs": [
+    "flow.together"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "A button that takes an action back",
+     "words": "the action it takes back",
+     "at": "apps/web/src/customize-press-undo-form.ts:8",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "record page",
+     "words": "with a reason to type",
+     "at": "packages/canonical-model/src/press-undo.ts:29",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "NOT CHECKED: whether a press from before can be taken back.",
+   "takeOff": "Taken off like any button.",
+   "oneWay": false
+  },
+  {
+   "id": "flow.notice",
+   "name": "Being told",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Save a list view",
+     "words": "Tell that person about each",
+     "at": "packages/canonical-model/src/notice-source.ts:79",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "top bar",
+     "page": "every page",
+     "words": "Notices and a number",
+     "at": "apps/web/src/surface-runtime.ts:23347",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "list",
+     "page": "ready lists",
+     "words": "What you are told",
+     "at": "packages/canonical-model/src/notice-source.ts:218",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Worked out when a person looks, so old records count at once.",
+   "takeOff": "Empty the words: nobody is told (test/postgres/find-and-notice-clicks.test.ts).",
+   "oneWay": false
+  },
+  {
+   "id": "flow.auto",
+   "name": "Automations",
+   "core": false,
+   "needs": [
+    "flow.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "What is live",
+     "words": "Live workflows",
+     "at": "apps/web/src/customize-screen.ts:3541",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "ready lists",
+     "words": "What your workflows did",
+     "at": "packages/canonical-model/src/workflow-sources.ts:307",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    },
+    {
+     "kind": "list",
+     "page": "ready lists",
+     "words": "Say yes, Say no",
+     "at": "packages/canonical-model/src/workflow-sources.ts:294",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "the real sign-in",
+     "words": "never opened: saveWorkflow",
+     "at": "packages/postgres-provider/src/staff-review-kinds.ts:50",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant",
+     "page": "drafting a change",
+     "words": "saveWorkflow",
+     "at": "packages/customization/src/ai-draft-kinds.ts:710",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Never runs for what is true or past already when it is switched on.",
+   "takeOff": "Taken off in Customize; runs that wait are told why.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 10,
+ "handedOver": [
+  {
+   "lane": "TRADE",
+   "what": "The ready-made set makes a receipt \"ready\" before it is received, a slip and a return beside every order; the stage Ready there is where lines are counted (linked-document-draft.ts progress.apply)."
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "Sending a design for review, Decisions and the passkey for a person alone; the list of 124 rights in an empty company; going live drops waiting requests in the release fence."
+  },
+  {
+   "lane": "BOOKS",
+   "what": "Journal draft stages and its two actions stand in a company without books."
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The 12 kinds of this lane take 37,468 of 282,344 letters of the drafting guide when all kinds are sent."
+  },
+  {
+   "lane": "SCREENS",
+   "what": "Customize has 45 forms in an empty company and 61 after one record type with three stages."
+  }
+ ],
+ "notChecked": [
+  "Which approval forms the assistant offers a person alone",
+  "Whether a press from before \"take back\" can be taken back",
+  "Whether old records get a follower",
+  "Speed: nothing of this lane was timed",
+  "A second person leaving while a request waits (only read: migration 0236)"
+ ]
+}
