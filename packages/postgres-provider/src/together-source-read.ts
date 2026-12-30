@@ -457,10 +457,9 @@ export function differenceWords(
           `What some of these companies billed and credited each other could not be read whole, so nothing of it is taken out: ${someOf(answer.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales, as costs and as owed, and so does any gain in the goods.`,
         ]
       : []),
-    ...answer.gone.map((kind) =>
-      kind === null
-        ? `Papers of a kind that these companies billed each other with can no longer be read, because its design has changed. ${NOTHING_OF_KIND}`
-        : `Papers of the kind “${kind}” that these companies billed each other with can no longer be read, because its design has changed. ${NOTHING_OF_KIND}`,
+    ...answer.gone.map(
+      (kind) =>
+        `Papers of the kind “${kind}” that these companies billed each other with can no longer be read, because its design has changed. ${NOTHING_OF_KIND}`,
     ),
     ...answer.linked.flatMap((one) => {
       const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];

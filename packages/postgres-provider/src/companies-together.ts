@@ -338,10 +338,10 @@ export interface ReadsBetween {
     readonly bill: string;
   }[];
   readonly unread: readonly (readonly [seller: string, buyer: string])[];
-  /** Kinds of papers between companies of which the design is gone, so that
-   * nobody can read them: left out alone. The label of each, null for one that
-   * this person may not read. */
-  readonly gone: readonly (string | null)[];
+  /** Kinds of papers that companies billed each other with and of which a type
+   * itself can no longer be read as a paper: left out alone. The label of each,
+   * only where this person may read both types. */
+  readonly gone: readonly string[];
   /** Companies in which no cost of goods is a field hidden from them. */
   readonly costed: readonly string[];
 }
@@ -389,7 +389,7 @@ export interface CompaniesTogether {
   /** Two companies between which this person may not read every paper whole:
    * nothing is out, and nothing more is said of it. */
   readonly unread: ReadsBetween['unread'];
-  /** Kinds of papers that nobody can read any more: nothing of them is out. */
+  /** Kinds of linked papers that can no longer be read: nothing of them is out. */
   readonly gone: ReadsBetween['gone'];
   /** Null: there is too much of it to be read, and nothing of it is out. */
   readonly goods: TogetherGoods | null;
@@ -876,6 +876,8 @@ export function createCompaniesTogetherGateway({
   readonly readBetween: (
     view: RequestRuntimeView,
     companies: readonly string[],
+    /** The kinds of papers that are linked between them, declared or not. */
+    links: ReadsBetween['pairs'],
   ) => Promise<ReadsBetween>;
   /** What linked papers of these two still have open at the end of a day. */
   readonly linkedOwed: (
@@ -914,7 +916,19 @@ export function createCompaniesTogetherGateway({
     if (!isDay(from) || !isDay(through)) return { kind: 'badDate' };
     if (from > through) return { kind: 'wrongDays' };
     const context = trustedContextForRequestRuntimeView(view);
-    const reads = await readBetween(view, companies);
+    // What was billed with a kind that was taken off since is read on.
+    const links = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ links: ReadsBetween['pairs'] | null }>(
+            `SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,NULL,NULL,NULL)->'links' AS links`,
+            [companies, ...accessOf(view)],
+          )
+        ).rows[0]?.links ?? [],
+    );
+    const reads = await readBetween(view, companies, links);
     const [raw, sold] = await withReportReadSnapshot(
       pool,
       context,

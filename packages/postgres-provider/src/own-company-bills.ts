@@ -331,7 +331,10 @@ export function ownCompanyBills(
   const readsInvoice = (
     view: RequestRuntimeView,
     company: string,
-    { part, invoice }: Shape,
+    {
+      part,
+      invoice,
+    }: Pick<Shape, 'invoice'> & { readonly part?: Shape['part'] | undefined },
   ) =>
     readsWhole(
       view,
@@ -339,21 +342,24 @@ export function ownCompanyBills(
       [invoice.entityId, invoice.lines!.entityId],
       [
         ...cellsOf(invoice),
-        ...part.copies.map((c) => c.from),
-        part.invoiceDates.documentDateFieldId,
-        part.invoiceDates.dueDateFieldId,
+        ...(part?.copies ?? []).map((c) => c.from),
+        part?.invoiceDates.documentDateFieldId,
+        part?.invoiceDates.dueDateFieldId,
       ],
     );
   const readsBill = (
     view: RequestRuntimeView,
     company: string,
-    { part, bill }: Shape,
+    {
+      part,
+      bill,
+    }: Pick<Shape, 'bill'> & { readonly part?: Shape['part'] | undefined },
   ) =>
     readsWhole(
       view,
       company,
       [bill.entityId, bill.lines!.entityId],
-      [...cellsOf(bill), ...part.copies.map((c) => c.to)],
+      [...cellsOf(bill), ...(part?.copies ?? []).map((c) => c.to)],
     );
 
   const factsOf = async (
@@ -1266,52 +1272,78 @@ export function ownCompanyBills(
      * invoice, every bill and every credit of either, none of it hidden, and
      * where no cost of goods is hidden from them. Said by the rights alone,
      * whether there is a paper or not: `unread` names the pairs that are not. A
-     * pair of which one kind of paper is not read is unread whole. A kind that
-     * nobody can read, because its design is gone, is left out alone: `gone`.
+     * pair of which one kind of paper is not read is unread whole.
+     *
+     * A kind that was taken off in Customize is read on between two companies
+     * that have links of it: its papers stay, and would count twice. Only when
+     * a type of such links cannot be read by anybody any more, it is left out
+     * alone: `gone`, for whoever may read both types; for others it is unread.
      */
     async readBetween(
       view: RequestRuntimeView,
       companies: readonly string[],
+      /** Of which types the links between them are (0408). */
+      links: ReadsBetween['pairs'],
     ): Promise<ReadsBetween> {
       const pairs: ReadsBetween['pairs'][number][] = [];
       const unread = new Map<string, readonly [string, string]>();
-      const gone: (string | null)[] = [];
-      for (const { invoiceEntityId } of partsOf(view)) {
-        const shape = await shapeOf(view, invoiceEntityId);
-        if (!shape) {
-          // Its name is told to whoever reads that type somewhere here.
-          let known = false;
-          for (const company of companies)
-            known ||= await readsWhole(view, company, [invoiceEntityId], []);
-          gone.push(known ? typeLabel(view, invoiceEntityId) : null);
-          continue;
-        }
+      const gone = new Set<string>();
+      const parts = partsOf(view);
+      const items = itemsOf(view);
+      // A kind that is declared now stands last, so it is the one that is kept.
+      const kinds = new Map(
+        [
+          ...links.map((one) => ({
+            invoiceType: one.invoice,
+            billType: one.bill,
+            part: undefined,
+          })),
+          ...parts.map((part) => ({
+            invoiceType: part.invoiceEntityId,
+            billType: part.billEntityId,
+            part,
+          })),
+        ].map((kind) => [`${kind.invoiceType} ${kind.billType}`, kind]),
+      );
+      const everyPair = companies.flatMap((seller) =>
+        companies.flatMap((buyer) =>
+          seller === buyer ? [] : [{ seller, buyer }],
+        ),
+      );
+      for (const { invoiceType, billType, part } of kinds.values()) {
+        const [invoice, bill] = [invoiceType, billType].map((type) =>
+          items.find((item) => item.entityId === type && item.lines),
+        );
+        const between =
+          part && invoice && bill
+            ? everyPair
+            : links.filter(
+                (one) => one.invoice === invoiceType && one.bill === billType,
+              );
         const sells = new Set<string>();
         const buys = new Set<string>();
-        for (const company of companies) {
-          const { invoice, bill } = shape;
+        for (const company of new Set(between.map(({ seller }) => seller)))
           if (
-            (await readsInvoice(view, company, shape)) &&
-            (await readsCredits(view, company, invoice))
+            invoice && bill
+              ? (await readsInvoice(view, company, { part, invoice })) &&
+                (await readsCredits(view, company, invoice))
+              : await readsWhole(view, company, [invoiceType], [])
           )
             sells.add(company);
+        for (const company of new Set(between.map(({ buyer }) => buyer)))
           if (
-            (await readsBill(view, company, shape)) &&
-            (await readsCredits(view, company, bill))
+            invoice && bill
+              ? (await readsBill(view, company, { part, bill })) &&
+                (await readsCredits(view, company, bill))
+              : await readsWhole(view, company, [billType], [])
           )
             buys.add(company);
-        }
-        for (const seller of companies)
-          for (const buyer of companies)
-            if (seller === buyer) continue;
-            else if (sells.has(seller) && buys.has(buyer))
-              pairs.push({
-                seller,
-                invoice: shape.invoice.entityId,
-                buyer,
-                bill: shape.bill.entityId,
-              });
-            else unread.set(`${seller} ${buyer}`, [seller, buyer]);
+        for (const { seller, buyer } of between)
+          if (!(sells.has(seller) && buys.has(buyer)))
+            unread.set(`${seller} ${buyer}`, [seller, buyer]);
+          else if (invoice && bill)
+            pairs.push({ seller, invoice: invoiceType, buyer, bill: billType });
+          else gone.add(typeLabel(view, invoiceType));
       }
       const costs = [
         ...itemCostFieldIds(view),
@@ -1337,7 +1369,7 @@ export function ownCompanyBills(
           ({ seller, buyer }) => !unread.has(`${seller} ${buyer}`),
         ),
         unread: [...unread.values()],
-        gone,
+        gone: [...gone],
         costed,
       };
     },

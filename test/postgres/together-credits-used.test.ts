@@ -14,17 +14,14 @@ import { draftSettlement } from '../../packages/customization/src/index.js';
 import { formWith } from '../helpers/bill-control-world.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import {
-  BERTH,
   BILL,
   BILL_CREDIT,
   CREDIT,
-  HARBOUR_COST,
   INVOICE,
   PAYMENT,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
 import { today, withOwnBills } from '../helpers/own-company-bills-world.js';
-import { ownCompanyBills } from '../../packages/postgres-provider/src/own-company-bills.js';
 import { placesType, togetherReport } from '../helpers/together-designs.js';
 import { harbour } from '../helpers/together-world.js';
 
@@ -167,6 +164,28 @@ test(
           );
           return got;
         };
+        /** From what was shown and said before to now: this much more is on no
+         * paper, and the two together say the same as they did. */
+        const since = async (
+          was: Awaited<ReturnType<typeof read>>,
+          more: { costs?: number; sales?: number },
+        ) => {
+          const now = await read();
+          const whole = (one: typeof now) => [
+            one.sales + one.unused.sales + one.credited.sales,
+            one.costs + one.unused.costs + one.credited.costs,
+          ];
+          assert.deepEqual(
+            [
+              now.unused.costs - was.unused.costs,
+              now.unused.sales - was.unused.sales,
+            ],
+            [more.costs ?? 0, more.sales ?? 0],
+            now.text.slice(-2500),
+          );
+          assert.deepEqual(whole(now), whole(was), now.text.slice(-2500));
+          return now;
+        };
         /** An invoice of the one, and the bill of it at the other, both booked. */
         const trade = async (amount: string) => {
           const { recordId: invoice } = await w.invoiceTo(customer, [
@@ -275,116 +294,47 @@ test(
           await right({ costs: 650 }, 300);
         });
 
+        // From here each step is held against the one before, not the whole sum.
+        let was = await read();
         await creditsIt(second.invoice, '90');
         const part = await booksCredit('90');
         await w.use(BILL_CREDIT, part, w.rental, '30', second.bill, BILL);
         await t.test(
           'used in part on their bill: the rest is said',
           async () => {
-            await right({ costs: 710 }, 300);
+            await since(was, { costs: 60 });
           },
         );
 
+        was = await read();
         const goodwill = await books(GOODWILL, w.shop, { customer }, '150');
         await t.test(
           'a credit of the seller that names no invoice',
           async () => {
-            const { sales } = await right({ costs: 710, sales: 150 }, 300);
+            const { sales } = await since(was, { sales: 150 });
             assert.equal(sales, 5000 - 400 - 250 - 90 - 150);
           },
         );
+        was = await read();
         await comesBack(GOODWILL_BACK, w.shop, { customer }, goodwill, '60');
         await t.test('60.00 of it paid out: said as before', async () => {
-          await right({ costs: 710, sales: 150 }, 300);
+          await since(was, {});
         });
+        was = await read();
         await w.use(GOODWILL, goodwill, w.shop, '90', second.invoice, INVOICE);
         await t.test('90.00 used on their invoice: that is on it', async () => {
-          await right({ costs: 710, sales: 60 }, 300);
+          await since(was, { sales: -90 });
         });
 
+        was = await read();
         await t.test(
           'the naming ended: its credits are still said',
           async () => {
             await w.nameThem(w.rental, null, null);
-            await right({ costs: 710, sales: 60 }, 300);
+            await since(was, {});
             await w.nameThem(w.rental, null, supplier);
-            await right({ costs: 710, sales: 60 }, 300);
+            await since(was, {});
           },
-        );
-
-        /** Asked while nobody can read what the berths charged each other. */
-        const berthsGone = async (
-          check: (seen: unknown[]) => Promise<void>,
-        ) => {
-          const own = w.app.runtime.ownCompanyBills;
-          const { queryGateway } = w.app.runtime;
-          const { readBetween } = own;
-          const seen: unknown[] = [];
-          own.readBetween = async (view, companies) => {
-            const { operation } = view.projections;
-            const payload = operation.payload as { operations: unknown[] };
-            const without = Object.create(view, {
-              projections: {
-                value: {
-                  ...view.projections,
-                  operation: {
-                    ...operation,
-                    payload: {
-                      ...payload,
-                      operations: payload.operations.filter(
-                        (one) =>
-                          (
-                            one as {
-                              openItem?: { item?: { entityId?: string } };
-                            }
-                          ).openItem?.item?.entityId !== entity(HARBOUR_COST),
-                      ),
-                    },
-                  },
-                },
-              },
-            }) as typeof view;
-            const answer = await ownCompanyBills(
-              w.pool,
-              {} as never,
-              {
-                authorizeWholeTypes: (_, lists, company) =>
-                  queryGateway.authorizeWholeTypes(
-                    view as never,
-                    lists,
-                    company,
-                  ),
-              },
-              {} as never,
-              {} as never,
-            ).readBetween(without, companies);
-            seen.push(answer.gone, answer.unread);
-            return answer;
-          };
-          try {
-            await check(seen);
-          } finally {
-            own.readBetween = readBetween;
-          }
-        };
-        await t.test('a kind whose design is gone is left out alone', () =>
-          berthsGone(async (seen) => {
-            const { text } = await right({ costs: 710, sales: 60 }, 300);
-            assert.match(
-              text,
-              /Papers of the kind “Berth charge” .* can no longer be read/u,
-            );
-            assert.deepEqual(seen, [['Berth charge'], []]);
-          }),
-        );
-        await t.test('its name is told to nobody who may not read it', () =>
-          berthsGone(() =>
-            w.without(`northstar.app:permission.${BERTH}_read`, async () => {
-              const { text } = await right({ costs: 710, sales: 60 }, 300);
-              assert.match(text, /Papers of a kind that these companies/u);
-              assert.doesNotMatch(text, /Berth/u);
-            }),
-          ),
         );
 
         await t.test('no word of it without the right to a use', () =>

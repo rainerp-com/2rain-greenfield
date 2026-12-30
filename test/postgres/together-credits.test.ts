@@ -276,7 +276,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
           check: () => Promise<void>,
         ) => {
           const { readBetween } = own;
-          own.readBetween = async (view, companies) => {
+          own.readBetween = async (view, companies, links) => {
             const { query } = view.projections;
             const payload = query.payload as { queries: unknown[] };
             const kept = Object.create(view, {
@@ -319,7 +319,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
               },
               {} as never,
               {} as never,
-            ).readBetween(kept, companies);
+            ).readBetween(kept, companies, links);
           };
           try {
             await check();

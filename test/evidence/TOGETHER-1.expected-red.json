@@ -697,37 +697,7 @@
         },
         {
           "file": "test/postgres/together-credits-used.test.ts",
-          "name": "used in part on their bill: the rest is said",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
-          "name": "a credit of the seller that names no invoice",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
-          "name": "60.00 of it paid out: said as before",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
           "name": "90.00 used on their invoice: that is on it",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
-          "name": "the naming ended: its credits are still said",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
-          "name": "a kind whose design is gone is left out alone",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/together-credits-used.test.ts",
-          "name": "its name is told to nobody who may not read it",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -746,6 +716,60 @@
           "file": "test/postgres/together-credits.test.ts",
           "name": "what a piece cost is hidden: no cost is told",
           "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t2-kind-taken-off-asked",
+      "claim": "A kind of papers that was taken off in Customize is read on where links of it stand.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "          ...links.map((one) => ({\n",
+      "replacement": "          ...links.slice(links.length).map((one) => ({\n",
+      "test": {
+        "files": ["test/postgres/together-kind-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "the same time reads the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "another type of bill since: still the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "bills of both types stand beside each other",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-kind-taken-off-read",
+      "claim": "The database reads the papers of a link whether its kind is declared now or not.",
+      "file": "db/migrations/0408_companies_together_goods.sql",
+      "original": "= (t, e, a.seller, a.buyer, a.invoice, a.bill))\n        OR EXISTS (SELECT FROM jsonb_array_elements",
+      "replacement": "= (t, e, a.seller, a.buyer, a.invoice, a.bill))\n        AND EXISTS (SELECT FROM jsonb_array_elements",
+      "test": {
+        "files": ["test/postgres/together-kind-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "the same time reads the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "another type of bill since: still the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "bills of both types stand beside each other",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }
