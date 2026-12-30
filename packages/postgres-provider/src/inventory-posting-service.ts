@@ -7106,8 +7106,8 @@ async function enforceNegativeStock(
          FROM ${table(binding, binding.movement)} AS movement
         WHERE movement.tenant_id = $1 AND movement.environment_id = $2
           AND movement.${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND movement.${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = asked.${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}
-          AND movement.${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)} = asked.${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}
+          AND movement.${quoted(binding.moves.item)} = asked.${quoted(binding.moves.item)}
+          AND movement.${quoted(binding.moves.place)} = asked.${quoted(binding.moves.place)}
           AND movement.${quoted(binding.movement.archiveColumn)} IS NULL
         OFFSET 0) persisted`,
       [
@@ -8864,7 +8864,7 @@ async function writeProjectionRows(
   if (written !== rows.length)
     throw postingError(
       'INVENTORY_POSTING_STORAGE_REJECTED',
-      'the rows of a shipment projection were not all written',
+      'the rows of a projection were not all written',
     );
   await client.query('SET LOCAL ROLE north_star_module_runtime');
 }
@@ -9152,14 +9152,18 @@ async function verifyShipmentPosting(
     const abs = scaled < 0n ? -scaled : scaled;
     return `${scaled < 0n ? '-' : ''}${abs / 10n ** 18n}.${(abs % 10n ** 18n).toString().padStart(18, '0')}`;
   };
-  await verify(bindEntity(fulfillment.shipment), [
+  const header = fulfillment.shipment;
+  await verify(bindEntity(header), [
     [
       command.sourceId,
       {
         ...locked.header,
         revision: String(command.sourceRevision + 1),
-        [fulfillmentColumn(fulfillment.shipment, 'shipment_state')]:
-          fulfillmentOption(fulfillment.shipment, 'shipment_state', 'posted'),
+        [fulfillmentColumn(header, 'shipment_state')]: fulfillmentOption(
+          header,
+          'shipment_state',
+          'posted',
+        ),
       },
     ],
   ]);
@@ -9206,12 +9210,7 @@ async function verifyShipmentPosting(
         ['unit_id', line.unitId],
         ...enteredNumberField(binding, line),
       ] as const)
-        expected[
-          requiredField(
-            binding.transactionLine,
-            `inventory_transaction_line_${name}`,
-          ).name
-        ] = value;
+        expected[companionLineField(binding, name)] = value;
       return [line.transactionLineId, expected];
     }),
   );
@@ -9571,16 +9570,20 @@ async function verifyQuantityCompanions(
       ['unit_id', line.unitId],
       ...enteredNumberField(binding, line),
     ] as const)
-      expected[
-        requiredField(
-          binding.transactionLine,
-          `inventory_transaction_line_${name}`,
-        ).name
-      ] = value;
+      expected[companionLineField(binding, name)] = value;
     return [line.transactionLineId, expected];
   });
   await verify(binding.transactionLine, lines);
 }
+
+/** The column of one field of a companion line, by the field's own part of its
+ * name. */
+const companionLineField = (
+  binding: PostingStorageBinding,
+  local: string,
+): string =>
+  requiredField(binding.transactionLine, `inventory_transaction_line_${local}`)
+    .name;
 
 /**
  * LOT-SERIAL-2: the companion line of a derived document carries the number its
@@ -10052,11 +10055,7 @@ async function writeCompanionTransaction(
     command.legalEntityId,
     [command.transactionId],
   );
-  const lineField = (local: string) =>
-    requiredField(
-      binding.transactionLine,
-      `inventory_transaction_line_${local}`,
-    ).name;
+  const lineField = (local: string) => companionLineField(binding, local);
   const written = await writeRows(
     client,
     table(binding, binding.transactionLine),

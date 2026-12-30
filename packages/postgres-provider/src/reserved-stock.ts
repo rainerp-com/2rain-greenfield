@@ -121,12 +121,14 @@ export async function lockReservedStocks(
 ): Promise<(stock: Stock) => readonly HeldStock[]> {
   const { reservation, shipmentLine } = binding;
   const column = (local: string) => fulfillmentColumn(reservation, local);
+  const item = column('reservation_item_id');
+  const location = column('reservation_location_id');
   const at = [scope.tenantId, scope.environmentId, company] as const;
   const { rows } = await client.query<Record<string, unknown>>(
     `SELECT * FROM ${fulfillmentTable(reservation)}
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(reservation.legalEntity!.column)}=$3
-        AND ${ofStocks(q(column('reservation_item_id')), q(column('reservation_location_id')), 4)}
+        AND ${ofStocks(q(item), q(location), 4)}
         AND ${q(column('reservation_state'))}=ANY($6::text[])
         AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
     [
@@ -151,8 +153,8 @@ export async function lockReservedStocks(
       : null;
   const byStock = Map.groupBy(rows, (row) =>
     stockKey({
-      itemId: String(row[column('reservation_item_id')]),
-      locationId: String(row[column('reservation_location_id')]),
+      itemId: String(row[item]),
+      locationId: String(row[location]),
     }),
   );
   return (stock) =>

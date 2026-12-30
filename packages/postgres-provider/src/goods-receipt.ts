@@ -790,15 +790,16 @@ async function billedOnOrderLines(
       'INVENTORY_POSTING_STORAGE_INVALID',
       'Supplier bills and their lines must be released together',
     );
+  const ordered = link('vendor_bill_line_order_line', binding.orderLine);
   // Every state but draft and void counts, so a new live state is never
   // mistaken for an unbilled one.
   const result = await client.query<{ id: string; quantity: string }>(
-    `SELECT l.${link('vendor_bill_line_order_line', binding.orderLine)}::text AS id, sum(l.${quoteReceiptIdentifier(receiptColumn(line, 'vendor_bill_line_quantity'))})::text AS quantity
+    `SELECT l.${ordered}::text AS id, sum(l.${quoteReceiptIdentifier(receiptColumn(line, 'vendor_bill_line_quantity'))})::text AS quantity
       FROM ${receiptTable(line)} l CROSS JOIN LATERAL (SELECT FROM ${receiptTable(bill)} b WHERE b.tenant_id=l.tenant_id AND b.environment_id=l.environment_id
         AND b.${quoteReceiptIdentifier(bill.legalEntity.column)}=l.${quoteReceiptIdentifier(line.legalEntity.column)} AND b.record_id=l.${link('vendor_bill_line_bill', bill)}
         AND b.archived_at IS NULL AND b.${quoteReceiptIdentifier(receiptColumn(bill, 'vendor_bill_state'))} NOT IN ($5,$6) OFFSET 0) b
       WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${quoteReceiptIdentifier(line.legalEntity.column)}=$3
-        AND l.${link('vendor_bill_line_order_line', binding.orderLine)}=ANY($4::uuid[]) AND l.archived_at IS NULL
+        AND l.${ordered}=ANY($4::uuid[]) AND l.archived_at IS NULL
       GROUP BY 1`,
     [
       context.tenantId,
