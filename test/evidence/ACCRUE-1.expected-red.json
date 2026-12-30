@@ -66,7 +66,12 @@
         {
           "file": "test/unit/expected-work.test.ts",
           "name": "a bill that stays away is carried to every month-end: January shows 410.00, not 0.00",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a supplier who stopped is not expected for ever, and what is carried stays",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -83,7 +88,12 @@
         {
           "file": "test/unit/expected-work.test.ts",
           "name": "the power bill is missing: 410.00 from six months, and the difference falls into the next",
-          "expected": "Expected values to be strictly equal"
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a paper of a later month takes no row away and overtakes no draft",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -100,7 +110,7 @@
         {
           "file": "test/unit/expected-work.test.ts",
           "name": "whose month a paper is: the average counts six months, not five",
-          "expected": "Expected values to be strictly equal"
+          "expected": "strictly equal"
         }
       ]
     },
@@ -116,8 +126,18 @@
       "kills": [
         {
           "file": "test/unit/expected-work.test.ts",
+          "name": "a bill that stays away is carried to every month-end: January shows 410.00, not 0.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a supplier who stopped is not expected for ever, and what is carried stays",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
           "name": "a type without money, the smallest amount, a closed month, and what a company says of it",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -134,7 +154,7 @@
         {
           "file": "test/unit/declare-expected-customize.test.ts",
           "name": "without a rule no list is offered; with one it rests on everything it is worked out from",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "strictly deep-equal"
         }
       ]
     },
