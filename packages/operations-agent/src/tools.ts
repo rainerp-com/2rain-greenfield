@@ -125,6 +125,15 @@ const MANY: Partial<Record<OperationsAgentToolId, string>> = {
   erp_verify:
     ' For a change to many records it says how far it is; verificationScope "finished" waits for its end.',
 };
+/** SAY-ENTRY-1: what a plan takes besides, where entries are made from words. */
+const SAID =
+  ' To divide one amount, never work it out: write a group {"each": {"divide": "850.00", "currency": "CAD", "parts": [{"share": "60", "account": "6000"}, {"share": "40", "account": "6010"}]}, "steps": [the steps of ONE part]}; the host writes them out for every part and does the sums. A part says a share in percent or an "amount", or neither for equal parts, and any words of your own. Over months: {"divide": "18000", "currency": "CAD", "months": 12, "from": "2027-04", "day"? (of the month; the last one if left out)}. In the steps {"each": "amount"}, {"each": "day"}, {"each": "number"} and {"each": "<a word of the parts>"} stand for the value, {"inStep": n} for an earlier step of the same part, {"fromStep": n} for a step outside, counted as you wrote them. An act of the map: {"act": "<name>", "target": recordId, "answers": {"<ask>": "<text>"}}; leave an answer out where the person said nothing.';
+const SAID_INTENTS = {
+  each: { type: 'object' },
+  steps: { type: 'array', items: { type: 'object' } },
+  act: { type: 'string' },
+  answers: { type: 'object' },
+};
 const MANY_INTENTS = {
   selection: {
     type: 'object',
@@ -145,7 +154,11 @@ const MANY_INTENTS = {
   job: { type: 'string' },
   turn: { type: 'string', enum: ['pause', 'goOn', 'stop', 'undo', 'rest'] },
 };
-function withMany(name: OperationsAgentToolId): Record<string, unknown> {
+function widened(
+  name: OperationsAgentToolId,
+  manyAtOnce: boolean,
+  saysEntries: boolean,
+): Record<string, unknown> {
   if (name !== 'erp_plan') return schemas[name];
   const plan = schemas.erp_plan as {
     properties: {
@@ -161,25 +174,44 @@ function withMany(name: OperationsAgentToolId): Record<string, unknown> {
         ...intents,
         items: {
           ...intents.items,
-          properties: { ...intents.items.properties, ...MANY_INTENTS },
-          oneOf: [...intents.items.oneOf, { required: ['job', 'turn'] }],
+          properties: {
+            ...intents.items.properties,
+            ...(manyAtOnce ? MANY_INTENTS : {}),
+            ...(saysEntries ? SAID_INTENTS : {}),
+          },
+          oneOf: [
+            ...intents.items.oneOf,
+            ...(manyAtOnce ? [{ required: ['job', 'turn'] }] : []),
+            ...(saysEntries
+              ? [{ required: ['each', 'steps'] }, { required: ['act'] }]
+              : []),
+          ],
         },
       },
     },
   };
 }
-export const OPERATIONS_AGENT_TOOLS_FOR_MANY: readonly ModelToolDefinition[] =
-  Object.freeze(
+const widerTools = new Map<string, readonly ModelToolDefinition[]>();
+export function operationsAgentTools(
+  manyAtOnce = false,
+  saysEntries = false,
+): readonly ModelToolDefinition[] {
+  if (!manyAtOnce && !saysEntries) return OPERATIONS_AGENT_TOOLS;
+  const key = `${String(manyAtOnce)} ${String(saysEntries)}`;
+  const known = widerTools.get(key);
+  if (known) return known;
+  const tools = Object.freeze(
     OPERATIONS_AGENT_TOOL_IDS.map((name) =>
       Object.freeze({
         name,
-        description: `${descriptions[name]}${MANY[name] ?? ''}`,
-        inputSchema: withMany(name),
+        description: `${descriptions[name]}${(manyAtOnce && MANY[name]) || ''}${saysEntries && name === 'erp_plan' ? SAID : ''}`,
+        inputSchema: widened(name, manyAtOnce, saysEntries),
       }),
     ),
   );
-export const operationsAgentTools = (manyAtOnce?: boolean) =>
-  manyAtOnce ? OPERATIONS_AGENT_TOOLS_FOR_MANY : OPERATIONS_AGENT_TOOLS;
+  widerTools.set(key, tools);
+  return tools;
+}
 
 /**
  * Data the model reads (a screen's record, a tool's result) inside a named
@@ -212,3 +244,12 @@ How to work:
 /** BULK-1: added where jobs over many records are open. */
 export const MANY_AT_ONCE_PROMPT = `Many records:
 - When the same change is meant for many records, plan it once with a selection; never read them all, never plan them one by one, and never leave some out. Then say the number done, and how many were left as they are and why.`;
+
+/** SAY-ENTRY-1: added where entries are made from words. */
+export const SAID_ENTRIES_PROMPT = `Entries in the books, from the person's words:
+- You choose the accounts and the way, and say why; the host does every sum. Never divide, add up or round an amount yourself: write a group ("each").
+- A cost for several months: where the lines of the bill it belongs to have fields for a first day and a number of months, fill those and nothing else. Else write one journal for each month with a group over months, from the account it waits in to its cost account.
+- A cost shared out: one paper, with a line for each part in a group, and one line for the whole on the other side.
+- "Take back" a journal is the act for it. Find the journal by its day in the list first. Say no day unless the person did. If it is refused because a month is closed, tell the person and offer the day the refusal names.
+- "The same every month" is the act that repeats a journal, on that journal. It needs its last day.
+- Whatever is missing (an account, a currency, the last month) you ask for in ONE question, all of it together. An amount, share or account that is refused: say what is wrong in the refusal's own figures and what to say instead.`;

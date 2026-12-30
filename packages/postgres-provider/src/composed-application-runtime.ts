@@ -12,7 +12,8 @@ import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
-import { repeatingJournals } from './repeating-journals.js';
+import type { repeatingJournals } from './repeating-journals.js';
+import type { AssistantActs } from './assistant-acts.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -211,7 +212,7 @@ import {
   journalReversalsRead,
   type JournalReversals,
 } from './journal-reversals.js';
-import { booksMoney, moneyAccounts } from './books-told.js';
+import { booksAccounts, booksMoney, moneyAccounts } from './books-told.js';
 import { documentSendReader } from './document-send.js';
 import { openItemVoids } from './open-item-voids.js';
 import {
@@ -430,6 +431,9 @@ export interface ComposedApplicationRuntime {
   ): Promise<(entityId: string) => readonly string[]>;
   /** BOOKS-HANDS-1: what a company's books and bank accounts are kept in, as this person may know. */
   readonly booksMoney: ReturnType<typeof booksMoney>;
+  /** SAY-ENTRY-1: undefined where the assistant does no act of the catalogue. */
+  readonly assistantActs: AssistantActs | undefined;
+  readonly booksAccounts: ReturnType<typeof booksAccounts>;
   /** And the bank accounts an Issue of money may name. */
   readonly moneyAccounts: ReturnType<typeof moneyAccounts>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
@@ -732,6 +736,8 @@ export async function createComposedApplicationRuntime(
       companyCivilDays,
       companyQueries,
       ownMoney,
+      repeats,
+      assistantActs,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -903,6 +909,8 @@ export async function createComposedApplicationRuntime(
       },
       booksMoney: booksMoney(runtimePool),
       moneyAccounts: moneyAccounts(runtimePool),
+      booksAccounts: booksAccounts(runtimePool),
+      assistantActs,
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
@@ -920,13 +928,7 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      repeatingJournals: repeatingJournals(
-        runtimePool,
-        policy,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
+      repeatingJournals: repeats,
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,

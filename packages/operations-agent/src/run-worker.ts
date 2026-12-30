@@ -86,7 +86,7 @@ import {
   type AskHost,
   type AskStore,
 } from './run-asks.js';
-import { asData, OPERATIONS_AGENT_TOOLS_FOR_MANY } from './tools.js';
+import { asData, operationsAgentTools } from './tools.js';
 import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
 import {
   askModel,
@@ -237,7 +237,7 @@ const HOST_CARRIES_OUT =
 
 const KEPT_CHAT_TOOLS = Object.freeze([
   // Kept chats and jobs over many records are open in the same places.
-  ...OPERATIONS_AGENT_TOOLS_FOR_MANY,
+  ...operationsAgentTools(true, true),
   ...CHAT_TOOLS,
   ...ASK_TOOLS,
 ]);

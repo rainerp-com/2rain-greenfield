@@ -164,10 +164,34 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         '1010 C 85000 CAD',
         '6000 D 85000 CAD',
       ]);
-      const uneven = await journal([
-        ['6000', 'debit', '850'],
-        ['1010', 'credit', '800'],
+      // One that does not add up is not even written (SAY-ENTRY-1); the Post of
+      // one that a person wrote is refused by the books.
+      const row = (number: string, side: string, amount: string): Json => ({
+        operationId: op(`${DRAFT}_line_create`),
+        values: { number, account_code: '1010', side, amount },
+        relations: { draft: { fromStep: 1 } },
+      });
+      assert.match(
+        await b.refused(
+          {
+            operationId: op(`${DRAFT}_create`),
+            values: { kind: 'manual', currency: 'CAD', date: noon() },
+          },
+          row('1', 'debit', '850'),
+          row('2', 'credit', '800'),
+        ),
+        /debit and credit are not the same/u,
+      );
+      const oneSided = await w.journal(today(), 'Uneven by hand', [
+        ['6000', 'D', '850'],
+        ['1010', 'C', '800'],
       ]);
+      await w.world.invoke(`${DRAFT}_ready`, {
+        recordId: oneSided,
+        expectedRevision: 1,
+      });
+      await b.look(DRAFT, oneSided);
+      const uneven = { operationId: op(`${DRAFT}_post`), target: oneSided };
       const planned = await b.plan(uneven);
       const failed = planned.planId
         ? await b.call('erp_execute', {
