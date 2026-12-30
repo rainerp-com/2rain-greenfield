@@ -8,10 +8,34 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 **RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
 
-## Where this stands (30 December, after the second read of both halves)
+## Where this stands (30 December, after the third read of both halves)
+Read at f8d94a7a68: the books accepted, the people one must (`reviews/CURRENCY-1-code-books-3.md`, `reviews/CURRENCY-1-code-people-3.md`). **The must and the shoulds the order names are cured; nothing else is touched and nothing was merged.** For BATCH-299: take the last commit of this branch on top.
+
+**For the owner, changed since the last read: two functions a login may call. No new function, login, right, table or grant to a table.**
+- `platform.currency_worth_read` (stands in 0416 alone): what was told of it before was not true. It said that whoever may press a line of the bank or a deposit is answered, and it asked a pair of rights that nobody can hold. So **who may do the bank's work but may post no journal could book no fee, no interest, no deposit and no small difference, in no currency and in no company.** Now it asks the very right the act asks when it books: for a line, a deposit and a match the pair in `platform.capability_engine_grants`; for a match also the tick of who prepares the month; for an old bill the right on its own type. Any other act of the bank opens nothing. The right comes first, then whether it is home money, then the cents.
+- `platform.posting_rule_worth_read` (stands in 0420 alone) has a fourth argument: what the step itself fills in, by field. It reads and writes nothing, for whoever may take that step, as before.
+
+| Order | What is so now | Test |
+|---|---|---|
+| (1) the must | above | `currency-said`: a role with only the bank's right posts a fee, one with only the right of deposits deposits, in a company that knows one currency and in USD with "USD 7.00 at 1.35 ...: CAD 9.45."; without the right, or with it in the other company, refused. `bank-match-papers`: a match with a difference of 1.50 the same way, in CAD before there is a second currency and in USD |
+| (2) S1 | a posting step is no warning any more; a job and the assistant ask for its rate by itself | `currency-said`: 200 records in CAD within a limit of 10,000.00 that refuses all go, the one in USD stays for a person |
+| (3) S3 | an amount in home money with too many decimals is told that. A posting step asks nothing of the design where nobody in the business has a second currency (it cost 11 ms each time) | `opening-bills`: 10.123 |
+| (4) S2 | the answers of a step go along: its own page, the review of an action with steps, ticked rows, a Task, a job, the assistant; with what is calculated from them | `currency-said`: another day on the page; day and hours over ticked rows, "USD 50.00 at 1.4 ...: CAD 70.00." |
+| (5) people 2 | a statement line that cannot be read: "The statement line could not be read. Try again.", and no yes | `currency-said` |
+| (5) people 3 | where the line is not in the money of the books its code stands at the payment, the difference, "Matched, USD" and "Left after it, USD" | `bank-match-papers` |
+| (5) people 1 | showing it was a few lines, so it is shown and not refused: what a workflow proposes says the rate, and the yes is bound to it | `currency-said` |
+
+**By the tick nothing changes:** who has only the tick "May book the month's due costs and prepare the bank" books no difference, in any currency, as BANK-MATCH-1 decided ("your role does not do that"). The order names the three in one breath; the test holds what is true for the tick.
+**Found, the bank's, and left alone:** the list "Bank lines" is not shown to a role with only the tick, and a role of one company that has the button by name beside the tick reads the review there but is refused at the yes ("You do not have the right to match statements in this company"): `wayIn` in `match-steps.ts` asks for the right in that company, where `company-act-step.ts` asks for it in none. Nothing is booked. On the company's own page the tick works.
+**Told otherwise than before:** where nobody has set up a second currency, a posting step in one says why it is refused at the yes and not before it. Nothing is booked, as before.
+**Not covered:** where the answer to a step changes a value of its lines (not of the record itself), the page reads the old one; the press is then refused with the new figure, and nothing is booked.
+
+WHATRAN
+
+## The round before (after the second read of both halves)
 **THE RULE: the rate a person read is the rate that is booked, on every road, or nothing is booked and the person is asked anew.** The must of `reviews/CURRENCY-1-code-books-2.md` is cured by it, with should 1 of `reviews/CURRENCY-1-code-people-2.md`. What was read is compared **inside the transaction that books, behind the lock of the company's row**, which a typed rate has to wait for (`worth-before-yes.ts`; a posting rule in `record-move-after.ts`). The page says the new figure: "What this is worth in the currency of the books changed since you read it, so nothing was booked. It is now: ... Look again."
 
-**For the owner, changed since the last read.** One function of this packet opens to more people: `platform.currency_worth_read` has one argument more, the operation that books the amount. It answers whoever may post a journal in that company, and now also whoever may press that very operation there (a line of the bank, a deposit, an old bill). It reads the rate of a day and what an amount comes to, and writes nothing. No new function, login, right, table or grant to a table. `open_item_cash_choices` says of each account whether it is in another currency than the books.
+**For the owner, as it was told then (corrected above).** One function of this packet opens to more people: `platform.currency_worth_read` has one argument more, the operation that books the amount. It answers whoever may post a journal in that company, and now also whoever may press that very operation there (a line of the bank, a deposit, an old bill). It reads the rate of a day and what an amount comes to, and writes nothing. No new function, login, right, table or grant to a table. `open_item_cash_choices` says of each account whether it is in another currency than the books.
 
 **Every road that books in another currency** (looked for once over all callers of the one writer and of `prepareIssueConfirmation`)
 
@@ -46,7 +70,6 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 - **Red, and not from this round:** `bulk-agent` 3 and 4 (red at 2d6e5ffdf0 too: "no operation purchase_order_create"), and what stands below under "Red here, not of this lane".
 - **`preflight`: 13 of 19 steps good, 6 red.** `format` is cured (two files, spaces only). The others name nothing of this round; `declarations` (3 types that cannot be named) and `changed-contracts` (a word in the gateway) are red at 2d6e5ffdf0 too. `reachability` waits for `ci.yml` to be packed, and `lock-observability` 8 and 20 need a user who is not root. **`general-block` is this packet's own, from slices 1 to 3, and was not told before:** the names of its own operations (`currency_account`, `_exchange`, `_exchange_void`, `_month_end`, `_rate`, `_setup`) stand in the shared lists of capabilities as those of the bank do, and `party_name` twice in the bank's `match-papers.ts`. For the reader or the joiner: whether they go into `externalNames` with their reason.
 - **Not run:** the browser by hand.
-**Next:** nothing; this lane stops. Everything stays closed.
 
 ## The round before (after the first read of both halves)
 **The four musts are cured and the shoulds taken** (reads at 728e7490ab: `reviews/CURRENCY-1-code-books.md`, `reviews/CURRENCY-1-code-people.md`).
@@ -141,8 +164,8 @@ No grant on a table changed, and no function changed its login.
 | `north_star_internal.currency_source_rates` | `north_star_module_runtime` | the list "Exchange rates" | `journal_read` |
 | `platform.open_item_settle` | `north_star_runtime` | writes the row beside a use and its gain or loss; also takes both back | the used-up grant of that very use, or of its taking back, in the same transaction and by the same person |
 | `platform.open_item_settle_preview` | `north_star_runtime` | reads what a use would gain or lose, and writes nothing | the right to use, or take off, that payment |
-| `platform.currency_worth_read` | `north_star_runtime` | reads what an amount in another currency is worth at home on a day, and writes nothing | `journal_post`, or the right to press the operation that is named |
-| `platform.posting_rule_worth_read` | `north_star_runtime` | reads what a posting rule is about to book at home for one record, and writes nothing | the right to take that very step |
+| `platform.currency_worth_read` | `north_star_runtime` | reads what an amount in another currency is worth at home on a day, and writes nothing | `journal_post`, or the right that the act that is named asks when it books: the ledger's right on a line of the bank, a deposit or a match, for a match also the tick of who prepares the month, for an old bill the right on its type |
+| `platform.posting_rule_worth_read` | `north_star_runtime` | reads what a posting rule is about to book at home for one record, and writes nothing | the right to take that very step; it is told what the step fills in |
 | `north_star_internal.currency_source_papers`, `north_star_internal.currency_source_month_ends` | `north_star_module_runtime` | the list of open amounts in other currencies, the three figures of a paper, the tie at home | the gate of the reports of the books |
 
 

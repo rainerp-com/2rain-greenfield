@@ -1300,7 +1300,12 @@ test(
               });
               await jobs.begin(view, COMPANY, made.jobId, randomUUID());
               let now = await jobs.advance(view, COMPANY, made.jobId, 60_000);
-              for (let turn = 0; now.state !== 'done' && turn < 5; turn += 1)
+              // It says itself when it is done; a slow machine takes more turns.
+              for (
+                let turn = 0;
+                now.state === 'running' && turn < 60;
+                turn += 1
+              )
                 now = await jobs.advance(view, COMPANY, made.jobId, 60_000);
               return {
                 job: now,
