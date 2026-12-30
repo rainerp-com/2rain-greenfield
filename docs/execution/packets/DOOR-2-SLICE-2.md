@@ -1,6 +1,6 @@
 # DOOR-2, slice 2: Do
 
-Status: BUILDING (all is written and tried; the controls run). Branch `packet/DOOR-1`, on slice 1 as cured. Migration `0404_program_door.sql`, section 8. Critical: rights, company separation, once only.
+Status: CODE FINAL. Branch `packet/DOOR-1`, on slice 1 as cured. Migration `0404_program_door.sql`, section 8. Critical: rights, company separation, once only.
 CI tier: pull request
 
 ## For the owner: every new right of this slice
@@ -57,4 +57,9 @@ Time of one call here (4 cores, 40 calls): a list 22 ms, a new draft 82, a chang
 How many changes a day, the notice with Pause, the list "What this app did", "Made by the app ... Nobody has checked it.": slice 3. Asking: slice 4.
 **Not tried:** an app role on a customer's real design; a purchase order with "last paid price" (it reads histories, so it asks).
 
-## Gates
+## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
+- On PostgreSQL: `program-app-do` 13 steps (new), `program-door` 24, `program-app-acts` 4, `program-app-rights` 8, `program-app-fields` 8, `program-apps` 11: all pass.
+- Units: `program-door` 9, `app-alone` 10, `who-acts` 2, `record-creation-writers` 2, `write-fence-placement` 8, `expected-red-live-target` 13: pass.
+- **Fourteen controls, each red and restored:** a field nobody signed; another fact told; an old revision; a price in the dark; a false value told; a finished record; a later field; a line under anyone's order; half an act stays; the first answer lost; an act told twice; no line means asks; and again the two of slice 1 of the door that this slice moved (every table refuses it, it books nothing).
+- **What a control found:** "told twice" stayed green at first, because the test told the stray row only after the honest one. It is tried on both sides now. Five others were red for the right reason with a wrong text in their declaration; only the texts changed.
+- Types, eslint, prettier, `regen-shared --check`, `check-expected-red`: green. The full run is GitHub's.

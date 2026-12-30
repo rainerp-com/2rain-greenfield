@@ -1305,12 +1305,29 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "two at once make one",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\+ +422"
         },
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "it changes a draft at the revision it read",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-act-is-told-twice",
+      "claim": "That something was done is said once, of the act that wrote just now.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "act.stands <> 'written' OR act.line ? 'trail' OR",
+      "replacement": "act.stands <> 'written' OR",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "told twice"
         }
       ]
     },
