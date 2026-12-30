@@ -137,7 +137,7 @@
         {
           "file": "test/postgres/books-gaps-month.test.ts",
           "name": "the same source is an ordinary list of its own",
-          "expected": "7.50 CAD"
+          "expected": "\\+ +'0\\.00 CAD'"
         }
       ]
     },
