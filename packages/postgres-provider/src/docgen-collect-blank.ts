@@ -120,7 +120,9 @@ export async function blankBillables(
       );
       for (const nobody of [false, true]) {
         const its = rows.filter((row) => row.nobody === nobody);
-        if (its.length > LOOKED_UP) more[nobody ? 'nobody' : 'mine'] = true;
+        // Of a type this person may not read, not even that there are more.
+        if (its.length > LOOKED_UP && asked.readable.has(entity.entityId))
+          more[nobody ? 'nobody' : 'mine'] = true;
         for (const row of its.slice(0, LOOKED_UP))
           found.push({ ...row, source });
       }

@@ -435,4 +435,13 @@ test('COLLECT-SAYS-1: without a customer, one sentence for all of them', async (
   // Fifty of a type are looked up: 51 dives, and one refill.
   await copies(DIVE, some, 47);
   assert.equal(await refusal(bill), said('More than 51', 'more'));
+  // Who may read refills and not dives is told of the refill, by its number.
+  await w.holdsOnly(w.ben, {
+    key: 'shop',
+    may: (id) => !id.endsWith(`permission.${DIVE}_read`),
+  });
+  assert.equal(
+    await refusal(bill, w.ben),
+    `1 record that can be billed has no “Buyer”, so it is on no bill: “Tank”. Fill in “Buyer” and collect again. ${PLAIN}`,
+  );
 });
