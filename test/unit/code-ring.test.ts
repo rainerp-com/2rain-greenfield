@@ -1,0 +1,395 @@
+/**
+ * CONFIG-1 section 4 (proof): programs that misbehave on purpose, run in the
+ * real isolate. Each is found before approval, or caught at the run with a way
+ * on for the person. "Before approval" is of two kinds that are kept apart: a
+ * PROOF (the check of the design) and a TEST (the program's own examples).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  codeRingProblem,
+  type CodeRing,
+} from '../../packages/canonical-model/src/code-ring.js';
+import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import type { LogicBlockDefinition } from '../../packages/canonical-model/src/logic-block.js';
+import {
+  applyInRing,
+  RingStop,
+} from '../../packages/postgres-provider/src/code-ring-run.js';
+import {
+  askRules,
+  readRules,
+  rulesOnMove,
+} from '../../packages/postgres-provider/src/company-rule-press.js';
+import {
+  applyLogicBlockUses,
+  logicBlocksUsedOn,
+} from '../../packages/postgres-provider/src/logic-block-binding.js';
+import {
+  evaluateApprovedLogicBlock,
+  releaseLogicBlockIssues,
+} from '../../packages/postgres-provider/src/logic-block-runtime.js';
+import type { Row } from '../helpers/company-rule-fixture.js';
+import {
+  cleaningRule,
+  HIRE,
+  HOURS,
+  RETURNED,
+  RETURNED_OP,
+} from '../helpers/company-rule-fixture.js';
+import { customerAChanges } from '../helpers/company-rule-world.js';
+import {
+  check,
+  code,
+  compare,
+  designOf,
+  entity,
+  field,
+  fixed,
+  operation,
+  own,
+  permission,
+  type,
+} from '../helpers/config-made-up.js';
+
+const LITRES = field('cask_litres');
+const GRADE = field('cask_grade');
+/** Grades a cask, and refuses an empty one with a reason. */
+const grading = (body: string, more: Row = {}): Row => ({
+  logicBlockId: 'cask-grade',
+  label: 'Cask grade',
+  description: 'Small or large; an empty cask is refused.',
+  inputs: [{ key: 'litres', label: 'Litres', type: 'integer' }],
+  outputs: [
+    { key: 'grade', label: 'Grade', type: 'text' },
+    { key: 'why', label: 'Why not', type: 'text' },
+  ],
+  body,
+  examples: [
+    {
+      label: 'ten litres',
+      input: { litres: 10 },
+      output: { grade: 'small', why: '' },
+    },
+  ],
+  uses: [
+    {
+      entityId: entity('cask'),
+      inputs: [{ port: 'litres', fieldId: LITRES }],
+      sets: [{ port: 'grade', fieldId: GRADE, when: 'always' }],
+      guards: [],
+    },
+  ],
+  ...more,
+});
+const GOOD =
+  "if (input.litres < 1) return { grade: '', why: 'empty' }; return { grade: input.litres > 50 ? 'large' : 'small', why: '' };";
+const RING: CodeRing = {
+  logicBlockId: 'cask-grade',
+  answers: { grade: { kind: 'oneOf', values: ['small', 'large'] } },
+  reasonPort: 'why',
+  refuses: [
+    {
+      reason: 'empty',
+      says: 'An empty cask has no grade. Write how many litres it holds.',
+      helps: { kind: 'change', fieldIds: [LITRES] },
+    },
+  ],
+  without: { permissionId: permission('cask_update') },
+};
+const casks = (
+  body = GOOD,
+  ring: CodeRing | null = RING,
+  ...more: unknown[]
+) => {
+  const design = designOf([
+    type('Cask', [
+      { label: 'Litres', type: 'number', required: true },
+      { label: 'Grade', type: 'text', required: true },
+    ]),
+    code(grading(body)),
+    ...more,
+  ]);
+  return ring ? { ...design, codeRings: [ring] } : design;
+};
+const about = (design: Row) =>
+  checkConfig(design).findings.filter(
+    ({ entityId }) => entityId === entity('cask'),
+  );
+
+/** One save of a cask, as the interpreter prepares it. */
+const save = (
+  design: Row,
+  values: Row,
+  more: Partial<Parameters<typeof applyInRing>[0]> = {},
+) =>
+  applyInRing({
+    bound: logicBlocksUsedOn(design as never, entity('cask')),
+    rings: new Map([[RING.logicBlockId, RING]]),
+    create: true,
+    values,
+    submitted: values,
+    prior: null,
+    hasColumn: () => true,
+    targetProblem: () => null,
+    evaluate: (block, readable) => evaluateApprovedLogicBlock(block, readable),
+    ...more,
+  });
+const RIGHT = new Set([RING.without.permissionId]);
+
+/** Caught by this name, and somebody with the right goes on without it. */
+async function caught(
+  design: Row,
+  at: string,
+  more: Partial<Parameters<typeof applyInRing>[0]> = {},
+  values: Row = { [LITRES]: '10', [GRADE]: 'typed by hand' },
+) {
+  await assert.rejects(save(design, values, more), (error: unknown) => {
+    assert.ok(error instanceof RingStop, String(error));
+    assert.equal(
+      error.outcome.kind === 'caught' ? error.outcome.at : 'saidNo',
+      at,
+    );
+    assert.match(error.message, /\.$/u);
+    assert.equal(error.without, RING.without.permissionId);
+    return true;
+  });
+  const went = await save(design, values, { ...more, goOnWithout: RIGHT });
+  assert.deepEqual(went.added, {}, 'what was typed by hand stands');
+  assert.equal(went.without.length, 1);
+}
+
+test('a program in its ring: the design holds, a stated answer is taken, a stated no says what helps', async () => {
+  const design = casks();
+  assert.deepEqual(about(design), []);
+  assert.equal(checkConfig(design).types.get(entity('cask')), 'holds');
+  // Without a ring the same program is "not known", never good.
+  assert.equal(
+    checkConfig(casks(GOOD, null)).types.get(entity('cask')),
+    'notKnown',
+  );
+  const { added, without } = await save(design, { [LITRES]: '80' });
+  assert.deepEqual(added, { [GRADE]: 'large' });
+  assert.deepEqual(without, []);
+  await assert.rejects(
+    save(design, { [LITRES]: '0' }),
+    /Write how many litres it holds\.$/u,
+  );
+});
+
+test('1. always no: its own example fails before approval; without one, somebody can go on', async () => {
+  const design = casks("return { grade: '', why: 'empty' };");
+  // A test, no proof: the example it states asks for a yes.
+  assert.equal((await releaseLogicBlockIssues(design)).length, 1);
+  await assert.rejects(save(design, { [LITRES]: '10' }), RingStop);
+  const went = await save(
+    design,
+    { [LITRES]: '10', [GRADE]: 'typed by hand' },
+    { goOnWithout: RIGHT },
+  );
+  assert.equal(went.without[0]!.logicBlockId, 'cask-grade');
+});
+
+test('2. no, for a reason it never stated', () =>
+  caught(
+    casks("return { grade: '', why: 'I do not feel like it' };"),
+    'reasonNotStated',
+  ));
+
+test('3. an answer outside its list', () =>
+  caught(casks("return { grade: 'enormous', why: '' };"), 'outsideItsList'));
+
+test('4. it empties a must', () =>
+  caught(casks("return { grade: '', why: '' };"), 'emptiesAMust'));
+
+test('4b. today, without a ring, a program can empty a must as far as the host of the program goes', async () => {
+  const design = casks("return { grade: '', why: '' };");
+  const added = await applyLogicBlockUses({
+    bound: logicBlocksUsedOn(design as never, entity('cask')),
+    create: true,
+    values: { [LITRES]: '10' },
+    submitted: { [LITRES]: '10' },
+    prior: null,
+    hasColumn: () => true,
+    targetProblem: () => null,
+    evaluate: (block, readable) => evaluateApprovedLogicBlock(block, readable),
+  });
+  assert.deepEqual(added, { [GRADE]: '' });
+});
+
+test('5. it never ends', () =>
+  caught(casks('while (true) { /* never ends */ }'), 'tookTooLong'));
+
+test('6. another answer the second time', async () => {
+  // The isolate has no clock and no chance; a stand-in for one that would.
+  let runs = 0;
+  const design = casks();
+  await caught(design, 'twoAnswers', {
+    evaluate: (block, readable) =>
+      evaluateApprovedLogicBlock(block, readable, {
+        execute: async () => ({
+          kind: 'done',
+          output: JSON.stringify({
+            grade: (runs += 1) % 2 ? 'small' : 'large',
+            why: '',
+          }),
+        }),
+      }),
+  });
+  // One that asks for chance is refused when it is drafted.
+  assert.throws(
+    () =>
+      casks(
+        "return { grade: Math.random() > 0.5 ? 'small' : 'large', why: '' };",
+      ),
+    /may not: random/u,
+  );
+});
+
+test('7. it asks for a field that was taken off: found before approval, and caught', async () => {
+  const design = structuredClone(casks());
+  (design.fields as Row[]).find((one) => one.fieldId === LITRES)!.lifecycle =
+    'retired';
+  const [found] = about(design).filter(({ block }) => block === 'own code');
+  assert.equal(found?.question, 'what');
+  await caught(design, 'asksForWhatIsGone');
+});
+
+test('8. no, until something is done that nobody can do: found before approval', () => {
+  const ring = (actId: string): CodeRing => ({
+    ...RING,
+    refuses: [{ ...RING.refuses[0]!, helps: { kind: 'act', actId } }],
+  });
+  const helped = casks(GOOD, ring(operation('cooper_create')), type('Cooper'));
+  assert.deepEqual(about(helped), []);
+  // To make the first cask, change a cask first: it waits for itself.
+  assert.ok(
+    about(casks(GOOD, ring(operation('cask_update')))).some(
+      ({ question }) => question === 'order',
+    ),
+  );
+  const design = structuredClone(helped);
+  (design.permissions as Row[]).find(
+    (one) => one.permissionId === permission('cooper_create'),
+  )!.lifecycle = 'retired';
+  assert.ok(
+    about(design).some(
+      ({ block, question }) => block === 'own code' && question === 'who',
+    ),
+  );
+  assert.ok(
+    about(casks(GOOD, ring(operation('cask_wave_a_flag')))).some(
+      ({ block, question }) => block === 'own code' && question === 'what',
+    ),
+  );
+});
+
+test('9. what it says helps cannot help, for it reads no such field: found before approval', () => {
+  const ring: CodeRing = {
+    ...RING,
+    refuses: [
+      {
+        ...RING.refuses[0]!,
+        helps: { kind: 'change', fieldIds: [field('cask_name')] },
+      },
+    ],
+  };
+  const block = grading(GOOD) as unknown as LogicBlockDefinition;
+  assert.equal(codeRingProblem(block, RING), null);
+  assert.match(codeRingProblem(block, ring)!, /would stay the same/u);
+  assert.ok(
+    about(casks(GOOD, ring)).some(({ question }) => question === 'what'),
+  );
+});
+
+test('10. an answer it states can never pass a check of the design: found before approval', () => {
+  const found = about(
+    casks(
+      GOOD,
+      RING,
+      check(
+        'cask',
+        'never_large',
+        compare(
+          own('cask_grade'),
+          'notEqual',
+          fixed({ kind: 'text', value: 'large' }),
+        ),
+      ),
+    ),
+  );
+  assert.ok(
+    found.some(
+      ({ block, story }) =>
+        block === 'own code' && story.includes('may answer “large”'),
+    ),
+    JSON.stringify(found),
+  );
+});
+
+test('11. it breaks, or gives what it never declared', async () => {
+  await caught(casks("throw new Error('no');"), 'failed');
+  await caught(
+    casks("return { grade: 'small', why: '', price: 1 } as never;"),
+    'otherShape',
+  );
+});
+
+test('12. nobody holds the right to go on without it: found before approval', () => {
+  const found = about(
+    casks(GOOD, {
+      ...RING,
+      without: { permissionId: permission('cask_go_on') },
+    }),
+  );
+  assert.ok(found.some(({ question }) => question === 'who'));
+});
+
+test('a rule of an action: what fails is gone on without today, and a yes that can never be done is found', async () => {
+  const pressed = (body: string) => {
+    const block = cleaningRule({ block: { body } });
+    return code(block.block);
+  };
+  const bodies = {
+    'never ends': 'while (true) { /* never ends */ }',
+    breaks: "throw new Error('no');",
+    'answers otherwise': 'return { service: 1, charge: true } as never;',
+  };
+  const base = customerAChanges();
+  for (const [name, body] of Object.entries(bodies)) {
+    const design = designOf([...base, pressed(body)]);
+    const rules = rulesOnMove(design as never, HIRE, RETURNED);
+    const asked = await askRules(
+      readRules(rules, { revision: 1, values: { [HOURS]: '251' } }),
+      { tenant: 'ring' },
+    );
+    assert.equal(asked.failed, true, name);
+    assert.ok(
+      Object.values(asked.answers).every((yes) => !yes),
+      name,
+    );
+  }
+  const design = structuredClone(
+    designOf([
+      ...base,
+      cleaningRuleWith('return { service: true, charge: false };'),
+    ]),
+  );
+  const ofRule = () =>
+    checkConfig(design).findings.filter(
+      ({ block, subject, of }) =>
+        block === 'own code' &&
+        subject === RETURNED_OP &&
+        of === 'cleaning-rule',
+    );
+  assert.deepEqual(ofRule(), []);
+  (design.operations as Row[]).find((one) =>
+    String(one.operationId).endsWith(
+      ':operation.custom_loader_action_needs_service',
+    ),
+  )!.lifecycle = 'retired';
+  assert.equal(ofRule().length, 1);
+});
+const cleaningRuleWith = (body: string) =>
+  code(cleaningRule({ block: { body } }).block);

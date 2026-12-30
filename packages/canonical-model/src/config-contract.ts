@@ -26,7 +26,12 @@ export const OWN: Where = Object.freeze({ at: 'own' });
 /** What can be asked for. A closed list: a new kind of block chooses from it. */
 export type Want =
   /** A field or a link of the record is filled in. */
-  | { readonly kind: 'filled'; readonly id: string }
+  | {
+      readonly kind: 'filled';
+      readonly id: string;
+      /** False: it has to have a box, and may well be empty. */
+      readonly asked?: false;
+    }
   /** The record stands in one of these stages. */
   | { readonly kind: 'stage'; readonly stateIds: readonly string[] }
   /** A field holds one of these answers. */
@@ -37,6 +42,10 @@ export type Want =
     }
   /** There is at least one such record. */
   | { readonly kind: 'some' }
+  /** Somebody holds this right. */
+  | { readonly kind: 'right'; readonly permissionId: string }
+  /** It is wrong in itself, whatever anybody does. */
+  | { readonly kind: 'never'; readonly why: string }
   /** There is no such record that still counts. */
   | { readonly kind: 'none' }
   /** A condition on the record's own values holds (`config-condition.ts`). */
@@ -119,6 +128,9 @@ export interface Act {
     readonly where: Where;
     /** The act goes on when this one is refused. */
     readonly mayStay?: true;
+    /** A program answers whether it is done: a yes it can never carry out is
+     * an answer without a way on. Its name. */
+    readonly ifSaid?: string;
   }[];
   /** It makes records of these types too. */
   readonly alsoMakes?: readonly string[];
@@ -165,6 +177,10 @@ export interface Statement {
     readonly id: string;
     /** Never typed by a person, whatever box stands there. */
     readonly only?: true;
+    /** All it may put there, where whoever fills it states that. */
+    readonly answers?: readonly string[];
+    /** Whose answers they are, by its name. */
+    readonly by?: string;
   }[];
   /** What it cannot say: becomes "not known", with these words. */
   readonly open?: readonly {

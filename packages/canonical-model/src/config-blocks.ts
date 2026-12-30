@@ -31,6 +31,8 @@ import {
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { codeRingProblem, type CodeRing } from './code-ring.js';
+import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
 
 const NODE = { schemaVersion: 'v6' } as const;
@@ -933,6 +935,7 @@ export function alsoOf(
                   where: step.relationId
                     ? { at: 'linked' as const, relationId: step.relationId }
                     : OWN,
+                  ...(step.rule ? { ifSaid: step.rule.logicBlockId } : {}),
                   ...(step.whenRefused === 'goOn' || step.rule || step.madeBy
                     ? { mayStay: true as const }
                     : {}),
@@ -1177,7 +1180,8 @@ registerConfigBlock({
 /** A company's own code at a save: what it reads has to be there. */
 registerConfigBlock({
   block: 'own code',
-  reads: ['logicBlocks'],
+  // `codeRings`: the proof's own, beside the design (`code-ring.ts`).
+  reads: ['logicBlocks', 'codeRings'],
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
     const keeps: NonNullable<Statement['keeps']>[number][] = [];
@@ -1210,19 +1214,78 @@ registerConfigBlock({
               },
             });
         }
-        for (const set of rows(use, 'sets'))
+        const ring = (rows(design, 'codeRings') as unknown as CodeRing[]).find(
+          (one) => one.logicBlockId === block.logicBlockId,
+        );
+        for (const set of rows(use, 'sets')) {
+          const said = ring?.answers[String(set.port)];
           keeps.push({
             entityId,
             id: String(set.fieldId),
             ...(set.when === 'always' ? { only: true as const } : {}),
+            ...(said?.kind === 'oneOf'
+              ? { answers: said.values, by: String(block.label) }
+              : {}),
           });
-        if (rows(use, 'guards').length || rows(use, 'sets').length)
+        }
+        if (use.proposes) continue; // a rule that fails is gone on without
+        if (!ring) {
           open.push({
             block: 'own code',
             entityId,
             subject: String(block.logicBlockId),
             why: `“${String(block.label)}” can refuse a save, and it does not say what helps then.`,
           });
+          continue;
+        }
+        const wrong = codeRingProblem(
+          block as unknown as LogicBlockDefinition,
+          ring,
+        );
+        const add = (
+          want: Want,
+          says: string,
+          cure: string,
+          where: Where = OWN,
+        ) =>
+          needs.push(
+            ...actIds.map((actId) => ({
+              actId,
+              need: {
+                block: 'own code',
+                says,
+                where,
+                want,
+                otherwise: 'refuse' as const,
+                cure,
+              },
+            })),
+          );
+        if (wrong)
+          add(
+            { kind: 'never', why: wrong },
+            `“${String(block.label)}” has to state what it may answer`,
+            'Let the program state it, and save it again.',
+          );
+        add(
+          { kind: 'right', permissionId: ring.without.permissionId },
+          `somebody has to be able to go on without “${String(block.label)}”`,
+          'Give the right to go on without it to a role that somebody holds.',
+        );
+        for (const { says, helps } of ring.refuses)
+          if (helps.kind === 'act')
+            add(
+              { kind: 'settled', by: [helps.actId] },
+              `“${String(block.label)}” may answer “${says}”, and what helps then has to be possible`,
+              'Name something that somebody can do, or give somebody the right to do it.',
+            );
+          else
+            for (const id of helps.fieldIds)
+              add(
+                { kind: 'filled', id, asked: false },
+                `“${String(block.label)}” may answer “${says}”, and “${fieldLabel(design, id)}” has to be there to change`,
+                'Show that field on the form, or name another way to help.',
+              );
       }
     return { needs, keeps, open };
   },
