@@ -4,6 +4,7 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { TRY_IT_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
@@ -601,6 +602,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.
     PAPER_GAPS_SURFACE_READER,
+    // OUTSIDE-1-B1: a page that asks a question.
+    TRY_IT_SURFACE_READER,
     // FORMULAS-1: one number in two families.
     FORMULA_FUNCTION_QUERY_READER,
     FORMULA_FUNCTION_OPERATION_READER,
