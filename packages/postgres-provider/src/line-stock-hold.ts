@@ -53,6 +53,7 @@ import {
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentOption,
+  fulfillmentError,
   fulfillmentQuantity,
   fulfillmentTable,
   quoteFulfillmentIdentifier as qf,
@@ -65,6 +66,13 @@ import {
   reservedAtIdentity,
   writeReservationCoverage,
 } from './fulfillment-lifecycle.js';
+import {
+  ofStocks,
+  stockKey,
+  stockParameters,
+  type Stock,
+} from './posting-rows.js';
+import { lockReservedStocks } from './reserved-stock.js';
 import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
   cameOnOrderLineSql,
@@ -1065,6 +1073,69 @@ export async function freeAt(
     location,
   );
   return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
+}
+
+/**
+ * COUNT-SPEED-1: the same of many places, by `lineStockHoldIdentityKey`: one read
+ * of the balances and one of the reservations, which it locks as `freeAt` does.
+ */
+export async function freeAtAll(
+  client: PoolClient,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  shelves: readonly { readonly item: string; readonly location: string }[],
+): Promise<ReadonlyMap<string, bigint>> {
+  if (!shelves.length) return new Map();
+  const { balance } = cols.binding;
+  const stocks = shelves.map(({ item, location }) => ({
+    itemId: item,
+    locationId: location,
+  }));
+  const itemColumn = qf(
+    fulfillmentColumn(balance, 'posted_stock_balance_item_id'),
+  );
+  const locationColumn = qf(
+    fulfillmentColumn(balance, 'posted_stock_balance_location_id'),
+  );
+  const { rows } = await client.query<Stock & { quantity: string }>(
+    `SELECT ${itemColumn} AS "itemId", ${locationColumn} AS "locationId",
+            sum(${qf(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))})::text AS quantity
+       FROM ${fulfillmentTable(balance)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${qf(balance.legalEntity!.column)} = $3
+        AND ${ofStocks(itemColumn, locationColumn, 4)}
+        AND archived_at IS NULL
+      GROUP BY 1, 2`,
+    [scope.tenantId, scope.environmentId, company, ...stockParameters(stocks)],
+  );
+  const onHand = new Map(
+    rows.map((row) => [stockKey(row), fulfillmentQuantity(row.quantity)]),
+  );
+  const heldOf = await lockReservedStocks(
+    client,
+    cols.binding,
+    scope,
+    company,
+    stocks,
+  );
+  return new Map(
+    stocks.map((stock) => {
+      const held = heldOf(stock);
+      if (held.some(({ remaining }) => remaining < 0n))
+        throw fulfillmentError(
+          'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+          'Reservation history reconstructs a negative remaining quantity',
+        );
+      return [
+        lineStockHoldIdentityKey(stock.itemId, stock.locationId),
+        held.reduce(
+          (free, { remaining }) => free - remaining,
+          onHand.get(stockKey(stock)) ?? 0n,
+        ),
+      ];
+    }),
+  );
 }
 
 function identitiesOf(
@@ -2391,15 +2462,21 @@ export async function planLineStockSentBack(
   const storage = new LineStockStorage(target);
   const forLine = new Map(found.map((f) => [f.receiptLineId, f]));
   // What is free at each place, less what leaves of it for no record's line.
-  const free = new Map<string, bigint>();
+  const free = new Map(
+    await freeAtAll(
+      client,
+      cols,
+      scope,
+      company,
+      sent.map(({ itemId, locationId }) => ({
+        item: itemId,
+        location: locationId,
+      })),
+    ),
+  );
   const going = new Map<string, bigint>();
   for (const { receiptLineId, itemId, locationId, quantity } of sent) {
     const shelf = lineStockHoldIdentityKey(itemId, locationId);
-    if (!free.has(shelf))
-      free.set(
-        shelf,
-        await freeAt(client, cols, scope, company, itemId, locationId),
-      );
     const f = forLine.get(receiptLineId);
     const leaves = fulfillmentQuantity(quantity);
     if (f) {

@@ -75,3 +75,29 @@ export const together = <Item>(items: readonly Item[]): readonly Item[][] =>
   Array.from({ length: Math.ceil(items.length / TOGETHER) }, (_, part) =>
     items.slice(part * TOGETHER, (part + 1) * TOGETHER),
   );
+
+/** An item at a place. */
+export interface Stock {
+  readonly itemId: string;
+  readonly locationId: string;
+}
+export const stockKey = ({ itemId, locationId }: Stock): string =>
+  `${itemId} ${locationId}`;
+
+/**
+ * Whether a row is of one of the stocks asked about, for a table that stores
+ * both as text and has no index by them: one pass over it, however many are
+ * asked for, whatever PostgreSQL believes its size to be. Takes two parameters.
+ */
+export const ofStocks = (
+  item: string,
+  location: string,
+  parameter: number,
+): string =>
+  `(${item} = ANY($${String(parameter)}::text[]) AND concat(${item}, ' ', ${location}) = ANY($${String(parameter + 1)}::text[]))`;
+export const stockParameters = (
+  stocks: readonly Stock[],
+): [readonly string[], readonly string[]] => [
+  stocks.map(({ itemId }) => itemId),
+  stocks.map(stockKey),
+];

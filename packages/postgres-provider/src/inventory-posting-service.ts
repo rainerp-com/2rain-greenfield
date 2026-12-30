@@ -162,7 +162,17 @@ import {
   STOCK_IDENTITY_LOCK_NAMESPACE,
   type ScopedStockIdentityV1,
 } from './stock-serializer.js';
-import { askedRows, byQuestion, together, writeRows } from './posting-rows.js';
+import {
+  askedRows,
+  byQuestion,
+  ofStocks,
+  stockKey,
+  stockParameters,
+  together,
+  writeRows,
+  type Stock,
+} from './posting-rows.js';
+import { lockReservedStocks } from './reserved-stock.js';
 import { assertTrustedActorEnvelope } from './trust/trusted-actor-envelope.js';
 import {
   RECEIPT_KIND_OPTIONS,
@@ -7025,6 +7035,16 @@ async function enforceNegativeStock(
       legalEntityId,
       shipment.command.lines.map((line) => line.reservationId),
     ));
+  const holds = shipment?.binding ?? binding.holds;
+  const heldOf =
+    holds &&
+    (await lockReservedStocks(
+      client,
+      holds,
+      context,
+      legalEntityId,
+      [...grouped.values()].map(([identity]) => identity!),
+    ));
   for (const part of stocks) {
     const identities = part.map(({ identity }) => identity);
     const read = await client.query<{
@@ -7066,13 +7086,6 @@ async function enforceNegativeStock(
       ],
     );
     const persistedOf = byQuestion(read.rows);
-    const reservedOf = await currentReservedAtIdentities(
-      client,
-      shipment?.binding ?? binding.holds,
-      context,
-      legalEntityId,
-      identities,
-    );
     for (const [question, { identity, identityMovements }] of part.entries()) {
       const persisted = { rows: persistedOf(question) };
       // posting-kernel-admission, `5g3-prog` A3. THE MONOTONIC FLOOR ON
@@ -7187,10 +7200,23 @@ async function enforceNegativeStock(
         }
         if (configuration.negativeStock === 'allowWithFlag') flagged = true;
       }
-      const reserved = reservedOf(question);
-      if (reserved !== null) {
-        const reservedBefore = reserved.total;
-        const heldByNumber = new Map(reserved.byNumber);
+      if (heldOf) {
+        let reservedBefore = 0n;
+        const heldByNumber = new Map<string, bigint>();
+        for (const { remaining, number } of heldOf(identity)) {
+          if (remaining < 0n)
+            throw postingError(
+              'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+              'Reservation history reconstructs a negative remaining quantity',
+            );
+          reservedBefore += remaining;
+          // LOT-SERIAL-2: of the total, what is held under one number each.
+          if (number !== null)
+            heldByNumber.set(
+              number,
+              (heldByNumber.get(number) ?? 0n) + remaining,
+            );
+        }
         // CUSTOM-RESERVATION-SOURCE-1: the posting record's own holds of what
         // this slip posts are relief, as a shipment's selected reservation is.
         let relief =
@@ -7264,111 +7290,6 @@ async function enforceNegativeStock(
     }
   }
   return flagged;
-}
-
-async function currentReservedAtIdentities(
-  client: PoolClient,
-  fulfillment: StockHoldBinding | null,
-  context: TrustedRequestContext,
-  legalEntityId: string,
-  stocks: readonly {
-    readonly itemId: string;
-    readonly locationId: string;
-  }[],
-): Promise<
-  (question: number) => {
-    readonly total: bigint;
-    /** LOT-SERIAL-2: of the total, what is held under one number each. */
-    readonly byNumber: ReadonlyMap<string, bigint>;
-  } | null
-> {
-  if (!fulfillment) return () => null;
-  const states = ['active', 'partially_consumed', 'consumed'].map((state) =>
-    fulfillmentOption(fulfillment.reservation, 'reservation_state', state),
-  );
-  const column = (local: string) =>
-    fulfillmentColumn(fulfillment.reservation, local);
-  // Locked stock by stock in the order asked, and of one stock by record.
-  const read = await client.query<Record<string, unknown> & { asked: string }>(
-    `SELECT asked.ordinality::text AS asked, held.*
-       FROM ${askedRows(fulfillmentTable(fulfillment.reservation), 4)}
-      CROSS JOIN LATERAL (
-        SELECT reservation.* FROM ${fulfillmentTable(fulfillment.reservation)} AS reservation
-         WHERE reservation.tenant_id=$1 AND reservation.environment_id=$2
-           AND reservation.${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
-           AND reservation.${quoteFulfillmentIdentifier(column('reservation_item_id'))}=asked.${quoteFulfillmentIdentifier(column('reservation_item_id'))}
-           AND reservation.${quoteFulfillmentIdentifier(column('reservation_location_id'))}=asked.${quoteFulfillmentIdentifier(column('reservation_location_id'))}
-           AND reservation.${quoteFulfillmentIdentifier(column('reservation_state'))}=ANY($5::text[])
-           AND reservation.archived_at IS NULL
-         ORDER BY reservation.record_id FOR NO KEY UPDATE) held
-      ORDER BY asked.ordinality, held.record_id`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      JSON.stringify(
-        stocks.map(({ itemId, locationId }) => ({
-          [column('reservation_item_id')]: itemId,
-          [column('reservation_location_id')]: locationId,
-        })),
-      ),
-      states,
-    ],
-  );
-  const heldOf = byQuestion(read.rows);
-  // Only a shipment uses a hold up in part.
-  const { shipmentLine } = fulfillment;
-  const consumed = new Map<string, string>();
-  if (shipmentLine && read.rows.length)
-    for (const { id, quantity } of (
-      await client.query<{ id: string; quantity: string }>(
-        `SELECT asked.id::text AS id, taken.quantity
-           FROM unnest($4::uuid[]) AS asked(id)
-          CROSS JOIN LATERAL (
-         SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-         FROM ${fulfillmentTable(fulfillment.movement)} m
-         JOIN ${fulfillmentTable(shipmentLine)} sl
-           ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-          AND sl.${quoteFulfillmentIdentifier(shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}
-          AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_line'))}
-        WHERE m.tenant_id=$1 AND m.environment_id=$2
-          AND m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}=$3
-          AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, shipmentLine, 'shipment_line_reservation'))}=asked.id
-          AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_type'))}='shipment'
-          AND m.archived_at IS NULL
-         OFFSET 0) taken`,
-        [
-          context.tenantId,
-          context.environmentId,
-          legalEntityId,
-          read.rows.map((reservation) => String(reservation.record_id)),
-        ],
-      )
-    ).rows)
-      consumed.set(id, quantity);
-  return (question) => {
-    let total = 0n;
-    const byNumber = new Map<string, bigint>();
-    for (const reservation of heldOf(question)) {
-      const remaining =
-        fulfillmentQuantity(
-          String(reservation[column('reservation_quantity')]),
-        ) -
-        (shipmentLine
-          ? fulfillmentQuantity(consumed.get(String(reservation.record_id))!)
-          : 0n);
-      if (remaining < 0n)
-        throw postingError(
-          'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-          'Reservation history reconstructs a negative remaining quantity',
-        );
-      total += remaining;
-      const held = heldNumberOf(fulfillment, reservation);
-      if (held !== null)
-        byNumber.set(held, (byNumber.get(held) ?? 0n) + remaining);
-    }
-    return { total, byNumber };
-  };
 }
 
 async function fulfillmentRowsForPosting(
@@ -12549,17 +12470,6 @@ function postedStockBalanceIdentitySql(
           )::uuid::text`;
 }
 
-const askedBalances = (
-  projection: PostedStockProjectionBinding,
-  identities: readonly AffectedStockIdentity[],
-): string =>
-  JSON.stringify(
-    identities.map(({ itemId, locationId }) => ({
-      [projection.itemColumn]: itemId,
-      [projection.locationColumn]: locationId,
-    })),
-  );
-
 async function capturePostedStockBalances(
   client: PoolClient,
   binding: PostingStorageBinding,
@@ -12570,33 +12480,28 @@ async function capturePostedStockBalances(
 ): Promise<PostedStockBalanceCapture> {
   const balances = new Map<string, PostedStockBalanceSnapshot>();
   const identities = affectedStockIdentities(movements);
-  const read = await client.query<{
-    asked: string;
-    priorRow: unknown;
-    revision: number;
-  }>(
-    `SELECT asked.ordinality::text AS asked, prior.*
-       FROM ${askedRows(table(binding, projection.entity), 4)}
-      CROSS JOIN LATERAL (
-        SELECT to_jsonb(balance) AS "priorRow",
-               balance.${quoted(projection.entity.revisionColumn)}::integer AS revision
-          FROM ${table(binding, projection.entity)} AS balance
-         WHERE balance.tenant_id = $1 AND balance.environment_id = $2
-           AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
-           AND balance.${quoted(projection.itemColumn)} = asked.${quoted(projection.itemColumn)}
-           AND balance.${quoted(projection.locationColumn)} = asked.${quoted(projection.locationColumn)}
-           AND balance.${quoted(projection.entity.archiveColumn)} IS NULL
-        OFFSET 0) prior`,
+  const read = await client.query<
+    { priorRow: unknown; revision: number } & Stock
+  >(
+    `SELECT to_jsonb(balance) AS "priorRow",
+            balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
+            balance.${quoted(projection.itemColumn)}::text AS "itemId",
+            balance.${quoted(projection.locationColumn)}::text AS "locationId"
+       FROM ${table(binding, projection.entity)} AS balance
+      WHERE balance.tenant_id = $1 AND balance.environment_id = $2
+        AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
+        AND ${ofStocks(`balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`, 4)}
+        AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
     [
       context.tenantId,
       context.environmentId,
       legalEntityId,
-      askedBalances(projection, identities),
+      ...stockParameters(identities),
     ],
   );
-  const priorOf = byQuestion(read.rows);
-  for (const [question, identity] of identities.entries()) {
-    const prior = { rows: priorOf(question) };
+  const priorOf = Map.groupBy(read.rows, stockKey);
+  for (const identity of identities) {
+    const prior = { rows: priorOf.get(stockKey(identity)) ?? [] };
     if (prior.rows.length > 1) {
       throw postingError(
         'INVENTORY_POSTING_STORAGE_REJECTED',
@@ -12635,10 +12540,7 @@ async function capturePostedStockBalances(
 /** The same question of each stock, typed as the movements store it. */
 const askedStocks = (
   binding: PostingStorageBinding,
-  stocks: readonly {
-    readonly itemId: string;
-    readonly locationId: string;
-  }[],
+  stocks: readonly Stock[],
 ): string =>
   JSON.stringify(
     stocks.map(({ itemId, locationId }) => ({
@@ -12701,48 +12603,39 @@ async function assertPostedStockBalancesReconcile(
       )
     ).rows,
   );
-  // The identity is derived from what was ASKED, never from the row it is
-  // compared with.
-  const persistedOf = byQuestion(
-    (
-      await client.query<Record<string, unknown> & { asked: string }>(
-        `SELECT asked.ordinality::text AS asked, persisted.*
-           FROM ${askedRows(table(binding, projection.entity), 4)}
-          CROSS JOIN LATERAL (
-            SELECT to_jsonb(balance) AS "persistedRow",
-                   balance.tenant_id::text AS "tenantId",
-                   balance.environment_id::text AS "environmentId",
-                   balance.${quoted(projection.entity.legalEntityColumn!)}::text AS "legalEntityId",
-                   balance.${quoted(projection.entity.recordIdColumn)}::text AS "recordId",
-                   balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
-                   balance.${quoted(projection.entity.archiveColumn)}::text AS "archivedAt",
-                   balance.${quoted(projection.itemColumn)}::text AS "itemId",
-                   balance.${quoted(projection.locationColumn)}::text AS "locationId",
-                   balance.${quoted(projection.quantityColumn)}::text AS quantity,
-                   balance.${quoted(projection.unitColumn)}::text AS "unitId",
-                   ${postedStockBalanceIdentitySql('$5', '$6', '$7', `asked.${quoted(projection.itemColumn)}`, `asked.${quoted(projection.locationColumn)}`)} AS "derivedRecordId",
-                   (SELECT relation.relname FROM pg_catalog.pg_class AS relation WHERE relation.oid = balance.tableoid) AS "observedRelation"
-              FROM ${table(binding, projection.entity)} AS balance
-             WHERE balance.tenant_id = $1 AND balance.environment_id = $2
-               AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
-               AND balance.${quoted(projection.itemColumn)} = asked.${quoted(projection.itemColumn)}
-               AND balance.${quoted(projection.locationColumn)} = asked.${quoted(projection.locationColumn)}
-               AND balance.${quoted(projection.entity.archiveColumn)} IS NULL
-            OFFSET 0) persisted`,
-        // The identity derivation gets its OWN parameters, so that PostgreSQL
-        // is never asked to infer two types for one.
-        [
-          context.tenantId,
-          context.environmentId,
-          legalEntityId,
-          askedBalances(projection, identities),
-          context.tenantId,
-          context.environmentId,
-          legalEntityId,
-        ],
-      )
-    ).rows,
+  const read = await client.query<Record<string, unknown> & Stock>(
+    `SELECT to_jsonb(balance) AS "persistedRow",
+            balance.tenant_id::text AS "tenantId",
+            balance.environment_id::text AS "environmentId",
+            balance.${quoted(projection.entity.legalEntityColumn!)}::text AS "legalEntityId",
+            balance.${quoted(projection.entity.recordIdColumn)}::text AS "recordId",
+            balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
+            balance.${quoted(projection.entity.archiveColumn)}::text AS "archivedAt",
+            balance.${quoted(projection.itemColumn)}::text AS "itemId",
+            balance.${quoted(projection.locationColumn)}::text AS "locationId",
+            balance.${quoted(projection.quantityColumn)}::text AS quantity,
+            balance.${quoted(projection.unitColumn)}::text AS "unitId",
+            ${postedStockBalanceIdentitySql('$6', '$7', '$8', `balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`)} AS "derivedRecordId",
+            (SELECT relation.relname FROM pg_catalog.pg_class AS relation WHERE relation.oid = balance.tableoid) AS "observedRelation"
+       FROM ${table(binding, projection.entity)} AS balance
+      WHERE balance.tenant_id = $1 AND balance.environment_id = $2
+        AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
+        AND ${ofStocks(`balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`, 4)}
+        AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
+    // The identity derivation gets its OWN parameters, so that PostgreSQL is
+    // never asked to infer two types for one. Its item and place are the row's:
+    // the row is here because they are the ones that were asked for.
+    [
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+      ...stockParameters(identities),
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+    ],
   );
+  const persistedOf = Map.groupBy(read.rows, stockKey);
   for (const [question, identity] of identities.entries()) {
     const details = {
       itemId: identity.itemId,
@@ -12762,7 +12655,7 @@ async function assertPostedStockBalancesReconcile(
         details,
       );
     }
-    const persisted = { rows: persistedOf(question) };
+    const persisted = { rows: persistedOf.get(stockKey(identity)) ?? [] };
     const row = persisted.rows[0];
     if (persisted.rows.length === 1 && row) {
       coverage.observed(
@@ -12900,67 +12793,60 @@ async function findNaturalReplay(
 ): Promise<InventoryPostingResultV1 | null> {
   const { command } = posting;
   const found: Array<{ expected: PlannedMovement; movementId: string }> = [];
-  // The five columns a natural effect is reserved by, for each movement.
-  const effect = (
-    [
-      ['source_type', (movement) => movement.sourceType],
-      ['source_id', (movement) => movement.sourceId],
-      ['source_line', (movement) => movement.sourceLine],
-      ['source_revision', (movement) => movement.sourceRevision],
-      [
-        'posting_role',
-        (movement) => movementPostingRole(binding, movement.postingRole),
-      ],
-    ] as const satisfies readonly (readonly [
-      string,
-      (movement: PlannedMovement) => string | number,
-    ])[]
-  ).map(
-    ([local, of]) =>
-      [
-        requiredField(binding.movement, `inventory_movement_${local}`).name,
-        of,
-      ] as const,
-  );
-  const stored = await client.query<
-    Record<string, unknown> & { asked: string }
-  >(
-    `SELECT asked.ordinality::text AS asked, stored.*
-       FROM ${askedRows(table(binding, binding.movement), 4)}
-      CROSS JOIN LATERAL (
-       SELECT ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId",
-              to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_reason_code').name)} AS "reasonCode",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
-              ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
-              ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
-              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
-              ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
-         FROM ${table(binding, binding.movement)} AS movement
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${effect.map(([column]) => `movement.${quoted(column)} = asked.${quoted(column)}`).join(' AND ')}
-        OFFSET 0) stored`,
+  // One read for the document: its movements share the source, and movements
+  // have no index by it, so a read for each went through all of them each time.
+  const effectOf = (
+    sourceLine: string,
+    sourceRevision: number,
+    postingRole: string,
+  ) => JSON.stringify([sourceLine, sourceRevision, postingRole]);
+  const stored = await client.query<Record<string, unknown>>(
+    `SELECT ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_source_revision').name)}::text AS "sourceRevision",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId",
+            to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_reason_code').name)} AS "reasonCode",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
+            ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
+            ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
+            ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
+            ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
+       FROM ${table(binding, binding.movement)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.movement.legalEntityColumn!)} = $3
+        AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} = $4
+        AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} = $5`,
     [
       context.tenantId,
       context.environmentId,
       command.legalEntityId,
-      JSON.stringify(
-        movements.map((movement) =>
-          Object.fromEntries(
-            effect.map(([column, of]) => [column, of(movement)]),
-          ),
-        ),
-      ),
+      command.sourceType,
+      command.sourceId,
     ],
   );
-  const storedOf = byQuestion(stored.rows);
-  for (const [question, movement] of movements.entries()) {
-    const [row] = storedOf(question);
+  const storedOf = new Map(
+    stored.rows.map((row) => [
+      effectOf(
+        String(row.sourceLine),
+        Number(row.sourceRevision),
+        String(row.postingRole),
+      ),
+      row,
+    ]),
+  );
+  for (const movement of movements) {
+    const row = storedOf.get(
+      effectOf(
+        movement.sourceLine,
+        movement.sourceRevision,
+        movementPostingRole(binding, movement.postingRole),
+      ),
+    );
     if (!row) continue;
     if (
       String(row.itemId) !== movement.itemId ||
