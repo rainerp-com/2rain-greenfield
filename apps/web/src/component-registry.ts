@@ -1,5 +1,9 @@
 import { formPicks, pickControl, type FieldPicks } from './field-picks.js';
 import { MENU_MOST } from '../../../packages/canonical-model/src/ask-list.js';
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
@@ -3777,7 +3781,7 @@ function recordAdditionTerms(
       `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts yet, so hours of your own staff are not in it. If your own people make it, turn on <strong>What goes into the cost</strong> next: then hours and overhead can be in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
       '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
       `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
-      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
+      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once with ${buttonNamed('setUpStockBooks')}. Without it they are refused. ${whereButton('setUpStockBooks')}</p>` +
       (finishedGoods.makes
         ? ''
         : `<p>${type} gains an optional link, Makes, and an optional number, How many. Records that exist already have neither until somebody fills them in.</p>`)
@@ -3790,7 +3794,7 @@ function recordAdditionTerms(
       `<p>${type} gets the button <strong>Send goods back</strong>. It makes a draft <strong>${out}</strong> with every received line; keep the lines and quantities that go back. Marking it ready opens those quantities on the order again. Confirming it takes the goods out of stock at the cost they were received at.</p>` +
       `<p>Goods the supplier has not billed: the bill to come covers only what stays. Goods the supplier has billed wait as <strong>Returned, credit expected</strong> until the supplier’s credit is entered: use New credit note, against The goods sent back.</p>` +
       `<p><strong>${out}</strong> gets the button <strong>Take goods in again</strong>. It makes a draft <strong>${back}</strong> for goods of a billed return that come in again before they are credited. Goods that were not billed come in as a new ${type}.</p>` +
-      '<p>With stock accounting, an administrator must enable both actions once on the company page. Closed books refuse them.</p>' +
+      `<p>With stock accounting, an administrator must enable both actions once with ${buttonNamed('setUpStockBooks')}. ${whereButton('setUpStockBooks')} Closed books refuse them.</p>` +
       '<p>The rights to confirm <strong>Send goods back</strong> and <strong>Take goods in again</strong> are given by name only. The owner holds them. A role that holds every permission does not get them until you give them to it by name. The rights to see and draft these records reach roles that hold every permission.</p>' +
       `<p>Nothing already stored on a record of ${type} changes when this goes live. The button works on goods received before too.</p>`
     );
@@ -4222,7 +4226,7 @@ function starterPanel(token: string, starter: StarterScreen): string {
       .join('') +
     '</ol>' +
     (!next
-      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      ? `<p>Every step is live. Set up the books before you post, first with ${buttonNamed('setUpChart')}. ${whereButton('setUpChart')}</p>`
       : waits
         ? '<p><a href="">Check progress</a></p>'
         : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +

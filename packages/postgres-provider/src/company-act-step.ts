@@ -9,6 +9,11 @@
 import type { Pool } from 'pg';
 
 import {
+  journalReversalsRead,
+  type JournalReversals,
+} from './journal-reversals.js';
+import { reversalTriedWords } from './journal-reversal-words.js';
+import {
   BOOKS_ACTS,
   type BooksAct,
 } from '../../canonical-model/src/books-acts.js';
@@ -104,6 +109,42 @@ const refusalOf = (error: unknown): StepRefused | null => {
   }
   return null;
 };
+/** The journals a close waits for, each a way to its page; without the read the
+ * sentence alone says why. */
+const closeWaitsFor = async (
+  reversals: JournalReversals,
+  view: RequestRuntimeView,
+  company: string,
+  why: StepRefused,
+  through: string | undefined,
+): Promise<StepRefused> => {
+  if (!through || !/^ledger\.closeReversalDue: \d+$/u.test(why.named ?? ''))
+    return why;
+  const due = await reversals.due(view, company, through).catch(() => null);
+  if (!due?.journals.length) return why;
+  const more = due.total - due.journals.length;
+  return {
+    ...why,
+    parts: [
+      {
+        kind: 'follows',
+        title: 'What the close waits for',
+        sentences: [
+          ...due.journals.map((one) => [
+            {
+              entityId: one.entityId,
+              recordId: one.recordId,
+              label: `Journal entry ${String(one.entryNumber)}`,
+              company,
+            },
+            `, to be reversed on ${one.reverseOn}${one.refused ? `. ${reversalTriedWords(one.refused)}` : ''}`,
+          ]),
+          ...(more > 0 ? [`And ${String(more)} more.`] : []),
+        ],
+      },
+    ],
+  };
+};
 /** Long text (a pasted statement) is told by how much it is. */
 const told = (value: string) =>
   value.length <= 400
@@ -121,6 +162,7 @@ export function companyActEngines(options: {
   const { pool, operationGateway, mediation, queryGateway, rowsOfRecord } =
     options;
   const askedOf = booksActAsks({ pool, rowsOfRecord });
+  const reversals = journalReversalsRead(pool);
   const reviews = composedTaskInputReview(
     stockSetupTaskInputReview(pool),
     bankCompletionTaskInputReview(pool),
@@ -663,7 +705,14 @@ export function companyActEngines(options: {
               if (done.outcome !== 'succeeded') return refused('unavailable');
             } catch (error) {
               const why = refusalOf(error);
-              if (why) return why;
+              if (why)
+                return closeWaitsFor(
+                  reversals,
+                  view,
+                  company,
+                  why,
+                  answers.date,
+                );
               throw error;
             }
             return {

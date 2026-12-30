@@ -94,7 +94,8 @@ export interface BooksAct {
   readonly proposed?: true;
 }
 
-const ledger = (name: string) => `northstar.ledger:capability.ledger_${name}`;
+const LEDGER = 'northstar.ledger';
+const ledger = (name: string) => `${LEDGER}:capability.ledger_${name}`;
 const day = (id: string, label: string, optional?: true): BooksAsk => ({
   id,
   label,
@@ -673,6 +674,8 @@ registerEnginePart({
   clock: {
     takenOff:
       'A journal that was agreed to be reversed on a day is still reversed on that day.',
+    // `REVERSALS_SOURCE`, by its ID: its module loads the catalogue of acts.
+    due: 'northstar.journals:source.to_reverse',
   },
 });
 registerEnginePart({

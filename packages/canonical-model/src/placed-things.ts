@@ -236,7 +236,7 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
     if (hasSource(list as ListOf)) kept.add(String(target(dataSource)));
   }
   // A list or a report names its source by the source's ID, wherever it stands.
-  const named = written([others, rows(design, 'reports')]);
+  const named = written([others, rows(design, 'reports').filter(active)]);
   // BOOKS-EASE-1: a question of a button that stands is picked from a source.
   const asked = new Set(askedSources(others));
   for (const [sourceId, source] of engineCatalogue(design).sources)
@@ -253,7 +253,7 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
 
   const closed = new Set(statements.filter((id) => !standing.has(id)));
   const working = written(
-    WORKS_WITH.map((key) => (design as Row)[key] ?? null),
+    WORKS_WITH.map((key) => rows(design, key).filter(active)),
   );
   for (const id of closing) {
     closed.add(id);

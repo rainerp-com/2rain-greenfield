@@ -6,7 +6,11 @@ import {
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
-import { asWhole, hasUnplaced } from '../../compiler/src/unplaced.js';
+import {
+  asWhole,
+  hasUnplaced,
+  LISTED_FAMILIES,
+} from '../../compiler/src/unplaced.js';
 import {
   unplacedIn,
   unplacedThings,
@@ -1346,22 +1350,40 @@ function verifyCompiledRelease(
       projectionManifest,
       projectionPayloadBytes,
     );
+    // BOOKS-PARTS-1: what the design did not place has to be retired in a release
+    // that is stored for the first time, and nothing beside it: whoever reads it
+    // later takes all that is retired there for not placed.
+    if (first && LISTED_FAMILIES.has(reference.familyId))
+      for (const bytes of projectionPayloadBytes) {
+        const payload = decodeCanonicalObject(
+          bytes,
+          'PROJECTION_CHUNK_NOT_CANONICAL',
+        );
+        if (hasUnplaced(reference.familyId, payload, unplaced))
+          throw integrity(
+            'UNPLACED_THING_RELEASED',
+            'the release has something of an engine’s part that its design did not place',
+          );
+        if (
+          [...unplacedIn(layoutDefinition, [payload])].some(
+            (id) => !unplaced.has(id),
+          )
+        )
+          throw integrity(
+            'PLACED_THING_RETIRED',
+            'the release leaves out something that its design has and no part of an engine closes',
+          );
+      }
     if (
       reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
       reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
       reference.familyId === PROJECTION_FAMILY_IDS.storageTarget
     ) {
-      // BOOKS-PARTS-1: what the design did not place has to be retired here;
-      // everything else is compared as the whole design declares it.
+      // BOOKS-PARTS-1: compared as the whole design declares it.
       const payload = decodeCanonicalObject(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
-      if (hasUnplaced(reference.familyId, payload, unplaced))
-        throw integrity(
-          'UNPLACED_THING_RELEASED',
-          'the release has something of an engine’s part that its design did not place',
-        );
       documentPostingPayloads.set(
         reference.familyId,
         asWhole(

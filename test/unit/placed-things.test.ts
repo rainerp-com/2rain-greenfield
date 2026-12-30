@@ -23,7 +23,10 @@ import { placeButtons } from '../helpers/as-saved.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { addTo, partOn } from '../helpers/no-books-design.js';
 import { readyList } from '../helpers/source-lists.js';
-import { refusedToOpen } from '../helpers/stored-release-opens.js';
+import {
+  refusedToOpen,
+  withCatalogs,
+} from '../helpers/stored-release-opens.js';
 
 const id = (kind: string, name: string) => `northstar.app:${kind}.${name}`;
 const bare = (placedThings: readonly string[] = []) => ({
@@ -148,6 +151,12 @@ test('what repeats beside the journals keeps their list; a report or a workflow 
   assert.ok(closed.has(page));
   assert.ok(!closed.has(id('query', 'bookkeeping_draft_get')));
   assert.deepEqual(restsOnPage(works, page).works, ['Tell the skipper']);
+  // Taken off, it keeps nothing.
+  const off = {
+    ...works,
+    workflows: works.workflows.map((one) => ({ ...one, lifecycle: 'retired' })),
+  };
+  assert.ok(unplacedThings(off).has(id('query', 'bookkeeping_draft_get')));
 });
 
 test('a part that is registered later closes no ordinary edit, and stops no release that is stored', async () => {
@@ -179,6 +188,37 @@ test('a part that is registered later closes no ordinary edit, and stops no rele
   assert.match(
     String(await refusedToOpen(release)),
     /UNPLACED_THING_RELEASED/u,
+  );
+});
+
+test('a new release that leaves out a page no part closes is not stored', async () => {
+  const release = rentalApplication(bare() as never).application as Parameters<
+    typeof refusedToOpen
+  >[0];
+  const family = PROJECTION_FAMILY_IDS.surfaceManifest;
+  const { canonicalBytesBase64 } = release.artifacts.find(
+    ({ artifactKind, domainTag }) =>
+      artifactKind === 'projectionChunk' && String(domainTag).endsWith(`/${family}`),
+  )!;
+  const pages = JSON.parse(
+    Buffer.from(String(canonicalBytesBase64), 'base64').toString('utf8'),
+  ) as { surfaces: { surfaceId: string }[] };
+  const items = id('surface', 'item_list');
+  assert.ok(pages.surfaces.some(({ surfaceId }) => surfaceId === items));
+  assert.match(
+    String(
+      await refusedToOpen(
+        withCatalogs(release, {
+          [family.split('projection-family.')[1]!]: {
+            ...pages,
+            surfaces: pages.surfaces.map((one) =>
+              one.surfaceId === items ? { ...one, lifecycle: 'retired' } : one,
+            ),
+          },
+        }),
+      ),
+    ),
+    /PLACED_THING_RETIRED/u,
   );
 });
 

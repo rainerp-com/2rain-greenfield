@@ -485,6 +485,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'];
   readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly openedRecords?: ServiceTargets['openedRecords'];
   readonly openedRecordRemovals?: ServiceTargets['openedRecordRemovals'];
@@ -1407,11 +1408,21 @@ export async function renderCustomizeScreen(
           const declared = changeKindDescriptor(submission.kind);
           if (declared?.builder.fields) {
             const targets = (await loadTargets()) as ServiceTargets;
-            const members = changeKindMembers(
-              declared,
-              changeKindSubmission(declared, targets, submission),
-              targets,
-            );
+            const members =
+              declared.kind === 'declareEnginePart' && submission.keep
+                ? partsKept(targets).map(({ part, page, show }) => ({
+                    kind: declared.kind,
+                    part,
+                    page,
+                    show,
+                  }))
+                : changeKindMembers(
+                    declared,
+                    changeKindSubmission(declared, targets, submission),
+                    targets,
+                  );
+            if (!members.length)
+              return failure('No button of a page has to be kept any more.');
             return drafted(
               await service.draft(
                 (members.length === 1
@@ -3517,7 +3528,7 @@ async function overview(
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     refusal
-      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
+      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}${keepsButtons(targets)}</section>`
       : '',
     `<section class="panel" data-customize-changes><h2>Changes</h2>${
       rows.length
@@ -3531,6 +3542,20 @@ async function overview(
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
   ].join('');
 }
+
+/** BOOKS-PARTS-1: the change a new version waits for, filled in: the parts whose
+ * buttons a page has, each on that page. */
+interface PartsOffered {
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'] | undefined;
+}
+const partsKept = (targets: PartsOffered) =>
+  (targets.enginePartOffers ?? []).filter(({ keeps }) => keeps);
+const keepsButtons = (targets: PartsOffered): string => {
+  const kept = partsKept(targets);
+  return kept.length
+    ? `<form method="post" data-keep-buttons><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareEnginePart"><input type="hidden" name="keep" value="yes"><p>This adds, on the page where they stand today: ${escapeHtml(kept.map(({ label }) => label.replace(/ \(add it\)$/u, '')).join('; '))}. It gives nobody a right, and nothing that is posted changes.</p><button class="primary-action">Keep these buttons</button></form>`
+    : '';
+};
 
 function overviewGroups(
   service: CustomizeScreenService,

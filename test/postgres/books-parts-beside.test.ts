@@ -4,14 +4,18 @@
  * goes on without them. A company that charges tax has the bank, a button that
  * moves money between two own accounts, and nothing else of the books: the button
  * books, the tax report and the page for sales tax are there. The bank taken off
- * and put back finds its open statement, which stood in a list all the time.
+ * and put back finds its open statement, which stood in a list all the time. The
+ * books taken off, a journal is still reversed on its day, and that is said.
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
+import { postDueReversals } from '../../packages/postgres-provider/src/ledger-scheduled-reversals.js';
 import { BANK_LEFT_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { calledAct } from '../helpers/books-act-press.js';
@@ -129,7 +133,7 @@ test(
         );
 
         await t.test(
-          'the bank taken off and put back finds its open statement',
+          'the bank taken off and put back finds its open statement; the clock of the books goes on',
           async () => {
             const customize = await openCustomizeService({
               compiledApplication: w.compiledApplication,
@@ -137,9 +141,9 @@ test(
               tenantSlug: 'books-parts-beside',
             });
             try {
-              const goesLive = async (show: boolean) => {
+              const goesLive = async (show: boolean, part = 'bank') => {
                 const drafted = await customize.service.draft(
-                  partOn('bank', LOG, show),
+                  partOn(part, LOG, show),
                   'visualBuilder',
                 );
                 assert.ok(
@@ -148,6 +152,10 @@ test(
                 );
                 await customize.service.approve(drafted.patchId);
                 await customize.service.activate(drafted.patchId);
+                return (
+                  (drafted as { readonly issuedBefore?: string })
+                    .issuedBefore ?? ''
+                );
               };
               const complete = {
                 company: COMPANY,
@@ -166,6 +174,47 @@ test(
               const done = await press(button, complete);
               assert.match(done.text, /Done/u, done.text.slice(0, 700));
               assert.doesNotMatch(await waiting(), /Interest from the reef/u);
+
+              // The clock goes on without its part: a journal agreed to be
+              // reversed on a day that has come, and the books taken off.
+              await goesLive(true, 'books');
+              await f.write(COMPANY, firstOf(-2), [
+                ['6000', 'D', 3_500],
+                ['1010', 'C', 3_500],
+              ]);
+              await w.asOwner(
+                `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id, currency_code, reverse_on, state)
+                 SELECT tenant_id, environment_id, company_id, entry_id, currency_code, $2, 'due' FROM platform.ledger_entries
+                  WHERE company_id = $1 ORDER BY entry_number DESC LIMIT 1`,
+                [COMPANY, day],
+              );
+              assert.equal(
+                await goesLive(false, 'books'),
+                '“Books”: 1 journal waits to be reversed now, CAD 35.00. It is reversed all the same.',
+              );
+              const url = new URL(w.databaseUrl);
+              url.username = 'north_star_workflow_worker';
+              const worker = new pg.Pool({
+                connectionString: url.href,
+                max: 1,
+              });
+              try {
+                const did = await postDueReversals(worker, {
+                  tenant_id: w.tenantId,
+                  environment_id: w.environmentId,
+                });
+                assert.deepEqual(
+                  did.map(({ state }) => state),
+                  ['posted'],
+                );
+              } finally {
+                await worker.end();
+              }
+              assert.ok(
+                (await g.entries()).some((one) =>
+                  /1010D3500 6000C3500|6000C3500 1010D3500/u.test(one),
+                ),
+              );
             } finally {
               await customize.close();
             }

@@ -2,9 +2,13 @@
  * MOVE-IN-1: what the database says no to when an open bill is brought in
  * (migration 0155), in words. Null for anything else.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
+
 const WORDS: Readonly<Record<string, string>> = {
-  'ledger.booksNotStarted':
-    'The books of this company have not started yet. Set the day they start on the company page first.',
+  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.cutoverSealed':
     'The start of the books is closed for opening amounts.',
   'openItemCarryIn.legacyNumberTaken':
@@ -47,7 +51,7 @@ export function openingBillSentence(message: string): string | null {
     );
   if (account && ROLES[account[2]!])
     return account[1] === 'unmappedRole'
-      ? `The chart of accounts has no active account for ${ROLES[account[2]!]!}. Add one on the company page.`
-      : `The chart of accounts has more than one active account for ${ROLES[account[2]!]!}. Choose one on the company page.`;
+      ? `The chart of accounts has no active account for ${ROLES[account[2]!]!}. Add one with ${buttonNamed('putAccount')}. ${whereButton('putAccount')}`
+      : `The chart of accounts has more than one active account for ${ROLES[account[2]!]!}. Keep one with ${buttonNamed('putAccount')}. ${whereButton('putAccount')}`;
   return null;
 }

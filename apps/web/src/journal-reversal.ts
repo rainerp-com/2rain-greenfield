@@ -1,4 +1,7 @@
-import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
+import {
+  reversalTriedWords as refusedWords,
+  type ReversalTried as Refused,
+} from '../../../packages/postgres-provider/src/journal-reversal-words.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -8,13 +11,6 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
  * books it is on Today, on the company's page and on the journal, with why it
  * could not be posted, and the month of that day cannot be closed.
  */
-interface Refused {
-  /** The try the system made; null when the time is not known. */
-  readonly at: string | null;
-  /** LOST-SAYS-1: the zone of the journal's company. */
-  readonly zone?: string | null;
-  readonly why: string;
-}
 export type JournalReversalPanel =
   | {
       readonly state: 'open';
@@ -79,9 +75,6 @@ export interface JournalReversalsGateway {
     readonly journals: readonly WaitingJournal[];
   }>;
 }
-
-const refusedWords = ({ at, why, zone }: Refused) =>
-  `The system tried to post it${at ? ` on ${companyMomentWords(at, zone ?? null)}` : ''} and could not. ${why}`;
 
 /** What the journal's page says; `press` only once the day has come. */
 export function journalReversalWords(reversal: JournalReversalPanel): {
