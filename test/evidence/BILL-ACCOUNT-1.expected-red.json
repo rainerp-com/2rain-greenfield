@@ -142,7 +142,7 @@
     {
       "name": "ba1-credit-by-the-account-kept",
       "claim": "A credit goes back to the account that was booked, whatever its number is now.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0408_tax_boxes.sql",
       "original": "AND (l.account_id = (leg->>'accountId')::uuid OR NOT EXISTS",
       "replacement": "AND (l.account_id = (SELECT z.account_id FROM platform.ledger_lines z JOIN platform.ledger_accounts q USING (tenant_id,environment_id,company_id,account_id)\n          WHERE z.entry_id=entry AND z.role_id=leg->>'roleId' ORDER BY q.account_code DESC LIMIT 1) OR NOT EXISTS",
       "test": {

@@ -21,6 +21,11 @@
           "file": "test/postgres/tax-boxes.test.ts",
           "name": "taken back by the one who may file, the last one first, and filed again",
           "expected": "4100 undone 1"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "TAX-BOXES-1: boxes and filing",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -53,6 +58,11 @@
           "file": "test/postgres/tax-boxes.test.ts",
           "name": "something posted since the review: nothing is filed",
           "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "TAX-BOXES-1: boxes and filing",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -70,6 +80,11 @@
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "money paid by hand stays where it is, unless the box counts it",
           "expected": "it stays on the tax account"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "TAX-BOXES-1: what a return holds",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -87,6 +102,11 @@
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "under the lock the rows are worked out again: another answer files nothing",
           "expected": "it files what nobody read"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "TAX-BOXES-1: what a return holds",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -104,6 +124,11 @@
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "one paper with the taxes of two offices stands in a return of each",
           "expected": "'200\\.00'"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "TAX-BOXES-1: what a return holds",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -121,6 +146,11 @@
           "file": "test/postgres/tax-boxes.test.ts",
           "name": "without a right to this company nothing is told",
           "expected": "the tax of a company is told without the right"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "TAX-BOXES-1: boxes and filing",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -138,6 +168,11 @@
           "file": "test/postgres/tax-boxes-sides.test.ts",
           "name": "the tax report ties, and never calls it tax on sales",
           "expected": "Tax the company owes itself on purchases"
+        },
+        {
+          "file": "test/postgres/tax-boxes-sides.test.ts",
+          "name": "TAX-BOXES-1: a code with two sides",
+          "expected": "subtests? failed"
         }
       ]
     },
@@ -155,6 +190,11 @@
           "file": "test/postgres/tax-boxes-goods.test.ts",
           "name": "half goes back: the credit turns half of both sides, the second the rest",
           "expected": "Total CAD 52\\.50"
+        },
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "TAX-BOXES-1: goods with a tax the company owes itself",
+          "expected": "subtests? failed"
         }
       ]
     }

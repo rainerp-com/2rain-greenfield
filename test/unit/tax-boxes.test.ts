@@ -11,6 +11,18 @@ import {
   taxProposal,
   versionWords,
 } from '../../apps/web/src/tax-settings.js';
+import { engineSourceIndex } from '../../packages/canonical-model/src/engine-sources.js';
+import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
+import { isOneOf } from '../../packages/canonical-model/src/source-condition.js';
+import {
+  openedSourceReport,
+  REST_LINE,
+} from '../../packages/canonical-model/src/source-report-body.js';
+import { composeSourceReport } from '../../packages/canonical-model/src/source-report-read.js';
+import {
+  ROWS_COLUMN,
+  SourceReportChoicesSchema,
+} from '../../packages/canonical-model/src/source-report.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import {
   TAX_RETURN_BOXES_SOURCE,
@@ -25,7 +37,9 @@ import {
   staffMakesLists,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import type { TaxSettings } from '../../packages/postgres-provider/src/tax-catalog.js';
+import { entity, field, MACHINE, shop } from '../helpers/role-reads-fixture.js';
 import { sourceReportPatch } from '../helpers/source-report-designs.js';
+import { sortSourceRows } from '../helpers/source-report-rows.js';
 import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
 
 const names = (definition: unknown) =>
@@ -142,4 +156,78 @@ test('the mark is typed by a person, said in words, and a code without it keeps 
     }),
     'Tax A (Place 1) 5 %, owed by the company itself on what it buys, nothing claimed back on your bills',
   );
+});
+
+test('each named line of a report over a type a company made opens the rows it counts', () => {
+  const list = `${entity(MACHINE).replace(':entity.', ':surface.')}_list`;
+  const sources = engineSourceIndex(shop().authored);
+  const sourceId = recordSourceId(list);
+  const name = field(`${MACHINE}_name`);
+  const line = (lineId: string, ...of: string[]) => ({
+    kind: 'sorted',
+    lineId,
+    label: `Line ${lineId}`,
+    when: { where: isOneOf(name, of) },
+  });
+  const choices = SourceReportChoicesSchema.parse({
+    sourceId,
+    rows: {
+      kind: 'lines',
+      against: false,
+      // The second takes only what the first left.
+      lines: [
+        line('one', 'Saw', 'Drill'),
+        line('two', 'Drill', 'Lathe'),
+        { kind: 'sum', lineId: 'both', label: 'Both', of: ['one', 'two'] },
+      ],
+      rest: 'Others',
+      onlyFilled: false,
+    },
+    figures: [{ columnId: ROWS_COLUMN, label: 'How many', show: 'net' }],
+    total: 'Together',
+    csv: false,
+  });
+  const rows = ['Saw', 'Drill', 'Drill', 'Lathe', 'Press'].map((one) => ({
+    [name]: one,
+  }));
+  const names = (lineId?: string) => {
+    const report = openedSourceReport(sources, choices, lineId);
+    assert.ok(report, lineId);
+    const [part] = composeSourceReport({
+      choices: report.choices,
+      source: report.source,
+      hidden: new Set(),
+      readings: [
+        {
+          sorted: sortSourceRows({
+            choices: report.choices,
+            source: report.source,
+            rows,
+            today: '2026-12-30',
+          }),
+        },
+      ],
+    });
+    return part!.rows.map((row) => [
+      row.keys.find((key) => rows.some((one) => one[name] === key)) ??
+        row.keys.join(),
+      row.cells[0]!.flatMap((cell) => cell.amounts.map((a) => a.value)).join(),
+    ]);
+  };
+  const total = (lineId: string) =>
+    names(lineId).find(([key]) => !rows.some((one) => one[name] === key))?.[1];
+  assert.deepEqual(names('one').slice(0, 2).sort(), [
+    ['Drill', '2'],
+    ['Saw', '1'],
+  ]);
+  assert.deepEqual(names('two')[0], ['Lathe', '1']);
+  assert.deepEqual(names(REST_LINE)[0], ['Press', '1']);
+  assert.deepEqual(['one', 'two', 'both', REST_LINE].map(total), [
+    '3',
+    '1',
+    '4',
+    '1',
+  ]);
+  // A line that is not there opens the report itself, never other rows.
+  assert.equal(openedSourceReport(sources, choices, 'gone')!.behind, undefined);
 });
