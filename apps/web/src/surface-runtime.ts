@@ -1,9 +1,4 @@
-import {
-  loadFieldPicks,
-  pickedValue,
-  picksOfForm,
-  type FieldPicks,
-} from './field-picks.js';
+import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';

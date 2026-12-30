@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -331,6 +333,33 @@ test(
           }),
         );
         assert.match(review.text, /NEAP/u);
+        // Somebody who may post such a step in one of the two is not told of it.
+        const POST = [
+          'northstar.ledger:permission.intercompany_post',
+          'northstar.ledger:capability.journal',
+        ] as const;
+        const stepsFor = (actor: string) =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+            (view) =>
+              withTrustedRequestRead(
+                w.pool,
+                trustedContextForRequestRuntimeView(view),
+                async (client) =>
+                  (
+                    await client.query<{ told: { steps: unknown[] } | null }>(
+                      'SELECT platform.ledger_intercompany_steps($1,$2,$3) AS told',
+                      [COMPANY, view.release.releaseId, view.pointer.fence],
+                    )
+                  ).rows[0]!.told,
+              ),
+          );
+        assert.equal((await stepsFor('manager'))?.steps.length, 1);
+        await g.holds('buyer', COMPANY, [], [], [POST]);
+        assert.deepEqual((await stepsFor('buyer'))?.steps, []);
+        await g.holds('buyer', null, [
+          'northstar.ledger:permission.journal_read',
+        ]);
         const back = await open('reverseBetweenCompanies');
         await done(
           'reverseBetweenCompanies',

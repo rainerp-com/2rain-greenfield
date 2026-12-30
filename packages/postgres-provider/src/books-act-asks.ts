@@ -7,7 +7,7 @@
  * through, which ask the person's right themselves; it decides nothing, writes
  * nothing, and the ledger judges every value again.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   anyAccount,
@@ -134,7 +134,7 @@ export function booksActAsks(options: {
       return await (locks ? withTrustedRequestCheck : withTrustedRequestRead)(
         pool,
         trustedContextForRequestRuntimeView(view),
-        async (client: import('pg').PoolClient) =>
+        async (client: PoolClient) =>
           (
             await client.query<{ told: T | null }>(`SELECT ${sql} AS told`, [
               company,
