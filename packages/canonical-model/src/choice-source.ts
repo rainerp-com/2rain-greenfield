@@ -46,6 +46,37 @@ export const rememberedRules = (
     ) as unknown as StartingValueDeclaration[],
   ).filter(({ remembers }) => remembers !== undefined);
 
+/** A type of a company by its list, and one that every company shares by its
+ * own: that one is asked without a company (`shared`). */
+const typesNamed = (revision: unknown, entityIds: readonly string[]) => {
+  const own = listedTypes(revision, entityIds);
+  const lists = new Set(
+    designRows(revision, 'queries').flatMap(
+      ({ queryId, lifecycle, readModel, legalEntityScope }) =>
+        lifecycle !== 'retired' && !readModel && !legalEntityScope
+          ? [String(queryId)]
+          : [],
+    ),
+  );
+  return new Map<string, { label: string; queryId: string; shared: boolean }>([
+    ...own.map((one) => [one.entityId, { ...one, shared: false }] as const),
+    ...designRows(revision, 'entities').flatMap((one) => {
+      const entityId = String(one.entityId);
+      const queryId = `${entityId.replace(':entity.', ':query.')}_list`;
+      return one.lifecycle !== 'retired' &&
+        entityIds.includes(entityId) &&
+        lists.has(queryId)
+        ? [
+            [
+              entityId,
+              { label: String(one.label ?? entityId), queryId, shared: true },
+            ] as const,
+          ]
+        : [];
+    }),
+  ]);
+};
+
 /** A part of the source, by the field that is remembered. */
 export const choicePartId = (fieldId: string): string =>
   `${P}:part.${fieldId.split(/:(?:field|relation)\./u).at(-1)!}`;
@@ -72,16 +103,35 @@ registerEngineSourceProvider({
           ? designTarget(relations.get(via[0]!)?.targetEntity)
           : (entityId as string),
       }));
+    /** The records its links name: their names stand in the row. */
+    const linked = (rule: StartingValueDeclaration) =>
+      [rule.fieldId as string, ...above(rule).map(({ fieldId }) => fieldId)]
+        .map((id) => relations.get(id))
+        .flatMap((one) => (one ? [designTarget(one.targetEntity)] : []));
     const rules = rememberedRules(revision);
-    const types = new Map(
-      listedTypes(
-        revision,
-        rules.flatMap((rule) => [
-          rule.entityId as string,
-          ...above(rule).map(({ entityId }) => entityId),
-        ]),
-      ).map((one) => [one.entityId, one] as const),
+    const types = typesNamed(
+      revision,
+      rules.flatMap((rule) => [
+        rule.entityId as string,
+        ...above(rule).map(({ entityId }) => entityId),
+        ...linked(rule),
+      ]),
     );
+    /** Its own list first, whoever has it; the lists of a company beside it, and
+     * apart from those the ones that every company shares. */
+    const listsOf = (rule: StartingValueDeclaration, shared: boolean) => {
+      const own = types.get(rule.entityId as string)!.queryId;
+      const others = [
+        ...above(rule).map(({ entityId }) => entityId),
+        ...linked(rule),
+      ].flatMap((id) => {
+        const type = types.get(id);
+        return type?.shared === shared && type.queryId !== own
+          ? [type.queryId]
+          : [];
+      });
+      return [...new Set([...(shared ? [] : [own]), ...others])];
+    };
     const listed = rules.filter((rule) =>
       [
         rule.entityId as string,
@@ -152,14 +202,8 @@ registerEngineSourceProvider({
           partId: choicePartId(rule.fieldId),
           label: named(rule),
           rests: {
-            queryIds: [
-              ...new Set(
-                [
-                  rule.entityId as string,
-                  ...above(rule).map(({ entityId }) => entityId),
-                ].map((id) => types.get(id)!.queryId),
-              ),
-            ],
+            queryIds: listsOf(rule, false),
+            readQueryIds: listsOf(rule, true),
             fieldIds: [
               rule.fieldId as string,
               ...above(rule).map(({ fieldId }) => fieldId as string),
@@ -183,26 +227,29 @@ registerEngineSourceProvider({
         companies: 'one',
         ...(about.length ? { narrowedBy: [CHOICES.about] } : {}),
         order: [{ columnId: CHOICES.field, direction: 'ascending' }],
-        ready: [
-          {
-            label: 'What was chosen before',
-            views: [
+        // A page stands in a company: one of its own lists has to say in which.
+        ready: [...types.values()].every(({ shared }) => shared)
+          ? []
+          : [
               {
-                label: 'All',
-                columns: [
-                  CHOICES.field,
-                  CHOICES.same,
-                  CHOICES.choice,
-                  CHOICES.times,
-                  CHOICES.last,
-                  CHOICES.by,
-                  CHOICES.next,
+                label: 'What was chosen before',
+                views: [
+                  {
+                    label: 'All',
+                    columns: [
+                      CHOICES.field,
+                      CHOICES.same,
+                      CHOICES.choice,
+                      CHOICES.times,
+                      CHOICES.last,
+                      CHOICES.by,
+                      CHOICES.next,
+                    ],
+                  },
                 ],
+                buttons: [{ label: 'Forget', does: 'forgetChoice' }],
               },
             ],
-            buttons: [{ label: 'Forget', does: 'forgetChoice' }],
-          },
-        ],
         limits: { rows: CHOICES_LIMIT, page: 100 },
       },
     ];

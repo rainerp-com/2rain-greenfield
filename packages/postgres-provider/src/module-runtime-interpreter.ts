@@ -10223,6 +10223,7 @@ async function memoryAsked(
     basisFieldId: rule.basisFieldId,
     remembers,
     company,
+    worksIn: asker,
     own,
   };
 }

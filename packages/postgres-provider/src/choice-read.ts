@@ -87,7 +87,7 @@ export const memoryOf = (
   client: PoolClient,
   view: RequestRuntimeView,
   { storage, own }: MayRead,
-  company: string,
+  asker: string,
   { entityId, rule }: RememberingField,
 ): MemoryAsked => ({
   client,
@@ -97,7 +97,12 @@ export const memoryOf = (
   fieldId: rule.fieldId,
   basisFieldId: rule.basisFieldId,
   remembers: rule.remembers!,
-  company,
+  // A type all companies share has one memory, as on a form.
+  company: storage.entities.find((one) => one.entityId === entityId)
+    ?.legalEntity
+    ? asker
+    : null,
+  worksIn: asker,
   own,
 });
 

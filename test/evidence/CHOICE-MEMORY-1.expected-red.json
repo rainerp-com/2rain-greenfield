@@ -120,6 +120,57 @@
           "expected": "His"
         }
       ]
+    },
+    {
+      "name": "choice-memory-forget-kept-to-their-own",
+      "claim": "Who sees only a part of the records forgets nothing for the company.",
+      "file": "packages/postgres-provider/src/choice-forget.ts",
+      "original": "if (!rests || [...rests.own.values()].some((plans) => plans.length))",
+      "replacement": "if (!rests)",
+      "test": {
+        "files": ["test/postgres/choice-memory-forget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "a company reads what was chosen before, forgets one, and is told what comes next",
+          "expected": "who sees only their own may forget for everybody"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-forget-shared",
+      "claim": "A type every company shares has one memory, also when something is forgotten.",
+      "file": "packages/postgres-provider/src/choice-forget.ts",
+      "original": "                  asked.company,\n",
+      "replacement": "                  company,\n",
+      "test": {
+        "files": ["test/postgres/choice-memory-forget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "a type every company shares has one memory: forgotten in one, it is in the other too",
+          "expected": "'Hard'"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-forget-linked-name",
+      "claim": "A name of a list that is kept from somebody is not in the row, and the row is not there.",
+      "file": "packages/canonical-model/src/choice-source.ts",
+      "original": "        ...above(rule).map(({ entityId }) => entityId),\n        ...linked(rule),\n      ].flatMap((id) => {",
+      "replacement": "        ...above(rule).map(({ entityId }) => entityId),\n      ].flatMap((id) => {",
+      "test": {
+        "files": ["test/postgres/choice-memory-forget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "without one list, each in turn, no other choice",
+          "expected": "a record you cannot open"
+        }
+      ]
     }
   ]
 }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-712 (estimate 90 s)
+// postgres-suite: postgres-859 (estimate 120 s)
 /**
  * CHOICE-MEMORY-1 on PostgreSQL: a company sees what was chosen before as a
  * list, in the words of the list block, and forgets one of them. It says what
@@ -14,6 +14,7 @@ import { CHOICES } from '../../packages/canonical-model/src/choice-source.js';
 import { REMEMBERED_SOURCE } from '../../packages/canonical-model/src/starting-value-schema.js';
 import type { StepPress } from '../../packages/postgres-provider/src/step-engines.js';
 import { engineGateway, partOf } from '../helpers/engine-press.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   entity,
   field,
@@ -26,7 +27,8 @@ import { COMPANY, roleReadsWorld } from '../helpers/role-reads-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import type { Person } from '../helpers/time-clock-world.js';
 
-const N = 'northstar.app:';
+/** A type that every company shares. */
+const KIND = 'custom_kinds';
 const CAUSE = field(`${JOB}_cause`);
 const ON = relation(`${JOB}_machine`);
 let shared: ReturnType<typeof roleReadsWorld> | undefined;
@@ -44,6 +46,22 @@ const world = () =>
       fieldId: CAUSE,
       from: 'chosenBefore',
       same: [ON],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Kinds',
+      companyOwnership: 'tenantShared',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Group', type: 'text' },
+      ],
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(KIND),
+      fieldId: field(`${KIND}_group`),
+      from: 'chosenBefore',
+      same: [field(`${KIND}_name`)],
     },
     ownJobs,
     readyList(REMEMBERED_SOURCE),
@@ -102,7 +120,7 @@ const proposed = (w: World, machine: string) =>
 const pressOf = async (
   w: World,
   rowId: string,
-  company = COMPANY,
+  company: string = COMPANY,
 ): Promise<StepPress> => ({
   ...(await pageOf(w)),
   company,
@@ -169,10 +187,11 @@ test('a company reads what was chosen before, forgets one, and is told what come
   const done = await yes();
   assert.equal(done?.kind, 'done', JSON.stringify(done));
   assert.match(
-    (done as { says: string[] }).says.join(' '),
+    (done as unknown as { says: string[] }).says.join(' '),
     /“Oil” is forgotten when “Machine” was Lathe\. No record was changed\. “Wear” is proposed now\./u,
   );
   assert.deepEqual(await proposed(w, machine), ['Wear', 2]);
+  assert.deepEqual(await about(), [['Wear', 2, 'Ana Ruiz', 'true']]);
   assert.deepEqual(await w.get(w.ana, JOB, last), before);
   // The same form again does nothing more.
   const again = await yes();
@@ -217,5 +236,58 @@ test('what was chosen again since the page was read is not forgotten', async () 
   );
   assert.notEqual(answer?.kind, 'done', JSON.stringify(answer));
   assert.deepEqual(await proposed(w, machine), ['Dust', 2]);
-  assert.ok(N);
+});
+
+test('a type every company shares has one memory: forgotten in one, it is in the other too', async () => {
+  const w = await world();
+  const press = engineGateway(w.world.runtime);
+  for (const group of ['Soft', 'Hard']) {
+    const made = await w.invokeAs(w.ana, `${KIND}_create`, {
+      recordId: randomUUID(),
+      values: {
+        [field(`${KIND}_name`)]: 'Pine',
+        [field(`${KIND}_group`)]: group,
+      },
+      relations: {},
+    });
+    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  }
+  const next = (company: string) =>
+    w.run(w.ana.actor, async (view) => {
+      const [one] = await w.world.runtime.operationGateway.proposeChoices(
+        view,
+        {
+          entityId: entity(KIND),
+          fieldId: field(`${KIND}_group`),
+          company,
+          same: [{ [field(`${KIND}_name`)]: 'pine' }],
+        },
+      );
+      return one?.value;
+    });
+  assert.equal(await next(w.companyB), 'Hard');
+  const row = (await rowsOf(w, w.ana)).find(({ choice }) => choice === 'Hard')!;
+  const at = await pressOf(w, row.rowId);
+  const seen = (await w.run(w.ana.actor, (view) =>
+    press.read(view, at, {}),
+  )) as { kind: string; digest: string; proof: string | null };
+  assert.match(JSON.stringify(seen), /for everybody, in every company/u);
+  const done = await w.run(w.ana.actor, (view) =>
+    press.agree(view, at, {}, seen),
+  );
+  assert.equal(done?.kind, 'done', JSON.stringify(done));
+  assert.equal(await next(COMPANY), 'Soft');
+  assert.equal(await next(w.companyB), 'Soft');
+});
+
+test('without one list, each in turn, no other choice', async () => {
+  const w = await world();
+  const { asked, away } = await oneListAway({
+    admin: w.admin,
+    gateway: w.world.runtime.queryGateway,
+    run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+    company: COMPANY,
+  });
+  assert.ok(asked.includes('northstar.choices:source.remembered'));
+  assert.ok(away > 0);
 });

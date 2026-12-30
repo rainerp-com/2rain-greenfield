@@ -248,3 +248,43 @@ test('the words that stay on a record tell nothing of the others', () => {
     'chosen at least 40 times before, last on 2027-05-03 by A. Person',
   );
 });
+
+test('the list of what was chosen comes ready with "Forget", over every type that remembers', () => {
+  const SOURCE = 'northstar.choices:source.remembered';
+  const listOf = (def: Json) =>
+    customization
+      .customizationTargets(
+        normalizeApplicationPackage(structuredClone(def) as never) as never,
+      )
+      .lists.find(({ surfaceId }) => surfaceId === SOURCE)?.ofSource;
+  assert.equal(listOf(design()), undefined, 'nothing remembers, no list');
+  // A customer is a type that every company shares: alone it is no page.
+  const shared = {
+    ...rule(),
+    entity: entity('party'),
+    fieldId: field('custom_party_remark'),
+    same: [field('party_name')],
+  };
+  const remark = {
+    kind: 'addField',
+    entity: entity('party'),
+    field: { label: 'Remark', type: 'text' },
+  };
+  const alone = listOf(design(remark, shared));
+  assert.ok(alone);
+  // A page of its own has to say in which company it stands.
+  assert.equal(alone.ready?.length ?? 0, 0);
+  for (const changes of [[rule()], [remark, shared, rule()]]) {
+    const def = design(...changes);
+    const ready = listOf(def)?.ready?.[0];
+    assert.ok(ready, 'no ready list');
+    const done = customization.applyCustomizationPatches(
+      def,
+      ready.patches as never,
+    );
+    assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 500));
+    const { authored } = done as unknown as { authored: Json };
+    assert.match(JSON.stringify(authored.surfaces), /forgetChoice/u);
+    normalizeApplicationPackage(structuredClone(authored) as never);
+  }
+});

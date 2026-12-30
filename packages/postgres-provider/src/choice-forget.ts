@@ -161,6 +161,10 @@ export function forgetChoiceEngine(options: Options): StepEngine {
       )!;
       const told: ChosenTold = one.told;
       const { choice, order } = one.stored;
+      // A type all companies share has one memory.
+      const memoryOfAll = !may.storage.entities.find(
+        ({ entityId }) => entityId === field.entityId,
+      )?.legalEntity;
       return {
         kind: 'review',
         parts: [
@@ -179,7 +183,9 @@ export function forgetChoiceEngine(options: Options): StepEngine {
               one.afterwards === null
                 ? 'Then nothing is proposed for these values.'
                 : `Then “${one.afterwards}” is proposed.`,
-              'It counts for everybody in this company.',
+              memoryOfAll
+                ? 'It counts for everybody, in every company.'
+                : 'It counts for everybody in this company.',
             ],
           },
         ],
@@ -215,7 +221,7 @@ export function forgetChoiceEngine(options: Options): StepEngine {
                 [
                   context.tenantId,
                   context.environmentId,
-                  company,
+                  asked.company,
                   asked.entityId,
                   asked.fieldId,
                   samePrint(asked, one.said),

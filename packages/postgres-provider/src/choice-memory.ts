@@ -57,7 +57,10 @@ export interface MemoryAsked {
   readonly fieldId: string;
   readonly basisFieldId: string;
   readonly remembers: CompiledMemory;
+  /** Null: a type every company shares. */
   readonly company: string | null;
+  /** The company somebody works in: the day is told by its calendar. */
+  readonly worksIn: string | null;
   /** By record type: the conditions that keep the person to their own. */
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
 }
@@ -649,7 +652,7 @@ export async function choicesOfRecords(
 /** How often, when last and by whom, as this person may be told it: a name goes
  * by the rule of the record's History, the day by the company's calendar. */
 export async function choiceTold(
-  { client, entityId, company }: MemoryAsked,
+  { client, entityId, company, worksIn }: MemoryAsked,
   view: RequestRuntimeView,
   choices: readonly RememberedChoice[],
 ): Promise<readonly ChosenTold[]> {
@@ -657,8 +660,8 @@ export async function choiceTold(
   const { rows } = known.length
     ? await asTrustedRuntimeLogin(client, () =>
         client.query<{ id: string; last: string; by: string | null }>(
-          `SELECT d.id, to_char(d.at AT TIME ZONE coalesce(
-                    (SELECT c.time_zone FROM platform.business_calendar_read($3::uuid) c), 'UTC'),
+          `SELECT d.id, to_char(d.at AT TIME ZONE coalesce(CASE WHEN $6::uuid IS NOT NULL THEN
+                    (SELECT c.time_zone FROM platform.business_calendar_read($6::uuid) c) END, 'UTC'),
                     'YYYY-MM-DD') AS last, min(p.name) AS by
              FROM (SELECT DISTINCT * FROM unnest($1::text[], $2::timestamptz[]) u(id, at)) d
              LEFT JOIN platform.record_change_people($4, $5, $3::uuid, $1::uuid[]) p
@@ -670,6 +673,7 @@ export async function choiceTold(
             company,
             pinnedRecordReadQuery(view, entityId)?.permissionId ?? null,
             entityId,
+            worksIn,
           ],
         ),
       )
