@@ -1,6 +1,6 @@
 # NIGHT-CONTROLS-2 — the red controls of main after batches 290 and 291
 
-Status: STOP (`start1-another-role-is-no-lost-right` waits for a decision, see NIGHT-CONTROLS-3 below; everything else is built)
+Status: IN WORK (ruling (a) is built, see NIGHT-CONTROLS-4 below; its controls are running)
 CI tier: pull request
 
 Branch from `main` f8fca1f721. Tests and evidence only, no program file changed. RULE ZERO: no screen, nothing to ask. The program was right in every case.
@@ -27,3 +27,8 @@ Branch from `main` f8fca1f721. Tests and evidence only, no program file changed.
 - **2 `start1-kept-from-the-approver`, 3 `start1-asked-again-at-each-start`: not by the claim, so not declared.** The failing test left a role taken away (2) or an account closed (3); the next clock could not be set and all later tests fell out. Both now give it back also when they fail. In 3 the declared word fitted no more: the day of somebody who left is now compared whole, and declared is what it became, `done` for `withheld`.
 - **4 `start1-put-away-by-whom`:** the second test goes red by the claim (somebody else puts the run away). It now says which act it was, and is declared with it.
 - **Every control of the manifest was run once:** 14 of 15 red and restored by the runner, the survivor is number 1. The mended test files were green in every restored run. Types, eslint, prettier and `check-expected-red.sh`: green. **Not run:** the whole suite; `check-records.sh` (this clone lacks the old history); the ten runs of number 1, as it cannot go red.
+
+## NIGHT-CONTROLS-4: ruling (a) of the orchestrator on number 1 (one program file, `workflow-gateway.ts`)
+
+- **What went:** in the catch of `#ask` the part that asked a run by the clock again on `WORKFLOW_POLICY_CHANGED`, and its control `start1-another-role-is-no-lost-right`; `WORKFLOW_PERSON_BUSY` stays.
+- **Why:** it decided nothing. `#asked` compares the versions of the rights and asks again by itself; the sentence stands there now, and `start1-moved-while-it-looked`, which takes that comparison away, declares both tests.
