@@ -17,7 +17,7 @@ import {
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { applied, incomeReport, withKettles } from './books-ask-design.js';
 import { engineGateway } from './engine-press.js';
-import type { person} from './books-ask-world.js';
+import type { person } from './books-ask-world.js';
 import { type Bag } from './books-ask-world.js';
 import type { Json } from './monthly-books-designs.js';
 import type { MarksWorld } from './result-marks-world.js';
