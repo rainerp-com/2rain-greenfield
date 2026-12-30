@@ -362,7 +362,7 @@ export function expectedEngines({
             [roles.number]: String(at + 1),
             [roles.account]: line.account,
             [roles.side]: line.side === 'D' ? options.debit : options.credit,
-            [roles.amount]: line.amount,
+            [roles.amount]: plainAmount(line.amount),
           },
           relations: { [shape.relationId]: draft.draftId },
         },
@@ -842,6 +842,11 @@ export function expectedEngines({
     },
   ];
 }
+/** As the draft's own form stores it: no zeros at the end. */
+const plainAmount = (amount: string) =>
+  amount.includes('.')
+    ? amount.replace(/0+$/u, '').replace(/\.$/u, '')
+    : amount;
 /** For what the numbers of a row can be said, the closest first. */
 const scopesChoices = (thing: ExpectedThing): readonly StepChoice[] =>
   scopesOf(thing).map((scope) =>

@@ -107,30 +107,48 @@ export function expectedWorld(w: MarksWorld) {
       const [found] = surfaces(view as never).flatMap(
         ({ surfaceId, popupActions = [] }) =>
           popupActions.flatMap(({ revision: { actionId, target } }) =>
-            target.action === action ? [{ surfaceId, actionId }] : [],
+            'action' in target && target.action === action
+              ? [{ surfaceId, actionId }]
+              : [],
           ),
       );
       assert.ok(found, `no button ${action}`);
       return Promise.resolve({ ...found, company, recordId: null, rowId });
     });
-    const read = async (values: Readonly<Record<string, string>> | null) =>
-      as(actor, async (view) => w.app.stepButtons.read(view, await at, values));
-    const yes = async (
-      seen: { readonly digest: string; readonly proof: string | null },
-      values: Readonly<Record<string, string>>,
-    ) =>
-      as(actor, async (view) =>
-        w.app.stepButtons.agree(view, await at, values, seen, key),
+    const read = async (values: Readonly<Record<string, string>> | null) => {
+      const seen = await as(actor, async (view) =>
+        w.app.stepButtons.read(
+          view,
+          await at,
+          values && { answers: values, search: {} },
+        ),
       );
+      assert.ok(seen, 'there is no such button for them');
+      return seen;
+    };
+    const yes = async (
+      seen: Awaited<ReturnType<typeof read>>,
+      values: Readonly<Record<string, string>>,
+    ) => {
+      assert.ok(seen.kind === 'review', JSON.stringify(seen));
+      const { digest, proof } = seen;
+      const done = await as(actor, async (view) =>
+        w.app.stepButtons.confirm(view, await at, values, {
+          digest,
+          proof,
+          requestKey: key,
+          carry: null,
+        }),
+      );
+      assert.ok(done);
+      return done;
+    };
     return {
       read,
       yes,
       /** Read, said yes to and done, or what it said instead. */
-      done: async (values: Readonly<Record<string, string>>) => {
-        const seen = await read(values);
-        assert.equal(seen.kind, 'review', JSON.stringify(seen));
-        return yes(seen as never, values);
-      },
+      done: async (values: Readonly<Record<string, string>>) =>
+        yes(await read(values), values),
     };
   };
   const rowAt = async (company: string, state: ExpectedState, nth = 0) => {

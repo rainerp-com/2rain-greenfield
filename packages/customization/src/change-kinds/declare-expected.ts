@@ -189,7 +189,7 @@ export const expectedKind = defineChangeKind({
       'declareExpected without entity looks at the books, and only one rule may; with entity it needs one of its listed dates (day), and may name a listed link (party) and amount. least and stopAfter are not above months. A name that stands keeps its entity and party.',
     ],
   },
-  replayEntity: (patch) => patch.entity ?? '',
+  replayEntity: (patch) => patch.entity ?? patch.label,
   targets: { key: 'expectedOffers', offers: expectedOffers },
   apply: applyExpected,
   drafter: {

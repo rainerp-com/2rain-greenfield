@@ -109,9 +109,7 @@ test(
               both.map((one) => one.read({ account: '2300' })),
             );
             const done = await Promise.all(
-              both.map((one, i) =>
-                one.yes(seen[i] as never, { account: '2300' }),
-              ),
+              both.map((one, i) => one.yes(seen[i]!, { account: '2300' })),
             );
             const said = JSON.stringify(done);
             assert.deepEqual(
