@@ -70,9 +70,9 @@ export function consumeStaffConfirmation(
 }
 
 /**
- * BUILDER-SUPPLIER-CONFIRM-1: one of the two places a confirmation is issued
- * (ROLE-PUBLISH-SIGNED-1's `submitConfirmedStaffChange` is the other). A
- * screen calls it only after its own review token for this patch verified.
+ * BUILDER-SUPPLIER-CONFIRM-1: the confirmation of a screen that submits through
+ * the service's own review request. A screen calls it only after its own review
+ * token for this patch verified; `submitConfirmedStaffChange` below issues it.
  * The frozen proof lives in the private map for the duration of this single
  * submission and is consumed by the service before its first await; it is
  * never returned, so it cannot be reused or replayed.

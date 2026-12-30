@@ -95,7 +95,6 @@ export const SLOT_PAUSE_SENTENCES = Object.freeze({
   taken: (taken: string) => `${taken} already exists.`,
 });
 
-/** Why this role cannot record it, whatever is chosen; or null. */
 /** Why a pause of the rent cannot stand on the page of a role; also what every
  * option that builds on a pause has to know first. */
 export function pauseProblem(source: unknown, start: Row): string | null {
@@ -107,6 +106,7 @@ export function pauseProblem(source: unknown, start: Row): string | null {
     ? SLOT_PAUSE_SENTENCES.unseen(labelOf(source, entity), unseen)
     : null;
 }
+/** Why this role cannot record it, whatever is chosen; or null. */
 function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
   const problem = pauseProblem(source, start);

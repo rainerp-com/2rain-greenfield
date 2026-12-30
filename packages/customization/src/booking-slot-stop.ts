@@ -81,7 +81,6 @@ export const SLOT_STOP_SENTENCES = Object.freeze({
     `The charge for “${role}” cannot stop before its return today, so there is nothing to remove.`,
 });
 
-/** Why this role cannot have it, whatever is chosen; or null. */
 /** Why the charge cannot be stopped from the page of a role. */
 export function stopProblem(source: unknown, start: Row): string | null {
   const problem = pauseProblem(source, start);
@@ -92,6 +91,7 @@ export function stopProblem(source: unknown, start: Row): string | null {
     ? SLOT_STOP_SENTENCES.undone(labelOf(source, entity), undone)
     : null;
 }
+/** Why this role cannot have it, whatever is chosen; or null. */
 function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
   const problem = stopProblem(source, start);

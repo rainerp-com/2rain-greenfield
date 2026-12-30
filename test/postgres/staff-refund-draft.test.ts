@@ -540,8 +540,9 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
         null,
         'refund draft offered over a moved pointer',
       );
-      await assert.rejects(heldPointer.draft.save(heldPointer.draft.token), {
-        code: 'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+      assert.deepEqual(await heldPointer.draft.save(heldPointer.draft.token), {
+        status: 'notSent',
+        message: 'A change is still going live. Try again in a minute.',
       });
       assert.deepEqual(await stored(), after);
       assert.equal(await proposals(), submitted);
