@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 110 s)
+// postgres-suite: postgres-869 (estimate 120 s)
 /**
  * BANK-RULES-1: the undo of what was made of a row goes by what became of it since, and
  * not by the rule. An entry that was turned back, and a bill that was issued and voided by
@@ -11,7 +11,6 @@ import test from 'node:test';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { ROW_MAKES } from '../../packages/canonical-model/src/row-make-source.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { bookButton, booksGaps } from '../helpers/books-gaps-world.js';
 import {
@@ -219,32 +218,15 @@ test(
           },
         } as never);
         assert.equal(party.outcome, 'succeeded', JSON.stringify(party));
-        const voided = (type: string, recordId: string) =>
-          w.app.runtime.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=manager' } },
-            async (view) => {
-              const operationId = `${NS}:operation.${type}_action_void`;
-              const { review: seen, grant } =
-                await w.app.runtime.operationGateway.prepareIssueConfirmation(
-                  view,
-                  operationId,
-                  recordId,
-                  COMPANY,
-                );
-              const done = await w.app.runtime.operationGateway.invoke(
-                view,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId,
-                  input: seen.input,
-                  idempotencyKey: randomUUID(),
-                  confirmationGrant: grant,
-                },
-                w.app.runtime.operationMediation.issueInvocation(view, 'UI'),
-              );
-              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-            },
-          );
+        const voided = async (type: string, recordId: string) => {
+          const { revision } = await w.world.read(type, recordId);
+          const done = await w.world.invoke(`${type}_action_void`, {
+            recordId,
+            expectedRevision: revision,
+            arguments: {},
+          } as never);
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        };
         for (const [type, rule, posts] of [
           ['custom_office_bill', 'bill_is_missing', 2],
           ['custom_freight_bill', 'freight_missing', 0],
@@ -280,7 +262,7 @@ test(
                 values: {
                   [`${NS}:field.${type}_lines_line_number`]: '1',
                   [`${NS}:field.${type}_lines_item`]: 'Ropes',
-                  [`${NS}:field.${type}_lines_amount`]: '99.00',
+                  [`${NS}:field.${type}_lines_amount`]: '99',
                 },
                 relations: {
                   [`${NS}:relation.${type}_lines_parent`]: make.record,
