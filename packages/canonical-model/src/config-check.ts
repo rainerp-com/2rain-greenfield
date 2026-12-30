@@ -114,7 +114,7 @@ interface Said {
 const YES: Said = { can: 'yes', question: 'open', why: '' };
 
 /** Everything a design's blocks state, put together once. */
-interface Whole {
+export interface Whole {
   readonly acts: ReadonlyMap<string, Act>;
   readonly of: ReadonlyMap<string, readonly Act[]>;
   readonly stages: ReadonlyMap<string, Stages>;
@@ -128,7 +128,7 @@ interface Whole {
   readonly open: NonNullable<Statement['open']>;
 }
 
-function together(design: unknown): Whole {
+export function together(design: unknown): Whole {
   const acts = new Map<string, Act>();
   const stages = new Map<string, Stages>();
   const keeps = new Map<string, boolean>();
@@ -356,6 +356,10 @@ class Rights {
     return askers.some((asker) => settle(0, want.alone ? [] : [asker]));
   }
 }
+
+/** A check before an action reads the record as it stood: what the action asks
+ * for itself comes too late for it. A condition of the action does read it. */
+const asItStood = (act: Act): Act => (act.to ? { ...act, shows: [] } : act);
 
 class Walk {
   /** For each record type, the stages a record of it comes to stand in. */
@@ -658,7 +662,7 @@ class Walk {
     if (this.whole.keeps.has(id) || act.fills.includes(id)) return YES;
     if (act.shows.some((box) => box.id === id)) return YES;
     const givers = (this.#givers.get(id) ?? []).filter(
-      (one) => one !== act && one.entityId === act.entityId,
+      (one) => one.actId !== act.actId && one.entityId === act.entityId,
     );
     if (stage === null || !givers.length)
       return {
@@ -947,7 +951,10 @@ class Walk {
     const here = act.shows.find((box) => box.id === id);
     if (here) return here.marked ? [] : [act];
     const boxes = (this.#givers.get(id) ?? []).filter(
-      (one) => one.entityId === act.entityId && this.can(one),
+      (one) =>
+        one.actId !== act.actId &&
+        one.entityId === act.entityId &&
+        this.can(one),
     );
     return boxes.some((one) =>
       one.shows.some((box) => box.id === id && box.marked),
@@ -978,7 +985,8 @@ class Walk {
     }
     return [...own, ...saved];
   }
-  domain(act: Act, stage: string | null, operand: Json): ValueDomain {
+  domain(own: Act, stage: string | null, operand: Json): ValueDomain {
+    const act = asItStood(own);
     const id = String(operand.fieldId ?? operand.relationId ?? '');
     if (operand.kind === 'path') {
       const [first, ...rest] = operand.relationIds as string[];
@@ -1524,7 +1532,7 @@ function walked(
         for (const need of real.conditionsOf(act)) {
           if (real.ask(act, stage, [need]).can === 'never') continue;
           for (const must of real.impliedMusts(act, stage, need)) {
-            const boxes = real.unmarked(act, must);
+            const boxes = real.unmarked(asItStood(act), must);
             if (boxes.length && must.want.kind === 'filled')
               add({
                 answer: 'doesNotHold',

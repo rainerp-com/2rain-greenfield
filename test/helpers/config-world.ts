@@ -10,7 +10,10 @@ import { randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import type {
   Act,
@@ -51,6 +54,10 @@ export interface ConfigWorld {
   /** Takes the role from both people who have it; what the owner reads before
    * the yes. */
   readonly take: (who: string) => Promise<string>;
+  /** CONFIG-2: Customize's own service: drafts, approves and sets live. */
+  readonly publish: (change: unknown) => Promise<void>;
+  /** The last published change is taken back, as the page does it. */
+  readonly back: () => Promise<void>;
 }
 
 export async function withConfigWorld(
@@ -130,7 +137,45 @@ export async function withConfigWorld(
                 of.set(words, (run) => entry.run({}, run));
               }
             }
+            const customize = async <T>(
+              run: (
+                service: Awaited<
+                  ReturnType<typeof openCustomizeService>
+                >['service'],
+              ) => Promise<T>,
+            ) => {
+              const opened = await openCustomizeService({
+                compiledApplication: compiled as never,
+                databaseUrl,
+                tenantSlug: name,
+              });
+              try {
+                return await run(opened.service);
+              } finally {
+                await opened.close();
+              }
+            };
             await work({
+              publish: (change) =>
+                customize(async (service) => {
+                  const drafted = await service.draft(
+                    change as never,
+                    'visualBuilder',
+                  );
+                  assert.equal(
+                    drafted.status,
+                    'drafted',
+                    JSON.stringify(drafted).slice(0, 800),
+                  );
+                  const { patchId } = drafted as { patchId: string };
+                  await service.approve(patchId);
+                  const live = await service.activate(patchId);
+                  assert.equal(live.status, 'activated', JSON.stringify(live));
+                }),
+              back: () =>
+                customize(async (service) => {
+                  await service.rollback();
+                }),
               pool,
               world,
               runtime,
@@ -574,6 +619,18 @@ export class ConfigDriver {
       if (said !== 'decided') return `decide: ${said}`;
       return this.invoke(who, act.actId, await input(), false);
     }
+    const later = (this.design.operations as Row[]).find(
+      ({ operationId, effect }) =>
+        operationId === act.actId && (effect as Row).later === true,
+    );
+    if (later) {
+      const relationId = act.shows[0]!.id;
+      const to = await this.standing(
+        this.target(this.#relations.get(relationId)!.targetEntity),
+        null,
+      );
+      return this.setLink(who, act.entityId, relationId, recordId, to);
+    }
     const editing = act.shows.length > 0 && !act.to;
     if (editing) {
       const patch: Values = {};
@@ -592,6 +649,27 @@ export class ConfigDriver {
       await input(),
       act.to !== undefined && act.also !== undefined,
     );
+  }
+  /** What a person does on the page “Change …”: looks, and says yes. */
+  async setLink(
+    who: Run,
+    entityId: string,
+    relationId: string,
+    recordId: string,
+    to: string,
+  ): Promise<string> {
+    const { linkChanges } = this.at.runtime;
+    const at = { entityId, relationId, recordId, company: COMPANY, to };
+    return who(async (view) => {
+      const seen = await linkChanges.preview(view as never, at);
+      if (seen.kind !== 'preview') return JSON.stringify(seen);
+      const said = await linkChanges.confirm(view as never, {
+        ...at,
+        ...seen.confirmation,
+        requestKey: randomUUID(),
+      });
+      return said.kind === 'changed' ? 'succeeded' : JSON.stringify(said);
+    });
   }
   #mayDecide(permissionId: string, asker: string): Run {
     for (const role of this.design.staffRoles as {

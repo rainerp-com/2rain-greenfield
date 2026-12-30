@@ -18,3 +18,15 @@
 - 2026-12-30 17:26 sections 6.4 and 6.5 done; 31 faults, 16 of them pass the compiler today; findings also pressed the other way round (4 kinds refused by the application)
 - 2026-12-30 17:40 PROOF.md written; last runs repeated after the last change of code (config-check, people, faults-met: green; findings unchanged)
 - 2026-12-30 17:51 BEHAVE-1's contract read (it was pushed meanwhile) and set beside this one in PROOF.md section 2, by reading only; true-faults and the ten real designs run again on the last code: green, none refused; boundaries pass
+- 2026-12-30 18:07 CONFIG-2 (section 6b) started 18:06; orders, CONFIG-1, BEHAVE-1 sections 1 and 8, PROOF.md read; its code is being read
+- 2026-12-30 18:07 6b: setup done (PostgreSQL 16, locked packages); check and faults read; reading Customize's change kinds
+- 2026-12-30 18:13 6b: found while reading: Customize mostly adds; no change turns a live optional box into a must or takes a condition off an action. So cures need two roads: the change still open may be written better, a live design may only be added to. Designs and today's compiler run again: 17 of 31 faults accepted, as PROOF.md says
+- 2026-12-30 18:16 6b: read in the code that an edit never takes a link (module-runtime-interpreter.ts:31533), though the check states it does: to be corrected. The cure itself is being written
+- 2026-12-30 18:18 6b: the check corrected (an edit takes no link; a link that may change later has its own act; a button that is there only when a value is filled asks nobody for it). 122 ready-made designs: 50 different faults now, 4 of them new and true (WHEN: a link a button leaves empty)
+- 2026-12-30 18:22 6b: first run of the cure on the 31 faults live and 9 as an open change: works; three rules tightened (a workflow or a program taken off drops something; bringing back what somebody took off needs a yes; a right that goes leaves the roles too)
+- 2026-12-30 18:25 6b: first run over the ready-made designs, both roads, each cure compiled. A must that closes a way records could take without it becomes a question; proposals only from rules on the same record type
+- 2026-12-30 18:29 6b on PostgreSQL, first run: the application refused one cure the check had taken: a check before an action reads the record as it stood before the press, not what the press asks for. The check is corrected
+- 2026-12-30 18:35 6b: on PostgreSQL the open change is cured (5 presses go that were refused). Live: link filled in later, approval go; a must that asks for a value earlier than it may be known becomes a question too
+- 2026-12-30 18:37 6b: the 31 faults live: 2 cured alone, 14 need a yes, 15 no cure; 9 as an open change: 3 alone, 2 a choice, 4 a yes. Tests and the statements of own code next
+- 2026-12-30 18:44 6b on PostgreSQL, live: the same records go on after the cure, nothing stored of them changed. Found: only the last change can be taken back (customization-service.ts:7341), so a cure of several parts goes in as one change
+- 2026-12-30 18:46 6b: code, 49 unit tests and three PostgreSQL proofs written; the proofs of CONFIG-1 run again on the corrected check

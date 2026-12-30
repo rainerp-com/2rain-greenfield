@@ -203,11 +203,9 @@ registerConfigBlock({
                   marked: f.presence === 'required',
                 })),
               ...(links.get(entityId) ?? [])
-                .filter(
-                  (r) =>
-                    !hidden.has(String(r.relationId)) &&
-                    (making || r.ownership !== 'parentScopedChild'),
-                )
+                // An edit never takes a link: `parseMutationInput` gives it none.
+                // One that may change later has an act of its own below.
+                .filter((r) => making && !hidden.has(String(r.relationId)))
                 .map((r) => ({
                   id: String(r.relationId),
                   marked: r.required === true,
@@ -335,6 +333,50 @@ registerConfigBlock({
       }),
     };
   },
+});
+
+/** A link that may be changed or filled in on a saved record: its own act. */
+registerConfigBlock({
+  block: 'link later',
+  reads: ['relations'],
+  states: (design): Statement => ({
+    acts: live(design, 'operations').flatMap((op): Act[] => {
+      const effect = effectOf(op);
+      if (effect.kind !== 'setRelationEffect' || effect.later !== true)
+        return [];
+      const entityId = target(effect.entity);
+      const machine = machineOf(design, entityId);
+      const update = live(design, 'operations').find(
+        (one) =>
+          effectOf(one).kind === 'updateRecordEffect' &&
+          target(effectOf(one).entity) === entityId,
+      );
+      const guards = [op.precondition, update?.precondition].filter(Boolean);
+      const from =
+        machine && guards.length
+          ? rows(machine, 'states')
+              .map((s) => String(s.stateId))
+              .filter((s) =>
+                guards.every(
+                  (one) => !guardRefusesState(one, stateFieldIdOf(machine), s),
+                ),
+              )
+          : undefined;
+      return [
+        {
+          actId: String(op.operationId),
+          block: 'link later',
+          label: String(op.label),
+          entityId,
+          by: person(design, op, narrowings(design)),
+          ...(from ? { from } : {}),
+          shows: [{ id: String(effect.relationId), marked: false }],
+          fills: [],
+          needs: [],
+        },
+      ];
+    }),
+  }),
 });
 
 /** Values that start by themselves, are worked out, numbered or looked up. */
@@ -1082,6 +1124,11 @@ registerConfigBlock({
               ? given
               : { ...NODE, kind: 'not', term: given };
       });
+      const there = new Set(
+        rows(one.gateWhen, 'facts')
+          .filter(({ kind, is }) => kind === 'choice' || is === 'filled')
+          .map((fact) => String(fact.field ?? fact.link)),
+      );
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
       // One record for each that links here: their values are copied then.
       const each = goal.perLinked as Json | undefined;
@@ -1133,7 +1180,14 @@ registerConfigBlock({
               block: 'button',
               says: `“${fieldLabel(design, String(pair.from))}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
               where: copiedFrom,
-              want: { kind: 'filled' as const, id: String(pair.from) },
+              want: {
+                kind: 'filled' as const,
+                id: String(pair.from),
+                // Empty, the button is not there: then it asks nobody.
+                ...(!each && there.has(String(pair.from))
+                  ? { asked: false as const }
+                  : {}),
+              },
               otherwise: 'refuse' as const,
               cure: `Let “${fieldLabel(design, String(pair.from))}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
             })),

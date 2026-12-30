@@ -146,7 +146,6 @@ export const role = (
   role: {
     roleKey,
     label,
-    manageStaff: false,
     applicationPermissions: [
       id('permission.legal_entity_read'),
       ...permissions.map(permission),
