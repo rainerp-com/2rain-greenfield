@@ -122,10 +122,7 @@ import { isSourceForm } from '../../../packages/canonical-model/src/source-forms
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
-import {
-  STANDARD_LOOK,
-  companyLookOf,
-} from '../../../packages/canonical-model/src/company-look.js';
+import { companyLookOf } from '../../../packages/canonical-model/src/company-look.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -287,14 +284,26 @@ import {
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
-  NAMELESS,
   outsideDocument,
-  outsideName,
+  type OutsidePreviewed,
   type OutsideRecordsPageGateway,
-  type OutsideShown,
-  type OutsideValue,
   type OutsideLinked,
 } from './outside-page.js';
+import { lookingOf } from '../../../packages/canonical-model/src/outside-seek.js';
+import {
+  askedList,
+  askedOf,
+  outsideSeek,
+  type OutsideAsked,
+} from './outside-seek.js';
+import {
+  outsideName,
+  outsideText,
+  type OutsideAnswer,
+  type OutsideValue,
+} from './outside-parts.js';
+import { OUTSIDE_WORDS } from './outside-words.js';
+import { brandLink, lookAttributes } from './look-attributes.js';
 import {
   declaresFirstPages,
   firstPagePartKey,
@@ -622,6 +631,7 @@ import {
   submitCompositionAction,
   displayFieldValue,
   fieldFileCell,
+  outsideAnswerOf,
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
@@ -935,11 +945,7 @@ import {
   type RecordSignatures,
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
-import {
-  FONT_STYLESHEET_HREF,
-  brandStylesheetHref,
-  registerStaticAsset,
-} from './surface-assets.js';
+import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
   askedArguments,
   askedFields,
@@ -21602,7 +21608,15 @@ async function outsideRecord(
   }
 }
 
-/** OUTSIDE-1: why a picture has no small copy, for staff. */
+/** OUTSIDE-1: a record in the address of the preview. */
+const PREVIEW_RECORD =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** OUTSIDE-1: why the preview leaves out what people outside may well read. */
+const NOT_YOURS = 'Not shown to you';
+const NO_CURRENCY =
+  'Not shown here, for this page cannot tell the currency; people outside may read it';
+/** Why a picture has no small copy, for staff. */
 const NO_SMALL_PICTURE = {
   waits: 'Not made yet',
   kind: 'This kind of picture cannot be made small. Use a JPEG or an ordinary PNG',
@@ -21925,6 +21939,14 @@ export async function renderOutsidePreview(
         !says(recordId).includes('gone'),
     );
   };
+  /** What the page does not show, by the reason: the band says it, for people
+   * outside read nothing of it. */
+  const leftOut = new Map<string, Set<string>>();
+  const leave = (why: string, label: string, where: string) =>
+    leftOut.set(
+      why,
+      (leftOut.get(why) ?? new Set()).add(`“${label}” in “${where}”`),
+    );
   /** A part as people read it, of the record itself or of one it names; of a
    * line, with the record it is a line of. */
   const valueOf = (
@@ -21936,46 +21958,62 @@ export async function renderOutsidePreview(
   ): OutsideValue => {
     const { fieldId } = part;
     const label = one.labels[outsidePlaceOf(part)] ?? fieldId;
+    const without = (why: string): OutsideValue => {
+      leave(why, label, (header && one.lines?.label) ?? one.title);
+      return { label, text: null, leftOut: true };
+    };
+    const said = (answer: OutsideAnswer): OutsideValue => {
+      const text = outsideText(answer);
+      return text === undefined
+        ? without('Not shown outside: this choice is not known')
+        : { label, text };
+    };
+    const keptBack = () => {
+      kept = true;
+      return without(NOT_YOURS);
+    };
     const from =
       part.kind === 'linked'
         ? linked.get(part.relationId)?.get(record.recordId)
         : record;
     // People outside read the same words whether a link names nothing or
     // something that may not be shown (outside_lines): the words tell neither.
-    if (from === 'gone' || from === null)
-      return { label, text: 'Not available' };
-    const value =
-      from === undefined || from === 'kept' ? undefined : from.values[fieldId];
+    if (from === 'gone' || from === null) return said({ notAvailable: true });
     // Absent is not empty: it is kept from this person.
-    if (value === undefined || from === undefined || from === 'kept') {
-      kept = true;
-      return { label, text: 'Not shown to you' };
-    }
-    const text =
-      value === null || value === ''
-        ? null
-        : displayFieldValue(view, from, fieldId, value, header);
+    if (from === undefined || from === 'kept') return keptBack();
+    const value = from.values[fieldId];
+    if (value === undefined) return keptBack();
+    const answer = outsideAnswerOf(view, from, fieldId, value, header);
+    if (answer === 'kept') return keptBack();
+    if (answer === 'uncounted') return without(NO_CURRENCY);
     // An address goes out as its one line of text, by the same rule.
     if (
-      text !== null &&
-      LOOKS_LIKE_ID.test(typeof value === 'string' ? value : text) &&
+      LOOKS_LIKE_ID.test(
+        String(typeof value === 'string' ? value : answer.value),
+      ) &&
       ['addressFieldType', 'textFieldType'].includes(
         String(presentedField(view, fieldId)?.kind),
       )
     )
-      return { label, text: ID_TEXT_LEFT_OUT };
-    return { label, text };
+      return without(ID_TEXT_LEFT_OUT);
+    return said(answer);
   };
   /** What a view shows; `unread` when it failed or took too long. Of `only`
    * one record that one, and none when the view does not show it. */
   const recordsOf = async (
     one: BoundOutsideView,
     only: string | null = null,
+    asked: OutsideAsked & { readonly after?: string | null } = {},
   ): Promise<{
     rows: OutsideValue[][] | 'unread' | 'whose';
     more: boolean;
     first?: SemanticRecordDto;
     linesKept?: true;
+    /** Of its records: the last, whether it began again, and by which fields
+     * this person may look further. */
+    last?: string | undefined;
+    changed?: boolean;
+    looking?: ReturnType<typeof lookingOf>;
   }> => {
     const unread = { rows: 'unread' as const, more: false };
     if (late()) return unread;
@@ -21984,6 +22022,7 @@ export async function renderOutsidePreview(
       viewId: one.viewId,
       customer,
       record: only,
+      asked,
     });
     if (answer.kind === 'customers') {
       moreCustomers ||= answer.more;
@@ -22003,6 +22042,8 @@ export async function renderOutsidePreview(
         ? { rows: [], more: false }
         : unread;
     }
+    // Not ordered, or not to be asked, by a field this person does not see.
+    kept ||= answer.hidden.size > 0;
     const fields = outsideRecordParts(one);
     const read: {
       readonly record: SemanticRecordDto;
@@ -22054,51 +22095,54 @@ export async function renderOutsidePreview(
       read.map(({ record }) => record),
     );
     if (late()) return unread;
-    // As the drawing calls it: the first that is no picture (`outsideName`).
-    const name = fields.find(({ kind }) => kind !== 'picture');
-    const rows = read.map(({ record, pictures }) =>
-      fields.map((part): OutsideValue => {
+    const rows = read.map(({ record, pictures }) => {
+      const values = fields.map((part): OutsideValue => {
         const { kind, fieldId } = part;
         if (kind === 'picture') {
           const label = one.labels[fieldId] ?? fieldId;
           const picture = pictures.get(fieldId)!;
           kept ||= picture === 'kept';
-          if (picture === 'kept')
-            return { label, text: 'Not shown to you', picture: null };
+          const none = (why: string) => {
+            leave(why, label, one.title);
+            return { label, text: null, picture: null };
+          };
+          if (picture === 'kept') return none(NOT_YOURS);
           if (picture === 'several')
-            return {
-              label,
-              text: 'More than one is kept. Take one off.',
-              picture: null,
-            };
+            return none(
+              'More than one is kept, so none is shown. Take one off',
+            );
           if (picture && 'why' in picture)
-            return {
-              label,
-              text: NO_SMALL_PICTURE[picture.why],
-              picture: null,
-            };
+            return none(NO_SMALL_PICTURE[picture.why]);
           return { label, text: null, picture: picture?.address ?? null };
         }
-        return {
-          ...valueOf(one, record, part, linked),
-          // Its lines are read there, and never for a list.
-          ...(one.lines &&
-            only === null &&
-            part === name && {
-              href: href(one.viewId, { record: record.recordId }),
-            }),
-        };
-      }),
-    );
+        return valueOf(one, record, part, linked);
+      });
+      // What it is called leads to its lines: they are read there, and never
+      // for a list.
+      const name = outsideName(values);
+      return one.lines && only === null && name
+        ? values.map((value) =>
+            value === name
+              ? {
+                  ...value,
+                  href: href(one.viewId, { record: record.recordId }),
+                }
+              : value,
+          )
+        : values;
+    });
     return {
       rows,
       more: answer.more,
+      last: answer.recordIds.at(-1),
+      changed: answer.changed ?? false,
+      looking: lookingOf(one.seek, answer.hidden),
       ...(read[0] && { first: read[0].record }),
       ...(answer.linesKept && { linesKept: true }),
     };
   };
   const read = new Map<string, Awaited<ReturnType<typeof recordsOf>>>();
-  const shown: OutsideShown[] = [];
+  const shown: OutsidePreviewed[] = [];
   let { title } = page;
   if (alone && only !== null) {
     const { rows, first, linesKept } = await recordsOf(alone, only).catch(
@@ -22119,8 +22163,12 @@ export async function renderOutsidePreview(
     else {
       const [values] = rows;
       if (!values || !first) return none();
-      title = outsideName(values)?.text ?? NAMELESS;
-      shown.push({ kind: 'record', values });
+      title = outsideName(values)?.text ?? OUTSIDE_WORDS.en.nameless;
+      shown.push({
+        kind: 'record',
+        values,
+        ...(alone.basket && { keep: null }),
+      });
       const { lines } = alone;
       if (lines) {
         const linesOf = async () => {
@@ -22177,6 +22225,18 @@ export async function renderOutsidePreview(
     }
   }
   // One at a time: each read takes a connection.
+  const listed = [
+    ...new Set(
+      page.parts.flatMap((part) =>
+        part.kind === 'records' ? [part.viewId] : [],
+      ),
+    ),
+  ];
+  const shownOnce = new Set<string>();
+  const asksOf = listed[(askedList(url.searchParams) ?? 0) - 1];
+  const after = url.searchParams.get('after');
+  /** The address of this page, which a form without script writes anew. */
+  const itself = [...new URL(href(asked!), url).searchParams];
   for (const part of only === null ? page.parts : []) {
     if (part.kind === 'words') {
       shown.push(part);
@@ -22192,18 +22252,46 @@ export async function renderOutsidePreview(
     if (!one) continue;
     let answer = read.get(one.viewId);
     if (!answer) {
-      answer = await recordsOf(one).catch(() => ({
+      const mine = asksOf === one.viewId;
+      answer = await recordsOf(one, null, {
+        ...(mine && askedOf(url.searchParams, lookingOf(one.seek))),
+        ...(mine && after && PREVIEW_RECORD.test(after) && { after }),
+      }).catch(() => ({
         rows: 'unread' as const,
         more: false,
       }));
       read.set(one.viewId, answer);
     }
+    const mine = asksOf === one.viewId;
+    const looking = answer.looking ?? lookingOf(one.seek);
+    const again = shownOnce.has(one.viewId);
+    shownOnce.add(one.viewId);
     shown.push({
       kind: 'records',
       as: part.as,
       title: one.title,
       records: answer.rows,
       more: answer.more,
+      // Where the button stands; nobody presses it here.
+      ...(one.basket &&
+        typeof answer.rows !== 'string' && {
+          keep: answer.rows.map(() => null),
+        }),
+      seek: outsideSeek(
+        listed.indexOf(one.viewId) + 1,
+        looking,
+        mine ? askedOf(url.searchParams, looking) : {},
+        { address: '/', kept: itself },
+        {
+          on: mine && after !== null,
+          changed:
+            mine &&
+            after !== null &&
+            (answer.changed === true || !PREVIEW_RECORD.test(after)),
+          after: answer.more ? (answer.last ?? null) : null,
+        },
+      ),
+      ...(again && { again }),
     });
   }
   const target = asked!;
@@ -22242,68 +22330,77 @@ export async function renderOutsidePreview(
         ? ` Take off “Show outside”, for records may still hold what an item costs, or a value made of it: ${[...new Set(once)].join(', ')}.`
         : '';
   return Object.freeze({
-    html: outsideDocument({ title }, company.label, shown, {
-      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience !== 'everyone' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
-      choices: [
-        ...(companies.length > 1
-          ? [
-              {
-                label: 'Company',
-                options: companies.map(({ recordId, label }) => ({
-                  label,
-                  href: href(target, { company: recordId, customer: null }),
-                  current: recordId === company.recordId,
-                })),
-              },
-            ]
-          : []),
-        ...(customers.size
-          ? [
-              {
-                label: moreCustomers ? 'As one of the first 50' : 'As',
-                options: [...customers]
-                  .sort(([, a], [, b]) => (a < b ? -1 : 1))
-                  .map(([id, label]) => ({
-                    label,
-                    href: href(target, { customer: id }),
-                    current: false,
-                  })),
-              },
-            ]
-          : customer
+    html: outsideDocument(
+      { title, look: companyLookOf(payload) },
+      company.label,
+      shown,
+      {
+        leftOut: [...leftOut].map(([why, names]) => ({
+          why,
+          names: [...names],
+        })),
+        note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience !== 'everyone' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
+        choices: [
+          ...(companies.length > 1
             ? [
                 {
-                  label: 'As',
-                  options: [
-                    ...(chosen
-                      ? [
-                          {
-                            label: chosen,
-                            href: href(target, only ? { record: only } : {}),
-                            current: true,
-                          },
-                        ]
-                      : []),
-                    {
-                      label: 'Another customer',
-                      href: href(target, { customer: null }),
-                      current: false,
-                    },
-                  ],
+                  label: 'Company',
+                  options: companies.map(({ recordId, label }) => ({
+                    label,
+                    href: href(target, { company: recordId, customer: null }),
+                    current: recordId === company.recordId,
+                  })),
                 },
               ]
             : []),
-      ],
-      back: '/?customize',
-      ...(doorShown && {
-        door: outsideDoorWords(
-          doorShown,
-          page.audience,
-          press && { press, refusal },
-          doorCounts,
-        ),
-      }),
-    }),
+          ...(customers.size
+            ? [
+                {
+                  label: moreCustomers ? 'As one of the first 50' : 'As',
+                  options: [...customers]
+                    .sort(([, a], [, b]) => (a < b ? -1 : 1))
+                    .map(([id, label]) => ({
+                      label,
+                      href: href(target, { customer: id }),
+                      current: false,
+                    })),
+                },
+              ]
+            : customer
+              ? [
+                  {
+                    label: 'As',
+                    options: [
+                      ...(chosen
+                        ? [
+                            {
+                              label: chosen,
+                              href: href(target, only ? { record: only } : {}),
+                              current: true,
+                            },
+                          ]
+                        : []),
+                      {
+                        label: 'Another customer',
+                        href: href(target, { customer: null }),
+                        current: false,
+                      },
+                    ],
+                  },
+                ]
+              : []),
+        ],
+        back: '/?customize',
+        ...(doorShown && {
+          door: outsideDoorWords(
+            doorShown,
+            page.audience,
+            press && { press, refusal },
+            doorCounts,
+          ),
+        }),
+      },
+    ),
     statusCode: 200,
   });
 }
@@ -24457,14 +24554,14 @@ function shellDocument(
     counts ||
     sidebarHtml.includes('class="navigation-group"');
   return `<!doctype html>
-<html lang="en"${lookAttributes(view)}>
+<html lang="en"${lookAttributes(companyLookOf(view.projections.surface.payload))}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}${body.includes('data-own-page="') ? `<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(companyLookOf(view.projections.surface.payload))}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}${body.includes('data-own-page="') ? `<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -24505,14 +24602,14 @@ const framedDocument = (
   title: string,
   body: string,
 ): string => `<!doctype html>
-<html lang="en"${lookAttributes(view)} data-own-frame>
+<html lang="en"${lookAttributes(companyLookOf(view.projections.surface.payload))} data-own-frame>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(companyLookOf(view.projections.surface.payload))}<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
   </head>
   <body>
     <nav hidden data-principal="${escapeHtml(view.principalId)}"></nav>
@@ -24541,31 +24638,6 @@ function menuCountsMark(
     menuStandsIn(view, company),
   );
   return ` data-menu-counts="${escapeHtml(company ?? '')}"${kept ? ` data-menu-counts-now="${escapeHtml(JSON.stringify(kept))}"` : ''}`;
-}
-
-/** SCREENS-UPGRADE-1: the company's look, where it chose one of its own. */
-function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
-  const look = companyLookOf(view.projections.surface.payload);
-  if (!look) return '';
-  return [
-    ['accent', look.accent, STANDARD_LOOK.accent],
-    ['ground', look.ground, STANDARD_LOOK.ground],
-    ['corners', look.corners, STANDARD_LOOK.corners],
-    ['density', look.rows, STANDARD_LOOK.rows],
-    ['theme', look.mode, STANDARD_LOOK.mode],
-    ['labels', look.labels ?? 'above', 'above'],
-  ]
-    .filter(([, chosen, standard]) => chosen !== standard)
-    .map(([name, chosen]) => ` data-${name!}="${escapeHtml(chosen!)}"`)
-    .join('');
-}
-
-/** The sheet of a colour of its own; nothing for one of the listed colours. */
-function brandLink(view: RuntimeViewContract.RequestRuntimeView): string {
-  const brand = companyLookOf(view.projections.surface.payload)?.brand;
-  return brand
-    ? `<link rel="stylesheet" href="${brandStylesheetHref(brand)}">`
-    : '';
 }
 
 /** Up to two capitals from a name's first words: the sidebar's mark. */

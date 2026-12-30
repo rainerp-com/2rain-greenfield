@@ -172,6 +172,7 @@ export const reachabilityProducers = [
     'test/unit/side-page.test.ts',
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
+    'test/unit/site-guest.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -504,6 +505,7 @@ export const reachabilityProducers = [
     'test/unit/menu-count-memory.test.ts',
     'test/unit/file-rows.test.ts',
     'test/unit/bank-matched-customize.test.ts',
+    'test/unit/site.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -704,6 +706,7 @@ export const reachabilityProducers = [
     'test/unit/bulk-change.test.ts',
     'test/unit/ask-figures.test.ts',
     'test/unit/entry-take-back-reasons.test.ts',
+    'test/unit/site-limits.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

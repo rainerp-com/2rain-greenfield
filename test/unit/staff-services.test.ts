@@ -8,6 +8,7 @@ import {
   StaffServicesRefusal,
   assertSeparateWorkerAccount,
   noWorkerNotice,
+  serviceEntry,
   serviceEnvironment,
   staffServices,
 } from '../../apps/api/src/staff-services.js';
@@ -24,6 +25,7 @@ test('each staff service process receives only its own database credentials', ()
   for (const keys of Object.values(SERVICE_DATABASE_SETTINGS))
     for (const key of keys) all[key] = 'postgresql://' + key + '@db/postgres';
   for (const [service, own] of Object.entries(SERVICE_DATABASE_SETTINGS)) {
+    if (service === 'site') continue;
     const child = serviceEnvironment(
       service as keyof typeof SERVICE_DATABASE_SETTINGS,
       all,
@@ -37,6 +39,27 @@ test('each staff service process receives only its own database credentials', ()
     );
     assert.equal(child.STAFF_TENANT_ID, 'tenant');
   }
+  // OUTSIDE-1: the site is given what it names, and nothing that comes to the
+  // settings of another service one day.
+  assert.deepEqual(
+    Object.keys(
+      serviceEnvironment('site', {
+        ...all,
+        SITE_ORIGIN: 'https://shop.harbour.test',
+        STAFF_RP_ID: 'staff.test',
+        STAFF_RATE_KEY_FILE: '/made/up',
+        HOME: '/home/site',
+        PATH: '/bin',
+      }),
+    ).sort(),
+    [
+      'PATH',
+      'SITE_GUEST_DATABASE_URL',
+      'SITE_ORIGIN',
+      'SITE_VISITOR_DATABASE_URL',
+      'STAFF_RP_ID',
+    ],
+  );
   const erp = serviceEnvironment('erp', all);
   assert.equal(erp.STAFF_PUBLISHING_DATABASE_URL, undefined);
   assert.equal(erp.STAFF_ACTIVATION_DATABASE_URL, undefined);
@@ -68,6 +91,39 @@ test('staff services refuses the worker beside an internet-facing service unless
       () => assertSeparateWorkerAccount(staffServices(listed), {}),
       refused,
       listed + ' started the worker beside an internet-facing service',
+    );
+  // OUTSIDE-1: the site stands beside no other service at all, and no setting
+  // accepts it, nor another login beside it.
+  const accepted = { STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE };
+  for (const listed of ['site,worker', 'site,contact', 'identity,erp,site'])
+    for (const settings of [{}, accepted])
+      assert.throws(
+        () => assertSeparateWorkerAccount(staffServices(listed), settings),
+        /^StaffServicesRefusal: staff services will not start the site beside another service under one operating-system account: .*\(STAFF_SERVICES=site there\)\.$/u,
+        listed,
+      );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('site'), {
+      SITE_VISITOR_DATABASE_URL: 'postgresql://visitor@db/x',
+      SITE_GUEST_DATABASE_URL: 'postgresql://guest@db/x',
+    }),
+  );
+  for (const [settings, there] of [
+    [{ PGPASSWORD: 'secret-value' }, false],
+    [{}, true],
+  ] as const)
+    assert.throws(
+      () =>
+        assertSeparateWorkerAccount(
+          staffServices('site'),
+          { ...settings, ...accepted },
+          '/home/site',
+          () => there,
+        ),
+      (error: Error) =>
+        /will not start site while/u.test(error.message) &&
+        !error.message.includes(SHARED_ACCOUNT_ACCEPTANCE),
+      JSON.stringify(settings),
     );
   // The worker's logins in the supervisor's own environment are just as
   // readable by its children as the worker's.
@@ -146,6 +202,22 @@ test('staff services refuses any privileged database setting beside an internet-
       DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
     }),
   );
+  // OUTSIDE-1: the site has its own two logins alone, one that reads and one
+  // that keeps baskets, and a file of its own that
+  // loads nothing of the application for staff.
+  assert.deepEqual(
+    Object.keys(
+      serviceEnvironment('site', {
+        SITE_VISITOR_DATABASE_URL: 'x',
+        SITE_GUEST_DATABASE_URL: 'x',
+        STAFF_RUNTIME_DATABASE_URL: 'y',
+        STAFF_IDENTITY_DATABASE_URL: 'z',
+      }),
+    ),
+    ['SITE_VISITOR_DATABASE_URL', 'SITE_GUEST_DATABASE_URL'],
+  );
+  assert.match(serviceEntry('site'), /\/site-main\.ts$/u);
+  assert.match(serviceEntry('contact'), /\/staff-main\.ts$/u);
   // The worker on its own account may hold every privileged login.
   assert.doesNotThrow(() =>
     assertSeparateWorkerAccount(staffServices('worker'), {
@@ -162,6 +234,39 @@ test('staff services refuses any privileged database setting beside an internet-
     }).STAFF_SOMETHING_NEW_DATABASE_URL,
     undefined,
   );
+});
+
+// OUTSIDE-1: the command starts that file, and says why it does not start.
+test('staff site refuses in its own words, and beside no other login', () => {
+  const run = (settings: Record<string, string>) =>
+    spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'site'],
+      {
+        env: {
+          PATH: process.env.PATH,
+          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+          ...settings,
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+  const without = run({});
+  assert.deepEqual(
+    [without.status, without.stdout, without.stderr],
+    [1, '', 'The site needs the setting SITE_ORIGIN.\n'],
+  );
+  const beside = run({
+    SITE_ORIGIN: 'https://shop.harbour.test',
+    STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime:hunter2@db/x',
+  });
+  assert.equal(beside.status, 1);
+  assert.match(
+    beside.stderr,
+    /will not start site while its environment holds STAFF_RUNTIME_DATABASE_URL/u,
+  );
+  assert.doesNotMatch(beside.stderr, /hunter2/u);
 });
 
 // HARDEN-1 review B2: the operator who runs the documented command reads the

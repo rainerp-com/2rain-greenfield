@@ -9,6 +9,7 @@ import pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
+import { outsideText } from '../../apps/web/src/outside-parts.js';
 import { DOCUMENT_PERMISSIONS } from '../../packages/canonical-model/src/documents.js';
 import {
   OUTSIDE_DOOR_DECISION,
@@ -79,6 +80,7 @@ export async function previewWorld(
     outcome: 'open',
   });
   let door: string;
+  let terms: unknown;
   try {
     const written = await writeOutsideNotes(
       verifier,
@@ -98,6 +100,7 @@ export async function previewWorld(
           )
         ).rows[0]!.door,
     );
+    ({ terms } = await desk.review(owner, COMPANY, door));
     await desk.sign(owner, COMPANY, door);
   } finally {
     await Promise.all([verifier.end(), runtime.end(), desk.close()]);
@@ -119,28 +122,26 @@ export async function previewWorld(
     tenantSlug: w.world.tenantSlug,
     compiledApplication: release as never,
   });
-  return { ...w, app, cleaner, door, reader, owner };
+  /** What the owner read before they signed. */
+  const [signed] = (terms as { targets: Record<string, string>[] }).targets;
+  return { ...w, app, cleaner, door, reader, owner, signed: signed! };
 }
 
 export const NONE = 'Not available';
 export const LIKE_ID =
   'Left out for people outside: it looks like an internal ID, such as “shop.north:gate”';
-/** As the page words a value of the reader: 9.90 and 9.9 are one number. */
-const plain = (text: string) =>
-  text.replace(/(\.\d*?)0+(?=$| )/u, '$1').replace(/\.(?=$| )/u, '');
-const saying = (part: Part & { readonly unit?: string }) => {
-  if (part.notAvailable) return NONE;
-  if (part.value === null) return '–';
-  if (typeof part.value === 'boolean') return part.value ? 'Yes' : 'No';
-  return plain([part.value, part.unit].filter(Boolean).join(' '));
+/** As the shared part of the pages words what a reader answers. */
+const saying = (part: Part) => {
+  const text = outsideText(part);
+  return text === undefined ? LEFT : (text ?? '–');
 };
+/** Nothing of it is shown, and nothing else moves into its place. */
+const LEFT = '';
 const clean = (html: string) =>
-  plain(
-    html
-      .replaceAll(/<[^>]*>/gu, '')
-      .replaceAll('&amp;', '&')
-      .trim(),
-  );
+  html
+    .replaceAll(/<[^>]*>/gu, '')
+    .replaceAll('&amp;', '&')
+    .trim();
 /** What the preview shows of one record of the view: its name, its other
  * values and its lines, each by its label. */
 export async function previewed(
@@ -180,10 +181,12 @@ export const asRead = (seen: OneRecord) => {
     parts.map((part) => [part.label, saying(part)]);
   const [name, ...values] = said(seen.fields);
   return {
-    name: name![1] === '–' ? 'Without a name' : name![1],
-    values,
+    name: name![1] === '–' || name![1] === LEFT ? 'Without a name' : name![1],
+    values: values.filter(([, text]) => text !== LEFT),
     title: seen.lines?.label,
-    lines: seen.lines?.lines.map(({ fields }) => said(fields)),
+    lines: seen.lines?.lines.map(({ fields }) =>
+      said(fields).filter(([, text]) => text !== LEFT),
+    ),
     more: seen.lines?.more,
   };
 };

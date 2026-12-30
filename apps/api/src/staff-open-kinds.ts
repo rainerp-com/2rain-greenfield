@@ -63,6 +63,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
   outsideDoor:
     'An owner may show pages to people outside the company, with a passkey',
+  outsideBasket:
+    'People outside may keep records of those pages in a basket for 30 days',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

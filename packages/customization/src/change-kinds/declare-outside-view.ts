@@ -6,6 +6,7 @@ import {
   leftOutOf,
   linesNaming,
   MAX_OUTSIDE_LINE_FIELDS,
+  MAX_OUTSIDE_NARROWS,
   MAX_OUTSIDE_PARTS,
   MAX_OUTSIDE_STAGES,
   OUTSIDE_AUDIENCES,
@@ -19,6 +20,11 @@ import {
   type OutsideAudience,
   type OutsideType,
 } from '../../../canonical-model/src/outside-view.js';
+import {
+  narrowsBy,
+  ordersBy,
+  outsideComparing,
+} from '../../../canonical-model/src/outside-seek.js';
 import { applyOutsideView } from '../apply/declare-outside-view.js';
 import { quoted } from '../outside-view-words.js';
 import { defineChangeKind, type DesignPast } from './descriptor.js';
@@ -37,6 +43,11 @@ export interface OutsideViewOffer {
   readonly owners: OutsideType['owners'];
   readonly stages: OutsideType['stages'];
   readonly yes: OutsideType['yes'];
+  /** Of its own fields, by which the records can be ordered, and by which
+   * people outside can narrow them; `search`: some can be searched. */
+  readonly orders: OutsideType['yes'];
+  readonly narrows: OutsideType['yes'];
+  readonly search: boolean;
   /** For the customer: which lines do not go out, by the link that is chosen. */
   readonly leftOut?: readonly string[];
   /** Not offered, for they once held what an item costs; and by what. */
@@ -49,6 +60,11 @@ export interface OutsideViewOffer {
     readonly stages: readonly string[];
     readonly ownBy?: string;
     readonly onlyWhen?: string;
+    readonly orderBy?: string;
+    readonly orderDown?: true;
+    readonly narrowBy?: readonly string[];
+    readonly search?: true;
+    readonly basket?: true;
   };
 }
 
@@ -75,6 +91,16 @@ export const OutsideViewPatch = z.strictObject({
   /** Fields of one kind of its lines, shown where one record is opened. */
   lines: z.array(place).max(MAX_OUTSIDE_LINE_FIELDS).optional(),
   stages: z.array(draftId).max(MAX_OUTSIDE_STAGES).optional(),
+  /** A shown field by which the records are ordered; the last first with
+   * `orderDown`. */
+  orderBy: draftId.optional(),
+  orderDown: z.literal('yes').optional(),
+  /** Shown choices and yes-or-no fields by which everyone may narrow it. */
+  narrowBy: z.array(draftId).max(MAX_OUTSIDE_NARROWS).optional(),
+  /** Everyone may search the texts it shows. */
+  search: z.literal('yes').optional(),
+  /** Everyone may keep its records in a basket. */
+  basket: z.literal('yes').optional(),
 });
 
 /** The same on every machine, whatever its language. */
@@ -85,6 +111,7 @@ export function outsideViewOffers(
   past?: DesignPast,
 ): OutsideViewOffer[] {
   const views = outsideViewsOf(definition);
+  const comparing = outsideComparing(definition);
   return outsideTypes(definition, past?.costs)
     .flatMap((type) =>
       OUTSIDE_AUDIENCES.filter(
@@ -152,6 +179,14 @@ export function outsideViewOffers(
           owners: audience === 'customer' ? type.owners : [],
           stages: type.stages,
           yes: type.yes,
+          orders: type.fields.filter(({ id }) => ordersBy(comparing(id))),
+          narrows:
+            audience === 'everyone'
+              ? type.fields.filter(({ id }) => narrowsBy(comparing(id)))
+              : [],
+          search:
+            audience === 'everyone' &&
+            type.fields.some(({ id }) => comparing(id)?.as === 'text'),
           ...(leftOut.length && { leftOut }),
           ...(once.length && { once }),
         };
@@ -175,6 +210,13 @@ export function outsideViewOffers(
                   ownBy: one.audience.relationId,
                 }),
                 ...(one.only && { onlyWhen: one.only.fieldId }),
+                ...(one.order && { orderBy: one.order.fieldId }),
+                ...(one.order?.direction === 'descending' && {
+                  orderDown: true as const,
+                }),
+                ...(one.narrowBy && { narrowBy: one.narrowBy }),
+                ...(one.search && { search: one.search }),
+                ...(one.basket && { basket: one.basket }),
               },
             })),
         ];
@@ -189,7 +231,11 @@ export function outsideViewOffers(
 }
 
 const offered =
-  (key: 'fields' | 'lines' | 'owners' | 'stages' | 'yes') => (offer: unknown) =>
+  (
+    key:
+      'fields' | 'lines' | 'narrows' | 'orders' | 'owners' | 'stages' | 'yes',
+  ) =>
+  (offer: unknown) =>
     (offer as OutsideViewOffer)[key].map(({ id, label }) => ({
       value: id,
       label,
@@ -252,7 +298,7 @@ export const outsideViewKind = defineChangeKind({
     code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
     repairable: true,
     rules: [
-      'declareOutsideView names a listed record type, an audience, and listed fields, each once, at most sixteen, in the order they are shown. It states the whole view: view names one that stands, left out it is a new one, and view with no fields takes it off. A type with stages needs the stages in which it is shown. Audience everyone needs stages or onlyWhen, a listed yes-or-no field, so that never every record is shown; when the type has neither, add a yes-or-no field first in the same change. Audience customer needs ownBy, the listed link that says whose record it is, and all such views belong to the same kind of record; audience everyone takes no ownBy. A files field is listed only when it keeps one file and takes pictures; a field stands beside it. lines are listed fields of one kind of its lines, at most eight, in order, beside a field. A field of the record that a link names is written link>field, one link away, among fields or lines; never an amount. Any other file, an item’s standard cost, what tells or once held it and the number of another record are not offered. It is refused when it changes nothing. A field, a stage or a link that is shown outside cannot be taken away: take it off here first.',
+      'declareOutsideView names a listed record type, an audience, and listed fields, each once, at most sixteen, in the order they are shown. It states the whole view: view names one that stands, left out it is a new one, and view with no fields takes it off. A type with stages needs the stages in which it is shown. Audience everyone needs stages or onlyWhen, a listed yes-or-no field, so that never every record is shown; when the type has neither, add a yes-or-no field first in the same change. Audience customer needs ownBy, the listed link that says whose record it is, and all such views belong to the same kind of record; audience everyone takes no ownBy. A files field is listed only when it keeps one file and takes pictures; a field stands beside it. orderBy is one of the shown fields that is a text, number, amount, day or time, orderDown yes puts the last first; for everyone narrowBy names shown choices or yes-or-no fields, at most four, search yes needs a shown text, and basket yes lets people keep its records. lines are listed fields of one kind of its lines, at most eight, in order, beside a field. A field of the record that a link names is written link>field, one link away, among fields or lines; never an amount. Any other file, an item’s standard cost, what tells or once held it and the number of another record are not offered. It is refused when it changes nothing. A field, a stage or a link that is shown outside cannot be taken away: take it off here first.',
     ],
   },
   targets: { key: 'outsideViewOffers', offers: outsideViewOffers },
@@ -260,7 +306,7 @@ export const outsideViewKind = defineChangeKind({
   drafter: {
     input: OutsideViewPatch,
     guidance:
-      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark, a name of staff or an address unless they ask for it. An address can be somebody’s home: when a chosen field is one, name it and say who can read it, everybody who opens the page or the customer. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what tells or once held an item’s standard cost is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
+      'Use declareOutsideView for what outsiders see on a site or portal. The owner says it of a record type: "show our machines with name and day price to everyone", "customers can see their own orders, number, date and status". audience everyone is for anybody without a sign-in; audience customer is for the customer a record belongs to, and ownBy is then the listed link to that customer. Choose only the fields they name or plainly need, never a cost, a note, an internal remark, a name of staff or an address unless they ask for it. An address can be somebody’s home: when a chosen field is one, name it and say who can read it, everybody who opens the page or the customer. When a picture is listed and the view is a catalogue, put it first. When they want what was ordered, or each position, choose it in lines; it is shown where one record is opened. When a record or a line names its item, place or person by a link, write link>field with the name field of that record, for example the item of a line. For a type with stages choose the stages they mean, and leave out drafts and cancelled ones unless they ask. For everyone, onlyWhen is the yes-or-no field that says which records are shown, for example "Show on the site". When the list can be long, order it by what people look for and offer search and narrowBy. basket yes is for when people pick several to ask about. title is what outsiders read over it; leave it out for the name of the type. To change a view that stands, name it in view and state everything it should show, also what it shows now; with no fields it is taken off. When a chosen field is an amount, name each and ask the owner to check that none of them is a cost: only what tells or once held an item’s standard cost is kept out by itself. It only records the choice: no site opens, nobody gets a right and nothing is sent. Say so.',
     examples: [
       {
         kind: 'declareOutsideView',
@@ -329,6 +375,44 @@ export const outsideViewKind = defineChangeKind({
         control: 'select',
         options: offered('yes'),
         now: (offer) => now(offer)?.onlyWhen ?? '',
+      },
+      {
+        name: 'orderBy',
+        label: 'In the order of (a field that is shown)',
+        control: 'select',
+        options: offered('orders'),
+        now: (offer) => now(offer)?.orderBy ?? '',
+      },
+      {
+        name: 'orderDown',
+        label: 'The last first, as Z before A or the newest first',
+        control: 'select',
+        options: () => [{ value: 'yes', label: 'Yes' }],
+        now: (offer) => (now(offer)?.orderDown ? 'yes' : ''),
+      },
+      {
+        name: 'narrowBy',
+        label: 'People may choose by (fields that are shown)',
+        control: 'checkboxes',
+        options: offered('narrows'),
+        chosen: (offer) => now(offer)?.narrowBy ?? [],
+        shown: (offer) => (offer as OutsideViewOffer).narrows.length > 0,
+      },
+      {
+        name: 'search',
+        label: 'People may search the texts that are shown',
+        control: 'select',
+        options: () => [{ value: 'yes', label: 'Yes' }],
+        now: (offer) => (now(offer)?.search ? 'yes' : ''),
+        shown: (offer) => (offer as OutsideViewOffer).search,
+      },
+      {
+        name: 'basket',
+        label: 'People may keep these in a basket',
+        control: 'select',
+        options: () => [{ value: 'yes', label: 'Yes' }],
+        now: (offer) => (now(offer)?.basket ? 'yes' : ''),
+        shown: (offer) => (offer as OutsideViewOffer).audience === 'everyone',
       },
     ],
     offerInput: (offer) => {

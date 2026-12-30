@@ -144,6 +144,9 @@ export interface Part {
   readonly label: string;
   readonly value?: unknown;
   readonly notAvailable?: true;
+  readonly kind?: string;
+  readonly unit?: string;
+  readonly local?: string;
 }
 export interface OneRecord {
   readonly id: string;

@@ -212,6 +212,7 @@ import {
   type RatedTime,
   BY_HAND_UNSEEN,
   CHARGED_AGAIN_UNSEEN,
+  CHARGED_BEFORE_UNSEEN,
   CREDITED_BESIDE_UNSEEN,
   NEVER_OUT_UNSEEN,
   neverOutDraftUnseen,
@@ -390,6 +391,7 @@ export async function refuseChargedBefore(
     | 'onClient'
     | 'expectedRevision'
     | 'view'
+    | 'invoicesSeen'
   >,
   stored: readonly StoredCharge[],
   drafted: readonly ChargePlan[],
@@ -417,6 +419,12 @@ export async function refuseChargedBefore(
     },
   );
   if (!found) return;
+  if (!o.invoicesSeen)
+    throw new BillingReviewRefusal(
+      'billing.coverageUnknown',
+      'Live coverage of the same work or the same days under another plan',
+      CHARGED_BEFORE_UNSEEN,
+    );
   const charges = [...found.charges].sort(
     (a, b) =>
       Date.parse(a.periodStart) - Date.parse(b.periodStart) ||

@@ -166,10 +166,11 @@ visitorTest(
       place,
       `"${columnOf(PLACE, placeField('currency'))}"=NULL`,
     );
-    assert.ok(
-      !said(await w.record(door, place, VIEWS.places))!.some(
-        ([label]) => label === 'Deposit',
+    assert.deepEqual(
+      (await w.record(door, place, VIEWS.places))!.fields.find(
+        ({ label }) => label === 'Deposit',
       ),
+      { kind: 'exactDecimal', label: 'Deposit' },
     );
   },
 );
@@ -207,7 +208,11 @@ visitorTest(
       entity(PLACE),
     ]) {
       await w.change(PLACE, id, `"${columnOf(PLACE, kept!)}"='${ours}'`);
-      assert.deepEqual(await shown(), [floor], ours);
+      assert.deepEqual(
+        await shown(),
+        [floor, { kind: 'text', label: 'Kept for' }],
+        ours,
+      );
     }
     // What only looks like one is a text as any other.
     for (const words of ['Note: ask Ana', 'Mon.-Fri.: 8-17', 'a:b']) {
@@ -230,10 +235,11 @@ visitorTest(
     // One without a name is left out, also with a yes.
     await rename()();
     const again = await w.open();
-    assert.ok(
-      !JSON.stringify(await w.record(again, id, VIEWS.places)).includes(
-        'Floor space',
+    assert.deepEqual(
+      (await w.record(again, id, VIEWS.places))!.fields.find(
+        ({ label }) => label === 'Floor space',
       ),
+      { kind: 'quantity', label: 'Floor space' },
     );
   },
 );
@@ -270,18 +276,24 @@ visitorTest(
   },
 );
 
-visitorTest('a choice nobody signed is left out, not told', async (w) => {
-  const door = await w.open();
-  const id = await w.machine({
-    [SIZE]: 'northstar.app:option.custom_machines_size_huge',
-  });
-  const seen = await w.record(door, id);
-  assert.deepEqual(said(seen), [
-    ['Name', 'Digger'],
-    ['Sell price', null],
-  ]);
-  assert.doesNotMatch(JSON.stringify(seen), /huge|northstar|nsm_/u);
-});
+visitorTest(
+  'a choice nobody signed is left out, and only its place is told',
+  async (w) => {
+    const door = await w.open();
+    const id = await w.machine({
+      [SIZE]: 'northstar.app:option.custom_machines_size_huge',
+    });
+    const seen = await w.record(door, id);
+    assert.deepEqual(said(seen), [
+      ['Name', 'Digger'],
+      ['Sell price', null],
+      // Its place is told and that it is a choice, never which.
+      ['Size', undefined],
+    ]);
+    assert.deepEqual(seen!.fields[2], { kind: 'enum', label: 'Size' });
+    assert.doesNotMatch(JSON.stringify(seen), /huge|northstar|nsm_/u);
+  },
+);
 
 visitorTest(
   'the company and the tenant are those of the door, never another’s',

@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDatabaseSetting } from './database-settings.js';
 import { isProviderSetting } from './provider-settings.js';
+import { SITE_SETTINGS } from './site-settings.js';
 
 /**
  * OWNER-ACTIVATION-2: the staff deployment's composition. `staff services`
@@ -37,6 +39,9 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
   // CODE-ROOM-1: where a company's programs run. It never has a login.
   room: [],
+  // OUTSIDE-1: the public site, on two logins of its own: the visitor's reads,
+  // the guest's keeps a basket (site-main.ts).
+  site: ['SITE_VISITOR_DATABASE_URL', 'SITE_GUEST_DATABASE_URL'],
 } as const);
 
 export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
@@ -53,19 +58,22 @@ export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'erp',
   'contact',
   'scanner',
+  'site',
 ]);
 
 /** The one value that accepts the worker beside an internet-facing service. */
 export const SHARED_ACCOUNT_ACCEPTANCE = 'accept-worker-beside-internet-facing';
 
 /**
- * A database setting: every name the child filter withholds unless a service
- * owns it. One list for the supervisor's refusal and the child filter, so a
- * new `*_DATABASE_URL` name is refused beside an internet-facing service until
- * a service names it in `SERVICE_DATABASE_SETTINGS`.
+ * Services that run beside no other under one account, each with why. No setting
+ * accepts it otherwise: the acceptance below counts nothing for them.
  */
-export const isDatabaseSetting = (key: string) =>
-  /DATABASE_URL$/u.test(key) || /^PG[A-Z]+$/u.test(key);
+export const SERVICES_ALONE: Partial<Record<StaffService, string>> =
+  Object.freeze({
+    // CODE-ROOM-1: whoever breaks out of a room must meet an account that holds nothing.
+    room: "a company's programs run there, and the account must hold no login or key",
+    site: 'anybody on the internet reaches it, and the account must hold no login or key but its own',
+  });
 
 /** HARDEN-1 r2 M2: the files libpq reads from a home without any setting. */
 export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;
@@ -101,15 +109,19 @@ export function assertSeparateWorkerAccount(
   home: string | undefined = environment.HOME,
   exists: (path: string) => boolean = existsSync,
 ) {
-  // CODE-ROOM-1: whoever breaks out of a room must meet an account that holds
-  // nothing, so the keeper of the rooms runs beside no other service, and no
-  // setting accepts it.
-  if (services.includes('room') && services.length > 1)
+  const alone = services.find((service) => SERVICES_ALONE[service]);
+  if (alone && services.length > 1)
     throw new StaffServicesRefusal(
-      'staff services will not start the room beside another service under one operating-system account: ' +
-        "a company's programs run there, and the account must hold no login or key. " +
-        'Run it as its own service under its own account (STAFF_SERVICES=room there).',
+      `staff services will not start the ${alone} beside another service under one operating-system account: ` +
+        `${SERVICES_ALONE[alone]!}. ` +
+        `Run it as its own service under its own account (STAFF_SERVICES=${alone} there).`,
     );
+  const accepted = alone
+    ? undefined
+    : environment.STAFF_SERVICES_SHARED_ACCOUNT;
+  const orAccept = alone
+    ? '.'
+    : `, or set STAFF_SERVICES_SHARED_ACCOUNT=${SHARED_ACCOUNT_ACCEPTANCE} to accept the risk.`;
   const facing = services.filter((service) =>
     INTERNET_FACING_SERVICES.includes(service),
   );
@@ -122,16 +134,12 @@ export function assertSeparateWorkerAccount(
         exists(path),
       )
     : [];
-  if (
-    files.length &&
-    environment.STAFF_SERVICES_SHARED_ACCOUNT !== SHARED_ACCOUNT_ACCEPTANCE
-  )
+  if (files.length && accepted !== SHARED_ACCOUNT_ACCEPTANCE)
     throw new StaffServicesRefusal(
       `staff services will not start ${facing.join(', ')} while this account's home holds ${files.join(', ')}: ` +
         'libpq reads a password or service file there without any setting, so a privileged database login in it can be read by an internet-facing process on the same account. ' +
-        "Remove the file from this account (keep it only under the installer's or the worker's own account), or set STAFF_SERVICES_SHARED_ACCOUNT=" +
-        SHARED_ACCOUNT_ACCEPTANCE +
-        ' to accept the risk.',
+        "Remove the file from this account (keep it only under the installer's or the worker's own account)" +
+        orAccept,
     );
   const owned = new Set<string>(
     services
@@ -147,7 +155,6 @@ export function assertSeparateWorkerAccount(
     )
     .sort();
   if (!services.includes('worker') && !held.length) return;
-  const accepted = environment.STAFF_SERVICES_SHARED_ACCOUNT;
   if (accepted === SHARED_ACCOUNT_ACCEPTANCE) return;
   throw new StaffServicesRefusal(
     (services.includes('worker')
@@ -156,9 +163,8 @@ export function assertSeparateWorkerAccount(
       : `staff services will not start ${facing.join(', ')} while its environment holds ${held.join(', ')}: ` +
         "a privileged database login (the worker's, the installer's or another service's) in the supervisor's environment can be read by an internet-facing process on the same account. ") +
       'Run the worker as its own service under its own account (STAFF_SERVICES=worker there, STAFF_SERVICES=identity,erp here, ' +
-      'with only their own database settings), or set STAFF_SERVICES_SHARED_ACCOUNT=' +
-      SHARED_ACCOUNT_ACCEPTANCE +
-      ' to accept the risk.' +
+      'with only their own database settings)' +
+      orAccept +
       (accepted === undefined
         ? ''
         : ' STAFF_SERVICES_SHARED_ACCOUNT is set to another value and accepts nothing.'),
@@ -182,11 +188,18 @@ export function staffServices(value: string | undefined): StaffService[] {
  * service's own. Any other `*_DATABASE_URL` (including the installer's) and
  * libpq's PG* variables are withheld. SIGNIN-KEY-1: so is the AI provider's
  * key from every service but the ERP, the only one that calls a provider.
+ * OUTSIDE-1: the site is given a closed list (site-settings.ts).
  */
 export function serviceEnvironment(
   service: StaffService,
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
+  if (service === 'site')
+    return Object.fromEntries(
+      SITE_SETTINGS.flatMap((key) =>
+        environment[key] === undefined ? [] : [[key, environment[key]]],
+      ),
+    );
   const own = new Set<string>(SERVICE_DATABASE_SETTINGS[service]);
   const child: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(environment)) {
@@ -196,6 +209,42 @@ export function serviceEnvironment(
     child[key] = value;
   }
   return child;
+}
+
+/** The file a service is started from. The site has one of its own, so that
+ * nothing of the application for staff is loaded beside what strangers reach. */
+export const serviceEntry = (service: StaffService): string =>
+  fileURLToPath(
+    new URL(
+      service === 'site' ? './site-main.ts' : './staff-main.ts',
+      import.meta.url,
+    ),
+  );
+
+/** OUTSIDE-1, `staff site`: that file as a process of its own, with only its own
+ * database login. It ends as that process ends. */
+export async function runSite(
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  assertSeparateWorkerAccount(
+    ['site'],
+    environment,
+    environment.HOME ?? homedir(),
+  );
+  const child = spawn(
+    process.execPath,
+    [...process.execArgv, serviceEntry('site')],
+    { env: serviceEnvironment('site', environment), stdio: 'inherit' },
+  );
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.once(signal, () => child.kill('SIGTERM'));
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      process.exitCode = code ?? 1;
+      resolve();
+    });
+  });
 }
 
 const MAX_BACKOFF_MILLISECONDS = 60_000;
@@ -209,7 +258,6 @@ export async function superviseStaffServices(
     environment,
     environment.HOME ?? homedir(),
   );
-  const entry = fileURLToPath(new URL('./staff-main.ts', import.meta.url));
   let stopping = false;
   const running = new Map<StaffService, ChildProcess>();
   // OWNER-ACTIVATION-3: a pending restart keeps the supervisor alive (its timer
@@ -221,7 +269,7 @@ export async function superviseStaffServices(
     const started = Date.now();
     const child = spawn(
       process.execPath,
-      [...process.execArgv, entry, service],
+      [...process.execArgv, serviceEntry(service), service],
       { env: serviceEnvironment(service, environment), stdio: 'inherit' },
     );
     running.set(service, child);
@@ -250,10 +298,10 @@ export async function superviseStaffServices(
   };
   for (const service of services) start(service, 1000);
   process.stdout.write(`STAFF_SERVICES_STARTED ${JSON.stringify(services)}\n`);
-  const notice =
-    services.length === 1 && services[0] === 'room'
-      ? undefined
-      : noWorkerNotice(services);
+  // One that runs beside no other says nothing of a worker that is elsewhere.
+  const notice = services.some((service) => SERVICES_ALONE[service])
+    ? undefined
+    : noWorkerNotice(services);
   if (notice) process.stderr.write(notice + '\n');
   await new Promise<void>((resolve) => {
     for (const signal of ['SIGINT', 'SIGTERM'] as const)

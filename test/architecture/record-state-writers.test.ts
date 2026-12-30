@@ -58,6 +58,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/site-host.ts': {
+    count: 1,
+    reason:
+      'OUTSIDE-1: the host of a company’s site, written by the installer’s command (platform table).',
+  },
   'apps/api/src/staff-decisions.ts': {
     count: 1,
     reason:

@@ -1,6 +1,9 @@
-import { SavedAddressSchema } from '@north-star/canonical-model';
+import {
+  SavedAddressSchema,
+  SavedDateTimeSchema,
+} from '@north-star/canonical-model';
+import { dayOnlyFieldsOf } from '../../../packages/canonical-model/src/form-words.js';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
-import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import { FORMULA_FAULT_SENTENCES } from '../../../packages/canonical-model/src/formula-functions.js';
 import {
   evaluateDerivedField,
@@ -29,10 +32,12 @@ import {
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   choiceWords,
+  offeredWords,
   valueWords,
 } from '../../../packages/runtime/src/value-words.js';
 import { displayInstant, recordZoneText } from './date-time-field.js';
 import { moneyText } from './list-declaration.js';
+import type { OutsideAnswer } from './outside-parts.js';
 import {
   readCompiledSurfaceManifest,
   type CompiledLogicalField,
@@ -76,13 +81,7 @@ export function isDateOnlyField(
 ): boolean {
   let fields = dateOnlyFields.get(view);
   if (!fields) {
-    fields = new Set(
-      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) => [
-        ...(surface.documentEditor?.headerFields ?? []).flatMap((field) =>
-          field.dateOnly ? [field.fieldId] : [],
-        ),
-      ]),
-    );
+    fields = dayOnlyFieldsOf(readCompiledSurfaceManifest(view).surfaces);
     dateOnlyFields.set(view, fields);
   }
   return fields.has(fieldId);
@@ -559,6 +558,86 @@ export function fieldFileCell(
       ? dayCell(new Date(value).toISOString().slice(0, 10))
       : momentCell(value, zone);
   return words;
+}
+
+/** In what an amount or a quantity is counted, as the record itself says it;
+ * null where it says nothing, and `kept` where this person may not see it. */
+function unitOf(
+  { logicalType, unit, currency }: CompiledLogicalField,
+  record: SemanticRecordDto,
+  header: SemanticRecordDto | undefined,
+): string | null | 'kept' {
+  if (logicalType === 'quantity') return unit?.label ?? null;
+  if (!currency) return null;
+  if (currency.kind === 'fixed') return currency.currencyCode;
+  const stored = (currency.via ? header : record)?.values[currency.fieldId];
+  if (stored === undefined) return 'kept';
+  return typeof stored === 'string' ? stored : null;
+}
+
+/**
+ * OUTSIDE-1: a value that staff read, as the readers for people outside would
+ * answer it: its kind, what it holds and in what that is counted. The preview
+ * puts it into words by `outsideText`, as the public site does. It holds no
+ * words those readers do not have (migration `outside_site`): a date with a
+ * time that a company made says the hour where it was entered, one that a form
+ * keeps as a day is a day, and another is its moment alone. A choice, a stage
+ * or a text offered as a choice that this release does not know has no value
+ * here, never what it is kept by.
+ * `kept`: this person may not see it; `uncounted`: an amount whose currency is
+ * not in what a page of staff is given.
+ */
+export function outsideAnswerOf(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+  value: ImmutableJsonValue,
+  /** Of a line: the record it is a line of. */
+  header?: SemanticRecordDto,
+): OutsideAnswer | 'kept' | 'uncounted' {
+  if (value === null) return { value };
+  const field = presentedField(view, fieldId);
+  const moment = SavedDateTimeSchema.safeParse(value).data;
+  if (moment)
+    return { kind: 'dateTime', value: moment.instant, local: moment.civil };
+  if (
+    field?.kind === 'dateTimeFieldType' &&
+    typeof value === 'string' &&
+    Number.isFinite(Date.parse(value)) &&
+    isDateOnlyField(view, fieldId)
+  )
+    return { kind: 'date', value: new Date(value).toISOString().slice(0, 10) };
+  if (field?.kind === 'addressFieldType')
+    return {
+      kind: 'address',
+      value: SavedAddressSchema.safeParse(value).data?.text ?? null,
+    };
+  if (field?.kind === 'enumFieldType')
+    return {
+      kind: 'enum',
+      value: field.options.find(({ optionId }) => optionId === value)?.label,
+    };
+  const offered =
+    field?.kind === 'textFieldType' ? offeredWords(view, fieldId) : undefined;
+  if (offered) return { kind: 'text', value: offered.get(String(value)) };
+  if (typeof value === 'boolean') return { kind: 'boolean', value };
+  // A total has no field of its own; a plain number stays as it was worked out.
+  const total = field ? undefined : totalMeasure(view, fieldId);
+  const logical =
+    field?.logical ?? (typeof total === 'object' ? total : undefined);
+  if (
+    typeof value === 'string' &&
+    (logical?.logicalType === 'money' || logical?.logicalType === 'quantity')
+  ) {
+    // The rows a total adds up read their currency on this record.
+    const unit = unitOf(logical, record, field ? header : record);
+    return unit === 'kept' ? unit : { kind: logical.logicalType, value, unit };
+  }
+  if (field?.kind === 'moneyFieldType') return 'uncounted';
+  return {
+    kind: field?.kind.replace(/FieldType$/u, '') ?? 'text',
+    value: record.displayValues?.[fieldId] ?? text(value),
+  };
 }
 
 /** A value as a file of a list carries it, so that a file that comes in finds

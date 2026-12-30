@@ -157,9 +157,11 @@ function pg_xact_status
 function platform.check_customization_patch_refs()
 function platform.check_customization_upgrade_binding()
 function platform.customization_patch_refs_valid(uuid,uuid,bytea)
+function platform.outside_page(text,text)
 function platform.outside_picture(uuid,text,uuid,text)
 function platform.outside_record(uuid,text,uuid)
-function platform.outside_records(uuid,text,uuid)
+function platform.outside_records(uuid,text,uuid,jsonb)
+function platform.outside_site(text,uuid)
 function query_to_xml
 function query_to_xml_and_xmlschema
 function query_to_xmlschema

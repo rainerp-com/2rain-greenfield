@@ -96,8 +96,8 @@
       "name": "room-beside-logins",
       "claim": "The room is never started beside a service that holds a login, under one account.",
       "file": "apps/api/src/staff-services.ts",
-      "original": "  if (services.includes('room') && services.length > 1)\n",
-      "replacement": "  if (services.includes('room') && services.length > 99)\n",
+      "original": "    room: \"a company's programs run there, and the account must hold no login or key\",\n",
+      "replacement": "",
       "test": {
         "files": ["test/integration/code-room-away.test.ts"]
       },
