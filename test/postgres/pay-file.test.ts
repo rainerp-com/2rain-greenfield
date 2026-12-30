@@ -11,7 +11,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { PARTY_ACCOUNT, PAYMENT_TYPE } from '../helpers/bank-file-designs.js';
-import { field, role } from '../helpers/bill-control-designs.js';
+import { field, relation, role } from '../helpers/bill-control-designs.js';
 import { formWith, withBillControl } from '../helpers/bill-control-world.js';
 import { today } from '../helpers/monthly-books-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
@@ -22,7 +22,9 @@ import {
   LOOSE_VIEW,
   OPEN_VIEW,
   REED,
+  REED_PLAIN_VIEW,
   REED_VIEW,
+  reedReaders,
 } from '../helpers/pay-file-designs.js';
 
 /** May draft a payment and change it, and issues none. */
@@ -363,6 +365,163 @@ test(
         );
 
         await t.test(
+          'only a posted payment that is not voided stands in a file: a draft, one voided before, after and at the same moment',
+          async () => {
+            const own = (local: string) =>
+              field(`custom_office_payment_${local}`);
+            const payment = async (name: string, amount: string) => {
+              const recordId = randomUUID();
+              const done = await w.world.invoke(
+                'custom_office_payment_create',
+                {
+                  recordId,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [own('name')]: name,
+                    [own('currency')]: 'CAD',
+                    [own('document_date')]: today(),
+                    [own('amount')]: amount,
+                    [own('pay_to_account')]: '77-1111111',
+                  },
+                  relations: {
+                    [relation('custom_office_payment_supplier')]: suppliers[0],
+                  },
+                } as never,
+              );
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              return recordId;
+            };
+            const issued = async (name: string, amount: string) => {
+              const id = await payment(name, amount);
+              await w.issue(
+                'custom_office_payment',
+                id,
+                w.accounts.get(`${COMPANY} 1010`)!,
+              );
+              return id;
+            };
+            /** Read until the yes, which the caller presses. */
+            const voids = async (id: string) => {
+              const at = w.recordUrl('custom_office_payment', id);
+              const asked = await w.visit(
+                at,
+                formWith(
+                  (await w.visit(at)).html,
+                  'custom_office_payment_action_void',
+                ),
+              );
+              const read = await w.visit(at, {
+                ...formWith(asked.html, 'voidReason'),
+                voidReason: 'Wrong supplier',
+              });
+              return () =>
+                w.visit(at, formWith(read.html, 'confirmationGrant'));
+            };
+            const files = async () =>
+              (
+                await w.asOwner<{ n: string }>(
+                  'SELECT count(*)::text AS n FROM platform.list_files',
+                )
+              )[0]!.n;
+            const before = await files();
+
+            const draft = await payment('Not yet', '5');
+            const good = await issued('In advance', '40');
+            const both = await make(listOf(KEPT_VIEW, [draft, good]));
+            assert.match(
+              both.text,
+              /not voided stand in a file: “[^”]*Not yet[^”]*” is “Draft”\. Post/u,
+              'PAY-FILE-1 posted: a draft went into a file',
+            );
+            assert.equal(both.status, 422);
+            assert.equal(await files(), before);
+
+            const at = listOf(KEPT_VIEW, [good]);
+            const made = await make(at);
+            assert.match(made.text, /File 4 is made/u, made.text);
+            const href = hrefIn(made.html);
+            assert.match((await download(href)).type, /text\/plain/u);
+            await (
+              await voids(good)
+            )();
+            const gone = (await download(href)).text;
+            assert.match(
+              gone,
+              /File 4 is not given out/u,
+              'PAY-FILE-1 voided: a file with a voided payment was given out',
+            );
+            assert.match(gone, /In advance[^”]*” is “Void”/u);
+            assert.match(gone, /Take file 4 back/u);
+            assert.match(
+              (await takeBack(at, 'One was voided')).text,
+              /File 4 no longer counts/u,
+            );
+            const again = await make(at);
+            assert.equal(again.status, 422);
+            assert.match(again.text, /In advance[^”]*” is “Void”/u);
+
+            // The void and the file at one moment: the void came first.
+            const late = await issued('Late void', '41');
+            const press = await voids(late);
+            const list = listOf(KEPT_VIEW, [late]);
+            const open = await w.visit(list);
+            const count = await files();
+            const tables = await w.asOwner<{ name: string }>(
+              `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='north_star_module' AND c.relkind='r' AND EXISTS (SELECT FROM pg_attribute a
+                  WHERE a.attrelid=c.oid AND a.attname='record_id')`,
+            );
+            const holder = await w.pool.connect();
+            const waiting = async (n: number) => {
+              for (let i = 0; i < 400; i += 1) {
+                const { rows } = await w.pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE datname=current_database() AND wait_event_type='Lock'`,
+                );
+                if (rows[0]!.n >= n) return;
+                await new Promise((done) => setTimeout(done, 25));
+              }
+              assert.fail(
+                `PAY-FILE-1 moment: ${String(n)} did not wait for the payment`,
+              );
+            };
+            try {
+              await holder.query('BEGIN');
+              await holder.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [w.tenantId, w.environmentId],
+              );
+              let held = 0;
+              for (const { name } of tables)
+                held +=
+                  (
+                    await holder.query(
+                      `SELECT FROM north_star_module.${holder.escapeIdentifier(name)} WHERE record_id=$1 FOR UPDATE`,
+                      [late],
+                    )
+                  ).rowCount ?? 0;
+              assert.equal(held, 1);
+              const voided = press();
+              await waiting(1);
+              const filed = w.visit(list, formWith(open.html, 'fileKey'));
+              await waiting(2);
+              await holder.query('COMMIT');
+              await voided;
+              const answer = await filed;
+              assert.match(
+                answer.text,
+                /Late void[^”]*” is “Void”/u,
+                'PAY-FILE-1 moment: voided at the same moment, and it went into the file',
+              );
+              assert.equal(await files(), count);
+            } finally {
+              await holder.query('ROLLBACK').catch(() => undefined);
+              holder.release();
+            }
+          },
+        );
+
+        await t.test(
           'without one list, each in turn, no other value',
           async () => {
             const { asked } = await oneListAway({
@@ -411,7 +570,7 @@ test(
                   viewId: KEPT_VIEW,
                   viewLabel: 'x',
                   records: [{ recordId: randomUUID(), revision: 1 }],
-                  label: () => 'x',
+                  column: () => ({ label: 'x', field: null }),
                   write: () => ({ text: 'x', records: 1, sums: new Map() }),
                 }),
               ),
@@ -467,6 +626,53 @@ test(
               /cannot be written again as it was/u,
               'PAY-FILE-1 same: another file is given out under the old number',
             );
+            // A sum tells the field it adds up, and a count every record.
+            const madeList = w.listUrl('custom_files_made');
+            const filesAs = async (who: NonNullable<typeof w.people.also>) => {
+              const first = await w.visitAs(who, madeList);
+              return first.to ? w.visitAs(who, first.to) : first;
+            };
+            const [counter, mower] = w.people.more;
+            const counted = await w.visitAs(counter!, at);
+            assert.equal(counted.status, 200);
+            assert.match(counted.html, /File 1<\/strong>, 2 records, made/u);
+            const listed = await filesAs(counter!);
+            assert.match(listed.html, /Reed file 1/u);
+            for (const { html } of [counted, listed])
+              assert.doesNotMatch(
+                html,
+                /11\.05/u,
+                'PAY-FILE-1 sums: told to who may not see the field',
+              );
+            const partly = await w.visitAs(mower!, at);
+            assert.equal(partly.status, 200);
+            assert.match(partly.html, /File 1<\/strong>, made/u);
+            assert.doesNotMatch(
+              partly.html,
+              /11\.05|2 records/u,
+              'PAY-FILE-1 sums: told to who sees only their own',
+            );
+            assert.doesNotMatch(
+              (await filesAs(mower!)).html,
+              /Reed file 1|11\.05/u,
+            );
+            assert.match(
+              (await w.visit(madeList)).text,
+              /Reed file 1.*Owed CAD 11\.05/u,
+            );
+            // An ordinary file that is kept leaves no hidden column out either.
+            const plain = w.listUrl('custom_reed_dues', {
+              view: REED_PLAIN_VIEW,
+            });
+            const without = await w.visitAs(counter!, plain, {
+              fileStep: 'make',
+              fileKey: randomUUID(),
+            });
+            assert.equal(without.status, 422);
+            assert.match(
+              without.html,
+              /“Owed” is not shown to you, and the file needs it/u,
+            );
             const [[other]] = [
               await w.asOwner<{ id: string }>(
                 `SELECT DISTINCT legal_entity_id::text AS id FROM platform.current_policy_memberships
@@ -488,8 +694,12 @@ test(
           },
         );
       },
-      [...fileControl(), drafter],
+      [...fileControl(), drafter, ...reedReaders()],
       { name: 'Dee Drafter', role: 'Drafter' },
+      [
+        { name: 'Cora Counter', role: 'Counter' },
+        { name: 'Milo Mower', role: 'Mower' },
+      ],
     );
   },
 );

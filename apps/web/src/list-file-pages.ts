@@ -18,7 +18,9 @@ import type { ListFileDates } from '../../../packages/canonical-model/src/list-f
 import type { SurfaceList } from '../../../packages/canonical-model/src/schemas.js';
 import type {
   FileMade,
+  FileSum,
   MadeFile,
+  NotPostedOnes,
 } from '../../../packages/postgres-provider/src/list-files.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { escapeHtml as h } from './html.js';
@@ -112,11 +114,21 @@ export interface FileRows {
   readonly present: Parameters<typeof declaredCellText>[2];
   readonly titleOf: (record: SemanticRecordDto) => string;
 }
-export const columnLabel =
-  ({ list, viewId }: Pick<FileRows, 'list' | 'viewId'>) =>
-  (columnId: string): string =>
-    orderedColumns(list, viewId).find((one) => one.columnId === columnId)
-      ?.label ?? 'a column';
+/** What a sum is called, and the field it adds up: null for an engine's. */
+export const summedColumn =
+  ({ list, viewId, engine }: Pick<FileRows, 'list' | 'viewId' | 'engine'>) =>
+  (columnId: string): Pick<FileSum, 'label' | 'field'> => {
+    const column = orderedColumns(list, viewId).find(
+      (one) => one.columnId === columnId,
+    );
+    return {
+      label: column?.label ?? 'a column',
+      field:
+        column && !engine.some((one) => one.columnId === column.field)
+          ? column.field
+          : null,
+    };
+  };
 
 /** The rows in the view's layout; throws a `FileLayoutRefusal`. */
 export function writtenFile(
@@ -187,8 +199,21 @@ const by = (name: string | null) => (name ? ` by ${name}` : '');
 /** "File 7 of “For the bank”, made by Ann Example on 2026-03-03 10:15". */
 export const fileWords = (file: MadeFile): string =>
   `File ${file.number} of “${file.viewLabel}”, made${by(file.by)} on ${file.at}`;
+/** Its count and sums, as far as this person is told them. */
 const inFile = (file: MadeFile) =>
-  [recordsWord(file.records), ...sumWords(file)].join(', ');
+  [
+    ...(file.records === null ? [] : [recordsWord(file.records)]),
+    ...sumWords(file),
+  ].join(', ');
+/** "“May rent” is “Void”, “June rent” is “Draft”" */
+const notPostedWords = ({ named, more }: NotPostedOnes) =>
+  [
+    ...named.map(
+      ({ name, stage }) =>
+        `${name === null ? 'a record you cannot open' : `“${name}”`} ${stage === null ? 'is gone' : `is ${stage}`}`,
+    ),
+    ...(more ? [`and ${String(more)} more`] : []),
+  ].join(', ');
 
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
@@ -208,7 +233,7 @@ function takeBackForm(place: FilePlace, file: MadeFile): string {
   return `<details data-take-file-back><summary>Take it back</summary><p>This does not stop the other program. Take it back only if the file was not handed over, or was refused there: its records may then stand in another file.</p><form method="post" action="${h(place.here)}">${hidden(FILE_STEP, 'takeBack')}${hidden(FILE_ID, file.fileId)}<label>Why <input name="${FILE_REASON}" required maxlength="500"></label> <button class="secondary-action" type="submit">Take file ${h(file.number)} back</button></form></details>`;
 }
 const fileItem = (place: FilePlace, file: MadeFile): string =>
-  `<li data-made-file-number="${h(file.number)}"><strong>File ${h(file.number)}</strong>, ${h(`${inFile(file)}, made${by(file.by)} on ${file.at}.`)} ${
+  `<li data-made-file-number="${h(file.number)}"><strong>File ${h(file.number)}</strong>, ${h(`${[inFile(file), `made${by(file.by)} on ${file.at}`].filter(Boolean).join(', ')}.`)} ${
     file.takenBack
       ? h(
           `Taken back${by(file.takenBack.by)} on ${file.takenBack.at}: ${file.takenBack.reason}`,
@@ -235,6 +260,15 @@ export const refusedPage = (
 ): string =>
   `${heading(label)}${panel('No file was made', `<p data-file-refused>${h(sentence)}</p>`, 'alert')}${backTo(place, label)}`;
 
+/** A record of a file that was made has been voided: it is not given again. */
+export const voidedSince = (
+  place: FilePlace,
+  label: string,
+  file: MadeFile,
+  not: NotPostedOnes,
+): string =>
+  `${heading(label)}${panel(`File ${file.number} is not given out`, `<p data-file-refused>${h(`Only posted records that are not voided stand in a file, and ${notPostedWords(not)}. Take the file back and make a new one. If the other program has it already, stop it there as well.`)}</p>${place.may ? takeBackForm(place, file) : ''}`, 'alert')}${backTo(place, label)}`;
+
 export function madePage(
   place: FilePlace,
   label: string,
@@ -242,9 +276,15 @@ export function madePage(
   /** A record of this very press, by its name where this person may read it. */
   nameOf: (recordId: string) => string,
 ): string {
+  if (made.outcome === 'notPosted')
+    return refusedPage(
+      place,
+      label,
+      `Only posted records that are not voided stand in a file: ${notPostedWords(made)}. Post what is still to be posted, or let the view leave these out by their stage.`,
+    );
   if (made.outcome === 'made') {
     const { file } = made;
-    return `${heading(label)}${panel(`File ${file.number} is made`, `<p data-file-made>${h(`${inFile(file)}.`)} None of them can stand in another file while this one counts.</p><p><a class="primary-action" href="${h(downloadHref(place, file))}" download data-made-file-download>Download the file</a></p>`, 'status')}${backTo(place, label)}`;
+    return `${heading(label)}${panel(`File ${file.number} is made`, `<p data-file-made>${h(inFile(file) ? `${inFile(file)}. ` : '')}None of its records can stand in another file while this one counts.</p><p><a class="primary-action" href="${h(downloadHref(place, file))}" download data-made-file-download>Download the file</a></p>`, 'status')}${backTo(place, label)}`;
   }
   const MOST_NAMED = 5;
   const lines = made.files.map((file) => {
@@ -269,7 +309,7 @@ export const takenBackPage = (
       !file
         ? 'There is no such file.'
         : now
-          ? `File ${file.number} no longer counts. Its ${recordsWord(file.records)} may stand in another file. It stays on the list, with your reason.`
+          ? `File ${file.number} no longer counts. Its ${file.records === null ? 'records' : recordsWord(file.records)} may stand in another file. It stays on the list, with your reason.`
           : `File ${file.number} was taken back before${by(file.takenBack?.by ?? null)}${file.takenBack ? ` on ${file.takenBack.at}` : ''}.`,
     )}</p>`,
     now ? 'status' : 'alert',

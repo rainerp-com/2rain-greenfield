@@ -107,6 +107,35 @@ test('fixed places are filled, accents are taken off, and count and sum are thos
     assert.equal(line.length, 34);
 });
 
+test('amounts of two currencies stand in one file only where the row says the currency', () => {
+  const MONEY = 'x.app:list_column.money';
+  const list = (...each: FileLayout['each']): FileLayout => ({
+    separator: 'bar',
+    amounts: 'point',
+    each,
+  });
+  const of = (name: string, unit: string) => {
+    const one = row(name, '3', null, { unit });
+    return { name, values: new Map([...one.values, [MONEY, { value: unit }]]) };
+  };
+  const records = [of('Al', 'CAD'), of('Cy', 'USD')];
+  const written = (layout: FileLayout) =>
+    writeFileLayout(layout, 'YYYYMMDD', records, {
+      day: '2026-03-10',
+      number: null,
+      labels,
+    }).text;
+  const amount = { kind: 'column', column: HOW_MUCH } as const;
+  assert.match(
+    refused(() => written(list({ kind: 'column', column: WHO }, amount))),
+    /in CAD for Al and in USD for Cy, and the row does not say so/u,
+  );
+  assert.equal(
+    written(list(amount, { kind: 'column', column: MONEY })),
+    '3.00|CAD\r\n3.00|USD\r\n',
+  );
+});
+
 test('with a sign between the places a width is not needed, and one inside a value is put in quotes', () => {
   const layout: FileLayout = {
     separator: 'semicolon',

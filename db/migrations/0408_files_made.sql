@@ -21,7 +21,8 @@ CREATE TABLE platform.list_files (
   file_number bigint NOT NULL CHECK (file_number>0),
   file_day date NOT NULL,
   record_count integer NOT NULL CHECK (record_count BETWEEN 1 AND 5000),
-  -- [{label, value, unit}]: what the file adds up, as its last row says it.
+  -- [{label, value, unit, field}]: what the file adds up, as its last row says it, and the field whose sum it is:
+  -- the program tells it only to who sees that field.
   sums jsonb NOT NULL CHECK (jsonb_typeof(sums)='array'),
   file_sha256 text NOT NULL CHECK (file_sha256 ~ '^[a-f0-9]{64}$'),
   principal_id uuid NOT NULL,
@@ -135,8 +136,8 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
     WHERE (o.tenant_id,o.environment_id,o.file_id)=(tn,en,file) AND o.counts; END IF;
   RETURN done; END $$;
 
--- The files of a record type in this company, the newest first: all of them, those of a view, those named, or those that count
--- and hold one of `records`. `held` names the rows that were asked for: [{r, v, n}].
+-- The files of a record type in this company, the newest first (those of a view by their number, whatever the clock said):
+-- all of them, those of a view, those named, or those that count and hold one of `records`. `held` names the rows that were asked for: [{r, v, n}].
 CREATE FUNCTION platform.list_files_read(permission text,entity text,company uuid,view text,files uuid[],records uuid[],most integer)
 RETURNS TABLE(file_id uuid,view_id text,view_label text,file_number bigint,file_day date,record_count integer,sums jsonb,
   file_sha256 text,made_at timestamptz,made_by text,made_by_me boolean,taken_back_at timestamptz,taken_back_by text,
@@ -158,7 +159,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND (records IS NULL OR f.file_id IN (SELECT o.file_id FROM platform.list_file_rows o
         WHERE (o.tenant_id,o.environment_id,o.entity_id)=(north_star_internal.trusted_tenant_id(),
           north_star_internal.trusted_environment_id(),entity) AND o.counts AND o.record_id=ANY(records)))
-    ORDER BY f.made_at DESC,f.file_id LIMIT least(greatest(most,1),5000)
+    ORDER BY CASE WHEN view IS NOT NULL THEN f.file_number END DESC,f.made_at DESC,f.file_id LIMIT least(greatest(most,1),5000)
 $$;
 REVOKE ALL ON FUNCTION platform.list_file_make(text,text,uuid,uuid,text,text,bigint,date,jsonb,text,jsonb),
   platform.list_file_take_back(text,text,uuid,uuid,text),platform.list_files_read(text,text,uuid,text,uuid[],uuid[],integer) FROM PUBLIC;

@@ -547,6 +547,34 @@ export function writeFileLayout(
     const width = Math.max(...rows.map((row) => row.length));
     while (rows.length % multiple) rows.push(character.repeat(width));
   }
+  // Side by side, amounts of two currencies look like one: the row has to say
+  // which is which, in a column that writes the currency itself.
+  for (const { column } of layout.each.flatMap((place) =>
+    place.kind === 'column' ? [place] : [],
+  )) {
+    const [head, ...rest] = records;
+    const unitOf = (record: LayoutRecord) => {
+      const unit = record.values.get(column)?.unit ?? null;
+      return unit !== null && /^[A-Z]{3}$/u.test(unit) ? unit : null;
+    };
+    const other = rest.find((one) => unitOf(one) !== unitOf(head!));
+    if (
+      other &&
+      !layout.each.some(
+        (place) =>
+          place.kind === 'column' &&
+          records.every((record) => {
+            const { value = null, number: isNumber } =
+              record.values.get(place.column) ?? {};
+            return !isNumber && value !== null && value === unitOf(record);
+          }),
+      )
+    )
+      refuse(
+        `“${label(column)}” is in ${unitWords(unitOf(head!))} for ${head!.name} and in ${unitWords(unitOf(other))} for ${other.name}, and the row does not say so. Write the currency beside it, or make a file for each.`,
+      );
+  }
+
   const end = layout.rowEnd === 'lf' ? '\n' : '\r\n';
   return {
     text: rows.map((row) => row + end).join(''),

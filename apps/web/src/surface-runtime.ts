@@ -10,7 +10,8 @@ import {
 } from '../../../packages/postgres-provider/src/list-files.js';
 import {
   CHANGED_SINCE,
-  columnLabel,
+  summedColumn,
+  voidedSince,
   FILE_ID,
   FILE_KEY,
   FILE_REASON,
@@ -571,6 +572,7 @@ import {
   figureBandLabel,
   moneyText,
   ONLY_RECORDS,
+  columnNameWithheld,
   orderedColumns,
   orderedViews,
   readDeclaredListState,
@@ -9092,6 +9094,23 @@ function fileText(
         ? 'Not everything on this list is shown to you, and a part is no file. Ask somebody who may see all of it to make the file.'
         : 'There is no record to write, so there is no file.',
     );
+  // As a layout does: a column that is kept from the person is never left out.
+  const own = orderedColumns(host.list, rows.viewId);
+  const kept = orderedColumns(
+    host.selection.surfaces.find(
+      ({ surfaceId }) => surfaceId === host.surface.surfaceId,
+    )?.list ?? host.list,
+    rows.viewId,
+  ).find(
+    (column) =>
+      !own.some(({ columnId }) => columnId === column.columnId) ||
+      columnNameWithheld(column, rows.withoutLabels) ||
+      rows.records.some((one) => one.withheldFieldIds?.includes(column.field)),
+  );
+  if (kept)
+    throw new FileLayoutRefusal(
+      `“${kept.label}” is not shown to you, and the file needs it. Ask somebody who may see it to make the file.`,
+    );
   return {
     text: declaredListCsv(
       host.list,
@@ -9170,6 +9189,14 @@ async function laidOutFile(
     return refuse(
       `File ${made.number} was taken back on ${made.takenBack.at}: ${made.takenBack.reason}`,
     );
+  // Before anything else: a stage does not stand in the text.
+  const not = await gateways.listFiles.notPosted(
+    view,
+    of,
+    made.held.map(({ recordId }) => recordId),
+  );
+  if (not.named.length)
+    return filePage(host, voidedSince(place, surface.label, made, not), 422);
   // A list takes a hundred named records at a time.
   const found = new Map<string, SemanticRecordDto>();
   let last: FileRows | null = null;
@@ -9259,7 +9286,7 @@ async function submitListFile(
         recordId,
         revision,
       })),
-      label: columnLabel(rows),
+      column: summedColumn(rows),
       write: (number, day) => fileText(host, saved.file!, rows, number, day),
     });
     return filePage(

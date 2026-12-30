@@ -2,7 +2,7 @@
  * PAY-FILE-1: a company that pays by a file. Every record type is made in
  * Customize, and "Reed dues" is one that no code and no engine ever names.
  */
-import { BILL, field, relation } from './bill-control-designs.js';
+import { BILL, field, relation, role } from './bill-control-designs.js';
 import {
   bankControl,
   FILE_VIEW,
@@ -57,6 +57,13 @@ export const reedDues = (): Json[] => [
     ],
   },
   {
+    kind: 'addLink',
+    entity: REED,
+    label: 'Keeper',
+    target: PARTY,
+    required: false,
+  },
+  {
     kind: 'declareLifecycle',
     entity: REED,
     initial: 'Open',
@@ -83,6 +90,31 @@ export const heldByWarning = (): Json[] => [
       days: 3,
     },
   },
+];
+const seesReed = (roleKey: string, label: string, more: Json): Json[] => [
+  role(roleKey, label, [
+    'legal_entity_read',
+    'party_read',
+    'custom_reed_dues_read',
+    'custom_reed_dues_update',
+  ]),
+  {
+    kind: 'declareRoleReads',
+    roleKey,
+    entity: REED,
+    hiddenFields: [],
+    ...more,
+  },
+];
+/** Who changes the dues and is not shown what is owed; who sees only the dues
+ * they keep. */
+export const reedReaders = (): Json[] => [
+  ...seesReed('counter', 'Counter', {
+    hiddenFields: [field('custom_reed_dues_owed')],
+  }),
+  ...seesReed('mower', 'Mower', {
+    ownBy: relation('custom_reed_dues_keeper'),
+  }),
 ];
 export const MEADOW = field('custom_reed_dues_meadow');
 export const payControl = (): Json[] => [
@@ -204,6 +236,13 @@ export const reedView = (): Json => ({
     ],
   },
 });
+/** Kept as well, and written as an ordinary file. */
+export const reedPlainView = (): Json => ({
+  ...reedView(),
+  label: 'Reed plain',
+  fileLayout: undefined,
+});
+export const REED_PLAIN_VIEW = `${NS}:list_view.custom_custom_reed_dues_list_reed_plain`;
 export const REED_VIEW = `${NS}:list_view.custom_custom_reed_dues_list_reed_file`;
 const over = (surface: string, listLabel: string, more: Json): Json => ({
   kind: 'saveListView',
@@ -238,6 +277,7 @@ export const fileControl = (): Json[] => [
   ...payControl(),
   ...keptFiles(),
   reedView(),
+  reedPlainView(),
   ...engineLists(),
 ];
 export { FILE_VIEW };

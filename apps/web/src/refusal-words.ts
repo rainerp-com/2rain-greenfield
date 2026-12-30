@@ -466,6 +466,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Invoices, bills, payments and credits --------------------------------
   'listFile.again':
     'Other files of this view are being made at this moment. Nothing was made. Try again.',
+  'listFile.changed':
+    'A record was changed while the file was being made. Nothing was made. Press it again.',
   'listFile.kept':
     'A file that was made stays on the list as it is. It can only be taken back, once.',
   'listFile.reason': 'Say in a few words why the file is taken back.',

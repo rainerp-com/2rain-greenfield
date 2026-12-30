@@ -38,6 +38,8 @@ export interface FiledType {
   readonly entityId: string;
   readonly label: string;
   readonly listQueryId: string;
+  /** Every field a file of it can add up: its sum is told to who sees it. */
+  readonly fieldIds: readonly string[];
 }
 /** The part of a record type; the reader finds the type by it. */
 export const filesPartOf = (entityId: string): string =>
@@ -65,12 +67,22 @@ export function filedTypes(revision: unknown): readonly FiledType[] {
     const entity = rowsOf(of?.entities).find(
       (one) => one.entityId === entityId,
     );
-    if (entity && !found.has(entityId))
+    const fieldIds = rowsOf(list?.columns).flatMap(({ field, figure }) =>
+      typeof field === 'string' && figure !== true ? [field] : [],
+    );
+    const known = found.get(entityId);
+    if (known)
+      found.set(entityId, {
+        ...known,
+        fieldIds: [...new Set([...known.fieldIds, ...fieldIds])],
+      });
+    else if (entity)
       found.set(entityId, {
         partId: filesPartOf(entityId),
         entityId,
         label: String(entity.label),
         listQueryId,
+        fieldIds,
       });
   }
   return [...found.values()];
@@ -112,11 +124,11 @@ registerEngineSourceProvider({
           column(FILES.backBy, 'Taken back by', { kind: 'text' }, true),
           column(FILES.reason, 'Why', { kind: 'text' }, true),
         ],
-        parts: types.map(({ partId, label, listQueryId }) => ({
+        parts: types.map(({ partId, label, listQueryId, fieldIds }) => ({
           partId,
           label,
           // Who sees only their own of these is told of no file.
-          rests: wholeLists([listQueryId]),
+          rests: { ...wholeLists([listQueryId]), nameFieldIds: fieldIds },
         })),
         speaksOf: 'now',
         companies: 'one',

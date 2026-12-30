@@ -14,9 +14,12 @@ import {
   fileActOf,
   type WrittenFile,
 } from '../../canonical-model/src/file-layout.js';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import { zoned } from '../../runtime/src/refusal-sentences.js';
 import {
   trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
@@ -24,8 +27,14 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { columnOf, entityOf, HERE } from './billed-stands.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
+import { stagesOf } from './flow-stages.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { stageLabel } from './press-steps.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import { recordTable } from './record-table.js';
 import { withRecordWrite } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 
@@ -33,6 +42,26 @@ import { withTrustedRequestRead } from './request-context.js';
 export interface FilesOf {
   readonly entityId: string;
   readonly company: string | null;
+}
+export interface FileSum {
+  readonly label: string;
+  readonly value: string;
+  readonly unit: string | null;
+  /** The field that is added up; null for a figure that an engine works out,
+   * whose sum is told on no list. */
+  readonly field: string | null;
+}
+/** A record of a type that posts which is not posted, or voided since. */
+export interface NotPosted {
+  /** By the person's own read of it; null where they may not open it. */
+  readonly name: string | null;
+  /** “Void”, as its page writes the stage; null for one that is gone. */
+  readonly stage: string | null;
+}
+export interface NotPostedOnes {
+  /** At most ten of them. */
+  readonly named: readonly NotPosted[];
+  readonly more: number;
 }
 export interface MadeFile {
   readonly fileId: string;
@@ -45,12 +74,10 @@ export interface MadeFile {
   readonly madeAt: string;
   /** Null where the person may not be told a name. */
   readonly by: string | null;
-  readonly records: number;
-  readonly sums: readonly {
-    readonly label: string;
-    readonly value: string;
-    readonly unit: string | null;
-  }[];
+  /** Null for who sees only a part of the records: it is told no count. */
+  readonly records: number | null;
+  /** Those of the fields this person sees; none for who sees only a part. */
+  readonly sums: readonly FileSum[];
   readonly digest: string;
   readonly takenBack: {
     readonly at: string;
@@ -66,6 +93,7 @@ export interface MadeFile {
 }
 export type FileMade =
   | { readonly outcome: 'made'; readonly file: MadeFile }
+  | ({ readonly outcome: 'notPosted' } & NotPostedOnes)
   /** Records of it stand in these files, which still count. */
   | { readonly outcome: 'taken'; readonly files: readonly MadeFile[] };
 
@@ -84,7 +112,7 @@ export interface ListFilesGateway {
         readonly recordId: string;
         readonly revision: number;
       }[];
-      readonly label: (columnId: string) => string;
+      readonly column: (columnId: string) => Pick<FileSum, 'label' | 'field'>;
       readonly write: (number: string, day: string) => WrittenFile;
     },
   ) => Promise<FileMade>;
@@ -98,6 +126,13 @@ export interface ListFilesGateway {
       /** Those that count and hold one of these records. */
       | { readonly holding: readonly string[] },
   ) => Promise<readonly MadeFile[]>;
+  /** Those of these records that may stand in no file now, because their type
+   * posts and they are not posted, or were voided. */
+  readonly notPosted: (
+    view: RequestRuntimeView,
+    of: FilesOf,
+    recordIds: readonly string[],
+  ) => Promise<NotPostedOnes>;
   /** False when somebody had taken it back before. */
   readonly takeBack: (
     view: RequestRuntimeView,
@@ -126,6 +161,74 @@ const actOf = (view: RequestRuntimeView, entityId: string) =>
     entityId,
   );
 
+type Json = Readonly<Record<string, unknown>>;
+/**
+ * The stages in which a record of this type is posted and not voided; null for
+ * a type that posts nothing. A stage that is not known here is not posted.
+ */
+export function postedStagesOf(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+): {
+  readonly stateFieldId: string;
+  readonly stages: ReadonlySet<string>;
+} | null {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ) as readonly unknown[] as readonly Json[];
+  for (const { openItem } of operations) {
+    const binding = openItem as
+      | { readonly item?: Item; readonly issue?: { readonly item?: Item } }
+      | undefined;
+    const item = [binding?.item, binding?.issue?.item].find(
+      (one) => one?.entityId === entityId,
+    );
+    if (item)
+      return {
+        stateFieldId: item.stateFieldId,
+        stages: new Set([
+          item.states.open,
+          item.states.partiallySettled,
+          item.states.settled,
+        ]),
+      };
+  }
+  const posts = operations.flatMap(({ lifecycle, documentPosting }) => {
+    const { header, state } = (documentPosting ?? {}) as {
+      readonly header?: { readonly entity?: string };
+      readonly state?: {
+        readonly field: string;
+        readonly from: string;
+        readonly to: string;
+      };
+    };
+    return lifecycle !== 'retired' && header?.entity === entityId && state
+      ? [state]
+      : [];
+  });
+  if (!posts.length) return null;
+  const stateFieldId = posts[0]!.field;
+  const states = posts.map(({ to }) => to);
+  // Also a stage it went on to; never one before the post, or a cancelled one.
+  const { placed } = stagesOf(view, { stateFieldId, states });
+  const before = new Set(
+    posts.map(({ from }) => from).filter((from) => !states.includes(from)),
+  );
+  return {
+    stateFieldId,
+    stages: new Set([...placed].filter((stage) => !before.has(stage))),
+  };
+}
+interface Item {
+  readonly entityId: string;
+  readonly stateFieldId: string;
+  readonly states: {
+    readonly open: string;
+    readonly partiallySettled: string;
+    readonly settled: string;
+  };
+}
+
 interface Row {
   readonly file_id: string;
   readonly view_id: string;
@@ -133,7 +236,7 @@ interface Row {
   readonly file_number: string;
   readonly file_day: string;
   readonly record_count: number;
-  readonly sums: MadeFile['sums'];
+  readonly sums: readonly FileSum[];
   readonly file_sha256: string;
   readonly made_at: Date;
   readonly made_by: string | null;
@@ -210,9 +313,16 @@ export const allFilesOf = async (
   view: RequestRuntimeView,
   of: FilesOf,
   most: number,
+  /** Whether this person sees the field: its sum tells it. */
+  sees: (fieldId: string) => boolean,
 ): Promise<readonly MadeFile[]> => {
   const permission = readRightOf(view, of.entityId);
-  return permission ? filesRead(client, permission, of, { most }) : [];
+  return permission
+    ? (await filesRead(client, permission, of, { most })).map((file) => ({
+        ...file,
+        sums: file.sums.filter(({ field }) => field && sees(field)),
+      }))
+    : [];
 };
 /** What a file adds up to, "Amount CAD 1493.38". */
 export const inFileWords = ({ sums }: Pick<MadeFile, 'sums'>) =>
@@ -223,7 +333,106 @@ export const inFileWords = ({ sums }: Pick<MadeFile, 'sums'>) =>
 export function createListFiles(
   pool: Pool,
   operations: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
+  {
+    queries,
+    policy,
+    storage,
+  }: {
+    readonly queries: Pick<
+      SemanticQueryGateway,
+      'invoke' | 'previewOwnRecordsOnly' | 'previewWithheldFields'
+    >;
+    readonly policy: CurrentPolicyGateway;
+    readonly storage: (
+      releaseId: string,
+    ) => Promise<StorageTargetPayloadV1 | null>;
+  },
 ): ListFilesGateway {
+  /** What this person may be told of the files: a sum tells the field it adds
+   * up, and count and sums tell of every record. */
+  const told = async (
+    view: RequestRuntimeView,
+    { entityId, company }: FilesOf,
+    files: readonly MadeFile[],
+  ): Promise<readonly MadeFile[]> => {
+    const queryId = pinnedRecordReadQuery(view, entityId)?.queryId;
+    if (!files.length || queryId === undefined) return [];
+    const companies = company === null ? [] : [company];
+    const asked = view as Parameters<typeof queries.previewWithheldFields>[0];
+    if (await queries.previewOwnRecordsOnly(asked, queryId, companies))
+      return files.map((file) => ({ ...file, records: null, sums: [] }));
+    const fields = files.flatMap(({ sums }) =>
+      sums.flatMap(({ field }) => field ?? []),
+    );
+    const hidden = new Set([
+      ...(await fieldsWithheldFrom(policy, view, fields, undefined, companies)),
+      ...(await queries.previewWithheldFields(asked, queryId, companies)),
+    ]);
+    return files.map((file) => ({
+      ...file,
+      sums: file.sums.filter(({ field }) => field && !hidden.has(field)),
+    }));
+  };
+  /** Their stages now; `hold` keeps them so until the transaction ends. */
+  const stagesNow = async (
+    client: PoolClient,
+    view: RequestRuntimeView,
+    entityId: string,
+    recordIds: readonly string[],
+    hold: boolean,
+  ) => {
+    const posted = postedStagesOf(view, entityId);
+    if (!posted) return null;
+    const target = await storage(view.release.releaseId);
+    if (!target) throw new Error('listFile.again');
+    const entity = entityOf(target, entityId);
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{ id: string; stage: string; revision: string }>(
+        `SELECT record_id::text AS id, ${columnOf(target, entity, posted.stateFieldId)}::text AS stage, revision::text AS revision
+           FROM ${recordTable(entity)}
+          WHERE ${HERE} AND archived_at IS NULL AND record_id = ANY($1::uuid[])
+          ORDER BY record_id${hold ? ' FOR SHARE' : ''}`,
+        [recordIds],
+      ),
+    );
+    const now = new Map(rows.map((row) => [row.id, row]));
+    return {
+      now,
+      not: recordIds.flatMap((id) => {
+        const stage = now.get(id)?.stage ?? null;
+        return stage !== null && posted.stages.has(stage)
+          ? []
+          : [{ id, stage }];
+      }),
+    };
+  };
+  const named = async (
+    view: RequestRuntimeView,
+    { entityId, company }: FilesOf,
+    not: readonly { readonly id: string; readonly stage: string | null }[],
+  ): Promise<NotPostedOnes> => {
+    const first = not.slice(0, 10);
+    const names =
+      first.length && company !== null
+        ? await readRecordLabels(
+            queries,
+            view as Parameters<typeof readRecordLabels>[1],
+            entityId,
+            first.map(({ id }) => id),
+            company,
+          )
+        : new Map<string, string>();
+    return {
+      named: first.map(({ id, stage }) => {
+        const name = names.get(id);
+        return {
+          name: name === undefined || name === UNOPENABLE_RECORD ? null : name,
+          stage: stage && stageLabel(view, stage),
+        };
+      }),
+      more: not.length - first.length,
+    };
+  };
   const read = async (
     view: RequestRuntimeView,
     of: FilesOf,
@@ -231,10 +440,14 @@ export function createListFiles(
   ): Promise<readonly MadeFile[]> => {
     const permission = readRightOf(view, of.entityId);
     return permission
-      ? withTrustedRequestRead(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          (client) => filesRead(client, permission, of, asked),
+      ? told(
+          view,
+          of,
+          await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) => filesRead(client, permission, of, asked),
+          ),
         )
       : [];
   };
@@ -246,20 +459,21 @@ export function createListFiles(
     if (!act) throw new Error('listFile.right');
     return act.permissionId;
   };
+  const may: ListFilesGateway['may'] = async (view, of) => {
+    const act = actOf(view, of.entityId);
+    return (
+      act !== null &&
+      (await operations
+        .previewTaskEligibility(
+          view as Parameters<typeof operations.previewTaskEligibility>[0],
+          [act.operationId],
+          of.company,
+        )
+        .catch(() => 'ineligible' as const)) === 'eligible'
+    );
+  };
   return {
-    may: async (view, of) => {
-      const act = actOf(view, of.entityId);
-      return (
-        act !== null &&
-        (await operations
-          .previewTaskEligibility(
-            view as Parameters<typeof operations.previewTaskEligibility>[0],
-            [act.operationId],
-            of.company,
-          )
-          .catch(() => 'ineligible' as const)) === 'eligible'
-      );
-    },
+    may,
     read: async (view, of, asked) =>
       'fileId' in asked
         ? read(view, of, { files: [asked.fileId] })
@@ -270,12 +484,32 @@ export function createListFiles(
       const before = await one(view, of, file.fileId);
       if (before) return { outcome: 'made', file: before };
       const permission = right(view, of);
+      // The database asks it too, but after the records are held and named.
+      if (!(await may(view, of))) throw new Error('listFile.right');
       const context = trustedContextForRequestRuntimeView(view);
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        // Its files are made one after the other, so the newest has the most.
+        // The files of a view come with the highest number first.
         const [last] = await read(view, of, { viewId: file.viewId });
         const number = String(BigInt(last?.number ?? '0') + 1n);
         const outcome = await withRecordWrite(pool, context, async (client) => {
+          // Held first: who voids one at this moment is waited for and seen.
+          const stands = await stagesNow(
+            client,
+            view,
+            of.entityId,
+            file.records.map(({ recordId }) => recordId),
+            true,
+          );
+          if (stands?.not.length) return stands.not;
+          // What is written was read before they were held.
+          if (
+            stands &&
+            file.records.some(
+              ({ recordId, revision }) =>
+                stands.now.get(recordId)!.revision !== String(revision),
+            )
+          )
+            throw new Error('listFile.changed');
           const day =
             of.company === null
               ? new Date().toISOString().slice(0, 10)
@@ -298,7 +532,7 @@ export function createListFiles(
               day,
               JSON.stringify(
                 [...written.sums].map(([columnId, { value, unit }]) => ({
-                  label: file.label(columnId),
+                  ...file.column(columnId),
                   value,
                   unit,
                 })),
@@ -314,6 +548,11 @@ export function createListFiles(
           );
           return rows[0]!.outcome;
         });
+        if (typeof outcome !== 'string')
+          return {
+            outcome: 'notPosted',
+            ...(await named(view, of, outcome)),
+          };
         if (outcome === 'made')
           return {
             outcome,
@@ -332,6 +571,14 @@ export function createListFiles(
         }
       }
       throw new Error('listFile.again');
+    },
+    notPosted: async (view, of, recordIds) => {
+      const stands = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => stagesNow(client, view, of.entityId, recordIds, false),
+      );
+      return named(view, of, stands?.not ?? []);
     },
     takeBack: async (view, of, fileId, reason) => {
       const permission = right(view, of);

@@ -1302,7 +1302,11 @@ export function composeServingGateways(
     recordChanges,
     recordCodes,
     fileImports,
-    listFiles: createListFiles(runtimePool, operationGateway),
+    listFiles: createListFiles(runtimePool, operationGateway, {
+      queries: queryGateway,
+      policy,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     pressTold,
     recordMerges,
     companyMoves,
