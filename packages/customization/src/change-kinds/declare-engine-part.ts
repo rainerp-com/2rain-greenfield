@@ -20,6 +20,7 @@ import {
   ownListsOver,
   PartReads,
 } from '../engine-part-plan.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { CustomizationTargets } from '../targets.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
@@ -70,8 +71,11 @@ export const EnginePartPatch = EnginePartInput.extend({
 
 type Row = Readonly<Record<string, unknown>>;
 
-export function enginePartOffers(definition: Row): EnginePartOffer[] {
-  const reads = new PartReads(definition);
+export function enginePartOffers(
+  definition: Row,
+  catalogue?: EngineCatalogue,
+): EnginePartOffer[] {
+  const reads = new PartReads(definition, catalogue);
   const inTasks = partsInTasks(definition);
   return enginePartPages(reads).flatMap(({ part, page }) =>
     [true, false].flatMap((show) => {

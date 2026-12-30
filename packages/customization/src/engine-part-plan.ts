@@ -13,7 +13,10 @@ import {
   engineParts,
   type EnginePart,
 } from '../../canonical-model/src/engine-parts.js';
-import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
 import {
   hasRoomForButton,
   stepOptions,
@@ -60,10 +63,11 @@ export interface EnginePartAsked {
 export class PartReads {
   readonly design: Design;
   #offers: ReturnType<typeof buttonOffers> | undefined;
-  #sources: ReturnType<typeof engineCatalogue>['sources'] | undefined;
+  #sources: EngineCatalogue['sources'] | undefined;
   #standing: ReadonlySet<string> | undefined;
-  constructor(design: Design) {
+  constructor(design: Design, catalogue?: EngineCatalogue) {
     this.design = design;
+    this.#sources = catalogue?.sources;
   }
   get offers() {
     return (this.#offers ??= buttonOffers(this.design));
