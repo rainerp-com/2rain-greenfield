@@ -206,6 +206,7 @@ export const BLOCKS = {
       'addMetricCard',
       'declareChangeHistory',
       'declareFarDates',
+      'declareMatching',
       'declareFileImport',
       'declareRecordCodes',
       'declareBudget',

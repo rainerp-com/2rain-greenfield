@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { matchingKind } from './declare-matching.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -54,6 +55,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { matchingKind } from './declare-matching.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -145,6 +147,7 @@ export const CHANGE_KINDS = Object.freeze([
   costLinesKind,
   ownCompanyBillsKind,
   resultMarkKind,
+  matchingKind,
   farDatesKind,
 ] as const);
 

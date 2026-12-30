@@ -748,9 +748,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.lateLines':
     'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
   'bank.lineBound':
-    'A line that would change stands in a reconciliation. Discard that one first.',
+    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
   'bank.linesBound':
-    'Lines of this statement stand in a reconciliation. Discard that one first.',
+    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
   'bank.linesUnsure':
     'Some lines may be here already, and nobody can tell. Say which they are.',
   'bank.noLines': 'This file has no lines of a statement. Choose another one.',
@@ -776,6 +776,27 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
   'bank.entryAfterPeriod':
     'That entry is later than the statement. Match it with a later one.',
+  'bank.entryLeft':
+    'Less than that is left of one of the entries. Look at what is left and choose again.',
+  'bank.entryMatched': 'It is matched with the bank. Undo the match first.',
+  'bank.entryFinished':
+    'It is matched with a bank statement that is finished. Take it back on a later day than that statement ends, or reopen the statement first.',
+  'bank.entryFinishedReopen':
+    'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
+  'bank.lineMatched':
+    'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineTaken': 'Somebody matched this line just now. Look again.',
+  'bank.lineUnavailable':
+    'That line of the bank is not there any more. Look again.',
+  'bank.matchUnavailable': 'That match is not there. Look again.',
+  'bank.matchUndone': 'That match was undone already.',
+  'bank.partsDoNotAddUp':
+    'What was chosen does not add up to the line, and the difference is more than your company allows.',
+  'bank.differenceOneLine':
+    'Only one line of a match can have a difference. Match the others by themselves.',
+  'bank.differenceNeedsRight': `A difference is written into the books. ${BOOKKEEPER} to match this line.`,
+  'bank.differenceAccount':
+    'The account your company named for differences is not in use, or is no account for income or costs. Say another one in Customize.',
   'bank.entryAlreadyMatched':
     'That entry is matched already. Choose another one.',
   'bank.entryReversed':

@@ -217,6 +217,7 @@ const NO_RECORD = [
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
+    bank_entry_totals bank_line_totals bank_match_sets
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
@@ -400,6 +401,7 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',

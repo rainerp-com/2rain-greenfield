@@ -73,7 +73,7 @@
     {
       "name": "bl1-alike-at-an-edge",
       "claim": "A line alike on the day where one file ends and the next begins is asked (money; silent harm: a second real line is dropped).",
-      "file": "db/migrations/0412_bank_lines.sql",
+      "file": "db/migrations/0413_bank_match_parts.sql",
       "original": "          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'",
       "replacement": "          WHEN k.line_id IS NOT NULL THEN 'here'",
       "test": {
@@ -90,9 +90,9 @@
     {
       "name": "bl1-company-of-the-lines",
       "claim": "Who has the right in another company alone is told no line of this one (company separation).",
-      "file": "db/migrations/0412_bank_lines.sql",
-      "original": "  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date,",
-      "replacement": "  IF false AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date,",
+      "file": "db/migrations/0413_bank_match_parts.sql",
+      "original": "  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
+      "replacement": "  IF false AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
       "test": {
         "files": ["test/postgres/bank-lines.test.ts"]
       },

@@ -39,7 +39,11 @@ import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { recordGetOf } from './record-fact.js';
-import { BANK_STATEMENTS_SOURCE } from './standing-open-sources.js';
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from './standing-open-sources.js';
 import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
@@ -108,6 +112,8 @@ export type StepEngineKind =
   | 'bringInStatement'
   | 'takeStatementBack'
   | 'startFromLines'
+  | 'matchLine'
+  | 'undoMatch'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -1435,6 +1441,71 @@ const STATEMENT_ENTRIES = {
     reads: ['the lines of those days, and the last reconciliation'],
     again: 'One is open for an account at a time.',
     undo: 'Discard the reconciliation. Its lines stay.',
+  }),
+} as const;
+
+const matchEntry = (
+  kind: StepEngineKind,
+  sourceId: string,
+  button: Pick<
+    StepButton,
+    'label' | 'does' | 'asks' | 'reads' | 'again' | 'undo'
+  >,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what a line of a statement is tied to',
+    button: {
+      version: 1,
+      on: { row: sourceId },
+      offered: {
+        byDesign: ({ part }) => {
+          const operationIds = matchesLines(part('operations'));
+          return operationIds.length
+            ? [{ sourceId, operationIds, needs: 'any' as const }]
+            : [];
+        },
+      },
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You do not have the right to match statements in this company.',
+        notFound: 'This is not there any more. Look again.',
+        changed:
+          'Something changed since you looked. Look again. Nothing was matched.',
+        refused: 'The books refused it. Nothing was changed.',
+      },
+      compared: 'underLocks',
+      keys: 'form',
+      ...button,
+    },
+  });
+/** BANK-MATCH-1: a line of a statement and what it stands for in the books. */
+const MATCH_ENTRIES = {
+  matchLine: matchEntry('matchLine', BANK_LINES_SOURCE, {
+    label: 'Match with the books',
+    does: 'It ties a line of a statement to the entries it stands for. A small difference is booked with it, where the company said in Customize how much and on which account.',
+    asks: [
+      ask('entries', 'What this line stands for', 'several', {
+        starts: 'now',
+      }),
+      ask(
+        'part',
+        'More of that entry is still to come, so nothing of it is a difference',
+        'yesNo',
+      ),
+    ],
+    reads: ['the line, and what is open in the books of its account'],
+    again: 'A line is matched once.',
+    undo: 'Undo the match, on its row under “Matches with the bank”.',
+  }),
+  undoMatch: matchEntry('undoMatch', BANK_MATCHES_SOURCE, {
+    label: 'Undo a match',
+    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it.',
+    asks: [],
+    reads: ['the lines and entries of the match'],
+    again: 'A match is undone once.',
+    undo: 'Match the line again.',
   }),
 } as const;
 
@@ -3402,6 +3473,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   ...STATEMENT_ENTRIES,
+  ...MATCH_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {
@@ -3846,16 +3918,25 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
 };
 
-/** BANK-LINES-1: the operation of the ledger that takes statements in. */
-function takesStatements(operations: readonly Row[]): readonly string[] {
+/** The live operations of the ledger that run one of its capabilities. */
+function runsCapability(
+  operations: readonly Row[],
+  capabilityId: string,
+): readonly string[] {
   return operations.flatMap(({ lifecycle, effect, operationId }) =>
     lifecycle !== 'retired' &&
     ((effect as Row | undefined)?.capability as Row | undefined)?.targetId ===
-      'northstar.ledger:capability.bank_statement'
+      capabilityId
       ? [String(operationId)]
       : [],
   );
 }
+/** BANK-LINES-1: the operation of the ledger that takes statements in. */
+const takesStatements = (operations: readonly Row[]) =>
+  runsCapability(operations, 'northstar.ledger:capability.bank_statement');
+/** BANK-MATCH-1: the one that ties their lines to the books. */
+const matchesLines = (operations: readonly Row[]) =>
+  runsCapability(operations, 'northstar.ledger:capability.bank_match');
 /** On the page of any record type: the company is asked, starting with that of the
  * page. A role's tick may open it for one company alone, so its engine asks. */
 function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {

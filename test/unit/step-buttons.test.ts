@@ -6,9 +6,13 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
-import assert from 'node:assert/strict';
-import { BANK_STATEMENTS_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
 import { readyList } from '../helpers/source-lists.js';
+import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
@@ -312,8 +316,15 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
-// BANK-LINES-1: the list of the statements that came in.
-DESIGNS.push(applied(kilns, readyList(BANK_STATEMENTS_SOURCE)(kilns)));
+// BANK-LINES-1 and BANK-MATCH-1: acts on a row of a list of the bank.
+DESIGNS.push(
+  applied(
+    kilns,
+    ...[BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE, BANK_MATCHES_SOURCE].map(
+      (source) => readyList(source)(kilns as never),
+    ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
