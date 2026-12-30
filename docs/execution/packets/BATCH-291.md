@@ -2,14 +2,14 @@
 
 Status: IN PROGRESS (joined in the lane but for batch 290 and the last step of DEMAND-1; gates below)
 CI tier: pull request
-Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf; its cured head 8533dff330 is merged. Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main b4d5630f7b, with batch 290 at 9da94bb35d (its migrations 0408 to 0410 stand before these; what it opens is in its own record, and FIRST-STOCK-1 there waits for the owner). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
 |---|---|---|
 | LOT-TRACE-1 `af66ab735a` | 0411 | Type a lot or a number and see where it went and what it came from; hold it wherever it lies, and nothing takes it until somebody lets it go. |
 | BUY-ENOUGH-1 `0195f3f0f2` | none | What to order counts the smallest order, the size of a pack, what is used until it arrives and what must stay in reserve, and says how it came to the number. |
-| DEMAND-1 `fec4b622d7` | none | What is likely to come stands beside what is ordered, in the same buying plan; later you see whether it was right. |
+| DEMAND-1 `2a99b18063` | none | What is likely to come stands beside what is ordered, in the same buying plan; later you see whether it was right. |
 | REPORT-TWO-1 `878bb123f9` | 0412 | One report from two lists side by side, with the difference and the percent. |
 | START-1 `387144df39` | 0413 | A workflow starts by the clock, tells somebody when it fails, goes on from the step that failed, and can be read as a picture. |
 | APPROVAL-STEPS-1 `f2d1993671` | 0414 | Who has to say yes goes by any field of the record, in up to five steps that follow each other. |
@@ -48,6 +48,8 @@ Three new tables (`stock_holds`, `stock_hold_releases`, `workflow_owners`) are o
 - **A report of two sides with batch 287's "Income and costs when paid"**: how goods count is asked once and told to both sides. By hand: 732.04 booked beside 602.04 paid (goods when paid) or 732.04 (goods when sold).
 - **A start by the clock with a room that is away** (`WorkflowTryLater`, `CompanyCodeNoRoom`): waiting for a room is not counted as a try, or a run would be given up after ten.
 - **CODE-ROOM-1's three points** are in: the profile is loaded in the job that runs the room's test; the guide is right for Ubuntu 22.04 and Debian 12; an upgrade that waits for a room is told to the owner from the second time on. Two rules of the tree its files had not met: its socket is on the list of connections, and the compile room imports by the name of the package.
+- **With batch 290.** Whole sets (SETS-1) count nothing of a place on hold: 1 and 2 sets, the yard on hold, 0 and 2 (`line-stock-sets-shelf`). A report of two sides goes to Excel too, figures as figures. No function is stated by both; the words of the assistant and of Customize were compared as text, nothing of either side went.
+- **Found by the lists of the tree, none of them known to a piece:** "Take it over" (DEMAND-1) named the items of a plan to somebody who may read the numbers and not the items; it asks now, with a control. Expected numbers and a spare amount worked out from a withheld amount are withheld too. The plan a number is tried in had the key of an object of another change. Four refusals of the room had no sentence. The list of clocks was never read without one list.
 - **What rested on a built-in record:** five files of LOT-TRACE-1 (`stock-hold-companies`, `-figures`, `-ways`, `-numbers`, `-units`) stand on the frozen design, because their world is shared with older tests that do. What they claim stands on a company's own records in `stock-trace-hold`, `stock-hold-edges` and the one company below.
 - **Names:** what several pieces read of stock stands in `stock-part-ids.ts`; names of a type's own fields in `record-table.ts`.
 
@@ -63,3 +65,9 @@ Paint: 10 on the shelf in two lots of 5, 12 promised. Nothing held: 2 are missin
 **To know:** a workflow cannot read "What must be ordered" (closed on purpose), so a person presses "Order" and the clock looks at the drafts.
 
 ## Checked in the lane (no GitHub run was started)
+- On the tree with batch 290: both type projects, eslint, prettier, boundaries, the shipped release and the demo as compiled, the lineage, `new-document-names` against main, `check-expected-red`, regen and shards, the database picture of 414 migrations. Against batch 290's picture the logins gained the listed functions and nothing else.
+- Every PostgreSQL file of the pieces and some 100 neighbours (approvals, workflows, reports, stock with numbers, finished goods, company code, Customize by clicks), and all unit, compiler, integration and architecture files.
+- Controls run red and restored: the two of the join (`b291-…`).
+- **Time limits.** `pick-sheet-units` (88 percent) and `workflow-consumer` (85 percent) were near theirs beside four other files; alone 416 s of 900 and 469 s of 1,200. The program did not get slower, no limit was changed.
+- Red here for want of a real Docker, of a user who is not root or of a quiet machine, and left to the required checks: `repository-hygiene`, `dependency-boundaries`, `test-lock-observability`, `performance-budget`.
+- **Not tried here:** the profile of the code room under AppArmor. Its first GitHub run is its first trial.
