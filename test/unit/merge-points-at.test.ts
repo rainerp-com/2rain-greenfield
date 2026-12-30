@@ -151,6 +151,9 @@ const HISTORY: Answers = {
 
 /** Not asked, and listed as a gap in the packet record. */
 const GAPS: Answers = {
+  'a choice that was forgotten stands under a fingerprint of its values and does not go along: for the record that stays, an earlier choice may be proposed until somebody forgets it there':
+    words(`
+    choice_memory_forgotten`),
   'an approval that waits for the record itself is not asked; it is stale after the merge':
     words(`
     record_move_approvals`),
