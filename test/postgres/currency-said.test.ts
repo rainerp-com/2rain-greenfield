@@ -192,7 +192,11 @@ test(
             before,
             'posted at a rate nobody was shown',
           );
-          assert.match(late.text, /changed/iu, late.text.slice(0, 600));
+          assert.match(
+            late.text,
+            /changed/iu,
+            `nobody is told that the rate changed: ${late.text.slice(0, 600)}`,
+          );
           await rate(day, '1.35');
           const again = await post(loan);
           await again.yes();
@@ -339,7 +343,11 @@ test(
           const early = await kept(firstOf(-5));
           const why =
             /^There is no rate for USD on or before .* Type one first\.$/u;
-          assert.match((await forfeit(early)).join(' '), why);
+          assert.match(
+            (await forfeit(early)).join(' '),
+            why,
+            'the rule refuses without saying why',
+          );
           await assert.rejects(
             g.done('custom_deposit_action_forfeit', {
               recordId: early,

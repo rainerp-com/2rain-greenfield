@@ -803,7 +803,7 @@
         {
           "file": "test/postgres/currency-said.test.ts",
           "name": "a journal by hand says its rate and what it is worth, and is posted at that rate alone",
-          "expected": "."
+          "expected": "nobody is told that the rate changed"
         }
       ]
     },
@@ -854,7 +854,7 @@
         {
           "file": "test/postgres/currency-said.test.ts",
           "name": "a posting rule says what it books at home, and refuses in the same good words",
-          "expected": "."
+          "expected": "the rule refuses without saying why"
         }
       ]
     },
@@ -871,7 +871,7 @@
         {
           "file": "test/postgres/currency-parts.test.ts",
           "name": "money paid before the bill, on an account of the kind other current asset",
-          "expected": "."
+          "expected": "was not booked with its use"
         }
       ]
     },

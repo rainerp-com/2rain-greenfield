@@ -450,7 +450,7 @@ test(
               'openItem.issue: 1300D200000=273100 2000C200000=273100',
               'settlement.exchange: 2000D0=2560 7100C0=2560',
             ],
-            done.text.slice(0, 900),
+            `money paid ahead was not booked with its use: ${done.text.slice(0, 900)}`,
           );
           assert.deepEqual(await left(paid), [0, 0]);
           assert.deepEqual(await left(early), [0, 0]);
