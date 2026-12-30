@@ -225,3 +225,13 @@
 - **Single sign-on and SOC 1 and SOC 2 reports (K3):** the first belongs to the sign-in work, the reports need an auditor.
 - Payroll, and sending tax returns to the government.
 
+
+# Part 2: additions (the owner, 29 December 2026: all of it). Every rule above holds.
+
+**BOOKS-EASE-1. Forms for people who are no bookkeepers.** *Wave 2, with BOOKS-PARTS-1.* A button of any part can ask for a choice from a list, a day from a calendar, or rows that are ticked, in place of typed codes, entry numbers and days as text. Then the books use it. Plain words first, the bookkeeping word beside it. Done when fifteen everyday jobs are done by somebody new to the program, without help and without typing a code from another screen (the owner names the person; building does not wait for it).
+
+**BOOKS-START-1. The first day.** *Wave 3, before BOOKS-IN-1 ends.* One talk with the AI, or the same steps by clicking: province, first day of the books, bank and cards, what is owed both ways, old books from a file. It proposes parts, accounts and tax codes; a person says yes once. Tax rates are only proposed, from the official page with its address and day, marked "confirm with your accountant"; nothing is charged before somebody confirmed it. Done when a made-up shop goes from nothing to its first invoice and its first booked bank line within an hour, and the opening balance equals the old books.
+
+**FIRST-GUESS-1. Good on the first day, without a history.** *Wave 2, on CHOICE-MEMORY-1.* Old books that were brought in fill the memory. Where nothing was chosen before, the AI proposes from the words of the line, the party and the company's own accounts, and says that it is a guess. A guess never books by itself; a yes makes it a remembered choice. Done when the exam is sat a second time without the five months: none booked wrongly, 80 % of the proposals right, and the month after it reaches the 95 %.
+
+**Wider:** TOGETHER-1: income and costs between own companies are taken out, and goods sold from one to the other that are still on the shelf stand at what they cost the first (A sells goods of 600.00 to B for 1,000.00, all on B's shelf: combined sales 0.00, stock 600.00; B sells them for 1,300.00: sales 1,300.00, cost 600.00). LOOK-ONLY-1: a second ready role that may also make and post entries and close a month, but not touch sales, stock or people. BILL-IN-1 and CARD-1: a photo from a phone goes the same way as an email. TAX-BOXES-1: a return marked as filed books what is owed and locks its period; a later change goes into the next one, by name.
