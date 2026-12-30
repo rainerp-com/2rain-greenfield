@@ -368,7 +368,7 @@
     },
     {
       "name": "moving-over-month-under-later",
-      "claim": "A month of old books does not come in under a later one that stands: what was before would be in that later month end a second time.",
+      "claim": "A month of old books does not come in under a later one that stands: what was before would be in that later month end a second time. The later cases of the file start from books without old months and fall with it.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": "      WHEN later <> '[]' THEN 'laterStands'\n",
       "replacement": "",
@@ -379,13 +379,38 @@
         {
           "file": "test/postgres/moving-over-order.test.ts",
           "name": "half a year, and the whole year read before it came in",
-          "expected": "Saved: 3"
+          "expected": "Saved: 3\\. Not saved: 3"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "said before the yes, and then the whole year",
+          "expected": "are in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "one month in the middle stays, and so do all before it",
+          "expected": "Taken back: 2\\. Stay: 1\\."
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "later months of another list stand on it",
+          "expected": "Saved: 0\\. Not saved: 6"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "the balances changed since the list was read",
+          "expected": "2 of 6 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "months: stopped, and gone on with",
+          "expected": "strictly deep-equal"
         }
       ]
     },
     {
       "name": "moving-over-month-back-last-first",
-      "claim": "A month of old books does not go back from under a later one: that later month end would no longer say what its list says.",
+      "claim": "A month of old books does not go back from under a later one: that later month end would no longer say what its list says. The later cases of the file start from books without old months and fall with it.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": " OR h.accounting_date > x.accounting_date;",
       "replacement": ";",
@@ -396,7 +421,22 @@
         {
           "file": "test/postgres/moving-over-order.test.ts",
           "name": "one month in the middle stays, and so do all before it",
-          "expected": "Taken back: 5"
+          "expected": "Taken back: 5\\. Stay: 1\\."
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "later months of another list stand on it",
+          "expected": "April 2026 is in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "the balances changed since the list was read",
+          "expected": "April 2026 is in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "months: stopped, and gone on with",
+          "expected": "type uuid"
         }
       ]
     }
