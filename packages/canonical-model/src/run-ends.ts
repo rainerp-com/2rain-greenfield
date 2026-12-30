@@ -42,6 +42,10 @@ export const RUN_ENDS: Readonly<Record<string, RunEnd>> = Object.freeze({
   'kept-failing': again(
     'A step was tried ten times and did not get through, for a reason that is not the workflow’s own.',
   ),
+  // Capitals, so that the database lets it go on; no act gives this code.
+  WAITS_FOR_DAY_NO_CALENDAR: again(
+    'It waits for a day, and this company has no calendar yet, so nobody can say which day it is there. Whoever runs this system has to set the company’s time zone and the start of its day first; then let it go on.',
+  ),
   'host-watchdog-expired': again('Its program did not answer in time.'),
   'current-policy-refused': again(
     'The workflow, or who approved it, no longer has a right it needs.',
