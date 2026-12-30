@@ -65,16 +65,25 @@ export const withMovingOver = (
   slug: string,
   run: (w: MovingOver) => Promise<void>,
   design = movingOverDesign(),
+  place?: Parameters<typeof moveInWorld>[4],
 ) =>
   withEphemeralPostgres(
     slug,
     async ({ connection, pool }) => {
-      const w = await moveInWorld(connection as never, pool, slug, design);
+      const w = await moveInWorld(
+        connection as never,
+        pool,
+        slug,
+        design,
+        place,
+      );
+      const authored = structuredClone(design.authored);
+      place?.(authored);
       try {
         await run(
           worldOf(
             w,
-            fileImportDeclarations(design.authored).map((one) => ({
+            fileImportDeclarations(authored).map((one) => ({
               id: importIdOf(one),
               ...(one.title && { title: one.title }),
             })),

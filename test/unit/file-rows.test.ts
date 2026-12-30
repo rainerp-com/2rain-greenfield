@@ -467,3 +467,59 @@ test('the worker hands on every row of a large file, and says a refusal', async 
     /./u,
   );
 });
+
+test('one name on several rows with two sides: one takes from the other', async () => {
+  const fields = [
+    field('account', 'textFieldType', { required: true }),
+    field('side', 'enumFieldType', {
+      required: true,
+      options: [
+        { optionId: 'x', label: 'In' },
+        { optionId: 'y', label: 'Out' },
+      ],
+    } as Partial<ImportField>),
+    field('amount', 'decimalFieldType', { currency: 'CAD', required: true }),
+  ];
+  const notes = async (rows: Cell[][]) =>
+    (
+      await planned(one([['Account', 'In', 'Out'], ...rows]), {
+        fields,
+        choices: ['account', 'amount@0', 'amount@1'],
+        currencies: [null, 'CAD', 'CAD'],
+        sides: { amount: 'amount', side: 'side' },
+        keyed: [{ column: 'currency', as: 'text' }],
+        lineFields: ['account', 'side', 'amount'],
+        once: 'account',
+        joined: { all: 'one' },
+      } as Partial<PlanRequest>)
+    ).head.notes.join(' ');
+  const said = 'account A stands on rows 2 and 3: each is a line of its own';
+  assert.equal(
+    await notes([
+      ['A', '500.00', ''],
+      ['A', '', '200.00'],
+    ]),
+    `${said}, together 300.00 in.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '100.00', ''],
+      ['A', '', '350.50'],
+    ]),
+    `${said}, together 250.50 out.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '', '100.00'],
+      ['A', '', '50.00'],
+    ]),
+    `${said}, together 150.00 out.`,
+  );
+  assert.equal(
+    await notes([
+      ['A', '70.00', ''],
+      ['A', '', '70.00'],
+    ]),
+    `${said}, together 0.00.`,
+  );
+});

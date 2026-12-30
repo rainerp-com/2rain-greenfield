@@ -2419,8 +2419,9 @@ export class SemanticOperationMediationAuthority {
       ![
         'postingDigest',
         'openingDigest',
-        // A month of old books: also where every account stands at its end.
-        'openingDigest stood',
+        // A month of old books: also where every account stands at its end, and
+        // the balances its list was held against. Never one without the other.
+        'held openingDigest stood',
         'openingBackDigest',
       ].includes(Object.keys(digests).sort().join(' ')) ||
       Object.values(digests).some(

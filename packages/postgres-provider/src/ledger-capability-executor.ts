@@ -1189,7 +1189,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const args = object(input) ? input.arguments : undefined;
     const opening = opensBooks(this.action, args);
     const argumentKeys = opening
-      ? [opening, ...(opening === 'openingDigest' ? ['stood'] : [])]
+      ? [opening, ...(opening === 'openingDigest' ? ['stood', 'held'] : [])]
       : turnsBack(this.action, args)
         ? [REVERSAL_DIGEST, TURNED_BACK_ON]
         : declaresJournalCostObject(request.definition)

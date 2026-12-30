@@ -365,6 +365,40 @@
           "expected": "Taken back: 1"
         }
       ]
+    },
+    {
+      "name": "moving-over-month-under-later",
+      "claim": "A month of old books does not come in under a later one that stands: what was before would be in that later month end a second time.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": "      WHEN later <> '[]' THEN 'laterStands'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "half a year, and the whole year read before it came in",
+          "expected": "Saved: 3"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-back-last-first",
+      "claim": "A month of old books does not go back from under a later one: that later month end would no longer say what its list says.",
+      "file": "db/migrations/0413_moving_over.sql",
+      "original": " OR h.accounting_date > x.accounting_date;",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/moving-over-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "one month in the middle stays, and so do all before it",
+          "expected": "Taken back: 5"
+        }
+      ]
     }
   ]
 }
