@@ -1,0 +1,569 @@
+/**
+ * BANK-MATCH-1, slice 2: what the finder is asked for one line of a statement. Beside the
+ * open entries of its account these are open papers nobody made a payment for yet: documents
+ * of any type, owed to the company where money came in and by it where money went out, that
+ * a released payment of the same company can be used on. It knows such a type by what it is
+ * made of, never by its name, and reads only what this person may read whole.
+ */
+import type { Pool, PoolClient } from 'pg';
+
+import type { AmountMatching } from '../../canonical-model/src/amount-matching.js';
+import {
+  MATCHING_DAYS_AFTER,
+  MATCHING_DAYS_BEFORE,
+  MATCHING_PAPER_DAYS_AFTER,
+  MATCHING_PAPER_DAYS_BEFORE,
+} from '../../canonical-model/src/amount-matching.js';
+import {
+  isOpenItemIssue,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import { LEDGER_CASH_ROLE } from '../../canonical-model/src/settling-document.js';
+import { isWriteOff } from '../../canonical-model/src/write-off.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import {
+  findParts,
+  type Found,
+  type OpenAmount,
+} from '../../domain/src/matching/find-parts.js';
+import {
+  ASK_ALWAYS,
+  type MatchRule,
+} from '../../domain/src/matching/match-rule.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  fieldsHiddenFromRoles,
+  mayReadType,
+  ownRecordsFor,
+} from '../../runtime/src/role-reads.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { storageOf } from './charge-so-far.js';
+import { fieldOf, queryOf } from './line-stock-position-read.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { recordLabelFields } from './record-labels.js';
+import { withTrustedRequestRead } from './request-context.js';
+
+/** One kind of payment, and the types of papers it is used on. */
+export interface PayingShape {
+  readonly pays: OpenItemTypeBinding;
+  readonly opens: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly apply: string;
+    readonly unapply: string | null;
+    /** Where a use of it stands: its type, and its two ends. */
+    readonly use: {
+      readonly entityId: string;
+      readonly sourceRelationId: string;
+      readonly targetRelationId: string;
+    };
+  }[];
+  readonly partyEntityId: string;
+  readonly create: string;
+  readonly issue: string;
+  readonly void: string | null;
+}
+
+/** An open paper as it stands now; amounts in minor units of its currency. */
+export interface OpenPaper {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly revision: number;
+  readonly partyId: string;
+  readonly party: string;
+  readonly number: string;
+  readonly day: string;
+  readonly left: bigint;
+}
+
+/** The nearest that are asked about; more than these is said, and is never exact. */
+export const PAPERS_READ = 400;
+
+/** Whether a record of the type needs something that no press of this could fill in. */
+function asksMore(
+  target: StorageTargetPayloadV1,
+  { entityId, ...item }: OpenItemTypeBinding,
+): boolean {
+  const filled = new Set<string | undefined>([
+    fieldOf(entityId, 'name'),
+    item.currencyFieldId,
+    item.posting?.documentDateFieldId,
+    item.amountFieldId,
+    item.counterpartyRelationId,
+  ]);
+  return (
+    target.entities
+      .find((one) => one.entityId === entityId)!
+      .columns.some(
+        (one) =>
+          one.fieldContract.required &&
+          !filled.has(one.canonicalFieldId) &&
+          // Its stage, which its own engine keeps.
+          !one.canonicalFieldId.includes(':derived_state_field.'),
+      ) ||
+    target.relations.some(
+      (one) =>
+        one.sourceEntityId === entityId &&
+        !one.relationColumn.nullable &&
+        !filled.has(one.relationId),
+    )
+  );
+}
+
+/**
+ * The payments a press can fill in whole, for money that comes in or goes out. A paper that
+ * two kinds of payment settle belongs to the first by name, so it is offered once.
+ */
+export function payingShapes(
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  into: boolean,
+): readonly PayingShape[] {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).filter((op) => op.lifecycle === 'active');
+  const items = catalog.flatMap((op) =>
+    'openItem' in op && op.openItem
+      ? [{ operationId: op.operationId, binding: op.openItem }]
+      : [],
+  );
+  const applies = items.flatMap(({ operationId, binding }) =>
+    binding.bindingVersion === 'openItem.apply/v1' &&
+    binding.source.direction === (into ? 'receivable' : 'payable') &&
+    binding.source.side === 'credit' &&
+    binding.target.side === 'debit' &&
+    binding.source.credits === undefined &&
+    binding.source.heldAs === undefined &&
+    !isWriteOff(binding.source)
+      ? [{ operationId, binding }]
+      : [],
+  );
+  const taken = new Set<string>();
+  return [...new Set(applies.map(({ binding }) => binding.source.entityId))]
+    .sort()
+    .flatMap((entityId): PayingShape[] => {
+      const issue = items.find(
+        ({ binding }) =>
+          isOpenItemIssue(binding) && binding.item.entityId === entityId,
+      );
+      const pays =
+        issue && isOpenItemIssue(issue.binding)
+          ? issue.binding.item
+          : undefined;
+      const create = catalog.find(
+        (op) =>
+          op.effect.kind === 'createRecordEffect' &&
+          op.effect.entity.targetId === entityId,
+      );
+      const party = target.relations.find(
+        (r) => r.relationId === pays?.counterpartyRelationId,
+      );
+      if (
+        !issue ||
+        !pays?.amountFieldId ||
+        !pays.posting?.counterRole.allowedRoleIds.includes(LEDGER_CASH_ROLE) ||
+        !create ||
+        !party ||
+        asksMore(target, pays)
+      )
+        return [];
+      const opens = applies.flatMap(({ operationId, binding }) => {
+        const paper = binding.target;
+        if (
+          binding.source.entityId !== entityId ||
+          paper.scale !== pays.scale ||
+          taken.has(paper.entityId)
+        )
+          return [];
+        taken.add(paper.entityId);
+        const { application } = binding;
+        // As its own Issue has it: with the field of its day.
+        const own = items.find(
+          (one) =>
+            isOpenItemIssue(one.binding) &&
+            one.binding.item.entityId === paper.entityId,
+        );
+        return [
+          {
+            item:
+              own && isOpenItemIssue(own.binding) ? own.binding.item : paper,
+            apply: operationId,
+            unapply:
+              items.find(
+                (one) =>
+                  one.binding.bindingVersion === 'openItem.unapply/v1' &&
+                  one.binding.application.entityId === application.entityId,
+              )?.operationId ?? null,
+            use: {
+              entityId: application.entityId,
+              sourceRelationId: application.sourceRelationId,
+              targetRelationId: application.targetRelationId,
+            },
+          },
+        ];
+      });
+      return opens.length
+        ? [
+            {
+              pays,
+              opens,
+              partyEntityId: party.targetEntityId,
+              create: create.operationId,
+              issue: issue.operationId,
+              void:
+                items.find(
+                  ({ binding }) =>
+                    binding.bindingVersion === 'openItem.void/v1' &&
+                    binding.item.entityId === entityId,
+                )?.operationId ?? null,
+            },
+          ]
+        : [];
+    });
+}
+
+/** Whether this person reads all papers of these types, whose they are, and the names. */
+export async function readsPapers(
+  policy: CurrentPolicyGateway,
+  queries: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>,
+  view: RequestRuntimeView,
+  company: string,
+  items: readonly OpenItemTypeBinding[],
+  partyEntityId: string,
+): Promise<boolean> {
+  if (!items.length) return false;
+  const whole = await queries.authorizeWholeTypes(
+    view as Parameters<typeof queries.authorizeWholeTypes>[0],
+    items.map(({ entityId }) => ({ entityId, queryId: queryOf(entityId) })),
+    company,
+  );
+  if (!whole) return false;
+  const name = recordLabelFields(view, partyEntityId).title;
+  const hidden = await fieldsHiddenFromRoles(
+    policy,
+    view,
+    [
+      ...(name ? [name] : []),
+      ...items.flatMap((item) => [
+        item.counterpartyRelationId,
+        item.currencyFieldId,
+        item.numberFieldId,
+        item.balanceFieldId,
+        item.stateFieldId,
+      ]),
+    ],
+    [company],
+  );
+  return (
+    name !== undefined &&
+    !hidden.length &&
+    (await mayReadType(policy, view, partyEntityId, [company])) &&
+    !(await ownRecordsFor(policy, view, [company])).has(partyEntityId)
+  );
+}
+
+/** Papers of these types in one company and currency: those still open, the nearest to a day
+ * first, or exactly the named ones, open or not. Under the module's role. */
+export async function readPapers(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  {
+    items,
+    partyEntityId,
+    nameFieldId,
+  }: {
+    readonly items: readonly OpenItemTypeBinding[];
+    readonly partyEntityId: string;
+    readonly nameFieldId: string;
+  },
+  company: string,
+  wanted:
+    | {
+        readonly currency: string;
+        readonly minorUnit: number;
+        readonly near: string;
+      }
+    | { readonly only: readonly string[] },
+): Promise<readonly OpenPaper[]> {
+  const storage = new LineStockStorage(target);
+  const party = target.entities.find((one) => one.entityId === partyEntityId)!;
+  const partyName = party.columns.find(
+    ({ canonicalFieldId }) => canonicalFieldId === nameFieldId,
+  )!.physicalName;
+  const found: OpenPaper[] = [];
+  for (const item of items) {
+    const entity = storage.entity(item.entityId);
+    const column = (fieldId: string) => {
+      const kept = entity.derivedStateFields?.find(
+        (one) => one.fieldId === fieldId,
+      )?.physicalName;
+      return `x.${kept ? `"${kept}"` : storage.column(entity, fieldId)}`;
+    };
+    const day = item.posting
+      ? column(item.posting.documentDateFieldId)
+      : 'NULL::date';
+    const { rows } = await client.query<
+      Omit<OpenPaper, 'left'> & { readonly left: string | null }
+    >(
+      `SELECT $2::text AS "entityId", x.${storage.id(entity)}::text AS "recordId", x.${storage.revision(entity)}::int AS revision,
+              p."${party.recordIdentity.column}"::text AS "partyId", p."${partyName}"::text AS party,
+              coalesce(${column(item.numberFieldId)}::text, '') AS number, to_char(${day}, 'YYYY-MM-DD') AS day,
+              trim_scale(${column(item.balanceFieldId)} * 10::numeric ^ $3::int)::text AS "left"
+         FROM ${storage.table(entity)} x
+         JOIN north_star_module."${party.physicalTableName}" p ON p.tenant_id = x.tenant_id AND p.environment_id = x.environment_id
+          AND p."${party.recordIdentity.column}" = x.${storage.relation(entity, item.counterpartyRelationId)}
+        WHERE x.tenant_id = north_star_internal.trusted_tenant_id() AND x.environment_id = north_star_internal.trusted_environment_id()
+          AND x.${storage.company(entity)} = $1::uuid AND x.${storage.archived(entity)} IS NULL
+          AND ${
+            'only' in wanted
+              ? `x.${storage.id(entity)} = ANY($4::uuid[])`
+              : `${column(item.currencyFieldId)}::text = $4 AND ${column(item.stateFieldId)}::text = ANY($5::text[]) AND ${column(item.balanceFieldId)} > 0`
+          }
+        ORDER BY ${'only' in wanted ? '2' : `abs(${day} - $6::date), 2`} LIMIT ${String(PAPERS_READ + 1)}`,
+      'only' in wanted
+        ? [company, item.entityId, 0, wanted.only]
+        : [
+            company,
+            item.entityId,
+            wanted.minorUnit,
+            wanted.currency,
+            [item.states.open, item.states.partiallySettled],
+            wanted.near,
+          ],
+    );
+    for (const row of rows)
+      // A balance finer than its currency has no line of a bank.
+      if ('only' in wanted || /^\d+$/u.test(row.left ?? ''))
+        found.push({ ...row, left: 'only' in wanted ? 0n : BigInt(row.left!) });
+  }
+  return found;
+}
+
+/** What the design of the company says of this account, in the finder's own words. */
+export interface SaidOfAccount {
+  readonly before?: number;
+  readonly after?: number;
+  readonly papers?: AmountMatching['papers'];
+  readonly itself?: AmountMatching['itself'];
+}
+export const ruleOf = (
+  { itself }: SaidOfAccount,
+  minorUnit: number,
+): MatchRule => {
+  if (!itself) return ASK_ALWAYS;
+  const [whole = '0', part = ''] = (itself.upTo ?? '').split('.');
+  return {
+    byItself: true,
+    withDifference: itself.difference === true,
+    upTo:
+      itself.upTo === undefined
+        ? null
+        : Number(whole + part.slice(0, minorUnit).padEnd(minorUnit, '0')),
+  };
+};
+
+export interface AskedLine {
+  readonly day: string;
+  readonly words: string;
+  readonly left: string;
+  readonly currency: string;
+  readonly minorUnit: number;
+  /** The largest difference this person's press may book, in minor units. */
+  readonly most: string;
+  /** Whether a payment can be booked into its account. */
+  readonly cash: boolean;
+  readonly rule: SaidOfAccount;
+  readonly others: readonly { readonly amount: string; readonly day: string }[];
+  readonly before: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
+  readonly open: number;
+  readonly entries: readonly {
+    readonly entryId: string;
+    readonly lineNumber: number;
+    readonly day: string;
+    readonly left: string;
+    readonly entityId: string | null;
+    readonly recordId: string | null;
+  }[];
+}
+export const entryKey = (one: {
+  readonly entryId: string;
+  readonly lineNumber: number;
+}) => `${one.entryId}_${String(one.lineNumber)}`;
+export const paperKey = ({ recordId }: { readonly recordId: string }) =>
+  `paper_${recordId}`;
+
+export interface Answered {
+  readonly shapes: readonly PayingShape[];
+  readonly papers: readonly OpenPaper[];
+  /** Something that is open was not asked about. */
+  readonly notAll: boolean;
+  /** Papers of a type that this person may not read or pay. */
+  readonly kept: boolean;
+  /** Whose an entry is, by its key, where this person may read that. */
+  readonly whose: ReadonlyMap<string, OpenPaper>;
+  readonly found: Found;
+}
+
+/**
+ * What a line may stand for: everything open that this person may read, asked of the finder
+ * once. `client`: in the transaction of the press, behind its locks.
+ */
+export async function answersFor(
+  {
+    pool,
+    policy,
+    queryGateway,
+    mayPay,
+  }: {
+    readonly pool: Pool;
+    readonly policy: CurrentPolicyGateway;
+    readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
+    /** Whether this person makes, issues and uses such a payment there. */
+    readonly mayPay: (shape: PayingShape) => Promise<boolean>;
+  },
+  view: RequestRuntimeView,
+  company: string,
+  line: AskedLine,
+  client?: PoolClient,
+): Promise<Answered> {
+  const target = await storageOf(pool, view);
+  const amount = BigInt(line.left);
+  const both = [true, false].map((into) => payingShapes(view, target, into));
+  const shapes = line.cash ? both[amount > 0n ? 0 : 1]! : [];
+  let kept = false;
+  const may: PayingShape[] = [];
+  const known: { shape: PayingShape; items: readonly OpenItemTypeBinding[] }[] =
+    [];
+  for (const shape of both.flat()) {
+    const items = [shape.pays, ...shape.opens.map(({ item }) => item)];
+    const reads = await readsPapers(
+      policy,
+      queryGateway,
+      view,
+      company,
+      items,
+      shape.partyEntityId,
+    );
+    if (reads) known.push({ shape, items });
+    if (!shapes.includes(shape)) continue;
+    if (reads && (await mayPay(shape))) may.push(shape);
+    else kept = true;
+  }
+  const read = (work: (client: PoolClient) => Promise<void>) =>
+    client
+      ? withModuleRuntimeRole(client, () => work(client))
+      : withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (own) => withModuleRuntimeRole(own, () => work(own)),
+        );
+  const papers: OpenPaper[] = [];
+  const whose = new Map<string, OpenPaper>();
+  const named = [
+    ...line.entries.flatMap((one) => (one.recordId ? [one.recordId] : [])),
+    ...line.before.map(({ recordId }) => recordId),
+  ];
+  const records = new Map<string, OpenPaper>();
+  await read(async (at) => {
+    for (const { shape, items } of known) {
+      const how = {
+        items,
+        partyEntityId: shape.partyEntityId,
+        nameFieldId: recordLabelFields(view, shape.partyEntityId).title!,
+      };
+      if (may.includes(shape))
+        papers.push(
+          ...(await readPapers(
+            at,
+            target,
+            { ...how, items: shape.opens.map(({ item }) => item) },
+            company,
+            {
+              currency: line.currency,
+              minorUnit: line.minorUnit,
+              near: line.day,
+            },
+          )),
+        );
+      if (named.length)
+        for (const one of await readPapers(at, target, how, company, {
+          only: named,
+        }))
+          records.set(one.recordId, one);
+    }
+  });
+  const many = papers.length > PAPERS_READ;
+  const sign = amount > 0n ? 1 : -1;
+  const chosen = new Map<string, number>();
+  for (const { recordId } of line.before) {
+    const party = records.get(recordId)?.partyId;
+    if (party) chosen.set(party, (chosen.get(party) ?? 0) + 1);
+  }
+  const of = (paper: OpenPaper) => ({
+    party: paper.partyId,
+    names: [paper.party],
+    numbers: paper.number ? [paper.number] : [],
+    before: chosen.get(paper.partyId) ?? 0,
+  });
+  const { rule } = line;
+  const booked = {
+    before: rule.before ?? MATCHING_DAYS_BEFORE,
+    after: rule.after ?? MATCHING_DAYS_AFTER,
+  };
+  const unpaid = {
+    before: rule.papers?.before ?? MATCHING_PAPER_DAYS_BEFORE,
+    after: rule.papers?.after ?? MATCHING_PAPER_DAYS_AFTER,
+  };
+  const open: OpenAmount[] = [
+    ...line.entries.map((one) => {
+      const paper = one.recordId ? records.get(one.recordId) : undefined;
+      if (paper) whose.set(entryKey(one), paper);
+      return {
+        id: entryKey(one),
+        amount: Number(one.left),
+        day: one.day,
+        days: booked,
+        ...(paper && of(paper)),
+      };
+    }),
+    ...papers.map((paper) => ({
+      id: paperKey(paper),
+      amount: sign * Number(paper.left),
+      // A paper without a day of its own is near no line: a person chooses it.
+      day: paper.day ?? '1900-01-01',
+      days: unpaid,
+      ...of(paper),
+    })),
+  ];
+  const notAll = kept || many || line.open > line.entries.length;
+  return {
+    shapes: may,
+    papers,
+    notAll,
+    kept,
+    whose,
+    found: findParts(
+      { amount: Number(amount), day: line.day, text: line.words },
+      open,
+      {
+        allowedDifference: Number(line.most),
+        otherLines: line.others.map((one) => ({
+          amount: Number(one.amount),
+          day: one.day,
+        })),
+        notAllGiven: notAll,
+      },
+    ),
+  };
+}
+/** The name a payment gets, a field of every such type. */
+export const nameFieldOf = ({ pays }: PayingShape) =>
+  fieldOf(pays.entityId, 'name');

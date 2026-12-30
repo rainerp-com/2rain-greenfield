@@ -122,6 +122,26 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     [tenant, environment, reconciler, role],
   );
 
+  /** Who presses for no person: a schedule's own robot, with the right to match. */
+  const robots = new Set<string>();
+  const robot = async (books: { readonly id: string }): Promise<string> => {
+    const principal = randomUUID();
+    await flow(async (client) => {
+      // Its schedule is not of this test.
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(
+        'INSERT INTO platform.standing_robots(tenant_id,environment_id,company_id,principal_id,schedule_id,created_by) VALUES ($1,$2,$3,$4,gen_random_uuid(),gen_random_uuid())',
+        [tenant, environment, books.id, principal],
+      );
+      await client.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+        [tenant, environment, principal, role],
+      );
+    }, 'COMMIT');
+    robots.add(principal);
+    return principal;
+  };
+
   let companies = 0;
   const company = async (): Promise<Books> => {
     const id = randomUUID();
@@ -294,23 +314,36 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
       expectedRevision: Number(revision),
       recordId: books.id,
     });
-    await issuer.query(
-      'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-      [
-        grant,
-        `northstar.ledger:capability.${STEPS[what]}`,
-        tenant,
-        environment,
-        who,
-        who,
-        release,
-        fence,
-        operation,
-        key,
-        input,
-        'UI',
-      ],
-    );
+    const attest = (values: readonly unknown[]) =>
+      robots.has(who)
+        ? // The books' own yes is refused to a robot (0245), so nothing starts it. What
+          // the match itself says is asked behind that door.
+          flow(async (own) => {
+            await own.query("SET LOCAL session_replication_role = 'replica'");
+            await own.query(
+              `INSERT INTO platform.ledger_approval_grants (grant_id, capability_id, tenant_id, environment_id, principal_id, human_id,
+                   release_id, fence, operation_id, request_key, input, channel) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+              [...values],
+            );
+          }, 'COMMIT')
+        : issuer.query(
+            'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+            [...values],
+          );
+    await attest([
+      grant,
+      `northstar.ledger:capability.${STEPS[what]}`,
+      tenant,
+      environment,
+      who,
+      who,
+      release,
+      fence,
+      operation,
+      key,
+      input,
+      'UI',
+    ]);
     await client.query(
       "SELECT set_config('north_star.principal_id',$1,true), set_config('north_star.ledger_entry_written','',true)",
       [who],
@@ -403,6 +436,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     environment,
     /** Who may reconcile, in every company. */
     reconciler,
+    robot,
     pool,
     owner,
     flow,

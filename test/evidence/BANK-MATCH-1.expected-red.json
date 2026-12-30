@@ -169,6 +169,40 @@
           "expected": "bank.differenceNotZero"
         }
       ]
+    },
+    {
+      "name": "match-made-is-of-this-press",
+      "claim": "Lost payment: a match keeps as made with it only a payment that its own transaction wrote; without it the undo of the match makes void a payment that somebody else made and that stands for itself.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "    WHERE x.xmin = pg_current_xact_id()::xid;\n",
+      "replacement": "    WHERE true;\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment is taken as made with the match only where this very transaction wrote it",
+          "expected": "bank\\\\.entryUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-only-as-said",
+      "claim": "Money booked with nobody asked: an act pressed by no person is refused unless the company said so for that amount, whatever the engine thinks of it.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "  IF itself THEN\n    rule",
+      "replacement": "  IF false THEN\n    rule",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "pressed by no person it books only what the company said, up to its amount",
+          "expected": "bank\\\\.asksAPerson"
+        }
+      ]
     }
   ]
 }

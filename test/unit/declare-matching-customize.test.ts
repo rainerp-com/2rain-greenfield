@@ -72,6 +72,34 @@ test('the approver reads what may be booked, and what it was before', () => {
   assert.deepEqual(customization.matchingSentences(said, said), []);
 });
 
+test('how far back it looks and what may be booked by itself are said, read by the approver, and left out where nobody said them', () => {
+  const said = authored({
+    ...ALL,
+    daysBefore: '10',
+    paperDaysBefore: '120',
+    byItself: 'exactOrDifference',
+    upTo: '1000',
+  });
+  assert.deepEqual(amountMatchingIn(said), [
+    {
+      account: null,
+      after: 5,
+      before: 10,
+      papers: { before: 120, after: 5 },
+      itself: { upTo: '1000', difference: true },
+      difference: { most: '2.50', account: '6100' },
+    },
+  ]);
+  assert.match(
+    customization.matchingSentences(authored(ALL), said).join(),
+    /open invoice or bill from 120 days before to 5 days after, and what fits exactly, or but for such a difference, may be booked without asking a person, up to 1000, once the owner has opened booking by itself\. Before: .* a person is asked every time/u,
+  );
+  assert.doesNotMatch(
+    customization.matchingSentences(base, authored(ALL)).join(),
+    /asked every time/u,
+  );
+});
+
 test('what says half, says nothing new or names itself is refused', () => {
   for (const chain of [
     [{}],
@@ -82,6 +110,12 @@ test('what says half, says nothing new or names itself is refused', () => {
     [{ days: '61' }],
     [{ days: '5', most: '0.00', differenceAccount: '6100' }],
     [{ ...ALL, account: '6100' }],
+    [{ byItself: 'exact' }],
+    [{ days: '5', upTo: '100' }],
+    [{ days: '5', byItself: 'exact', upTo: '0' }],
+    [{ days: '5', byItself: 'exactOrDifference' }],
+    [{ days: '5', daysBefore: '61' }],
+    [{ days: '5', paperDaysBefore: '401' }],
   ]) {
     const refused = apply(...chain);
     assert.equal(refused.status, 'refused', JSON.stringify(chain));

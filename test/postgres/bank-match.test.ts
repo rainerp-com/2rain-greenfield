@@ -928,6 +928,102 @@ test(
         },
       );
 
+      await t.test(
+        'a payment is taken as made with the match only where this very transaction wrote it',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 2100]]);
+          const older = randomUUID();
+          await w.entry(a, DAY, 2100, older);
+          const made = (client: PoolClient, recordId: string) =>
+            w.match(client, a, [
+              { lineId: line!, made: recordId, amount: 2100 },
+            ] as never);
+          await w.flow(async (client) => {
+            assert.match(
+              (await made(client, older)).outcome,
+              /bank\.entryUnavailable/u,
+              'the undo of this match would make somebody else’s payment void',
+            );
+          });
+          await w.flow(async (client) => {
+            const recordId = randomUUID();
+            const entryId = await w.writeEntry(client, a, DAY, 2100, {
+              recordId,
+              reasonCode: 'openItem.issue',
+            });
+            const done = await made(client, recordId);
+            assert.equal(done.outcome, 'admitted');
+            const { rows } = await client.query<{ kept: unknown }>(
+              `SELECT jsonb_build_array(by_itself, payments) AS kept FROM platform.bank_match_proofs WHERE match_set=$1`,
+              [done.made.matchSet],
+            );
+            assert.deepEqual(rows[0]!.kept, [false, [entryId]]);
+          });
+        },
+      );
+
+      await t.test(
+        'pressed by no person it books only what the company said, up to its amount',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 49750]]);
+          const entryId = await w.entry(a, DAY, 50000);
+          const robot = await w.robot(a);
+          await assert.rejects(
+            w.pool.query(
+              `INSERT INTO platform.ledger_approval_grants (tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
+                 VALUES ($1,$2,gen_random_uuid(),'northstar.ledger:capability.bank_match',$3,$3,gen_random_uuid(),1,'x',gen_random_uuid(),'{}','UI')`,
+              [w.tenant, w.environment, robot],
+            ),
+            /standing\.notAPerson/u,
+          );
+          await w.flow(async (client) => {
+            const press = (sure: string) =>
+              w.step(
+                client,
+                a,
+                'match',
+                {
+                  act: 'match',
+                  parts: [
+                    { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
+                  ],
+                  proof: { sure },
+                },
+                robot,
+              );
+            const asks = async (said: object, sure: string, why: string) => {
+              await w.rule(client, { ...FEE, ...said });
+              assert.match(
+                (await press(sure)).outcome,
+                /bank\.asksAPerson/u,
+                why,
+              );
+            };
+            await asks({}, 'exact', 'the company said nothing of it');
+            const itself = { difference: true };
+            await asks({ itself }, 'ask', 'it was not sure');
+            await asks({ itself: {} }, 'exactWithDifference', 'a difference');
+            await asks({ itself: {} }, 'exact', 'a difference called exact');
+            await asks(
+              { itself: { ...itself, upTo: '497.49' } },
+              'exactWithDifference',
+              'above the amount',
+            );
+            await w.rule(client, {
+              ...FEE,
+              itself: { ...itself, upTo: '497.50' },
+            });
+            const done = await press('exactWithDifference');
+            assert.equal(done.outcome, 'admitted');
+            const { rows } = await client.query<{ alone: boolean }>(
+              'SELECT by_itself AS alone FROM platform.bank_match_proofs WHERE match_set=$1',
+              [done.made.matchSet],
+            );
+            assert.equal(rows[0]!.alone, true);
+          });
+        },
+      );
+
       // Last: it changes the release for all.
       await t.test(
         'what a company says in Customize is what counts at the match, and no longer once it is taken off',
