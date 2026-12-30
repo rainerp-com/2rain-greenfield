@@ -152,12 +152,20 @@ test(
             'DELETE FROM platform.agent_trail_contents',
             'UPDATE platform.agent_trail_ties SET revision=9',
             'DELETE FROM platform.agent_trail_ties',
-          ])
-            await assert.rejects(
-              w.pool.query(sql),
-              /agent\.proofKept/u,
-              `a proof was changed: ${sql}`,
-            );
+          ]) {
+            const client = await w.pool.connect();
+            try {
+              await client.query('BEGIN');
+              await assert.rejects(
+                client.query(sql),
+                /agent\.proofKept/u,
+                `a proof was changed: ${sql}`,
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          }
           const { rows } = await w.pool.query<{ may: boolean }>(
             `SELECT bool_or(has_table_privilege(r,'platform.'||t,p)) AS may
                FROM unnest(ARRAY['north_star_runtime','north_star_workflow_worker']) r,
@@ -209,6 +217,13 @@ test(
         });
 
         await t.test('one press takes it back, once', async () => {
+          // Somebody changes it after the assistant did.
+          const { rows } = await w.pool.query<{ revision: string }>(
+            'SELECT max(revision)::text AS revision FROM platform.agent_trail_ties WHERE record_id=$1',
+            [recordId],
+          );
+          const revision = Number(rows[0]!.revision);
+          assert.equal(await direct('130.5', revision), 'succeeded');
           const mine = (await list(DID, company)).find(
             ({ under_what }) => under_what === 'Your yes',
           )!;
@@ -224,10 +239,10 @@ test(
           const button = await back(company, last!.rowId);
           const seen = await button.read();
           assert.ok(seen?.kind === 'review', JSON.stringify(seen));
-          assert.match(JSON.stringify(seen), /140\.00.*130\.00/u);
+          assert.match(JSON.stringify(seen), /140\.00.*130\.50/u);
           const done = await button.yes(seen as never);
           assert.equal(done?.kind, 'done', JSON.stringify(done));
-          assert.equal(await priceOf(recordId), '130');
+          assert.equal(await priceOf(recordId), '130.5');
           const again = await (await back(company, last!.rowId)).read();
           assert.equal(again?.kind, 'refused');
         });

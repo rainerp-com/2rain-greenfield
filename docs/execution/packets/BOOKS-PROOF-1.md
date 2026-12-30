@@ -3,30 +3,61 @@
 Status: BUILDING
 CI tier: pull request
 
-After the read of 29 December (five musts, each taken over; no second read of the design). Same branch as BOOKS-ASK-1.
+Base: packet/AI-JOIN-1 at 437b508dd0, on BOOKS-ASK-1. The design read and its five musts are on `claude/review-BOOKS-ASK-1-design`; each is built.
 
-**A company adds this by** placing the list, or the part of a record's page, "What the assistant did and read" in Customize. **It sees then** each act and answer with its proof, and one press that takes an act back where its engine can. **Without it** there is no list, part or button; the proof is kept all the same.
+**A company adds this by** placing "What the assistant did and answered" or "What the assistant read, then and now" in Customize: a list, or a part of any record's page. **It sees then** each act and answer with its proof, and one press that takes an act back where its step can be. **Without it** there is no list, part or button; the proof is kept all the same.
 
-**RULE ZERO.** Which blocks make this? A source of the shared catalogue, in the lists and the parts of any record's page there are, and an entry of the step catalogue behind the button of a row. A company places, names and takes off all of it. The guard stands on the receipts every step leaves, so no engine knows of it.
+**RULE ZERO.** Which blocks make this, and can a company build the same? Two sources of the shared catalogue, in the lists and parts there are, and one entry of the step catalogue behind the button of a row. No new block, page or kind of change. No engine knows of the trail, and the trail knows no type.
 
-## What is kept
-One row for each act, and one for each answer that read something. Contents apart: what was looked up (never the person's own sentence), for which days, at which moment, **the values as the assistant was given them** (figures with their rows; a record with its version), old and new values of an act. A value the change history blacks out is blacked out here too.
+## For the owner: everything new, before anything lands
+| What | In plain words |
+|---|---|
+| `agent_trail` (new table, 0413) | One row for each answer that read something and for each act: who asked, which company and chat, which record and step, under whose yes and which limits. |
+| `agent_trail_contents` (new table) | What was looked up, with the values as the assistant was given them, and the old values of an act. Never the person's own sentence. |
+| `agent_trail_ties` (new table) | Which change of the records a proof belongs to. |
+| `agent_trail_write` (new function) | Writes a proof down. For the pages' login only, as the person signed in, in a company they work in. |
+| `agent_trail_rows`, `agent_trail_contents_of` (new functions) | Read them. The first gives a person their own answers, and acts on types they may read; the program then asks for each record and value. For the pages' login only. |
+| `agent_trail_person` (new, inside) | Who is asking: a signed-in person, or an AI employee under the authority it was issued. A run with nobody present is refused. |
+| `trail_kept`, `trail_stays` (new guards, function `agent_trail_kept`) | Nobody changes or deletes a proof, not the owner of the database either. Contents can be emptied, once. |
+| `agent_trail_tie` (new guard on `semantic_operation_receipts`) | **It stands on every write there is.** It does nothing for a person's press. For the assistant's it ties the act to its proof in the same transaction. A proof that is not there stops the act. |
+| `agent_trail_emptied` (new guard on `agent_run_contents`) | Who erases the words of a chat also empties what its answers read. |
+| `ledger_source_lines` (changed function, 0412) | From BOOKS-ASK-1, whose page tells it. |
+| New rights, roles, table grants | None. |
 
-**An act (M1).** The proof is written down first, under the key of the act. When the receipt of the act is written, a guard ties the two together, in the act's own transaction. It looks only at acts of the assistant; for one whose proof was not written down it refuses, and the act is not done. A step that leaves several receipts, and a job over many records, has one proof; the records of a job stand in the job's own list.
+**What stays when a chat is erased:** the proof of an act, with what it rested on. Of an answer without an act stays that it was given and when, not what was in it.
+**How long:** for ever, until a company says otherwise. The setting for that waits.
+**In the real sign-in** the same guards and functions hold. Kept chats are closed there today, so a proof names no chat and there is nothing to erase it by.
 
-**An answer** is written down before it is shown. If that fails, the person reads that it has no proof.
+## What was built, by must
+- **M1.** The proof is written first, under the key of the act; the guard ties the two. The session, the only door of the assistant, refuses to act when it cannot write. An act that comes to the gateway in the assistant's name by another way, and names no proof, gets a row that says "Its proof was not written down". One job has one proof; its records stand in the job's own list.
+- **M2.** The values are kept as given, records with their version beside them. A value the list of changes blacks out reads "Not kept". No design may hold such a field yet, so that has a test without a database only.
+- **M3.** An act shows only where its very record opens today; an answer only to who asked. A figure is told to who may read all it rests on, a value to who reads it on that record. The rest says "Not shown to you".
+- **M4.** `takes-back.ts` says for each step what takes it back:
+  - an edit: the old values are written again; archive, restore, a stage with a way back: that step;
+  - a journal: turned back on a day, by the form there is; a paper that was issued or carried in: its Void; a payment put on a paper: the step that takes it off; what a posting rule posted: the opposite that rule names. The last three are done on the record's page, where their own review is;
+  - a job: "undo that" in its chat;
+  - none is named for: stock counts and movements without a posting rule, reservations, periods, bank matching, fixed assets, intercompany and recognition runs, and a Void. The row says to open the record and correct it there.
+- **M5.** The list above.
+- **Shoulds.** An answer is written down before the assistant has it; if that fails, it says so. A report that is gone: the old figure, and "Cannot be asked again".
 
-**For how long.** For ever, until a company says otherwise; the setting for that waits. When a person erases the words of a chat, the contents of its answers without an act are emptied; the proof of an act stays.
+## Done when, and where it is proven
+- **A figure from last month beside what changed since:** `test/postgres/books-proof.test.ts`: 3,460.74 then, 3,560.75 now, changed by 100.01. A record: version 1 and its values, version 2 and what differs.
+- Act and proof together, nobody can change it, no act without it, taken back once, another person, another company: the same file.
+- Who is kept to their own records: `books-proof-own.test.ts`. Placed and taken off in Customize, a chat erased, what takes each step back: `books-proof-back.test.ts`. A journal turned back from its proof: `books-gaps-money.test.ts`. One proof for a job: `bulk-agent.test.ts`.
+- Controls: `bp1-figure-for-all`, `bp1-any-record`, `bp1-any-value`, `bp1-answer-for-all`, `bp1-other-company`, `bp1-act-without`, `bp1-changed-after`.
 
-## Who sees what (M3)
-- An act: whoever may open its record today, in that company. An answer: who asked it, alone.
-- Each value is judged again for whoever looks: a figure only for who may read all it rests on today (`seesSource`), a field by the reader of the change history. What was asked is told with its answer or not at all. A right that can no longer be worked out means "Not shown to you".
+## What ran
+RUNS
 
-## Then and now
-The page of a row shows each figure as it was, what the same question gives now, and the difference by row. A report that is gone or changed: the old figure, and "cannot be asked again".
+## Found in the base, not changed here
+- **"Turn back" on a journal is refused at its yes where journals carry a job or shop mark** (`journal-turn-back.ts`: `issueConfirmationGrant` wants a review of the gateway for those). Not a figure is wrong; the press fails. The trail's button meets the same there.
+- `bulk-agent`, "a status with money", is red between midnight UTC and midnight in the company's zone: it dates its bills by UTC, and the books refuse tomorrow.
 
-## Take back (M4)
-The step catalogue names for a step what takes it back, for posting, issuing and paying as well; the row offers that step, with its own form and yes, through the ordinary gateway. Where none is named, the row says where to do it. A second press counts once.
+## Decisions, one line each
+- Migration 0413, provisional, after the four of AI-JOIN-1 and 0412.
+- The press compares the version the act left: where somebody changed the record since, it refuses, for taking back would undo that too.
 
-## For the owner (M5): the whole list
-It is written on top of this record when it is built, one line for each table, function, guard and change, with what holds in the real sign-in.
+## Test it yourself (local demo, ten minutes)
+1. Customize: place both lists. Ask the panel for a report's figure, then let it change a record.
+2. Open "What the assistant did": your yes, and how much it had read. Change an entry behind the figure, and open "What the assistant read": then, now, and by how much.
+3. Press "Take it back" on the act. Press again: it says that the record was changed.

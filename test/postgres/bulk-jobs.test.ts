@@ -300,11 +300,13 @@ test('one change to many records', async (t) => {
     await t.test(
       'both doors leave the same behind: record, history, events, keys',
       async () => {
+        // The proof of the assistant differs by nature: one of an act that names
+        // none says so, and a job has one for all its records.
         const tables = (
           await w.admin.query<{ name: string }>(
             `SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
               WHERE c.relkind IN ('r','p') AND NOT c.relispartition AND n.nspname NOT IN ('pg_catalog','information_schema')
-                AND n.nspname NOT LIKE 'pg_%' AND c.relname NOT IN ('bulk_jobs','bulk_job_records') ORDER BY 1`,
+                AND n.nspname NOT LIKE 'pg_%' AND c.relname NOT IN ('bulk_jobs','bulk_job_records','agent_trail','agent_trail_contents','agent_trail_ties') ORDER BY 1`,
           )
         ).rows.map(({ name }) => name);
         /** Every row that names the record, without what differs by nature. */
