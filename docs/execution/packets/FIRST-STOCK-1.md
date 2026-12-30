@@ -1,6 +1,6 @@
 # FIRST-STOCK-1 — A new company gives its opening stock a cost on the first day
 
-Status: BUILT (gates green in lane; one independent read, the full run and the owner's yes are still owed)
+Status: BUILT (gates green in lane; read and accepted; the owner said yes on 29 December 2026, with batch 290; the full run is owed there)
 CI tier: pull request
 Branch `packet/FIRST-STOCK-1` from `packet/FINISH-COST-1` 725747fea4. Critical: stock, books, who sees costs. One migration, **0414** (0406 in the lane, renumbered at the join). **Grants: none.** No role, login, table grant or EXECUTE grant; three new inner functions, taken from PUBLIC; five functions stated again with the same callers. Nothing opens in the real sign-in. Not pushed to main, no pull request.
 
