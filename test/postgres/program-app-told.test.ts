@@ -202,6 +202,7 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
     await t.test(
       'what an app did stands in a list, with Undo beside it',
       async () => {
+        assert.equal((await make('Elder')).status, 200);
         const birch = await make('Birch');
         assert.equal(birch.status, 200, JSON.stringify(birch.body));
         const record = birch.body.record!;
@@ -228,10 +229,10 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
         const late = await press('did', 'undoAppAct', before!.rowId);
         assert.match(late.says, /Somebody worked on this record since/u);
         assert.equal((await nameOf(record)).gone, false);
-        const cedar = all.find(({ text }) => text[DID.what] === 'Name: Cedar')!;
-        const away = await press('did', 'undoAppAct', cedar.rowId);
+        const elder = all.find(({ text }) => text[DID.what] === 'Name: Elder')!;
+        const away = await press('did', 'undoAppAct', elder.rowId);
         assert.match(away.says, /It is undone/u);
-        assert.equal((await nameOf(cedar.recordId!)).gone, true);
+        assert.equal((await nameOf(elder.recordId!)).gone, true);
       },
     );
 
