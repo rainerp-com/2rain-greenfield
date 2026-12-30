@@ -70,4 +70,11 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 - Make by program: the shipped design, `golden-renders.json`, `company-rule-pins.json`, the lists of suites.
 
 ## Gates
-@GATES@
+Run in the cloud machine (PostgreSQL 16, Node 22.22.2), each file apart; the count is of tests, all green unless said.
+- **Types** (both), lint, format: clean. `scripts/preflight.mjs`: 18 of 19 steps; the other is `test-lock-observability`, below.
+- **Own:** `ask-from-list` 17, `books-ease-acts` 11, `books-ease-written` 9, `books-ease-jobs` 20 (Chromium).
+- **PostgreSQL and Chromium that the lines touch, 58 files with our own:** among them `bank-reconciliation` 30, `tasks-books` 22, `fixed-assets-product` 19, `forty-again-month` and `-ten`, `supplier-credit` 14, `role-shared-parties` 14, `role-shared-month` 11, `button-forms-clicks` 14, `step-buttons-clicks` 8, `source-lists` 12, `source-rights-everywhere` 2 (each right taken away in turn, both new sources in it), `books-parts-*`, `three-in-one-money-in` and `-out`, `owner-clicks-deposit` and `-bank-receipt`.
+- **Unit, compiler, integration, assistant, architecture: all 775 files once.** What it found is cured: a list that says why it is empty twice, an entry and its line sent apart, a part's line that went away with its neighbour, five lists of names. The run began before those cures; each file it found was run again after them.
+- **Not green here, for this machine alone:** `dependency-boundaries` 17 to 19 and `repository-hygiene` 10 need a real `docker ps`; `test-lock-observability` 8 and 20 need a login that is not root. This packet does not touch what they test.
+- **Thirteen controls** (`BOOKS-EASE-1.expected-red.json`), each red for its reason and green again. New: the right in this company and in the other for a step, what was bought, the empty menu, a list that is only a part, the words of what was picked, busy books.
+- Not run: anything on GitHub; the other PostgreSQL files, which the joiner's full run has.
