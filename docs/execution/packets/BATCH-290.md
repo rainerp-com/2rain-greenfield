@@ -59,6 +59,11 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 ## By hand, all in ONE company of its own types (`batch-290-one-company`)
 Opening stock with a cost before the first receipt, goods bought, a set sold, the order copied (its cart has its parts once), a price that the total stops, both carts out at 30.00 each, and a count with one line taken out because its goods moved. 265.00 is left in stock, the books balance and the stock check is quiet. `batch-290-one-form`: one form with all parts at once, and its list as an Excel file.
 
+## Measured (sandbox, 4 cores, other runs beside it)
+- **Compiling is not slower.** The three long design files passed their 90 s limit under load, so each was run on main and here at the same moment: 95.9 and 97.1 s, 92.8 and 91.7 s, 227.2 and 226.9 s for every step compiled cold; all green.
+- **Clocked time over 100,000 records that have clocks:** 6.3 to 7.1 s. **A total of totals over 100,000:** 7.7 to 9.3 s. The sign-in service ends a statement after 10 s, so both are near it; read under load.
+- 500 lines written at once: 4.9 to 6.4 s to look, 5.0 to 6.0 s to press.
+
 ## Limits
 - COPY-RECORD-1, LINES-AT-ONCE-1: while 500 lines are reviewed or saved (up to about 9 s), new records of the same number series and changes of roles wait. A row of a file that meets such a lock is tried again before it counts as wrong.
 - SETS-1: who may not read the parts sees the stock of those lines as withheld, also without a set. The first cost plan (0315) still counts a priced line by its own item, not by its parts; it is a comparison, nothing is posted from it.
