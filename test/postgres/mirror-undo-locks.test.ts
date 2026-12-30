@@ -528,10 +528,16 @@ test('the undo of two entries beside others', async (t) => {
         // Fixture rows: a supplier's bill has the same reason and a payable.
         await client.query('SET LOCAL session_replication_role = replica');
         const bill = randomUUID();
+        // The amount at home is worked out by the table itself: every other column is copied.
+        const { rows: kept } = await client.query<{ columns: string }>(
+          `SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) AS columns FROM pg_attribute
+            WHERE attrelid='platform.ledger_lines'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+        );
+        const columns = kept[0]!.columns;
         await client.query(
-          `WITH made AS (INSERT INTO platform.ledger_lines
-             SELECT (jsonb_populate_record(l, jsonb_build_object('entry_id',$2::uuid,'role_id',
-               CASE l.side WHEN 'C' THEN 'northstar.ledger:role.payable' ELSE l.role_id END))).* FROM platform.ledger_lines l WHERE l.entry_id=$1)
+          `WITH made AS (INSERT INTO platform.ledger_lines (${columns})
+             SELECT ${columns} FROM (SELECT (jsonb_populate_record(l, jsonb_build_object('entry_id',$2::uuid,'role_id',
+               CASE l.side WHEN 'C' THEN 'northstar.ledger:role.payable' ELSE l.role_id END))).* FROM platform.ledger_lines l WHERE l.entry_id=$1) copied)
            INSERT INTO platform.open_item_post_dispositions SELECT (jsonb_populate_record(d, jsonb_build_object(
              'record_id',$2::uuid,'entry_id',$2::uuid,'grant_id',$2::uuid))).* FROM platform.open_item_post_dispositions d WHERE d.entry_id=$1`,
           [await entry(mine), bill],
