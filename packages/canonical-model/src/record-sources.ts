@@ -8,6 +8,7 @@ import {
   registerEngineSourceProvider,
   wholeLists,
   type EngineColumnDeclaration,
+  type EngineRests,
   type EngineSourceDeclaration,
   type EngineSourceName,
   type EngineValue,
@@ -18,6 +19,7 @@ import {
   type ReportCatalogSource,
 } from './declared-report.js';
 import { active, rows } from './record-fact.js';
+import type { SurfaceList } from './schemas.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
 const LIST = ':surface.';
@@ -35,7 +37,7 @@ export const linkedColumnId = (
   via: readonly string[],
   fieldId: string,
 ): string =>
-  `${fieldId.split(':')[0]!}${LINKED}${via.map(local).join(TO)}${TO}${local(fieldId)}`;
+  `${fieldId.split(':')[0]!}${LINKED}${[...via, fieldId].map(local).join(TO)}`;
 /** The path and the field of a column; the path is empty for its own fields. */
 export function recordColumnPath(columnId: string): {
   readonly via: readonly string[];
@@ -50,6 +52,13 @@ export function recordColumnPath(columnId: string): {
     .map((one) => `${namespace}:${one}`);
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
 }
+
+/** YEAR-SLIPS-1: the record itself, or the one a link names, as one column: two
+ * of one name stay two, and its page opens from it. No field is called so. */
+export const recordColumnId = (
+  namespace: string,
+  via: readonly string[],
+): string => linkedColumnId(via, `${namespace}:record`);
 
 type Offer = NonNullable<ReturnType<typeof reportOfferV2>>;
 type Field = Offer['fields'][number];
@@ -143,33 +152,92 @@ export function recordSource(
       return offer.links.find(({ link }) => link.via.join(' ') === path)?.link
         .queryId;
     });
-  const linked = offer.links
+  const followed = offer.links
     .filter(({ link }) => !link.raised && !link.booked)
-    .flatMap(({ link, fields }) => {
-      const lists = onTheWay(link.via).filter((one) => one !== undefined);
+    .flatMap((one) => {
+      const { via } = one.link;
+      const lists = onTheWay(via).filter((id) => id !== undefined);
       // A link nobody lists cannot be asked for, so nothing beyond it is told.
-      if (lists.length < link.via.length) return [];
-      return fields.flatMap((field) => {
-        const column = columnOf(field);
-        return column
-          ? [
-              {
-                ...column,
-                rests: {
-                  ...wholeLists([...new Set([...lists, offer.source.queryId])]),
-                  fieldIds: [field.operand.fieldId],
-                  links: link.via.map((relationId, i) => ({
-                    queryId: i === 0 ? offer.source.queryId : lists[i - 1]!,
-                    relationId,
-                  })),
-                },
-              },
-            ]
-          : [];
-      });
+      if (lists.length < via.length) return [];
+      const rests: EngineRests = {
+        ...wholeLists([...new Set([...lists, offer.source.queryId])]),
+        links: via.map((relationId, i) => ({
+          queryId: i === 0 ? offer.source.queryId : lists[i - 1]!,
+          relationId,
+        })),
+      };
+      return [{ ...one, rests }];
     });
+  const linked = followed.flatMap(({ fields, rests }) =>
+    fields.flatMap((field) => {
+      const column = columnOf(field);
+      return column
+        ? [
+            {
+              ...column,
+              rests: { ...rests, fieldIds: [field.operand.fieldId] },
+            },
+          ]
+        : [];
+    }),
+  );
   const columns = [...direct, ...linked];
   const known = new Set(columns.map((c) => c.columnId));
+  const texts = new Set(
+    columns.flatMap((c) => (c.value.kind === 'text' ? [c.columnId] : [])),
+  );
+  /** A record as a column, called by the title of its list. */
+  const recordColumn = (
+    via: readonly string[],
+    typeId: string,
+    label: string,
+    titleFieldId: string | undefined,
+    rests: EngineRests,
+  ): readonly EngineColumnDeclaration[] => {
+    const columnId = recordColumnId(offer.source.entityId.split(':')[0]!, via);
+    const title =
+      titleFieldId !== undefined && via.length
+        ? linkedColumnId(via, titleFieldId)
+        : titleFieldId;
+    return columnId.length > 180
+      ? []
+      : [
+          {
+            columnId,
+            label,
+            empty: true,
+            value: {
+              kind: 'record',
+              typeIds: [typeId],
+              ...(title !== undefined &&
+                texts.has(title) && { title: { columnId: title } }),
+            },
+            rests,
+          },
+        ];
+  };
+  const shown = rows(definition, 'surfaces').find(
+    (one) => one.surfaceId === listSurfaceId,
+  )?.list as SurfaceList | undefined;
+  const records = [
+    ...recordColumn(
+      [],
+      offer.source.entityId,
+      'The record itself',
+      shown?.columns.find((one) => one.role === 'title' && !one.reference)
+        ?.field,
+      wholeLists([offer.source.queryId]),
+    ),
+    ...followed.flatMap(({ link, label, titleFieldId, rests }) =>
+      recordColumn(
+        link.via,
+        link.entityId,
+        `${label} › the record itself`,
+        titleFieldId,
+        rests,
+      ),
+    ),
+  ];
   const typeLabel = String(
     rows(definition, 'entities').find(
       (e) => e.entityId === offer.source.entityId,
@@ -183,7 +251,7 @@ export function recordSource(
         ? `one line of “${parent?.label ?? typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`
         : `one record of “${typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`,
     // Money whose currency is not offered is not offered either.
-    columns: columns.filter(
+    columns: [...columns, ...records].filter(
       ({ value }) =>
         value.kind !== 'money' ||
         typeof value.currency === 'string' ||

@@ -92,6 +92,8 @@ export const BOOKS_COLUMNS = {
   how: `${NS}how_posted`,
   from: `${NS}came_from`,
   party: `${NS}party`,
+  // YEAR-SLIPS-1: the record it names, so that two of one name stay two.
+  partyRecord: `${NS}party_record`,
   job: `${NS}job`,
   takesBack: `${NS}takes_back`,
   undoneAt: `${NS}undone_at`,
@@ -325,6 +327,17 @@ export const booksSources = (
           label: 'Customer or supplier',
           empty: true,
           value: { kind: 'text' },
+          rests: wholeLists(parties),
+        },
+        {
+          columnId: BOOKS_COLUMNS.partyRecord,
+          label: 'Customer or supplier › the record itself',
+          empty: true,
+          value: {
+            kind: 'record',
+            typeIds: [...new Set(withParty.map((p) => p.partyTypeId!))].sort(),
+            title: { columnId: BOOKS_COLUMNS.party },
+          },
           rests: wholeLists(parties),
         },
       ]

@@ -14,6 +14,7 @@ import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { sqlText } from './engine-typed-rows.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 
 const columnIn = (entity: StorageEntityTarget, fieldId: string) =>
@@ -65,13 +66,16 @@ registerEngineSourceReader({
     const selected = declared.columns.map(({ columnId, value }, i) => {
       const { via, fieldId } = recordColumnPath(columnId);
       const { alias, entity: owner } = through(via);
+      const name = `c${String(i)}`;
+      columns[name] = columnId;
+      // Its type and its own ID, as every column of a record is written.
+      if (value.kind === 'record')
+        return `${sqlText(`${owner.entityId} `)}||${alias}.${q(owner.recordIdentity.column)}::text AS ${q(name)}`;
       const physical = columnIn(owner, fieldId);
       if (physical === undefined)
         throw new Error(`${columnId} is stored nowhere`);
       const raw = `${alias}.${q(physical)}`;
       const stored = owner.columns.find((c) => c.physicalName === physical);
-      const name = `c${String(i)}`;
-      columns[name] = columnId;
       // A moment counts on the company's own day.
       const moment = stored?.postgresqlType.startsWith('timestamp') === true;
       const civil = detail.civilDays.includes(fieldId);
