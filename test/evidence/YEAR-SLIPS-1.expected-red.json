@@ -108,8 +108,8 @@
       "name": "ys1-no-paper-that-cannot-open",
       "claim": "A paper that no PDF can hold is refused at the look, before anybody can say yes (silent harm: a paper kept for good that nobody can open).",
       "file": "packages/postgres-provider/src/row-papers.ts",
-      "original": "      if (long.length)\n",
-      "replacement": "      if (long.length > rows.papers.length)\n",
+      "original": "if (long.length) return",
+      "replacement": "if (long.length > rows.papers.length) return",
       "test": {
         "files": ["test/postgres/row-papers-many.test.ts"]
       },
