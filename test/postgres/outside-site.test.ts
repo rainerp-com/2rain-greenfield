@@ -397,6 +397,8 @@ siteTest(
       language: 'en',
     });
     await w.worker();
+    assert.equal(await closedInBetween(w, page, () => w.live(design)), null);
+    await w.worker();
     assert.deepEqual(await closedInBetween(w, site, () => w.close()), NONE);
     await w.open();
     assert.equal(await closedInBetween(w, page, () => w.close()), null);
