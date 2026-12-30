@@ -376,6 +376,17 @@ export const rowActsIn = (
   });
 };
 
+/** Whether each record of a type belongs to one company: only such a record is
+ * made of a row. A shared one would be one company's to take back for all. */
+export const ofOneCompany = (def: unknown, entityId: string): boolean =>
+  rows(def, 'queries').some(
+    (one) =>
+      active(one) &&
+      one.queryType === 'get' &&
+      target(one.sourceEntity) === entityId &&
+      one.legalEntityScope !== undefined,
+  );
+
 /** Why a rule cannot be made of this design, in the owner's words, or null. */
 export function rowRuleProblem(
   def: unknown,
@@ -391,6 +402,8 @@ export function rowRuleProblem(
   const label = String(type.label ?? 'This type');
   if (!createOf(operations, make.entityId))
     return `${label} cannot be made by anybody, so no rule makes one.`;
+  if (!ofOneCompany(def, make.entityId))
+    return `${label} is shared by all your companies, so no rule makes one.`;
   const acts = new Map(
     rowActsIn(def, make.entityId).map((one) => [one.operationId, one]),
   );

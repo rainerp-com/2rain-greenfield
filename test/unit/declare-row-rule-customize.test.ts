@@ -151,6 +151,15 @@ test('what a rule may not say is refused in words', () => {
     [[{ ...RENT, source: 'northstar.bank:source.nothing' }], /cannot carry/u],
     // Lines and entries under one roof: a line would have two names there.
     [[{ ...RENT, source: BANK_LEFT_SOURCE }], /cannot carry a rule/u],
+    // One company would take back what all of them share.
+    [
+      [
+        { ...harbour[1], companyOwnership: 'tenantShared' },
+        harbour[0]!,
+        CHECKS,
+      ] as Json[],
+      /shared by all your companies/u,
+    ],
     // It has to be taken back in one press, or a rule does not do it.
     [
       [...harbour, { ...CHECKS, then: 'Send it away' }],

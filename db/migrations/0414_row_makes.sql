@@ -104,8 +104,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
     RAISE EXCEPTION 'rowMake.refused' USING ERRCODE = '42501'; END IF;
   SELECT * INTO r FROM north_star_internal.row_made_record(made->>'recordTypeId', (made->>'recordId')::uuid);
-  -- It is there, in this company, and this person made it just now.
-  IF NOT FOUND OR r.archived OR (r.company IS NOT NULL AND r.company <> row_make_keep.company)
+  -- It is there, of this company and no shared one, and this person made it just now.
+  IF NOT FOUND OR r.archived OR r.company IS DISTINCT FROM row_make_keep.company
      OR NOT EXISTS (SELECT FROM platform.record_writer_attempts m
        JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id) = (m.tenant_id, m.environment_id)
        WHERE m.transaction_id = pg_current_xact_id() AND m.mode IN ('commit', 'rehearsal')

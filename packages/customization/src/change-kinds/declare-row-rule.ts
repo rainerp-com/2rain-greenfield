@@ -13,6 +13,7 @@ import { active, rows } from '../../../canonical-model/src/record-fact.js';
 import {
   archiveOf,
   createOf,
+  ofOneCompany,
   ROW_RULE_AMOUNT,
   rowRulesIn,
   type RowRule,
@@ -86,6 +87,7 @@ export function rowRuleOffers(
     const entityId = String(one.entityId);
     return active(one) &&
       createOf(operations, entityId) &&
+      ofOneCompany(definition, entityId) &&
       (journalBinding(definition as never, entityId) !== null ||
         (/:entity\.custom_/u.test(entityId) && archiveOf(operations, entityId)))
       ? [{ value: entityId, label: String(one.label) }]
