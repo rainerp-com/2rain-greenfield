@@ -1,4 +1,4 @@
-// postgres-suite: postgres-591 (estimate 120 s)
+// postgres-suite: postgres-761 (estimate 120 s)
 /**
  * TAX-BOXES-1 on PostgreSQL, the cases a return must not lose or count twice:
  * two tax offices, money paid by hand, papers older than the first return, two
@@ -300,7 +300,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
           async () => {
             const page = await w.get(w.base + w.listUrl(COMPANY, WEAR_LIST));
             assert.equal(page.status, 200, page.text.slice(0, 600));
-            // Class 8 at 20 %: 40 % by the version in use, 60 % by the proposal.
+            // Class 8 at 20 %: 20 % of the cost by the version in use, 30 % by the proposal.
             assert.match(page.text, /2, a proposal/u);
             assert.match(page.text, /confirm with your accountant/u);
           },

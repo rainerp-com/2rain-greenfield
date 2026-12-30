@@ -19,6 +19,8 @@ import {
 import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from '../../../canonical-model/src/fixed-asset-capabilities.js';
 import { bookkeepingFixedAssetIds } from './fixed-assets.js';
+// It hands its table of wear to whatever lists one.
+import './wear-for-tax.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;

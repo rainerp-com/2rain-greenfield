@@ -23,6 +23,7 @@ import {
   ROWS_COLUMN,
   SourceReportChoicesSchema,
 } from '../../packages/canonical-model/src/source-report.js';
+import { wearTableRows } from '../../packages/canonical-model/src/wear-tables.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import {
   TAX_RETURN_BOXES_SOURCE,
@@ -31,6 +32,7 @@ import {
   TAX_WEAR_SOURCE,
   taxSources,
 } from '../../packages/canonical-model/src/tax-sources.js';
+import '../../packages/domain/src/bookkeeping/definition.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
 import {
   STAFF_PARTS_CLOSED,
@@ -92,6 +94,31 @@ test('filing and taking back post only by a person’s yes, and are no step of a
     assert.equal(entry.button.keys, 'derived');
     assert.equal(entry.button.compared, 'underLocks');
   }
+});
+
+test('the module that owns the table of wear hands it in: of 200.00 in class 8, 40.00 by the version in use and 60.00 by the proposal', () => {
+  const eight = wearTableRows().filter(
+    ({ wearClass, acquiredFrom, usedFrom, version }) =>
+      wearClass === '8' &&
+      (version.startsWith('2')
+        ? acquiredFrom === '2025-01-01' && usedFrom === null
+        : usedFrom === '2024-01-01'),
+  );
+  assert.deepEqual(
+    eight.map(({ rate, firstYear, leftOut, version }) => [
+      rate,
+      firstYear,
+      leftOut,
+      version,
+    ]),
+    [
+      ['20', '20', '10', '1, in use'],
+      ['20', '30', '10', '2, a proposal'],
+    ],
+  );
+  const proposal = eight.at(-1)!;
+  assert.match(proposal.confirmed, /confirm with your accountant/u);
+  assert.match(proposal.address!, /^https:/u);
 });
 
 const settings: TaxSettings = {

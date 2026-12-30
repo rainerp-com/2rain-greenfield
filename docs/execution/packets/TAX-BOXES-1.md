@@ -1,6 +1,6 @@
 # TAX-BOXES-1 — The boxes of a tax form, tied to the books
 
-Status: DESIGN
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/TAX-BOXES-1` from main b4d5630f7b. Critical: money, tax, company separation. Migration 0408 (provisional; CLOSE-LIST-1 and WEAR-1 took that number too). No rate, treatment, box number, form name or province is decided or written in code.
 
@@ -62,7 +62,11 @@ Button `fileTaxReturn` ("on any page"): company, form (a saved report of theirs 
 - Questions for the accountant (nothing waits): the day a paper counts (its entry's day here); a late paper in the next return; class 8 at 1.5; the claimed share of a tax the company owes itself.
 
 ## Tests and controls
-GATES_HERE
+- The part, PostgreSQL: `tax-boxes`, `tax-boxes-cases`, `tax-boxes-part`, `tax-boxes-size`; two sides: `tax-boxes-sides` (mark set on the page, entry, boxes, tax report, no number, refusals, void after filing), `tax-boxes-goods` (goods that came first, credit of half twice, void, beside a printed tax). Units: `tax-boxes`, `cca-pool`, `tax-report-page`.
+- On the last migration: every other PostgreSQL file with tax in its name (41), and 36 of bills, credits, goods sent back, stock clearing, recognition and carry-in, for the functions written again; then 10 of the books, reports and buttons. All green but `tax-catalog`, which is red on main b4d5630f7b here too (this machine sorts text in another order). **Not run:** 63 further PostgreSQL files that issue a bill in passing; the join's full run holds them.
+- All 646 unit files and 55 architecture files, once; what was red was cured and run again by itself, and after the wear table moved only the files it touches. Red here and on main alike: the four "matrix" tests, which need a real Docker. No browser test was written for the new tick; it is pressed over HTTP.
+- `when-paid-ways` now says a filing holds no income and no cost. The wear table is brought by the module that owns it (`wear-for-tax.ts`), so no shared code names a country.
+- **Eight controls**, run red: an untaxed sale not held, a late paper lost, a payment by hand unsaid, something posted since the review, another tax office, rows without the right, owed tax called sales tax, a credit that gives it back. 91 older controls point at the text that is live now; the five whose words changed were run red, the other 86 have the same words and were not run again.
 
 ## Test it yourself
 1. Sales tax, "Add a tax code": tick "the company owes it itself", 5 %, claimed 40. Choose its two accounts. Issue a supplier's bill of 100.00 with it: the review shows 103.00, 2.00, 5.00 and 100.00.

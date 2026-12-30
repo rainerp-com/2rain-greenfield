@@ -1,4 +1,4 @@
-// postgres-suite: postgres-591 (estimate 110 s)
+// postgres-suite: postgres-807 (estimate 150 s)
 /**
  * TAX-BOXES-1, how much it can hold: 10,000 papers of two taxes in one period,
  * and a small period after three filed years of 500 papers a quarter. A form

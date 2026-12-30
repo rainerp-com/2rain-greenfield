@@ -1,7 +1,7 @@
 /**
  * TAX-BOXES-1: the reading half of `tax-sources.ts` (0408). The database asks
- * the gate of the tax report again; this only names the papers. The wear table is
- * data of the program, the same for every company.
+ * the gate of the tax report again; this only names the papers. The rows of
+ * the wear table are brought by the module that owns them, the same for every company.
  */
 import {
   BOOKS_COLUMNS,
@@ -15,13 +15,7 @@ import {
   TAX_ROWS_SOURCE,
   TAX_WEAR_SOURCE,
 } from '../../canonical-model/src/tax-sources.js';
-import {
-  CCA_CATALOG_VERSION,
-  CCA_CLASS_ROWS_OF,
-  CCA_LAW,
-  CCA_PROPOSAL,
-  CCA_PROPOSED_VERSION,
-} from '../../domain/src/bookkeeping/cca-catalog.js';
+import { wearTableRows } from '../../canonical-model/src/wear-tables.js';
 import { nameColumn, paperJoins, partyJoins } from './books-source-read.js';
 import {
   registerEngineSourceReader,
@@ -35,52 +29,27 @@ const gate = ({ companies, view }: EngineReadAt) => [
   view.pointer.fence,
   view.entryPolicyVersion,
 ];
-/** Decimals of the catalogue multiplied, in percent and exact: 0.055 is 5.5. */
-function percent(...factors: readonly string[]): string {
-  let whole = 100n;
-  let places = 0;
-  for (const one of factors) {
-    const [units = '0', rest = ''] = one.split('.');
-    whole *= BigInt(units + rest);
-    places += rest.length;
-  }
-  const digits = String(whole).padStart(places + 1, '0');
-  const at = digits.length - places;
-  let rest = digits.slice(at);
-  while (rest.endsWith('0')) rest = rest.slice(0, -1);
-  return rest ? `${digits.slice(0, at)}.${rest}` : digits.slice(0, at);
-}
-
 const wearRows = (): EngineRelation => ({
   kind: 'rows',
-  rows: ([CCA_CATALOG_VERSION, CCA_PROPOSED_VERSION] as const).flatMap(
-    (version) => {
-      const proposed = version === CCA_PROPOSED_VERSION;
-      return CCA_CLASS_ROWS_OF[version].flatMap((row) =>
-        row.firstYearFactors.map((one, at) => ({
-          rowId: `${String(version)}/${row.classId}/${String(at)}`,
-          values: {
-            [C.law]: CCA_LAW,
-            [C.wearClass]: row.classId,
-            [C.words]: row.description,
-            [C.rate]: percent(row.rate),
-            [C.acquiredFrom]: one.acquiredFrom ?? null,
-            [C.acquiredBefore]: one.acquiredTo ?? null,
-            [C.usedFrom]: one.from,
-            [C.usedBefore]: one.to,
-            [C.firstYear]: percent(row.rate, one.factor),
-            [C.leftOut]: percent(row.rate, one.ineligibleFactor),
-            [C.version]: `${String(version)}, ${proposed ? 'a proposal' : 'in use'}`,
-            [C.confirmed]: proposed
-              ? CCA_PROPOSAL.words
-              : 'No, confirm with your accountant',
-            [C.address]: proposed ? CCA_PROPOSAL.address : null,
-            [C.lookedUp]: proposed ? CCA_PROPOSAL.lookedUpOn : null,
-          },
-        })),
-      );
+  rows: wearTableRows().map((row) => ({
+    rowId: row.rowId,
+    values: {
+      [C.law]: row.law,
+      [C.wearClass]: row.wearClass,
+      [C.words]: row.words,
+      [C.rate]: row.rate,
+      [C.acquiredFrom]: row.acquiredFrom,
+      [C.acquiredBefore]: row.acquiredBefore,
+      [C.usedFrom]: row.usedFrom,
+      [C.usedBefore]: row.usedBefore,
+      [C.firstYear]: row.firstYear,
+      [C.leftOut]: row.leftOut,
+      [C.version]: row.version,
+      [C.confirmed]: row.confirmed,
+      [C.address]: row.address,
+      [C.lookedUp]: row.lookedUp,
     },
-  ),
+  })),
 });
 
 const refusals = {

@@ -1518,6 +1518,37 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     '“Tax as printed” names a tax that is not on this document. Write each tax by its name on the list of taxes.',
   'tax.unknownJurisdiction':
     'This place is not known here. Choose one from the list.',
+  'taxReturn.account':
+    'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+  'taxReturn.booksNotStarted':
+    'The books of this company have not started, or hold nothing yet. Nothing was filed.',
+  'taxReturn.boxDiffers':
+    'The box that says what is owed is not what the tax accounts say. Read the form again. Nothing was filed.',
+  'taxReturn.changed':
+    'Something changed in the books since you read this. Read it again. Nothing was filed.',
+  'taxReturn.closed':
+    'The books are closed for that day. Name a later day for the entry, or ask who may to open that month again.',
+  'taxReturn.currencies':
+    'These days hold tax in more than one currency, which one form cannot add up. Nothing was filed.',
+  'taxReturn.days':
+    'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
+  'taxReturn.entryDay':
+    'The entry stands on the last day of the return or later, up to today. Nothing was filed.',
+  'taxReturn.filedEntry':
+    'This entry belongs to a tax return that was filed. It is turned back only by taking the return back, beside the return on the list of returns. Nothing was turned back.',
+  'taxReturn.laterFiled':
+    'A later return of this tax office is filed. Take that one back first. Nothing was taken back.',
+  'taxReturn.notNext':
+    'A return starts on the day after the last one that was filed. Nothing was filed.',
+  'taxReturn.notOver':
+    'A return is filed when its last day is over. Nothing was filed.',
+  'taxReturn.notTied':
+    'The tax of a paper is not what the books hold for it. The page “Tax report” names each one. Put it right first. Nothing was filed.',
+  'taxReturn.officeUnknown':
+    'Choose a tax office from the list. Nothing was filed.',
+  'taxReturn.undoDay':
+    'Name a day from the day of the return’s entry up to today. Nothing was taken back.',
+  'taxReturn.undone': 'This return is taken back already. Nothing was changed.',
   'taskJournal.limit':
     'You have too many tasks open at once. Finish or close some of them first.',
   'taskJournal.started':
