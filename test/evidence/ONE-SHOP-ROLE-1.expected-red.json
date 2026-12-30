@@ -5,7 +5,7 @@
     {
       "name": "own-result-one-only",
       "claim": "The page and the entries hold the lines of the shop that names the person and of no other. Without it a manager reads what other shops earn, as if it were theirs.",
-      "file": "db/migrations/0410_home_readers.sql",
+      "file": "db/migrations/0416_home_readers.sql",
       "original": " AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text",
       "replacement": " AND m->>'dimensionId'=wanted",
       "test": {
@@ -164,7 +164,7 @@
     {
       "name": "own-result-goods-by-their-door",
       "claim": "Goods are known by the door that booked them, whatever account the company put them on.",
-      "file": "db/migrations/0410_home_readers.sql",
+      "file": "db/migrations/0416_home_readers.sql",
       "original": "(l.stock OR a.kind_role_id IN",
       "replacement": "(a.kind_role_id IN",
       "test": {

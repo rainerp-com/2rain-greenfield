@@ -125,7 +125,7 @@
     {
       "name": "ba1-list-needs-the-right",
       "claim": "Only who may issue the paper in that company reads its accounts.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0415_currency_accounts.sql",
       "original": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL\n     AND north_star_internal.ledger_may(company,op->>'permissionId',binding#>>'{item,entityId}') THEN",
       "replacement": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL THEN",
       "test": {
