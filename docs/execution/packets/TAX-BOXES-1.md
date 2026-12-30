@@ -2,20 +2,22 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/TAX-BOXES-1` from main b4d5630f7b. Critical: money, tax, company separation. Migration 0436 (provisional). No rate, treatment, box number, form name or province is decided or written in code.
+Branch `packet/TAX-BOXES-1` from main b4d5630f7b. Critical: money, tax, company separation. Migration 0408 (provisional; CLOSE-LIST-1 and WEAR-1 took that number too). No rate, treatment, box number, form name or province is decided or written in code.
 
-## New functions and rights (none taken as given; the owner says yes before anything lands)
-No new right, role, permission, account kind, ledger role or change kind. New functions, all SECURITY DEFINER with `REVOKE ALL FROM PUBLIC`:
-| Function | Login | Does | Asks inside | In plain words |
-|---|---|---|---|---|
-| `north_star_internal.tax_source_rows` | module runtime | reads | `tax_report_access` of this company | the lines the boxes add up |
-| `north_star_internal.tax_source_returns`, `tax_source_return_boxes` | module runtime | reads | the same | the returns that were filed, and their boxes as filed |
-| `platform.tax_return_review` | runtime | reads | the same and "Post journals" of the ledger in this company | what filing would keep and book |
-| `platform.tax_return_file` | runtime | writes one return, one entry | the same, again under its locks | files the return |
-| `platform.tax_return_undo` | runtime | writes one turned back entry | the same | takes the filing back |
-| `platform.tax_return_did` | runtime | reads | own press only | a lost answer is told, not done twice |
-Tables `tax_returns`, `tax_return_entries`: forced row security, no table grant to anybody.
-Restated, same grants: `tax_put_code`, `tax_read_codes`, `tax_read_code`, `tax_compute_document`, `tax_compute_credit`, `tax_printed_figures`, `tax_keep_evidence`, `tax_assess_document`, `tax_assessment_json`, `open_item_assessed_tax`, `open_item_post`, `open_item_post_account_plan`, `open_item_post_claim_plan`, `open_item_post_credit_plan`, `open_item_post_base_plan`, `document_tax_printed`, `tax_report_page`.
+## For the owner: new functions and rights (a yes is needed before anything lands)
+No new right, role, permission, account kind, ledger role or change kind. **But whoever may read the posted books and post journals in a company can from now on file a tax return there and take the last one back.** All functions are SECURITY DEFINER, taken from everybody first, and ask that right inside, again under their locks.
+| Function | Login | Does | In plain words |
+|---|---|---|---|
+| `platform.tax_return_review`, `tax_return_undo_review` | runtime | read | what filing, or taking back, would do |
+| `platform.tax_return_apply` | runtime | writes one return and one entry | files it or takes it back, with the single-use yes of the press |
+| `platform.tax_return_did` | runtime | reads | what my own press did; nobody else's |
+| `platform.tax_return_companies` | runtime | reads | where I may file |
+| `north_star_internal.tax_source_rows`, `tax_source_returns` | module runtime | read | the tax of the books line by line; the returns with their boxes |
+- Two tables no login reaches: `tax_returns`, `tax_return_entries` (forced row security, never changed or deleted). One check on the ledger: the entry of a return is turned back only by taking the return back.
+- Written again with the same grants, 19: `tax_put_code`, `tax_read_codes`, `tax_read_code`, `tax_settings_read`, `tax_compute_document`, `tax_compute_credit`, `tax_printed_figures`, `tax_keep_evidence`, `tax_assess_document`, `tax_assessment_json`, `open_item_assessed_tax`, `open_item_post`, `open_item_post_account_plan`, `_claim_plan`, `_credit_plan`, `_base_plan`, `stock_bills_taxed`, `document_tax_printed`, `tax_report_page`.
+- **Whoever may enter tax codes can say "the company owes this tax itself"**, which books tax to pay on every bill with that code. The tick stands on the code form of the sales tax page for everybody who has that page.
+- "File a tax return" sends nothing to a tax office. It keeps the figures and makes one entry.
+- **Closed in the real sign-in:** a report over an engine's rows (`addReportRevision: sourceId`), a list over them and a button of an engine (`READY_LIST_PARTS`, `kind=engineAction`) are parts that wait for a review of their own; the sales tax page and the old tax report are composed in the local demo alone. Tests: `test/unit/tax-boxes.test.ts`, `tax-report-page.test.ts`.
 
 ## RULE ZERO: which blocks make this, and can a company build it without us?
 The report block (named lines), the list block and the button block, over one more engine's entries in the shared catalogues. A company makes all of it in Customize or by the assistant, names its own boxes, changes and takes them off. No page is made. The hand-made "Tax report" stays as it is: debt from before the rule.
@@ -27,9 +29,10 @@ Source `northstar.tax:source.tax_rows`, "Tax in the books", of a period. One row
 - The report block is widened for every source: a named line opens the rows behind it (first line that fits takes the row, as the report counts). Not for a report sorted by what stands against it.
 
 ## 2. A code with two sides
-A tax in a code gets one more mark: "the company owes this tax itself". On a purchase it is not on the bill: the supplier is owed the price alone. One entry holds the price, the tax owed (tax payable of that tax), the claimed share (tax to get back of that tax) and the rest in the cost of the line. The share is the code's own "claimed" percent, and nothing is claimed without the company's number in that place, as today.
+A tax in a code gets one more mark: "the company owes it itself". On a purchase it is not on the bill: the supplier is owed the price alone. 100.00 at 5 %, claimed by 40 %: cost 103.00, to get back 2.00, to pay 5.00, supplier 100.00. The share is the code's own "claimed" percent; without the company's number in that place nothing is claimed: owed 5.00, cost 105.00.
+- The review before the yes names it ("... is not on this paper: the company owes it itself"). The old tax report has a figure of its own for it, never "Tax on sales"; that column stands only where there is some.
 - The evidence keeps it with the same rounding and split as any tax. A credit and a void turn both sides back in the shares of the bill. Goods that arrived: the unclaimed part goes the road of TAX-IN-COST-1.
-- Refused in words: such a code on a sale; the same tax charged by the seller and owed by the company on one paper; a printed figure for it; the owed side without a chosen account.
+- Refused in words: such a code on a sale; one tax both charged and owed on one paper; a printed figure for it; no account chosen for it.
 - A code of today has no such mark, and every digest and entry of it keeps its bytes. The mark is set on the sales tax page there is, by a person.
 
 ## 3. The wear table for tax
@@ -48,23 +51,20 @@ Button `fileTaxReturn` ("on any page"): company, form (a saved report of theirs 
 - **Two people at once:** the company row is taken FOR UPDATE, as Close does, so every writer of the ledger is before it or after it. A form's key files once.
 
 ## Does the lock need the function of closing? No.
-`ledger_write_entry`, `ledger_apply_books_close` and `closed_through` are not touched. A late paper must still be accepted, so the lock is on what a return holds, not on what may be posted. Nothing waits for CLOSE-LIST-1 or LOCK-PARTS-1.
+`ledger_write_entry`, `ledger_apply_books_close` and `closed_through` are not touched: the lock is on what a return holds, not on what may be posted.
 
-## When the design changes, cost, limits
-A form changed or taken off changes no return. A column of ours that goes makes that report alone idle, as every report. 10,000 papers of two taxes in one period: measured, target under the report's own deadline.
-Left out: whole-dollar rounding, a quick method, sending to an office, tax in other currencies, one form for two offices, wear worked out per asset, bills older than the books (named, never counted).
+## Limits, cost, and what the join must do
+- 10,000 papers of two taxes in one period: form 574 ms, review 1,805, filing 2,443. Three weeks after twelve filed quarters of 500: 156, 645, 739.
+- The kept boxes count. The live form of a filed quarter gains rows "without this tax" when the company later takes up a new tax at that office. A form changed or taken off changes no return.
+- A sale with two taxes stands in "Sales with this tax" once for each; the ready form says to take a box of sales for one tax.
+- Left out: whole-dollar rounding, a quick method, sending to an office, tax in other currencies, one return for two offices, bills older than the books (named, never counted).
+- **At the join:** renumber 0408. With CLOSE-LIST-1 list filing and taking back among its doors as "not offered". CURRENCY-1 writes `open_item_post_account_plan` again: whoever is second starts from the text on main that day.
+- Questions for the accountant (nothing waits): the day a paper counts (its entry's day here); a late paper in the next return; class 8 at 1.5; the claimed share of a tax the company owes itself.
 
-## Questions for the accountant (nothing waits)
-The day a paper counts (its entry's day here); whether a late paper belongs in the next return; class 8 at 1.5; the claimed share of tax a company owes itself.
+## Tests and controls
+GATES_HERE
 
-## Paused on 2026-12-30: where it stands
-
-- Tested, green: the wear table (`test/unit/cca-pool.test.ts`, 24); boxes and "Filed" on PostgreSQL: `tax-boxes` (8 cases, last run before two small edits to the step's refusal), `tax-boxes-cases` (7), `tax-boxes-part` (6), `tax-boxes-size` (2). Types were clean then.
-- Both musts of `reviews/TAX-BOXES-1-code-1.md` are cured and tested: the step reads a form for the one office only (`within`), and filed days are read for late or held entries alone. In ms: 10,000 papers: form 574, review 1805, filing 2443; three weeks after twelve filed quarters of 500: 156, 645, 739.
-- Its shoulds, done: "brought over" is named on the review, the fingerprint orders by amount too, the ready form speaks of two taxes, the wear list says whose law; tests of a closed month, a credit, a hidden paper, two codes, "when paid", off and on again.
-- Written, NOT tested, types not checked: the mark "the company owes it itself" on the sales tax page (`tax-settings.ts`, `component-registry.ts`), its words, two refusals. The SQL of the two-sided code in 0408 has no test at all.
-- Red: nothing known in this packet's own files. Not run on the last migration: `tax-report*`, `supplier-tax*`, `sales-tax*`, `tax-settings`, the wide unit tests, lint of all touched files.
-- 0408 is now edited by hand in `db/migrations/0408_tax_boxes.sql`; the scripts it was put together with are gone.
-- Next, two-sided code: the old tax report still says "Tax on sales" for the owed side (`collected` in `tax_report_page`, `apps/web/src/tax-report.ts`): give it a figure of its own. The preview in `open-item-capability-executor.ts` shows no mark. Tests: 100.00/5.00/40 % gives 103.00, 2.00, 5.00, 100.00; credit of half; void after filing; goods that came first; no tax number; another printed tax.
-- Next, shared: `db/schema.snapshot.json`, `tenant-completeness.manifest.json` (`tax_returns`, `tax_return_entries`), `scripts/regen-shared.mjs`, step and source unit tests, controls with their red run.
-- Next, record: new functions, owner's list as the review gives it, limits (kept boxes count, not the live form, once a new tax is taken up), what the real sign-in keeps closed. Then CODE FINAL TAX-BOXES-1.
+## Test it yourself
+1. Sales tax, "Add a tax code": tick "the company owes it itself", 5 %, claimed 40. Choose its two accounts. Issue a supplier's bill of 100.00 with it: the review shows 103.00, 2.00, 5.00 and 100.00.
+2. Customize: a report over "Tax in the books", ready form "Tax form"; the list "Tax returns filed" with its two buttons. Open the form for last quarter and press a box: its entries.
+3. "File a tax return", read, yes. Enter a bill dated in that quarter: the form stays as filed, and the next one shows the bill with the days it is late for. Take the return back from the list.
