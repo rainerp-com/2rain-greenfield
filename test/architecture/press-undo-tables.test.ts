@@ -19,6 +19,9 @@ const POSTED = 'follows a posting or a movement, which is asked';
 const AUTOMATION = 'an automation; what it did leaves its own change';
 /** Left out, each with its reason. */
 const NOT_ASKED: Readonly<Record<string, string>> = {
+  agent_trail:
+    'the proof of what the assistant did; the change it left is asked',
+  agent_trail_ties: 'which change a proof is of, and that change is asked',
   address_geocodes: 'where an address is on the map, worked out by itself',
   bank_account_holders:
     'who may see the lines of an account: where the record is removed nobody does, until it is said of another one',
@@ -52,6 +55,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   document_tax_lines: AMOUNTS,
   document_upload_staging:
     'a file nobody attached yet; an attached one is asked',
+  no_bill_yet_takes:
+    'which draft was made for something missing; the draft itself is a journal, and is asked',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:

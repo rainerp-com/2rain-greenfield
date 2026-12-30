@@ -2,6 +2,7 @@ import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { rowRuleTrial } from './row-rule-trial.js';
+import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
@@ -366,6 +367,8 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
   readonly aiEmployees: AiEmployeeDirectory;
+  /** BOOKS-PROOF-1: what the assistant read and did, and under what. */
+  readonly agentTrail: AgentTrail;
   /** AI-BASE-1: the kept chats of the AI; `null` outside the local demo. */
   readonly agentRuns: {
     readonly scope: WorkflowScope;
@@ -866,6 +869,7 @@ export async function createComposedApplicationRuntime(
       },
       entry,
       aiEmployees,
+      agentTrail: new AgentTrail(runtimePool),
       // AI-BASE-1: the local demo only. In the real sign-in nothing says yet who
       // a run acts as when nobody is signed in, so it is closed there.
       agentRuns: options.localDemoIdentity

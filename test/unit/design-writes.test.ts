@@ -126,6 +126,12 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
+    'draftNoBillYet',
+  'what a person says of something expected is kept by the engine, never on a record':
+    'answerNoBillYet sayNoBillYet',
+  'it writes again what stood there before, by the edit of the record that wrote it':
+    'takeActBack',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
@@ -196,7 +202,7 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside orderedCosts partnerCodes stepDeadlines outsidePages outsideViews ownPages',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts outsidePages outsideViews ownPages partnerCodes stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',
@@ -484,6 +490,8 @@ const NOT_WRITTEN: Exempt = {
     'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
+  'the last day a paper says it is for: it is read there':
+    'noBillYetRules[].period.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'where the partner’s words for a thing are read':
     'partnerCodes[].wordsFieldId',
@@ -1133,7 +1141,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declarePartnerCodes declareStepDeadline saveListView declareOutsidePage declareOutsideView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

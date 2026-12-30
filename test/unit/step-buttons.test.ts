@@ -395,6 +395,30 @@ DESIGNS.push(
     )!.ofSource!.ready![0]!.patches,
   ),
 );
+/** BOOKS-PROOF-1: with the list of what the assistant did. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === 'northstar.aitrail:source.acts',
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
+// ACCRUE-1: the books, with the list of what is expected and not here.
+{
+  const books = applied(writtenOff(), {
+    kind: 'declareNoBillYet',
+    label: 'Monthly bills',
+  });
+  DESIGNS.push(
+    applied(
+      books,
+      ...customizationTargets(defOf(books) as never).lists.find(
+        ({ surfaceId }) => surfaceId === 'northstar.nobillyet:source.not_here',
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
+}
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -769,6 +793,8 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'holdClock',
         'giveWorkflow',
         'answerFailed',
+        // BOOKS-PROOF-1.
+        'takeActBack',
       ].includes(one.kind),
       one.kind,
     );

@@ -166,6 +166,7 @@ import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -983,6 +984,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ACCRUE-1: the same check Customize apply calls.
+  const noBillYetWrong = noBillYetProblem(packageRevision);
+  if (noBillYetWrong)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.noBillYetRules',
+            noBillYetWrong.subject,
+          ),
+          rule: noBillYetWrong.message,
         },
       ],
       maximumDiagnostics,

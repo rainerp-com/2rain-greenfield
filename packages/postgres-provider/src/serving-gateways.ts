@@ -93,6 +93,9 @@ import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
+import './agent-trail-read.js';
+import { AgentTrail } from './agent-trail.js';
+import { takeActBackEngine } from './agent-trail-action.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -106,6 +109,8 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import { noBillYetEngines } from './no-bill-yet-action.js';
+import './no-bill-yet-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -1397,6 +1402,12 @@ export function composeServingGateways(
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...noBillYetEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     ...codeEngines,
     forgetChoiceEngine({
       pool: runtimePool,
@@ -1491,6 +1502,13 @@ export function composeServingGateways(
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
+    takeActBackEngine({
+      ...acting,
+      trail: new AgentTrail(runtimePool),
+      queryGateway,
+      engineOf: (kind) => engines.of(kind),
+    }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
     ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
@@ -1832,6 +1850,32 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invokeReportRecords(...args));
+  }
+
+  /** BOOKS-ASK-1: like a report, asked of the release the view names. */
+  override async invokeSource(
+    ...args: Parameters<SemanticQueryGateway['invokeSource']>
+  ): ReturnType<SemanticQueryGateway['invokeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeSource(...args));
+  }
+  override async askableSources(
+    ...args: Parameters<SemanticQueryGateway['askableSources']>
+  ): ReturnType<SemanticQueryGateway['askableSources']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askableSources(...args));
+  }
+  override async seesSource(
+    ...args: Parameters<SemanticQueryGateway['seesSource']>
+  ): ReturnType<SemanticQueryGateway['seesSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.seesSource(...args));
+  }
+  override async describeSource(
+    ...args: Parameters<SemanticQueryGateway['describeSource']>
+  ): ReturnType<SemanticQueryGateway['describeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.describeSource(...args));
   }
 
   override async invokeAggregate(

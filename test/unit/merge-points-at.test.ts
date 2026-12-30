@@ -56,6 +56,9 @@ const ASKED: Answers = {
     open_item_supplied_lines`),
   "a supplier's credit still expected: `require_record_archivable`": words(`
     bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
+  'what is expected of a supplier and was drafted for it, which counts for the one that stayed: `mergedParties`':
+    words(`
+    no_bill_yet_takes no_bill_yet_words`),
   'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`':
     words(`
     record_holds`),
@@ -182,6 +185,9 @@ const GAPS: Answers = {
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
+  'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
+    words(`
+    agent_trail agent_trail_contents agent_trail_ties`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -238,7 +244,6 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    choice_memory_forgotten
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
@@ -445,6 +450,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  noBillYetRules:
+    'rules: names record types; bills, words and entries of a merged supplier count for the one that stayed, `mergedParties`',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',

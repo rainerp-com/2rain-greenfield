@@ -225,7 +225,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
-    agent: 'clock isolation kept',
+    agent: 'clock isolation kept noProof proofKept',
+    noBillYet: 'immutable invalid',
     ai_employee: 'historyImmutable',
     bulk: 'kept',
     companyMove: 'half tried',
@@ -429,6 +430,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Set the accounts for this partner in both companies first.',
   'ledger.intercompanyOffsetRefused':
     'The accounts between the two companies are booked by this step itself. Choose another account on each side.',
+  'noBillYet.changed':
+    'Something changed since you looked. Nothing was made. Look at the row again.',
+  'noBillYet.notAllowed':
+    'You may not make a journal draft here. Nothing was made.',
+  'noBillYet.notEnded': 'The month has not ended yet. Nothing was made.',
+  'noBillYet.notNow':
+    'This entry was drafted for something that is expected and not here, and it cannot be posted now. Look at “Expected and not here”.',
   'ledger.repeatAccount':
     'One of the accounts is not active in this company. Correct it on the journal first.',
   'ledger.repeatAmount':
@@ -2024,8 +2032,11 @@ export function refusalWords(error: unknown): RefusalWords | null {
       const closed = code === 'ledger.closedBooks';
       const own = closed
         ? closedBooksSentence(at.message)
-        : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
-          (code.includes('.') ? elsewhere(new Error(code)) : null));
+        : // ACCRUE-1: the check at the Post says what came, to who may read it.
+          code === 'noBillYet.notNow' && at.message.startsWith(`${code}: `)
+          ? at.message.slice(code.length + 2)
+          : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
+            (code.includes('.') ? elsewhere(new Error(code)) : null));
       if (own) return { code, sentence: own, certain: true };
       const kind = KIND_OF.get(code);
       if (kind) {

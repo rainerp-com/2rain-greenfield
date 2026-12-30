@@ -59,6 +59,7 @@ import {
   ROW_MAKES_SOURCE,
   rowMakesListed,
 } from './row-make-ids.js';
+import { TRAIL_ACTS_SOURCE } from './ai-trail-names.js';
 import { needTypes } from './buying-needs-types.js';
 import {
   expectedCreateOf,
@@ -170,6 +171,7 @@ export type StepEngineKind =
   | 'addAiLimit'
   | 'liftAiLimit'
   | 'stopBulkJob'
+  | 'takeActBack'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -183,7 +185,10 @@ export type StepEngineKind =
   | 'costsWait'
   | 'costsBack'
   | 'becomeEquipment'
-  | 'backToStock';
+  | 'backToStock'
+  | 'draftNoBillYet'
+  | 'answerNoBillYet'
+  | 'sayNoBillYet';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -653,6 +658,11 @@ const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
+export const NO_BILL_YET_ROWS = 'northstar.nobillyet:source.not_here';
+const NO_BILL_YET_BY =
+  'whoever may make journal drafts here, and may read everything the row is worked out from,';
+
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
@@ -4652,6 +4662,156 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
+  draftNoBillYet: engine('draftNoBillYet', ['record', 'draft', 'figures'], {
+    notAStep: 'a person reads why it is expected, and says yes to the draft',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'Draft the entry',
+      does: 'It makes one journal draft for what is missing: the cost of the month on its last day, against costs that are owed. The journal says itself that it is turned back on the day after. Where the paper has come in the same month, it drafts the opposite of the entry that stands. Nothing is posted.',
+      asks: [
+        {
+          id: 'account',
+          label: 'Account on the other side',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'cost',
+          label: 'Account of the cost',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: [
+        'why it is expected, and every paper behind the amount',
+        'both lines of the draft, its day and the day it is turned back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need to read everything this is worked out from, and to make journal drafts here. Nothing was made.',
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+        notNow: 'Nothing can be drafted for this now.',
+        noWayBack:
+          'The journal of this company cannot turn itself back. In Customize, give its lines a job or another mark, so that its Post is read first, and put “Reverse on” on its form.',
+      },
+      again: 'A second press opens the draft of the first one.',
+      undo: 'Archive the draft. It can be drafted again then.',
+      compared: 'underLocks',
+    },
+  }),
+  answerNoBillYet: engine('answerNoBillYet', ['record', 'value'], {
+    notAStep: 'a person says what they know of it',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'Say what it is',
+      does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is, that two things that may be one are both owed. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'answer',
+          label: 'What it is',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        { ...REASON, required: false },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: ['what is expected and why', 'what follows from the answer'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say it another way: the newest answer counts.',
+      compared: 'underLocks',
+    },
+  }),
+  sayNoBillYet: engine('sayNoBillYet', ['record', 'value'], {
+    notAStep: 'a person says what counts as regular in this company',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'What is regular here',
+      does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Of something that is counted, such as hours, it keeps what one costs on average, and up to which day it stood in the books at the end of the month. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'scope',
+          label: 'For',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        ...(
+          [
+            ['months', 'Months that are looked at'],
+            ['least', 'It came in at least this many of them'],
+            ['stopAfter', 'No longer expected after this many without it'],
+          ] as const
+        ).map(([id, label]): StepAsk => ({
+          id,
+          label,
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 2,
+        })),
+        {
+          id: 'from',
+          label: 'Only from this amount on (0: any)',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 19,
+        },
+        {
+          id: 'rate',
+          label: 'What one costs on average',
+          type: 'amount',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'currency',
+          label: 'Currency',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'through',
+          label: 'In the books at that month-end, up to and with',
+          type: 'day',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: ['what counts now, and what will count', 'for what it counts'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say other numbers: the newest ones count.',
+      compared: 'underLocks',
+    },
+  }),
   // BULK-1: an owner sees what runs in the company, and may stop it.
   stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
     notAStep: BY_AN_OWNER,
@@ -4677,6 +4837,51 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The change is compared. How far it is may have moved on since it was read.',
       },
       keys: 'form',
+    },
+  }),
+  // BOOKS-PROOF-1: an act of the assistant, taken back from the list of them.
+  // What takes it back is said for every step in `takes-back.ts`.
+  takeActBack: engine('takeActBack', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads what is taken back, and says yes to exactly that',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: TRAIL_ACTS_SOURCE },
+      label: 'Take it back',
+      does: 'It takes back one act of the assistant, by the step the design names for it and with the right of whoever presses: old values are written again, a record is restored or moved back, a journal is turned back on a day. Where a step has a review of its own, it says on which page that is done.',
+      asks: [
+        {
+          id: 'day',
+          label: 'On which day, where it is turned back in the books',
+          type: 'day',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(TRAIL_ACTS_SOURCE)] },
+      keys: 'form',
+      reads: [
+        'what the assistant did, and on which record',
+        'whether the record was changed since',
+        'what is written, or posted, when it is taken back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to the step that takes this back. Nothing was changed.',
+        notFound: 'This act is not here, or you may not open its record.',
+        changed:
+          'The record was changed after the assistant did this, so taking it back would undo that as well. Nothing was changed.',
+        elsewhere: 'This is taken back on the page of its record.',
+        nowhere:
+          'No step of the design takes this back by itself. Open the record and correct it there.',
+      },
+      again:
+        'A second press finds the record changed by the first one, and changes nothing.',
+      undo: 'Do it again on the record, as any other change.',
+      // The step itself compares the version of the record, or the books.
+      compared: 'underLocks',
     },
   }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.

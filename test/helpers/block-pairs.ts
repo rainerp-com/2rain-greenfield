@@ -223,6 +223,7 @@ export const BLOCKS = {
       'declareNewBeside',
       'declareBudget',
       'declareMonthlyBooks',
+      'declareNoBillYet',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
       'declareCompanyLook',
       // MENU-COUNT-1: how many a view holds, beside an entry of the menu.

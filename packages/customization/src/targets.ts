@@ -91,6 +91,7 @@ import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import { tickedButtonOffers, type TickedButtonOffer } from './ticked-button.js';
+import type { NoBillYetOffer } from './change-kinds/declare-no-bill-yet.js';
 import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
@@ -671,6 +672,7 @@ export interface CustomizationTargets {
   readonly dayClockOffers?: readonly DayClockOffer[];
   readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
+  readonly noBillYetOffers?: readonly NoBillYetOffer[];
   readonly monthlyBooksOffers?: readonly MonthlyBooksOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];

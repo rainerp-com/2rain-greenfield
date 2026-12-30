@@ -46,6 +46,7 @@ import { clockStagesKind } from './declare-clock-stages.js';
 import { timeCorrectionsKind } from './declare-time-corrections.js';
 import { dayClockKind } from './declare-day-clock.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
+import { noBillYetKind } from './declare-no-bill-yet.js';
 import { monthlyBooksKind } from './declare-monthly-books.js';
 import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
@@ -100,6 +101,7 @@ export { clockStagesKind } from './declare-clock-stages.js';
 export { timeCorrectionsKind } from './declare-time-corrections.js';
 export { dayClockKind } from './declare-day-clock.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
+export { noBillYetKind } from './declare-no-bill-yet.js';
 export { monthlyBooksKind } from './declare-monthly-books.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -143,6 +145,7 @@ export const CHANGE_KINDS = Object.freeze([
   preparedBillsKind,
   buyingOrdersKind,
   monthlyBooksKind,
+  noBillYetKind,
   madePlanKind,
   costPlanKind,
   numberingKind,

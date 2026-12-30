@@ -216,6 +216,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // BOOKS-PROOF-1: for the one step that takes an act of the assistant back,
+    // on the version the act left, with the old values the person read; spent
+    // at their own yes, under their own right to that step.
+    'packages/postgres-provider/src/agent-trail-action.ts',
     // BULK-1: for one record of a job at its turn, on the revision the person
     // (or their AI, where no limit asks) said the one yes to. An operation with
     // a review of its own never gets one here: its review mints it.

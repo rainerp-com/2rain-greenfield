@@ -329,6 +329,9 @@ export interface EngineSourceDeclaration {
    * is done by itself. Without it two rows of one record are one box. Its rows
    * are known by a UUID. */
   readonly eachRow?: true;
+  /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
+   * record's: no column names it. */
+  readonly rowOf?: string;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;
@@ -996,6 +999,26 @@ export class EngineSourceIndex {
     return { names: this.names };
   }
 }
+/** ACCRUE-1: what the OTHER engines let a design list, for an engine that adds up
+ * a list a company chose. It names none of them, and asks itself for nothing. */
+export const sourcesBeside = (
+  revision: unknown,
+  asking: string,
+): readonly ProvidedSource[] =>
+  [...providers.values()]
+    .filter(({ provider }) => provider !== asking)
+    .flatMap(({ provider, sources }) =>
+      (sources?.(revision) ?? []).flatMap((source) =>
+        source.speaksOf === 'now' &&
+        source.rows !== 'mine' &&
+        !source.ofOneRecord &&
+        !source.ownStep &&
+        !source.judged &&
+        sourceProblem(source) === null
+          ? [{ ...source, provider }]
+          : [],
+      ),
+    );
 export const engineSourceIndex = (
   revision: unknown,
   catalogue: () => EngineCatalogue = () => engineCatalogue(revision),

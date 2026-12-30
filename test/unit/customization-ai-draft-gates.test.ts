@@ -200,6 +200,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_OPEN_BILLS_INVALID: false,
   // BOOKS-MONTH-1: another listed pair, or the other choice, can be right.
   CUSTOMIZE_MONTHLY_BOOKS_INVALID: true,
+  CUSTOMIZE_NO_BILL_YET_INVALID: true,
   // INTERCO-BILL-1: another listed pair or other listed cells can be right.
   CUSTOMIZE_OWN_COMPANY_BILLS_INVALID: true,
   // SMALL-GAPS-271: only a listed link, amount and stages.

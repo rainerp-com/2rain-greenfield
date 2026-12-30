@@ -102,6 +102,13 @@ export interface GivenValue {
 }
 const FIELD = /:field\./u;
 const NUMBER = /^-?\d+(?:\.\d+)?$/u;
+/** BOOKS-ASK-1: a figure of a report or a source, with its currency or unit. */
+const SAID_FIGURE = /^(-?\d+(?:\.\d+)?) [^\d\s]\S*$/u;
+/** Its answer names what was read; every figure in it stands there. */
+const readFrom = (one: Readonly<Record<string, unknown>>): string | null =>
+  typeof one.queryId === 'string' && typeof one.reads === 'string'
+    ? one.queryId
+    : null;
 
 /** Every number in what a run was given: JSON as it was read, field by field. */
 export function valuesIn(body: unknown): GivenValue[] {
@@ -110,7 +117,10 @@ export function valuesIn(body: unknown): GivenValue[] {
     if (depth > 30) return;
     if (typeof one === 'number') found.push({ fieldId, value: one });
     else if (typeof one === 'string') {
+      const said = SAID_FIGURE.exec(one)?.[1];
       if (NUMBER.test(one)) found.push({ fieldId, value: Number(one) });
+      else if (said !== undefined && fieldId !== null)
+        found.push({ fieldId, value: Number(said) });
       // A tool's answer, a plan and the screen are kept as text.
       else if (/^[[{]/u.test(one)) {
         try {
@@ -125,9 +135,11 @@ export function valuesIn(body: unknown): GivenValue[] {
           walk(json, fieldId, depth + 1);
     } else if (Array.isArray(one))
       for (const part of one) walk(part, fieldId, depth + 1);
-    else if (isRecord(one))
+    else if (isRecord(one)) {
+      const within = readFrom(one) ?? fieldId;
       for (const [key, part] of Object.entries(one))
-        walk(part, FIELD.test(key) ? key : fieldId, depth + 1);
+        walk(part, FIELD.test(key) ? key : within, depth + 1);
+    }
   };
   walk(body, null, 0);
   return found;
