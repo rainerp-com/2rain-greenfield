@@ -42,7 +42,8 @@ export type BooksActKind =
   | 'typeRate'
   | 'sayAccountCurrency'
   | 'changeMoney'
-  | 'takeChangedMoneyBack';
+  | 'takeChangedMoneyBack'
+  | 'workOutOpenAmounts';
 
 export interface BooksAsk {
   /** Its ID, and the argument of the operation it answers. */
@@ -551,6 +552,16 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     posts: true,
     undo: { entry: 'changeMoney' },
   },
+  {
+    kind: 'workOutOpenAmounts',
+    capabilityId: CURRENCY_CAPABILITY_IDS.month_end,
+    label: 'Work out open amounts',
+    does: 'It books what open papers, money and loans in other currencies are worth at the rate of a day, usually the last of a month. What papers settle later is turned back the next day; money and loans stay. Nothing that is owed changes.',
+    asks: [day('date', 'Through')],
+    found: [{ id: 'expectedRows', label: 'To work out' }],
+    posts: true,
+    undo: 'Type the right rate for that day and press again: it books only what is missing.',
+  },
 ];
 /** The operations of a design whose act asks something: their input takes it,
  * whether or not a Task of a page binds it. */
@@ -732,6 +743,7 @@ registerEnginePart({
     'sayAccountCurrency',
     'changeMoney',
     'takeChangedMoneyBack',
+    'workOutOpenAmounts',
   ],
   lists: ['northstar.currency:source.rates'],
   needs: BEGIN,

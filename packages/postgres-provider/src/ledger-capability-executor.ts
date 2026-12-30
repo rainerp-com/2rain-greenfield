@@ -589,6 +589,13 @@ const CURRENCY_ACTIONS: readonly LedgerAction[] = Object.freeze([
     engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
     target: 'company' as const,
   }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.month_end,
+    apply: 'platform.currency_apply_month_end',
+    argumentKeys: CURRENCY_ARGUMENTS.month_end,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
 ]);
 
 const BOOKS_START: LedgerAction = Object.freeze({

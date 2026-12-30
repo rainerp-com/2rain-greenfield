@@ -40,9 +40,15 @@ test(
   { timeout: 600_000 },
   async (t) => {
     const change = bookButton([logType], LOG, 'changeMoney', 'Buy dollars');
+    const work = bookButton(
+      [logType, change.button],
+      LOG,
+      'workOutOpenAmounts',
+      'Month done',
+    );
     await withMonthlyBooks(
       'currency-readers',
-      [logType, change.button, REPORT],
+      [logType, change.button, work.button, REPORT],
       async (w) => {
         const f = await ledgerFileWorld(w);
         const day = firstOf(-1);
@@ -217,6 +223,73 @@ test(
               report.text.split('How it is made')[0]!,
               /139\.24|Not sorted|On its way/u,
             );
+          },
+        );
+        await t.test(
+          'the end of the month: at home it counts, in dollars and when paid it is nothing',
+          async () => {
+            const whenPaid = async () =>
+              (
+                (await w.asOwner(
+                  `SELECT r.currency||' '||r.what||' '||r.counts||' '||sum(r.amount) AS one
+                     FROM north_star_internal.ledger_cash_rows($1,$2,'paid',$3,$4,
+                       ARRAY(SELECT s FROM north_star_internal.ledger_cash_settled($1,$2) s),true) r
+                    GROUP BY r.currency,r.what,r.counts ORDER BY 1`,
+                  [COMPANY, w.releaseId, day, last],
+                )) as unknown as readonly { readonly one: string }[]
+              ).map(({ one }) => one);
+            const before = [await trial('USD'), await whenPaid()];
+            assert.ok(before[1]!.length > 1);
+            for (const [currency, rate] of [
+              ['EUR', '1.45'],
+              ['USD', '1.4'],
+            ])
+              await w.asOwner(
+                "SELECT north_star_internal.dated_factor_record($1,'currency',$2,'CAD',$3,$4,'person',NULL,gen_random_uuid())",
+                [COMPANY, currency, last, rate],
+              );
+            const [{ digest }] = (await w.asOwner(
+              "SELECT encode(sha256(convert_to(north_star_internal.currency_month_end_told($1,$2)::text,'UTF8')),'hex') AS digest",
+              [COMPANY, last],
+            )) as unknown as readonly [{ readonly digest: string }];
+            const done = await w.world.invoke(
+              'bookkeeping_currency_month_end',
+              {
+                recordId: COMPANY,
+                expectedRevision: 1,
+                arguments: { date: last, expectedRows: digest },
+              } as never,
+            );
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            // USD 160.00 at 1.4 is 224.00 and stood at 220.24; EUR 10.00 at 1.45 is 14.50 and stood at 15.00.
+            assert.deepEqual(
+              (await trial()).filter(([, code]) =>
+                ['1020', '1030', '7100', '7200'].includes(String(code)),
+              ),
+              [
+                ['CAD', '1020', 22_400],
+                ['CAD', '1030', 1_450],
+                ['CAD', '7100', -376],
+                ['CAD', '7200', 50],
+              ],
+            );
+            assert.deepEqual([await trial('USD'), await whenPaid()], before);
+            const report = await w.visit(
+              booksReportUrl(w.app.baseUrl, REPORT, COMPANY, {
+                from: day,
+                through: last,
+              }),
+            );
+            const told = cellsOf(report.html).map((cells) => cells.join(' '));
+            for (const line of [
+              /^Movement 1,150\.00 54\.00 1,099\.26$/u,
+              /^What exchange rates did to money held .*3\.26$/u,
+              /^Together 0\.00 1,099\.26 1,099\.26$/u,
+            ])
+              assert.ok(
+                told.some((one) => line.test(one)),
+                `${String(line)} is not in ${told.join(' | ')}`,
+              );
           },
         );
         await t.test(

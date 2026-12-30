@@ -124,6 +124,7 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     row('currency_account', 'books_configure', 'books'),
     row('currency_exchange', 'journal_post', 'journal'),
     row('currency_exchange_void', 'journal_post', 'journal'),
+    row('currency_month_end', 'journal_post', 'journal'),
     // SUPPLIER-RETURN-1 (migration 0234): explicit-only, and its engine grant
     // is the operation's own permission, so it adds no further right.
     Object.freeze({

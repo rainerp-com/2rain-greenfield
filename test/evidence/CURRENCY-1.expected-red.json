@@ -5,7 +5,7 @@
     {
       "name": "currency-both-sums-agree",
       "claim": "An entry in another currency is never stored whose two sides differ in the currency of the books.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0411_currency_month_end.sql",
       "original": "  IF debits <> credits THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "currency-home-follows-from-the-rate",
       "claim": "What an entry says it is worth at home follows from the rate it names, worked out again at commit.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0411_currency_month_end.sql",
       "original": "OR debits <> north_star_internal.currency_home_total(whole, x.rate, x.currency_code, home)",
       "replacement": "OR false",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "currency-caller-sends-no-home-amount",
       "claim": "No caller hands the writer a home amount.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0411_currency_month_end.sql",
       "original": "'costObject','dimensions','expectedRoleId']",
       "replacement": "'costObject','dimensions','expectedRoleId','converted']",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "currency-taken-back-at-its-own-cents",
       "claim": "What takes an entry back carries that entry's home cents, whatever the rate says since.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0411_currency_month_end.sql",
       "original": "jsonb_build_object('converted', copied->((a->>'n')::integer-1))",
       "replacement": "jsonb_build_object('converted', a->'amount')",
       "test": {
@@ -229,7 +229,7 @@
     {
       "name": "currency-exchange-is-what-its-row-says",
       "claim": "No entry of changed money is written that its own act did not store in the same transaction.",
-      "file": "db/migrations/0409_currency_accounts.sql",
+      "file": "db/migrations/0411_currency_month_end.sql",
       "original": "THEN RAISE EXCEPTION 'ledger.exchangeUnbound'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -296,6 +296,74 @@
           "file": "test/postgres/currency-uses.test.ts",
           "name": "drawn series, with parts taken back in between, end at nothing",
           "expected": "a cent stays"
+        }
+      ]
+    },
+    {
+      "name": "currency-loan-is-not-turned-back",
+      "claim": "A loan is worked out once for each change of its rate, not every month again.",
+      "file": "db/migrations/0411_currency_month_end.sql",
+      "original": "WHERE NOT back OR r->>'word' = 'turnedBack'),",
+      "replacement": "WHERE true),",
+      "test": {
+        "files": ["test/postgres/currency-month-end.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "month one: said before the yes, booked, and what papers settle turned back",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "currency-between-is-never-worked-out",
+      "claim": "The account in between shows no gain that nobody made.",
+      "file": "db/migrations/0411_currency_month_end.sql",
+      "original": "AND r.month_end <> 'never'",
+      "replacement": "AND (r.month_end <> 'never' OR r.role_id = 'northstar.ledger:role.currency_clearing')",
+      "test": {
+        "files": ["test/postgres/currency-month-end.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "the account in between is never worked out",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "currency-close-asks-for-the-month-end",
+      "claim": "Books are not closed through a day whose open amounts are not worked out.",
+      "file": "db/migrations/0411_currency_month_end.sql",
+      "original": "IF FOUND THEN RAISE EXCEPTION 'ledger.closeCurrencyDue:",
+      "replacement": "IF false THEN RAISE EXCEPTION 'ledger.closeCurrencyDue:",
+      "test": {
+        "files": ["test/postgres/currency-month-end.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "month one: said before the yes, booked, and what papers settle turned back",
+          "expected": "is not at the rate of"
+        }
+      ]
+    },
+    {
+      "name": "currency-month-end-as-shown",
+      "claim": "The month's end books the figures the person saw, or nothing.",
+      "file": "db/migrations/0411_currency_month_end.sql",
+      "original": "IF encode(sha256(convert_to(told::text, 'UTF8')), 'hex') IS DISTINCT FROM args->>'expectedRows' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/currency-month-end.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-month-end.test.ts",
+          "name": "a corrected rate books only what is missing, and of two at once one",
+          "expected": "it was booked"
         }
       ]
     }

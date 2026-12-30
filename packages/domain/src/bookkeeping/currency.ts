@@ -16,6 +16,7 @@ const LABELS: Readonly<Record<CurrencyStep, string>> = Object.freeze({
   account: 'Say the currency of an account',
   exchange: 'Change money into another currency',
   exchange_void: 'Take changed money back',
+  month_end: 'Work out open amounts',
 });
 const RIGHTS: Readonly<Record<CurrencyStep, string>> = Object.freeze({
   setup: 'Set up other currencies and say the currency of the books',
@@ -23,6 +24,7 @@ const RIGHTS: Readonly<Record<CurrencyStep, string>> = Object.freeze({
   account: 'Say the currency of an account',
   exchange: 'Change money into another currency',
   exchange_void: 'Take changed money back',
+  month_end: 'Work out open amounts',
 });
 
 export function bookkeepingCurrencyIds(namespace: string) {

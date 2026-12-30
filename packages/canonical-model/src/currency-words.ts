@@ -64,6 +64,16 @@ const SENTENCES: Readonly<Record<string, Say>> = {
     `That was taken back already${on ? `, on ${day(on)}` : ''}.`,
   exchangeMatched: () =>
     'One of its two entries is matched with the bank. Undo the match first.',
+  monthEndAhead: ([today]) =>
+    `Name a day before today.${today ? ` Today is ${day(today)}.` : ''}`,
+  monthEndNothing: ([on]) =>
+    `Nothing is left to work out${on ? ` through ${day(on)}` : ''}: every open amount is at the rate of that day already.`,
+  monthEndHalf: () => DOES_NOT_ADD_UP,
+  monthEndUnbound: () => DOES_NOT_ADD_UP,
+  closeCurrencyDue: ([asked, held, account, on]) =>
+    asked && held && account && on
+      ? `${asked} ${held} on account ${account} is not at the rate of ${day(on)} yet. Work out open amounts through ${day(on)} first.`
+      : 'Amounts in another currency are not at the rate of that day yet. Work out open amounts first.',
   exchangeHalf: () => DOES_NOT_ADD_UP,
   exchangeUnbound: () => DOES_NOT_ADD_UP,
   homeCurrencyFrozen: ([home]) =>

@@ -9,6 +9,7 @@ export const CURRENCY_STEPS = [
   'account',
   'exchange',
   'exchange_void',
+  'month_end',
 ] as const;
 export type CurrencyStep = (typeof CURRENCY_STEPS)[number];
 
@@ -19,6 +20,7 @@ export const CURRENCY_CAPABILITY_IDS: Readonly<Record<CurrencyStep, string>> =
     account: 'northstar.ledger:capability.currency_account',
     exchange: 'northstar.ledger:capability.currency_exchange',
     exchange_void: 'northstar.ledger:capability.currency_exchange_void',
+    month_end: 'northstar.ledger:capability.currency_month_end',
   });
 
 /** The argument keys of each step, in input order. */
@@ -41,4 +43,6 @@ export const CURRENCY_ARGUMENTS: Readonly<
   // The rate the review was made with, where neither side is in home money.
   exchange: ['from', 'to', 'left', 'arrived', 'date', 'words', 'expectedRate'],
   exchange_void: ['entryNumber', 'reason'],
+  // What the review found to work out; another figure since then is refused.
+  month_end: ['date', 'expectedRows'],
 });

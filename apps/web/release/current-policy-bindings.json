@@ -139,6 +139,11 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_currency_month_end",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_currency_rate",
         "resource": "northstar.app:entity.legal_entity"
       },

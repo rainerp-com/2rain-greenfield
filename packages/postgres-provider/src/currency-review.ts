@@ -328,6 +328,77 @@ export function currencyTaskInputReview(pool: Pool) {
     };
   };
 
+  /** Each account that is not at the rate of the day, with what it moves by. */
+  const monthEndReview = async (
+    view: RequestRuntimeView,
+    company: string,
+    inputOf: ReadonlyMap<string, string>,
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<TaskInputReview> => {
+    const now = await currencySetupOf(pool, view, company);
+    if (!now) return refused('You may not post entries for this company.');
+    if (now.homeCurrency === null)
+      return refused(currencySentence('ledger.homeCurrencySeveral')!);
+    const day = (inputs[inputOf.get('date')!] ?? '').trim();
+    if (now.today !== null && day >= now.today)
+      return refused(currencySentence(`ledger.monthEndAhead: ${now.today}`)!);
+    let told: {
+      readonly digest: string;
+      readonly rows: readonly {
+        readonly currency: string;
+        readonly code: string;
+        readonly label: string;
+        readonly word: 'turnedBack' | 'stays';
+        readonly held: string;
+        readonly stands: string;
+        readonly worth: string;
+        readonly rate: string | null;
+        readonly rate_day: string | null;
+      }[];
+    } | null;
+    try {
+      told = (
+        await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            client.query<{ told: typeof told }>(
+              'SELECT platform.currency_month_end_read($1,$2) AS told',
+              [company, day],
+            ),
+        )
+      ).rows[0]!.told;
+    } catch (error) {
+      // A rate that is missing or too old is said here, before the yes.
+      const said =
+        error instanceof Error ? currencySentence(error.message) : null;
+      if (said === null) throw error;
+      return refused(said);
+    }
+    if (!told) return refused('You may not post entries for this company.');
+    if (!told.rows.length)
+      return refused(currencySentence(`ledger.monthEndNothing: ${day}`)!);
+    const home = now.homeCurrency;
+    const expected = inputOf.get('expectedRows');
+    return {
+      kind: 'reviewed',
+      inputs: expected ? { [expected]: told.digest } : {},
+      shown: expected
+        ? {
+            [expected]: told.rows
+              .map(
+                (row) =>
+                  `${row.code} ${row.label}: ${row.currency} ${row.held}${row.rate ? ` at ${row.rate} of ${row.rate_day!}` : ''}, ${home} ${row.stands} becomes ${home} ${row.worth}`,
+              )
+              .join('; '),
+          }
+        : {},
+      notice: told.rows.some(({ word }) => word === 'turnedBack')
+        ? 'One entry for each currency. What papers settle later is turned back the next day; money and loans stay.'
+        : 'One entry for each currency. It stays.',
+    };
+  };
+
   return {
     suggestions: async () => null,
     async review(
@@ -351,7 +422,13 @@ export function currencyTaskInputReview(pool: Pool) {
         action,
         CURRENCY_CAPABILITY_IDS.exchange_void,
       );
-      return back ? takenBackReview(view, company, back, inputs) : null;
+      if (back) return takenBackReview(view, company, back, inputs);
+      const month = bankStepInputs(
+        view,
+        action,
+        CURRENCY_CAPABILITY_IDS.month_end,
+      );
+      return month ? monthEndReview(view, company, month, inputs) : null;
     },
   };
 }
