@@ -56,6 +56,7 @@ import { anyRecord } from './record-choices.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
+  triedInRehearsal,
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -148,6 +149,9 @@ export interface ReadySetShown {
   /** The yes that is being carried out is this person's. */
   readonly mine: boolean;
   readonly by: string | null;
+  /** Once all is done: null when it can be done once more, or the act that is
+   * done once for a company. */
+  readonly onceBy?: string | null;
   readonly steps: readonly ReadySetStepShown[];
   readonly stop: string | null;
 }
@@ -161,7 +165,12 @@ export interface ReadySetReview {
 }
 export type ReadySetAnswer<T> =
   | T
-  | { readonly kind: 'refused'; readonly sentence: string }
+  | {
+      readonly kind: 'refused';
+      readonly sentence: string;
+      /** Only "Go on" finds out what became of it. */
+      readonly goOn?: true;
+    }
   /** Only some of the rights: which acts are missing, and nothing else. */
   | {
       readonly kind: 'lacks';
@@ -244,6 +253,9 @@ export interface ReadySetAt {
 const saysChanged = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.trim() === 'readySet.changed' || saysChanged(error.cause));
+/** Why a set that is done is not offered to be done once more. */
+export const onceWords = (act: string): string =>
+  `This is done once for a company, because of “${act}”.`;
 const refused = (sentence: string) => ({ kind: 'refused' as const, sentence });
 /** What the database refused, in words; anything else is thrown on. */
 const saidBy = (error: unknown) => {
@@ -258,12 +270,27 @@ const notKnown = (error: unknown): boolean =>
   error instanceof AggregateError
     ? error.errors.some(notKnown)
     : uncertainFailure(error);
+const CHANGES_NOTHING =
+  'This is done, as it stands here. What was changed in its answers since does nothing: change it by its own button.';
+const LOOK_AGAIN = 'Look at it again: it says how far it is.';
+/** What the database refused, in words, or that nobody knows whether it was
+ * kept: the answer to its COMMIT was lost. */
+const keptOr = (error: unknown, what: string) =>
+  notKnown(error)
+    ? refused(`It is not known yet whether ${what}. ${LOOK_AGAIN}`)
+    : saidBy(error);
+const outOfTime = (error: unknown): boolean =>
+  error instanceof Error &&
+  ((error as { readonly code?: unknown }).code === '57014' ||
+    outOfTime(error.cause));
 /** Before the yes nothing is ever written, so a wait that ran out or a lost
  * connection is only "not now". */
 const notNow = (error: unknown) => {
   if (!notKnown(error)) throw error;
   return refused(
-    'Somebody else is working on the same records just now. Look again in a moment; nothing was done.',
+    outOfTime(error)
+      ? 'This is too much to be read in one go just now. Leave some of it out and do that afterwards, or look again in a moment; nothing was done.'
+      : 'Somebody else is working on the same records just now. Look again in a moment; nothing was done.',
   );
 };
 const hash = (value: unknown) =>
@@ -419,6 +446,9 @@ export function createReadySetGateway(options: {
     view: RequestRuntimeView,
     company: string,
     setId: string,
+    /** Also a set that is off and has nothing left: whoever goes on with its
+     * taking back learns that it is over. */
+    over = false,
   ): Promise<Found> => {
     const now = await askedNow(view, setId);
     if (!now) return null;
@@ -437,7 +467,8 @@ export function createReadySetGateway(options: {
     );
     // Nothing of it is this person's; and a set that is off is open only
     // where something of it can still be taken back.
-    if (!stored || (set.status === 'retired' && !stored.begun)) return null;
+    if (!stored || (set.status === 'retired' && !stored.begun && !over))
+      return null;
     // The set may have been changed since: the acts of its last yes count too.
     const { kinds, found } = actsOf(view, design, [
       ...asked,
@@ -489,7 +520,8 @@ export function createReadySetGateway(options: {
       : problem
         ? `“${set.label}” cannot be used now. ${problem}`
         : null;
-    if (cannot && !stored.run?.standing.length) return refused(cannot);
+    if (cannot && !stored.run?.standing.length && !(over && !stored.run))
+      return refused(cannot);
     return { set, stored, needs, operations: found, cannot };
   };
   const opened = (found: Found): found is Opened =>
@@ -518,6 +550,10 @@ export function createReadySetGateway(options: {
           : `Taken back by “${nameOf(back.act)}”${asksUse(steps.find((one) => one.key === key)?.act) ? ', unless it is in use by then' : ''}.`,
       ]),
     );
+  const onceIn = (set: ReadySet): string | null => {
+    const act = set.steps.find((one) => buttonEntry(one.act)?.inSet?.once)?.act;
+    return act === undefined ? null : nameOf(act as StepEngineKind);
+  };
   const shownOf = ({ set, stored }: Opened): ReadySetShown => {
     const { run } = stored;
     if (!run)
@@ -571,6 +607,7 @@ export function createReadySetGateway(options: {
               : 'takenBack',
       mine: run.mine,
       by: run.by,
+      ...(run.state === 'agreed' && !left && { onceBy: onceIn(set) }),
       steps,
       stop: left ? (run.stop?.said ?? null) : null,
     };
@@ -680,61 +717,59 @@ export function createReadySetGateway(options: {
       return { digest, parts: seen.parts };
     });
 
-  /** All of them in one transaction that is undone: what each says, up to the
-   * first that would be refused. */
+  /** All of them in one transaction that is undone: what each says. One that is
+   * refused is undone alone, and `otherwise` says what becomes of it: another
+   * way to do it, that it is passed over, or that all ends here. It is told
+   * with what the act said first. A step that posts cannot be undone alone
+   * (`triedInRehearsal`): then the whole begins again, and knows by now. */
   const rehearsed = async (
     view: RequestRuntimeView,
     company: string,
     steps: readonly Wanted[],
+    otherwise: (step: Wanted) => Wanted | 'pass' | null,
   ) => {
-    const said = new Map<string, Pick<KeptStep, 'digest' | 'parts'>>();
-    let stopped: Stopped | null = null;
-    if (steps.length)
-      try {
-        await rehearseConfirmedSteps(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          randomUUID(),
-          async () => {
-            for (const step of steps)
-              said.set(step.key, await act(view, company, step, randomUUID()));
-          },
-          true,
-        );
-      } catch (error) {
-        if (!(error instanceof Stopped)) throw error;
-        stopped = error;
-      }
-    return { said, stopped };
-  };
-
-  /** The same, where a step whose work is there from before, taken back, is put
-   * back instead. Which of them those are nobody asks beforehand: the act says no
-   * to the one and yes to the other. */
-  const rehearsedAgain = async (
-    view: RequestRuntimeView,
-    company: string,
-    wanted: readonly Wanted[],
-  ) => {
-    let steps = wanted;
-    /** What the plain act said of each step that was tried the other way. */
-    const first = new Map<string, string>();
+    const context = trustedContextForRequestRuntimeView(view);
+    const other = new Map<string, Wanted | 'pass'>();
+    const refusals = new Map<string, string>();
     for (;;) {
-      const { said, stopped } = await rehearsed(view, company, steps);
-      const plain = wanted.find(({ key }) => key === stopped?.key);
-      const other = plain && againOf(plain);
-      if (!stopped || !plain || !other || first.has(stopped.key))
-        return {
-          said,
-          steps,
-          // Told as the plain act tells it, whichever was tried last.
-          stopped:
-            stopped && plain && other && first.has(stopped.key)
-              ? new Stopped(stopped.key, first.get(stopped.key)!)
-              : stopped,
-        };
-      first.set(stopped.key, stopped.sentence);
-      steps = steps.map((one) => (one.key === stopped.key ? other : one));
+      const said = new Map<string, Pick<KeptStep, 'digest' | 'parts'>>();
+      let stopped: string | null = null;
+      let again = false;
+      const done = async () => {
+        for (const step of steps)
+          for (;;) {
+            const way = other.get(step.key) ?? step;
+            if (way === 'pass') break;
+            const read = () => act(view, company, way, randomUUID());
+            const posts = buttonEntry(way.act)?.onlyByYes === 'posts';
+            try {
+              said.set(
+                step.key,
+                posts
+                  ? await read()
+                  : await triedInRehearsal(pool, context, read),
+              );
+              break;
+            } catch (error) {
+              if (!(error instanceof Stopped)) throw error;
+              if (!refusals.has(step.key))
+                refusals.set(step.key, error.sentence);
+              const next = other.has(step.key) ? null : otherwise(step);
+              if (next) other.set(step.key, next);
+              else stopped = step.key;
+              again = next !== null && posts;
+              if (!next || again) throw error;
+            }
+          }
+      };
+      if (steps.length)
+        try {
+          await rehearseConfirmedSteps(pool, context, randomUUID(), done, true);
+        } catch (error) {
+          if (!(error instanceof Stopped)) throw error;
+          if (again) continue;
+        }
+      return { said, stopped, other, refusals };
     }
   };
 
@@ -810,68 +845,70 @@ export function createReadySetGateway(options: {
       request: randomUUID(),
     });
     if (way === 'back') {
-      let stays = new Map<string, string>();
-      for (;;) {
-        const wanted = backOf(standing).map(({ key, back }) => ({
-          undoes: standing.find((one) => one.key === key)!,
-          back: stays.has(key)
-            ? { stays: stays.get(key)! }
-            : 'act' in back && !operations.has(back.act)
-              ? {
-                  stays: `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
-                }
-              : back,
-        }));
-        const steps = wanted.flatMap(({ undoes, back }) =>
+      const all = backOf(standing).map(({ key, back }) => ({
+        undoes: standing.find((one) => one.key === key)!,
+        back:
+          'act' in back && !operations.has(back.act)
+            ? {
+                stays: `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
+              }
+            : back,
+      }));
+      // What somebody changed since, or uses, stays, and it says which and why.
+      const { said, refusals } = await rehearsed(
+        view,
+        at.company,
+        all.flatMap(({ undoes, back }) =>
           'stays' in back
             ? []
             : [{ key: undoes.key, label: undoes.label, ...back, undoes }],
-        );
-        const { said, stopped } = await rehearsed(view, at.company, steps);
-        // What somebody changed since stays, and it says which and why.
-        if (stopped) {
-          stays = new Map(stays).set(stopped.key, stopped.sentence);
-          continue;
-        }
-        const plan = wanted.map(({ undoes, back }): BackStep => {
-          const { key, label } = undoes;
-          return 'stays' in back
-            ? { key, label, undoes, stays: back.stays }
-            : { ...kept({ key, label, ...back }, said.get(key)!), undoes };
-        });
-        return {
-          plan,
-          review: {
-            shown,
-            answers: shown.answers,
-            steps: plan.map((one) =>
-              'stays' in one
-                ? {
-                    key: one.key,
-                    label: one.label,
-                    ...actShown(one.undoes.act),
-                    parts: one.undoes.parts,
-                    state: 'stays',
-                    why: one.stays,
-                  }
-                : {
-                    key: one.key,
-                    label: one.label,
-                    ...actShown(one.act),
-                    parts: one.parts,
-                    state: 'todo',
-                  },
-            ),
-            // Where some of it went already, a yes that the rest stays ends it.
-            problems:
-              stored.run?.state === 'back' ||
-              plan.some((one) => !('stays' in one))
-                ? []
-                : ['Nothing of this can be taken back.'],
-            digest: digestOf(view, at, way, shown.answers, plan),
-          },
-        };
-      }
+        ),
+        () => 'pass',
+      );
+      const wanted = all.map(({ undoes, back }) => ({
+        undoes,
+        back: refusals.has(undoes.key)
+          ? { stays: refusals.get(undoes.key)! }
+          : back,
+      }));
+      const plan = wanted.map(({ undoes, back }): BackStep => {
+        const { key, label } = undoes;
+        return 'stays' in back
+          ? { key, label, undoes, stays: back.stays }
+          : { ...kept({ key, label, ...back }, said.get(key)!), undoes };
+      });
+      return {
+        plan,
+        review: {
+          shown,
+          answers: shown.answers,
+          steps: plan.map((one) =>
+            'stays' in one
+              ? {
+                  key: one.key,
+                  label: one.label,
+                  ...actShown(one.undoes.act),
+                  parts: one.undoes.parts,
+                  state: 'stays',
+                  why: one.stays,
+                }
+              : {
+                  key: one.key,
+                  label: one.label,
+                  ...actShown(one.act),
+                  parts: one.parts,
+                  state: 'todo',
+                },
+          ),
+          // Where some of it went already, a yes that the rest stays ends it.
+          problems:
+            stored.run?.state === 'back' ||
+            plan.some((one) => !('stays' in one))
+              ? []
+              : ['Nothing of this can be taken back.'],
+          digest: digestOf(view, at, way, shown.answers, plan),
+        },
+      };
     }
     const answers = answersKept(set, changed ?? shown.answers);
     const all = plannedSteps(set, answers);
@@ -890,13 +927,16 @@ export function createReadySetGateway(options: {
           ? []
           : ['Nothing is to be done yet.']),
     ];
-    const {
-      said,
-      stopped,
-      steps: taken,
-    } = problems.length
-      ? { said: new Map<string, never>(), stopped: null, steps: wanted }
-      : await rehearsedAgain(view, at.company, wanted);
+    // A step whose work is there from before, taken back, is put back instead.
+    // Which of them those are nobody asks beforehand: the act says no to the one
+    // and yes to the other.
+    const read = problems.length
+      ? null
+      : await rehearsed(view, at.company, wanted, againOf);
+    const said = read?.said;
+    const stopped = read?.stopped
+      ? { key: read.stopped, sentence: read.refusals.get(read.stopped)! }
+      : null;
     if (stopped) {
       const step = wanted.find(({ key }) => key === stopped.key);
       problems.push(`“${step?.label ?? ''}”: ${stopped.sentence}`);
@@ -909,17 +949,13 @@ export function createReadySetGateway(options: {
       ...before,
       ...all.flatMap((step): KeptStep[] => {
         const done = stands.get(step.key);
-        const told = said.get(step.key);
+        const told = said?.get(step.key);
+        const other = read?.other.get(step.key);
         return done
           ? [done]
           : left.has(step.key) || !told
             ? []
-            : [
-                kept(
-                  taken.find(({ key }) => key === step.key)!,
-                  told,
-                ),
-              ];
+            : [kept(other && other !== 'pass' ? other : step, told)];
       }),
     ];
     const goes = backWords([
@@ -934,7 +970,8 @@ export function createReadySetGateway(options: {
         problems,
         digest: digestOf(view, at, way, answers, plan),
         steps: [...before, ...all].map((step): ReadySetStepShown => {
-          const told = stands.get(step.key) ?? said.get(step.key);
+          const done = stands.get(step.key);
+          const told = done ?? said?.get(step.key);
           return {
             key: step.key,
             label: step.label,
@@ -952,6 +989,11 @@ export function createReadySetGateway(options: {
               },
             ],
             ...(stopped?.key === step.key && { why: stopped.sentence }),
+            // Its answers were changed after it was done.
+            ...(done &&
+              ![step, againOf(step)].some(
+                (one) => one && hash(one.answers) === hash(done.answers),
+              ) && { why: CHANGES_NOTHING }),
             state: stands.has(step.key)
               ? 'done'
               : left.has(step.key)
@@ -1039,6 +1081,10 @@ export function createReadySetGateway(options: {
         return found;
       if (answers && opened(found) && found.cannot)
         return refused(found.cannot);
+      if (answers && opened(found)) {
+        const { onceBy } = shownOf(found);
+        if (onceBy) return refused(onceWords(onceBy));
+      }
       const needs = (await askedNow(view, at.setId))?.needs;
       try {
         await withRecordWrite(
@@ -1059,7 +1105,7 @@ export function createReadySetGateway(options: {
             ),
         );
       } catch (error) {
-        return saidBy(error);
+        return keptOr(error, 'this was kept');
       }
       return gateway.open(view, at.company, at.setId);
     },
@@ -1098,7 +1144,7 @@ export function createReadySetGateway(options: {
           { answers: review.answers, plan, digest },
         );
       } catch (error) {
-        return saidBy(error);
+        return keptOr(error, 'your yes was kept. No step was done');
       }
       // Where all of the rest stays, that yes was the end of it.
       if (way === 'back' && plan.every((one) => 'stays' in one))
@@ -1115,7 +1161,7 @@ export function createReadySetGateway(options: {
         return refused(readySetSentence('readySet.onlyAPerson')!);
       const until = now() + ONE_PRESS_MS;
       for (;;) {
-        const found = await find(view, at.company, at.setId);
+        const found = await find(view, at.company, at.setId, true);
         if (!opened(found)) return found;
         const { run } = found.stored;
         // A run is over only when all that goes was taken back: the answer to
@@ -1175,9 +1221,12 @@ export function createReadySetGateway(options: {
             }
             // Nobody knows: the same key does it once at most when it goes on.
             if (notKnown(error))
-              return refused(
-                'It is not known yet whether this step was done. “Go on” finds out; it is done once at most.',
-              );
+              return {
+                ...refused(
+                  'It is not known yet whether this step was done. “Go on” finds out; it is done once at most.',
+                ),
+                goOn: true as const,
+              };
             return saidBy(error);
           }
           try {

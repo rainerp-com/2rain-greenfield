@@ -130,10 +130,7 @@ test(
               '1320 Mooring 1320 off',
             ]);
             // "Go on" finds out, and the page is of a set nobody has begun.
-            const over = await more.press({
-              setStage: 'goOn',
-              setRevision: '3',
-            });
+            const over = await more.press(lost.form('goOn'));
             assert.match(
               over.text,
               /It was taken back/u,

@@ -123,6 +123,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     ],
     undo: 'Set another day, as long as nothing is recorded.',
     inSet: {
+      once: true,
       // A set begins what is not there yet, so it expects no day.
       says: { expectedPrior: '' },
       // Without accounts every issue from that day on would be refused.

@@ -147,9 +147,22 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     );
     return () => w.pool.query('DROP FUNCTION public.yard_cut() CASCADE');
   };
-  /** The last step of a taking back is committed, and its answer never comes: the
-   * server goes away while the commit, which is on disk, waits to be told. */
-  const lostAfter = async (code: string, press: () => Promise<SetPage>) => {
+  /** What this press writes is committed, and its answer never comes: the server
+   * goes away while the commit, which is on disk, waits to be told. `what` is
+   * the number of an account that is taken back, or the state a version of the
+   * set is kept with. */
+  const lostAfter = async (
+    what: string | { readonly kept: 'open' | 'agreed' },
+    press: () => Promise<SetPage>,
+  ) => {
+    const [table, when] =
+      typeof what === 'string'
+        ? [
+            'ledger_accounts',
+            `NEW.account_code = '${what}' AND 'back' = (SELECT v.state FROM platform.ready_set_versions v
+          ORDER BY v.kept_at DESC LIMIT 1)`,
+          ]
+        : ['ready_set_versions', `NEW.state = '${what.kept}'`];
     const settings = async (...all: string[]) => {
       for (const one of all) {
         await w.pool.query(`ALTER SYSTEM ${one}`);
@@ -161,11 +174,10 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     };
     await w.pool
       .query(`CREATE FUNCTION public.yard_lost() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
-      IF NEW.account_code = '${code}' AND 'back' = (SELECT v.state FROM platform.ready_set_versions v
-          ORDER BY v.kept_at DESC LIMIT 1) THEN
+      IF ${when} THEN
         PERFORM set_config('synchronous_commit','on',true); END IF; RETURN NEW; END $$`);
     await w.pool.query(
-      'CREATE TRIGGER yard_lost BEFORE UPDATE ON platform.ledger_accounts FOR EACH ROW EXECUTE FUNCTION public.yard_lost()',
+      `CREATE TRIGGER yard_lost BEFORE INSERT OR UPDATE ON platform.${table} FOR EACH ROW EXECUTE FUNCTION public.yard_lost()`,
     );
     await settings(
       "SET synchronous_commit='local'",

@@ -163,7 +163,8 @@ DECLARE v platform.ready_set_versions; BEGIN
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_enter(uuid,text,jsonb) FROM PUBLIC;
 
 -- Keeps what was answered so far. `seen`: the revision that was read, 0 when nobody had begun. With `answers` NULL it
--- keeps that this person does not want it, for which one of the rights is enough: it tells nothing.
+-- keeps that this person does not want it, for which one of the rights is enough: it tells nothing. Over a yes of
+-- which everything is done it begins anew, beside what was done.
 CREATE FUNCTION platform.ready_set_keep(company uuid,wanted text,needs jsonb,seen integer,answers jsonb) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
@@ -176,6 +177,8 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
   IF jsonb_typeof(answers)<>'object' OR length(answers::text)>200000 THEN RAISE EXCEPTION 'readySet.tooLong'; END IF;
   v:=north_star_internal.ready_set_enter(company,wanted,needs);
   IF coalesce(v.revision,0)<>seen THEN RAISE EXCEPTION 'readySet.changed'; END IF;
+  IF v.state='agreed' AND NOT EXISTS (SELECT FROM jsonb_array_elements(v.plan) s(one)
+      WHERE NOT north_star_internal.ready_set_step_done(v.run_id,s.one)) THEN v.run_id:=NULL; seen:=0; END IF;
   IF v.run_id IS NULL THEN
     v.run_id:=gen_random_uuid();
     INSERT INTO platform.ready_set_runs(tenant_id,environment_id,run_id,company_id,set_id,begun_by)

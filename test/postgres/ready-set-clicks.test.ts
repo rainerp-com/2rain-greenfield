@@ -312,6 +312,106 @@ test(
         });
 
         await t.test(
+          'a row that is done and then changed says that this does nothing',
+          async () => {
+            const more = s.at(MORE_ID);
+            const edit = await more.press(
+              (await more.open()).form('reviewBack'),
+            );
+            assert.equal(edit.status, 200);
+            const read = await more.press({
+              setStage: 'review',
+              setRevision: edit.form('yesBack').setRevision!,
+              'ask:accounts.0.code': '1040',
+              'ask:accounts.0.name': 'Another card',
+              'ask:accounts.1.code': '1060',
+              'ask:accounts.1.name': 'Chest',
+              'ask:accounts.3.code': '1090',
+              'ask:accounts.3.name': 'Purse',
+            });
+            assert.equal(read.status, 200, read.text.slice(0, 900));
+            assert.equal(
+              read.text.match(/changed in its answers since does nothing/gu)
+                ?.length,
+              1,
+            );
+            assert.match(
+              read.text,
+              /Account \(Done\) This is done, as it stands here/u,
+            );
+          },
+        );
+
+        await t.test(
+          'once all is done it can be done once more, unless an act is done once',
+          async () => {
+            const more = s.at(MORE_ID);
+            const done = await more.open();
+            assert.match(done.text, /All of it is done/u);
+            const [first, second] = [
+              await more.press(done.form('again')),
+              await more.press(done.form('again')),
+            ];
+            assert.match(first.text, /began this/u);
+            assert.doesNotMatch(first.html, /value="1040"/u);
+            assert.match(second.text, /Somebody went on with this/u);
+            const review = await more.save(
+              await more.open(),
+              { 'accounts.0.code': '1095', 'accounts.0.name': 'Purse' },
+              'review',
+            );
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            const over = await more.yes(review);
+            assert.match(over.text, /All of it is done/u);
+            // What was done the first time stays, and goes no more with this one.
+            const back = await more.press(over.form('reviewBack'));
+            assert.doesNotMatch(back.text, /1040|1060/u);
+            assert.match(
+              (await s.accounts()).join(),
+              /1040 Card,.*1060 Chest,.*1095 Purse/u,
+            );
+            const start = await yard.open();
+            assert.match(
+              start.text,
+              /done once for a company, because of “Set books start”/u,
+            );
+            assert.throws(() => start.form('again'), /no form for again/u);
+            const forced = await yard.press({
+              setStage: 'again',
+              setRevision: start.form('reviewBack').setRevision!,
+            });
+            assert.match(forced.text, /done once for a company/u);
+            assert.match((await yard.open()).text, /All of it is done/u);
+          },
+        );
+
+        await t.test(
+          'an answer that never came is said, and the page knows',
+          async () => {
+            const more = s.at(MORE_ID, COMPANY);
+            const typed = {
+              'accounts.0.code': '1710',
+              'accounts.0.name': 'Jar',
+            };
+            const first = await more.open();
+            const kept = await s.lostAfter({ kept: 'open' }, () =>
+              more.save(first, typed),
+            );
+            assert.equal(kept.status, 409);
+            assert.match(kept.text, /not known yet whether this was kept/u);
+            const now = await more.open();
+            assert.match(now.html, /value="1710"/u);
+            const review = await more.save(now, typed, 'review');
+            const yes = await s.lostAfter({ kept: 'agreed' }, () =>
+              more.yes(review),
+            );
+            assert.match(yes.text, /not known yet whether your yes was kept/u);
+            const over = await more.press((await more.open()).form('goOn'));
+            assert.match(over.text, /All of it is done/u);
+          },
+        );
+
+        await t.test(
           'another company sees and gets nothing of it',
           async () => {
             const there = await s.at(YARD_ID, COMPANY).open();

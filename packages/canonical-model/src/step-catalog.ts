@@ -261,6 +261,8 @@ export interface StepCatalogEntry {
 /** What an act says itself in every set, and how a set takes it back. */
 export interface StepInSet {
   readonly says?: Readonly<Record<string, string>>;
+  /** Done once for a company: a set with it is not done a second time. */
+  readonly once?: true;
   /** What it says instead where the plain act is refused, because what it makes
    * is there from before and was taken back: then it is put back. The act itself
    * holds this to what is there, and the person reads it before the yes. */

@@ -9,6 +9,7 @@ import {
   type ReadySet,
   type SetAnswers,
 } from '../../../packages/canonical-model/src/ready-set.js';
+import { onceWords } from '../../../packages/postgres-provider/src/ready-set-run.js';
 import type {
   ReadySetAnswer,
   ReadySetGateway,
@@ -195,7 +196,18 @@ function open(
       : '';
   if (state === 'done' || state === 'takenBack')
     return whole(
-      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : steps.length ? 'It was taken back. What stays is said below.' : 'It was taken back. It can be begun again.'}</p>${list}${takeBack}`,
+      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : steps.length ? 'It was taken back. What stays is said below.' : 'It was taken back. It can be begun again.'}</p>${list}${takeBack}${
+        shown.onceBy === undefined
+          ? ''
+          : shown.onceBy
+            ? `<p data-ready-set-once>${h(onceWords(shown.onceBy))}</p>`
+            : form(
+                drawing,
+                'again',
+                revision,
+                '<button class="secondary-action">Begin again</button><small class="form-hint">What was done stays. It can then not be taken back here any more.</small>',
+              )
+      }`,
     );
   const next = steps[at]!;
   const goOn = shown.mine
@@ -259,8 +271,10 @@ function review(
 
 function other(
   answer: Extract<ReadySetAnswer<never>, { readonly kind: string }>,
-  title = 'Ready-made set',
+  drawing: Drawing,
+  revision: number,
 ): Page {
+  const title = 'Ready-made set';
   return answer.kind === 'lacks'
     ? {
         title: answer.label,
@@ -270,7 +284,7 @@ function other(
     : {
         title,
         status: 409,
-        html: `${heading(title)}<p role="alert" data-ready-set-refused>${h(answer.sentence)}</p>`,
+        html: `${heading(title)}<p role="alert" data-ready-set-refused>${h(answer.sentence)}</p>${answer.goOn ? form(drawing, 'goOn', revision, '<button class="primary-action">Go on</button>') : ''}`,
       };
 }
 const isOther = <T extends object>(
@@ -297,18 +311,27 @@ export async function readySetPage(
       html: `${heading(title)}${all.length ? `<ul>${all.map((one) => `<li><a href="${h(readySetHref(one.setId, company))}">${h(one.label)}</a><br>${h(one.about)}</li>`).join('')}</ul>` : '<p role="status">There is none here that you may do.</p>'}`,
     };
   }
+  const {
+    setStage,
+    setThen,
+    setDigest = '',
+    setRevision = '0',
+  } = submission ?? {};
+  if (!/^\d{1,9}$/u.test(setRevision)) return null;
+  const revision = Number(setRevision);
+  const said = (answer: Parameters<typeof other>[0], from = revision): Page =>
+    answer.kind === 'refused' && answer.goOn
+      ? other(answer, drawing, from)
+      : withBack(other(answer, drawing, from), drawing);
   const draw = (
     answer: ReadySetAnswer<ReadySetShown> | null,
     { editing = false, going = false } = {},
   ) =>
     answer &&
     (isOther(answer)
-      ? withBack(other(answer), drawing)
+      ? said(answer)
       : withBack(open(answer, drawing, editing, going), drawing));
   if (!submission) return draw(await gateway.open(view, company, setId));
-  const { setStage, setThen, setDigest = '', setRevision = '' } = submission;
-  if (!/^\d{1,9}$/u.test(setRevision)) return null;
-  const revision = Number(setRevision);
   const here = { company, setId, revision };
   const answers: Record<string, string> = {};
   for (const [name, value] of Object.entries(submission))
@@ -321,16 +344,15 @@ export async function readySetPage(
     const seen = await gateway.review(view, from, way, given);
     return (
       seen &&
-      withBack(
-        isOther(seen) ? other(seen) : review(seen, way, drawing),
-        drawing,
-      )
+      (isOther(seen)
+        ? said(seen)
+        : withBack(review(seen, way, drawing), drawing))
     );
   };
   // What was unticked, of the steps that stood there to be ticked.
   if (submission.setChoose === 'yes') {
     const seen = await gateway.review(view, here, 'do', answers);
-    if (!seen || isOther(seen)) return seen && withBack(other(seen), drawing);
+    if (!seen || isOther(seen)) return seen && said(seen);
     for (const { key, state } of seen.steps)
       if (state !== 'done' && submission[`do:${key}`] !== 'yes')
         answers[LEFT_OUT + key] = 'yes';
@@ -341,7 +363,7 @@ export async function readySetPage(
       return (
         now &&
         ('kind' in now && now.kind === 'refused'
-          ? withBack(other(now), drawing)
+          ? said(now)
           : { location: '/' })
       );
     }
@@ -350,6 +372,8 @@ export async function readySetPage(
       if (!now || isOther(now) || setThen !== 'review') return draw(now);
       return drawReview('do', { ...here, revision: now.revision });
     }
+    case 'again':
+      return draw(await gateway.keep(view, here, {}));
     case 'edit': {
       const now = await gateway.open(view, company, setId);
       return draw(
