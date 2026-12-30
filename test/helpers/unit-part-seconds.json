@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -642,6 +642,27 @@
     "test/unit/x30-capability-moves.test.ts": 9,
     "test/unit/xlsx-writer.test.ts": 7,
     "test/unit/zone-data-entries.test.ts": 39,
-    "test/unit/zone-data-guard.test.ts": 7
+    "test/unit/zone-data-guard.test.ts": 7,
+    "test/unit/bill-first-chain.test.ts": 30,
+    "test/unit/line-stock-sets.test.ts": 15,
+    "test/unit/declare-new-beside-customize.test.ts": 25,
+    "test/unit/rate-asks.test.ts": 19,
+    "test/unit/one-at-a-time.test.ts": 3,
+    "test/unit/formula-functions.test.ts": 6,
+    "test/unit/ready-made-set-sources.test.ts": 31,
+    "test/unit/stock-source-own-documents.test.ts": 10,
+    "test/unit/gathered-cost.test.ts": 117,
+    "test/unit/same-record.test.ts": 12,
+    "test/unit/formula-rule.test.ts": 210,
+    "test/unit/tax-in-cost.test.ts": 4,
+    "test/unit/declare-record-copy-customize.test.ts": 30,
+    "test/unit/button-link.test.ts": 4,
+    "test/unit/starter-bill-first.test.ts": 56,
+    "test/unit/formula-before-after.test.ts": 7,
+    "test/unit/timeline-chart.test.ts": 1,
+    "test/unit/declare-partner-codes-customize.test.ts": 15,
+    "test/unit/finish-cost-live-bodies.test.ts": 1,
+    "test/unit/excel-file.test.ts": 3,
+    "test/unit/first-stock-live-bodies.test.ts": 1
   }
 }
