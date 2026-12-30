@@ -364,8 +364,8 @@
       "name": "pay-known-by-the-account",
       "claim": "Counted twice: what came and was paid out is known by the account at the service, not by the connection; without it an account that is connected again brings its old payments and payouts as new ones.",
       "file": "db/migrations/0416_online_payments.sql",
-      "original": "SELECT ($1).connector_id || ' ' || lower(($1).account_ref) $$;",
-      "replacement": "SELECT ($1).connection_id::text $$;",
+      "original": "SELECT ($1).connector_id || ' ' || lower(($1).account_ref)",
+      "replacement": "SELECT ($1).connection_id::text",
       "test": {
         "files": ["test/postgres/online-account-again.test.ts"]
       },
