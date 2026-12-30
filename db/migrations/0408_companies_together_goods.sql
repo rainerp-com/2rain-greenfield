@@ -13,8 +13,9 @@
 -- 2. `papers`: an invoice, every bill ever made from it, what both posted on income and cost accounts through
 --    the last day, the lines that bill what a slip took out of stock, and the credits of both: those that name
 --    the paper, and those used on it (`used`: how much), with what they posted. A credit that names no paper and
---    is not all used on papers stands there once more without one: for `other`, the company that its customer or
---    supplier is (0385), with all that is used of it.
+--    is not all used on papers of this answer stands there once more without one: for `other`, the company that its
+--    customer or supplier is (0385), with what of it is used on those. What was used elsewhere (paid back, or on a bill
+--    that is not linked) is on no paper the two share, and must not be missing.
 -- 3. `steps`: the items that any of these bills was put into stock for ("Add cost to stock", 0261): every
 --    movement in the order of the stock's own book (stock_cost_movements), and every cost added to them. Amounts are
 --    whole cents. Nothing is worked out here: `goods-between.ts` does.
@@ -52,17 +53,28 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           'amount', (SELECT v->>'physicalName' FROM jsonb_array_elements(n->'columns') v WHERE v->>'canonicalFieldId' = w.amount))), '[]')
         FROM every w LEFT JOIN jsonb_array_elements(storage->'entities') n ON n->>'entityId' = w.at AND n->>'lifecycle' = 'active')); END LOOP;
 
-  -- The pairs with anything between them that this person may read, credits too: asked once for each.
+  -- The pairs with anything between them that this person may read, credits too. The rule is intercompany_pair_may's;
+  -- a right is asked once for each company and type, in however many pairs the two stand.
   WITH there AS MATERIALIZED (SELECT DISTINCT a.* FROM jsonb_to_recordset(asked) a(seller uuid, invoice text, buyer uuid, bill text)
       WHERE a.seller = ANY(companies) AND a.buyer = ANY(companies) AND (EXISTS (SELECT FROM platform.intercompany_bills b
           WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id, b.invoice_entity_id, b.bill_entity_id) = (t, e, a.seller, a.buyer, a.invoice, a.bill))
         OR EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.company_id, p.counterparty_company_id, p.side)
-          IN ((t, e, a.seller, a.buyer, 'customer'), (t, e, a.buyer, a.seller, 'supplier')) AND p.ended_at IS NULL)))
-    SELECT coalesce(jsonb_agg(to_jsonb(a)), '[]') INTO may FROM there a WHERE north_star_internal.intercompany_pair_may(released, a.seller, a.invoice, a.buyer, a.bill)
-      AND NOT EXISTS (SELECT FROM (VALUES (a.seller, a.invoice), (a.buyer, a.bill)) x(company, entity) CROSS JOIN LATERAL jsonb_array_elements(kinds->x.entity) k
-        CROSS JOIN LATERAL (SELECT k->>'credit' UNION SELECT k->>'at' UNION SELECT jsonb_array_elements_text(k->'also')) y(entity) WHERE NOT coalesce(north_star_internal.ledger_may(x.company, (SELECT q->>'permissionId'
-          FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries') q
-          WHERE q->>'queryId' = replace(y.entity, ':entity.', ':query.') || '_get' AND q->>'lifecycle' = 'active'), y.entity), false));
+          IN ((t, e, a.seller, a.buyer, 'customer'), (t, e, a.buyer, a.seller, 'supplier')) AND p.ended_at IS NULL))
+      AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d
+        WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (a.invoice, a.bill))),
+  sides AS MATERIALIZED (SELECT DISTINCT x.company, x.entity FROM there a CROSS JOIN LATERAL (VALUES (a.seller, a.invoice), (a.buyer, a.bill)) x(company, entity)),
+  shaped AS MATERIALIZED (SELECT x.entity, north_star_internal.intercompany_shape(released, x.entity) AS shape FROM (SELECT DISTINCT entity FROM sides) x),
+  needs AS MATERIALIZED (SELECT DISTINCT x.entity, y.need FROM shaped x CROSS JOIN LATERAL jsonb_array_elements(kinds->x.entity) k
+      CROSS JOIN LATERAL (SELECT k->>'credit' UNION SELECT k->>'at' UNION SELECT jsonb_array_elements_text(k->'also')) y(need)),
+  permits AS MATERIALIZED (SELECT x.need, (SELECT q->>'permissionId'
+        FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries') q
+        WHERE q->>'queryId' = replace(x.need, ':entity.', ':query.') || '_get' AND q->>'lifecycle' = 'active') AS permission FROM (SELECT DISTINCT need FROM needs) x),
+  passed AS MATERIALIZED (SELECT s.company, s.entity FROM sides s JOIN shaped h ON h.entity = s.entity
+      WHERE h.shape IS NOT NULL AND coalesce(north_star_internal.intercompany_may(released, s.company, h.shape, false), false)
+        AND NOT EXISTS (SELECT FROM needs n JOIN permits p ON p.need = n.need WHERE n.entity = s.entity
+          AND NOT coalesce(north_star_internal.ledger_may(s.company, p.permission, n.need), false)))
+    SELECT coalesce(jsonb_agg(to_jsonb(a)), '[]') INTO may FROM there a WHERE EXISTS (SELECT FROM passed p WHERE (p.company, p.entity) = (a.seller, a.invoice))
+      AND EXISTS (SELECT FROM passed p WHERE (p.company, p.entity) = (a.buyer, a.bill));
 
   SELECT coalesce(jsonb_object_agg(concat_ws(' ', a.seller, a.invoice, a.buyer, a.bill), true), '{}') INTO known
     FROM jsonb_to_recordset(may) a(seller uuid, invoice text, buyer uuid, bill text);
@@ -222,31 +234,24 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       INTO part USING t, e, pair.company, pair.records, pair.k->>'credit';
     credits := credits || part;
     IF jsonb_array_length(credits) > most THEN RETURN '{"kind":"narrow"}'; END IF; END LOOP;
-  -- And the credits that name no paper and are not all used: whoever they stand for is one of these companies.
+  -- And the credits that name no paper and are not all used on these: whoever they stand for is one of these companies.
   FOR pair IN SELECT s.side, s.of, k->>'credit' AS credit, jsonb_agg(DISTINCT jsonb_build_object('company', s.company, 'other', s.other)) AS pairs
       FROM jsonb_to_recordset(may) a(seller uuid, invoice text, buyer uuid, bill text)
       CROSS JOIN LATERAL (VALUES ('customer', 'seller', a.seller, a.buyer, a.invoice), ('supplier', 'buyer', a.buyer, a.seller, a.bill)) s(side, of, company, other, entity)
       CROSS JOIN LATERAL jsonb_array_elements(kinds->s.entity) k WHERE k->>'source' IS NOT NULL GROUP BY 1, 2, 3 LOOP
     SELECT o#>'{openItem,source}' INTO d FROM jsonb_array_elements(catalog) o
       WHERE o->>'lifecycle' = 'active' AND o#>>'{openItem,bindingVersion}' = 'openItem.apply/v1' AND o#>>'{openItem,source,entityId}' = pair.credit LIMIT 1;
-    SELECT string_agg(format('SELECT u.%I AS record, u.%I AS amount FROM north_star_module.%I u WHERE (u.tenant_id, u.environment_id) = ($1, $2) AND u.%I = ANY($6) AND u.archived_at IS NULL',
-          y.source, y.amount, y.name, y.company), ' UNION ALL ') INTO uses FROM (SELECT DISTINCT n->>'physicalTableName' AS name, n#>>'{legalEntity,column}' AS company,
-            r#>>'{relationColumn,physicalName}' AS source, v->>'physicalName' AS amount FROM jsonb_array_elements(catalog) o
-          JOIN jsonb_array_elements(storage->'entities') n ON n->>'entityId' = o#>>'{openItem,application,entityId}' AND n->>'lifecycle' = 'active'
-          JOIN jsonb_array_elements(n->'columns') v ON v->>'canonicalFieldId' = o#>>'{openItem,application,amountFieldId}'
-          JOIN jsonb_array_elements(storage->'relations') r ON r->>'relationId' = o#>>'{openItem,application,sourceRelationId}'
-        WHERE o->>'lifecycle' = 'active' AND o#>>'{openItem,bindingVersion}' = 'openItem.apply/v1' AND o#>>'{openItem,source,entityId}' = pair.credit) y;
     SELECT format('WITH named AS (SELECT DISTINCT ON (p.company_id, p.party_record_id) p.company_id, p.party_record_id, p.counterparty_company_id FROM platform.intercompany_parties p
           WHERE (p.tenant_id, p.environment_id, p.side, p.party_entity_id) = ($1, $2, $3, $7) AND p.company_id = ANY($6) ORDER BY 1, 2, p.ended_at DESC NULLS FIRST),
-        used AS MATERIALIZED (SELECT x.record, sum(x.amount) AS amount FROM (%s) x GROUP BY 1)
+        used AS MATERIALIZED (SELECT x.record, sum(x.used::numeric) AS amount FROM jsonb_to_recordset($9) x(paper uuid, record uuid, used text) WHERE x.paper IS NOT NULL GROUP BY 1)
       SELECT coalesce(jsonb_agg(jsonb_build_object(''company'', h.%I, ''other'', p.counterparty_company_id, ''side'', $8, ''record'', h.record_id, ''used'', coalesce(u.amount, 0)::text, ''credit'', $5)), ''[]'')
         FROM named p JOIN jsonb_to_recordset($4) a(company uuid, other uuid) ON (a.company, a.other) = (p.company_id, p.counterparty_company_id)
         JOIN north_star_module.%I h ON (h.tenant_id, h.environment_id, h.%I, h.%I) = ($1, $2, p.company_id, p.party_record_id)
-        LEFT JOIN used u ON u.record = h.record_id WHERE h.archived_at IS NULL AND coalesce(h.%I > coalesce(u.amount, 0), true)', uses, n#>>'{legalEntity,column}', n->>'physicalTableName', n#>>'{legalEntity,column}',
+        LEFT JOIN used u ON u.record = h.record_id WHERE h.archived_at IS NULL AND coalesce(h.%I > coalesce(u.amount, 0), true)', n#>>'{legalEntity,column}', n->>'physicalTableName', n#>>'{legalEntity,column}',
         r#>>'{relationColumn,physicalName}', (SELECT v->>'physicalName' FROM jsonb_array_elements(n->'columns') v WHERE v->>'canonicalFieldId' = d->>'totalFieldId')), r->>'targetEntityId' INTO uses, kind
       FROM jsonb_array_elements(storage->'entities') n, jsonb_array_elements(storage->'relations') r
       WHERE n->>'entityId' = pair.credit AND n->>'lifecycle' = 'active' AND r->>'relationId' = d->>'counterpartyRelationId';
-    EXECUTE uses INTO part USING t, e, pair.side, pair.pairs, pair.credit, companies, kind, pair.of;
+    EXECUTE uses INTO part USING t, e, pair.side, pair.pairs, pair.credit, companies, kind, pair.of, credits;
     credits := credits || part;
     IF jsonb_array_length(credits) > most THEN RETURN '{"kind":"narrow"}'; END IF; END LOOP;
   -- All of them in one step: a search for each credit would go through the whole journal every time.

@@ -434,6 +434,8 @@ const someOf = (words: readonly string[]) =>
       ? [`${String(words.length - MOST_NAMED)} more`]
       : []),
   ]);
+const NOTHING_OF_KIND =
+  'Nothing of them is taken out: if there are any, they still count as sales, as costs and as owed, and so does any gain in the goods.';
 /** Exported for its own test. */
 export function differenceWords(
   answer: CompaniesTogether,
@@ -455,6 +457,11 @@ export function differenceWords(
           `What some of these companies billed and credited each other could not be read whole, so nothing of it is taken out: ${someOf(answer.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales, as costs and as owed, and so does any gain in the goods.`,
         ]
       : []),
+    ...answer.gone.map((kind) =>
+      kind === null
+        ? `Papers of a kind that these companies billed each other with can no longer be read, because its design has changed. ${NOTHING_OF_KIND}`
+        : `Papers of the kind “${kind}” that these companies billed each other with can no longer be read, because its design has changed. ${NOTHING_OF_KIND}`,
+    ),
     ...answer.linked.flatMap((one) => {
       const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];
       if (unread.has(`${one.seller} ${one.buyer}`)) return [];
@@ -511,7 +518,7 @@ function goodsWords(
     // What is too high in the balance sheet comes first: nothing else tells it.
     ...(stocked.length
       ? [
-          `On ${through} the goods of ${String(stocked.length)} ${stocked.length === 1 ? 'invoice' : 'invoices'} between own companies (${papers(stocked)}) may still be in stock for the ${total(stocked)}${unit} they were billed for. What of it is a gain is not known, so it is not taken out: stock and equity are too high by it.`,
+          `On ${through} the goods of ${String(stocked.length)} ${stocked.length === 1 ? 'invoice' : 'invoices'} between own companies (${papers(stocked)}) may still be in stock for the ${total(stocked)}${unit} they were billed for. What of it is a gain is not known, so it is not taken out: stock and equity may be too high by it.`,
         ]
       : []),
     ...(twice.length
@@ -551,8 +558,8 @@ function goodsWords(
           : [second, `from ${first}`, 'bill', 'costs'];
       const gone = amount.startsWith('-');
       return gone
-        ? `From ${from} through ${through}, ${whose} took back ${amount.slice(1)}${unit} of credits ${by} that were used on no ${paper}: that is not taken out, and ${what} are too high by it.`
-        : `${whose} has ${amount}${unit} of credits ${by}, booked from ${from} through ${through}, that are used on no ${paper}: they are not taken out, and ${what} are too low by them.`;
+        ? `From ${from} through ${through}, ${whose} took back ${amount.slice(1)}${unit} of credits ${by} that were used on no ${paper} the two companies share: that is not taken out, and ${what} are too high by it.`
+        : `${whose} has ${amount}${unit} of credits ${by}, booked from ${from} through ${through}, that are used on no ${paper} the two companies share: they are not taken out, and ${what} are too low by them.`;
     }),
     ...(isNothing(goods.lost)
       ? []

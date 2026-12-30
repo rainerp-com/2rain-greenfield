@@ -51,6 +51,7 @@ import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { LinkedPapers, ReadsBetween } from './companies-together.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import { typeLabel } from './pick-list-read.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -1265,7 +1266,8 @@ export function ownCompanyBills(
      * invoice, every bill and every credit of either, none of it hidden, and
      * where no cost of goods is hidden from them. Said by the rights alone,
      * whether there is a paper or not: `unread` names the pairs that are not. A
-     * pair of which one kind of paper is not read is unread whole.
+     * pair of which one kind of paper is not read is unread whole. A kind that
+     * nobody can read, because its design is gone, is left out alone: `gone`.
      */
     async readBetween(
       view: RequestRuntimeView,
@@ -1273,19 +1275,28 @@ export function ownCompanyBills(
     ): Promise<ReadsBetween> {
       const pairs: ReadsBetween['pairs'][number][] = [];
       const unread = new Map<string, readonly [string, string]>();
+      const gone: (string | null)[] = [];
       for (const { invoiceEntityId } of partsOf(view)) {
         const shape = await shapeOf(view, invoiceEntityId);
+        if (!shape) {
+          // Its name is told to whoever reads that type somewhere here.
+          let known = false;
+          for (const company of companies)
+            known ||= await readsWhole(view, company, [invoiceEntityId], []);
+          gone.push(known ? typeLabel(view, invoiceEntityId) : null);
+          continue;
+        }
         const sells = new Set<string>();
         const buys = new Set<string>();
-        for (const company of shape ? companies : []) {
-          const { invoice, bill } = shape!;
+        for (const company of companies) {
+          const { invoice, bill } = shape;
           if (
-            (await readsInvoice(view, company, shape!)) &&
+            (await readsInvoice(view, company, shape)) &&
             (await readsCredits(view, company, invoice))
           )
             sells.add(company);
           if (
-            (await readsBill(view, company, shape!)) &&
+            (await readsBill(view, company, shape)) &&
             (await readsCredits(view, company, bill))
           )
             buys.add(company);
@@ -1293,7 +1304,7 @@ export function ownCompanyBills(
         for (const seller of companies)
           for (const buyer of companies)
             if (seller === buyer) continue;
-            else if (shape && sells.has(seller) && buys.has(buyer))
+            else if (sells.has(seller) && buys.has(buyer))
               pairs.push({
                 seller,
                 invoice: shape.invoice.entityId,
@@ -1326,6 +1337,7 @@ export function ownCompanyBills(
           ({ seller, buyer }) => !unread.has(`${seller} ${buyer}`),
         ),
         unread: [...unread.values()],
+        gone,
         costed,
       };
     },

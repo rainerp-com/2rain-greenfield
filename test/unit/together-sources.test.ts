@@ -180,6 +180,7 @@ void test('of a credit only what is known is said, and five pairs by name', () =
     unset: [],
     linked: [],
     unread: ids.slice(1).map((id) => ['c0', id]),
+    gone: ['Berth charge', null],
     goods: {
       held: '0.00',
       lost: '0.00',
@@ -203,8 +204,10 @@ void test('of a credit only what is known is said, and five pairs by name', () =
     /so sales are too low by 400\.00\./u,
     /so costs are too low by 70\.00\./u,
     /so sales are too low by 80\.00 and costs by 60\.00\./u,
-    /Pier 1 has 400\.00 CAD of credits from Pier 0.*no bill.*costs are too low/u,
-    /Pier 0 has 30\.00 CAD of credits to Pier 1.*no invoice.*sales are too low/u,
+    /Papers of the kind “Berth charge” .*Nothing of them is taken out/u,
+    /Papers of a kind that these companies .*Nothing of them is taken out/u,
+    /Pier 1 has 400\.00 CAD of credits from Pier 0.*no bill the two companies share.*costs are too low/u,
+    /Pier 0 has 30\.00 CAD of credits to Pier 1.*no invoice the two companies share.*sales are too low/u,
     /Pier 2 took back 9\.00 CAD of credits from Pier 0.*costs are too high/u,
   ])
     assert.match(words, said);

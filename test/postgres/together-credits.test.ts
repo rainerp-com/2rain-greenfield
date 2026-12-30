@@ -174,7 +174,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
       const posted = await booksCredit('1000');
       const waits = (amount: string) =>
         new RegExp(
-          `${AWAY} has ${amount} CAD of credits from ${HOME}, booked from .*, that are used on no bill: they are not taken out, and costs are too low by them`,
+          `${AWAY} has ${amount} CAD of credits from ${HOME}, booked from .*, that are used on no bill the two companies share: they are not taken out, and costs are too low by them`,
           'u',
         );
       await t.test('booked there, and used on no bill yet: said', async () => {
@@ -386,7 +386,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
         const differs = (await h.read(DIFFERS, NEXT)).rows;
         assert.ok(
           differs.some((row) =>
-            /Its goods stand in stock with a gain.*1,000\.00 CAD/u.test(
+            /Its goods may stand in stock with a gain.*1,000\.00 CAD/u.test(
               row.join(' '),
             ),
           ),

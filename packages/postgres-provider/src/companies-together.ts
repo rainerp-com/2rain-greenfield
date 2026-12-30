@@ -300,7 +300,7 @@ export interface TogetherLeft {
   readonly bought: string;
 }
 /** What one of them has of credits for trade with the other that are used on no
- * invoice, or no bill, in the time that was read. */
+ * invoice, or no bill, the two share, in the time that was read. */
 export interface TogetherLoose {
   readonly seller: string;
   readonly buyer: string;
@@ -338,6 +338,10 @@ export interface ReadsBetween {
     readonly bill: string;
   }[];
   readonly unread: readonly (readonly [seller: string, buyer: string])[];
+  /** Kinds of papers between companies of which the design is gone, so that
+   * nobody can read them: left out alone. The label of each, null for one that
+   * this person may not read. */
+  readonly gone: readonly (string | null)[];
   /** Companies in which no cost of goods is a field hidden from them. */
   readonly costed: readonly string[];
 }
@@ -385,6 +389,8 @@ export interface CompaniesTogether {
   /** Two companies between which this person may not read every paper whole:
    * nothing is out, and nothing more is said of it. */
   readonly unread: ReadsBetween['unread'];
+  /** Kinds of papers that nobody can read any more: nothing of them is out. */
+  readonly gone: ReadsBetween['gone'];
   /** Null: there is too much of it to be read, and nothing of it is out. */
   readonly goods: TogetherGoods | null;
   /** Every account that holds something or that something is taken out of. */
@@ -458,6 +464,7 @@ export function addTogether(
   linkedOwed: readonly LinkedOwed[] = [],
   goods: TogetherGoodsFacts | null = null,
   unread: ReadsBetween['unread'] = [],
+  gone: ReadsBetween['gone'] = [],
 ): CompaniesTogether {
   const ids = facts.companies.map(({ company }) => company);
   const at = new Map(ids.map((id, n) => [id, n]));
@@ -667,7 +674,7 @@ export function addTogether(
     (creditsOf.get(`${company} ${paper}`) ?? []).map((one) =>
       creditOf(credited, one),
     );
-  /** Credits used on no paper, by whose they are and for whom. */
+  /** Credits used on no paper the two share, by whose they are and for whom. */
   const loose = new Map<
     string,
     Omit<TogetherLoose, 'amount'> & { sum: bigint }
@@ -796,6 +803,7 @@ export function addTogether(
     steps,
     linked,
     unread,
+    gone,
     goods: between && {
       held: money(inGoods),
       lost: money(between.lost),
@@ -985,7 +993,7 @@ export function createCompaniesTogetherGateway({
     if (still.length !== companies.length) return { kind: 'unavailable' };
     return said.success
       ? said.data
-      : addTogether(facts!.data, linked, between, reads.unread);
+      : addTogether(facts!.data, linked, between, reads.unread, reads.gone);
   };
   return {
     async offered(view, companies) {

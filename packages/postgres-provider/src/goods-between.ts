@@ -267,8 +267,8 @@ export function creditParts(credit: GoodsCredit): readonly {
   ];
 }
 
-/** What of a credit that names no paper is used on none, day by day; `used` is
- * all that is used of it. */
+/** What of a credit that names no paper is used on none that the two companies
+ * share, day by day; `used` is what is used of it on those. */
 export function creditRest({ side, used, lines }: GoodsCredit): readonly {
   readonly day: string;
   readonly value: bigint;

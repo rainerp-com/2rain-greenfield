@@ -106,10 +106,10 @@ export const TOGETHER_WHY = {
   credited:
     'A credit is not taken out: the two do not say the same in this time',
   unused:
-    'Credits that are used on no invoice or bill of the other: not taken out',
+    'Credits that are used on no invoice or bill the two companies share: not taken out',
   back: 'Goods sent back on both sides: taken out',
   stocked:
-    'Its goods stand in stock with a gain that is not known, and not taken out',
+    'Its goods may stand in stock with a gain that is not known, and not taken out',
   twice: 'Goods that came back stand in the stock of both',
   lost: 'A gain in goods from own companies that could not be taken out',
   unbilled: 'No bill that stands was made from this invoice',
