@@ -47,27 +47,34 @@ Branch `packet/OUTSIDE-1-SITE` from `packet/BATCH-289` 0966c3a1b7. Documents onl
 | S1-1 and S3-1 of DOOR-2 | 8; 16 (C6 and C8 wait); one row for one request |
 | Shoulds 1 to 4: workflows; "Said on the site"; shown under the lock; section 18 | 8; 8; 8; 18 |
 
+## The read of the erasing (REVISE at f120c335bf, `reviews/OUTSIDE-1-ERASING-design.md` on `claude/review-OUTSIDE-1-ERASING-design`): where each point stands now
+Sections of `OUTSIDE-1-ERASING.md`; the reader looks at the difference from 65ae1338b6. Every must is met as written. Added by this lane: a yes given in E1 is for the list alone; a line without "done" is not applied after a restore; a customer's open link waits; the numbers for "far more than usual".
+
+| Point | Section |
+|---|---|
+| Must 1, value by value and file by file; "not a proof for the books" | 2, 3; tests in E1, E3 |
+| Must 2, after a restore; the sealed copy; R2 and R3 | 4 (Backups); E1 (holds, rules), E2 (line first), E4 |
+| Must 3, every table two questions, by columns; files taken off; notes; digests | 2, 3, 4 with the first list: 55 go, 19 held, 9 need a decision; E1, E2 |
+| Must 4, seven nights without a break; who is told; clock; floor of 20 | 2; E1, again in E2 |
+| Must 5, what "erased" means; stages named; what waits; the check at every release | 2, 3; E1, E2 |
+| Must 6, the second person | 2; 7 (2); E1, E2 |
+| Rulings: never erased, name on a bill; unknown holds; history; gateway; companies; who sees; backups; login | 2, 3; 3, 4; 5; 5, 7 (6); 5; 3; 4; 5 |
+| Shoulds 1, 2, 3 | 6 (the test that counts); 8, left out; 2 |
+| The one question to the owner | For the owner, 6; question 8 of the site |
+
 ## For the two readers: read in a certain way, or added here
 1. **A need that only the company can answer does not stop the sending** (section 8). S8-1 undoes a request when something is missing, and S8-2 keeps every certain answer off the form. Both together would let nobody send a request whose step wants an accepted paper. So sending is undone only for what the sender can bring; the rest waits for the person, who does the step and is judged.
 2. The figures of new rows in section 5, the second hand-over code, and the names `outside_record_make`, `site_desk_never_writes`, `guest_return` are proposals of this lane.
 3. The needs are judged by the desk in the same transaction, not by the database: said in section 7 as what a taken-over desk could leave out.
 
-## Questions for the owner (at the top of the design, word for word as the whole read gives them)
-Three closed logins · two emails with fixed words without a press · sending without a passkey until email works · erasing after a time (`OUTSIDE-1-ERASING.md`, with the text of its decision).
-
-## The pieces
-A1 to A8 and B1 to B5 serve staff and need no yes; first A1, A5, A8. C1 to C13 are the site: C5 to C12 wait for this text to be accepted, C7 for DOOR-1, C6 and C8 for the cure of S1-1 in DOOR-2, C12 for MAIL-1 and its slice 3. G1 and G2 come before any page for customers. E waits for question 8, and no real form opens before it.
+## Questions for the owner (at the top of the design, word for word as the reads give them)
+Three closed logins · two emails with fixed words without a press · sending without a passkey until email works · erasing after a time (one question here and in `OUTSIDE-1-ERASING.md`, which has the text of its decision).
+**The pieces.** A1 to A8 and B1 to B5 serve staff and need no yes; first A1, A5, A8. C1 to C13 are the site: C5 to C12 wait for this text to be accepted, C7 for DOOR-1, C6 and C8 for the cure of S1-1 in DOOR-2, C12 for MAIL-1 and its slice 3. G1 and G2 come before any page for customers. Of E the first piece, E1, may start now, for it erases nothing; E2 to E4 wait for question 8, and no real form opens before all four.
 
 ## Changed beside it
-`OUTSIDE-1.md`: the catalogue question is decided, the missing facts are fewer than thought, sections 8.6 and 9 point here; sending is no longer called a step. `OUTSIDE-1-WINDOW.md`, section 9: no browser cache for customers' pictures.
-
-New: `OUTSIDE-1-ERASING.md`.
-
-## Read
-Binding: RULE-ZERO, OWNER-RULES-1225, AGENTS.md, OUTSIDE-1, -WINDOW, -PRICE, BATCH-289, the reviews of OUTSIDE-1-WHOLE and of the list of BATCH-289. By git: the records of MAIL-1, MAIL-2, DOOR-1 with DOOR-1A, 1C, 2 and its slices, partly; of their code the front of the door, its call and its logins; for the cure slice 4 of DOOR-2 and migration 0404 at dc2388958f (`program_act_write`, the net over the tables, the tie), and both reads whole. The code the design names was read at the lines it names, not run.
-
-## Not checked
-Section 18 of the design. No test and no database was run here.
+`OUTSIDE-1.md`: the catalogue question is decided, the missing facts are fewer than thought, sections 8.6 and 9 point here; sending is no longer called a step. `OUTSIDE-1-WINDOW.md`, section 9: no browser cache for customers' pictures. New: `OUTSIDE-1-ERASING.md`.
+**Read.** Binding: RULE-ZERO, OWNER-RULES-1225, AGENTS.md, OUTSIDE-1, -WINDOW, -PRICE, BATCH-289, the reviews of OUTSIDE-1-WHOLE and of the list of BATCH-289. By git: the records of MAIL-1, MAIL-2, DOOR-1 with DOOR-1A, 1C, 2 and its slices, partly; of their code the front of the door, its call and its logins; for the cure slice 4 of DOOR-2 and migration 0404 at dc2388958f (`program_act_write`, the net over the tables, the tie), and both reads whole. The code the design names was read at the lines it names, not run.
+Not checked: section 18 of the design, and section 8 of the erasing. No test and no database was run here.
 
 ## Gates
-`regen-shared --check`: every derived shared value is current. New document names (`new-document-names.ts`): none. `record-names.test.ts`: 2 pass. `prettier --check` on the documents passes, but the repository leaves `docs/` out of prettier, so it says little. The records checks warn without failing (build mode): of this record they say only that they do not know the line `CI tier: docs`, as of the other design records that carry it.
+`regen-shared --check`: every derived shared value is current. New document names (`new-document-names.ts`): none. `record-names.test.ts`: 2 pass. `prettier --check` on the documents passes, but the repository leaves `docs/` out of prettier, so it says little. The records checks warn without failing (build mode): of this record they say only that they do not know the line `CI tier: docs`, as of the other design records that carry it. After the cure of the erasing the first two were run again with the same answer; the names of tables and columns in its first list were compared with `db/schema.snapshot.json` by program, none missing.
