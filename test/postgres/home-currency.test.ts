@@ -569,7 +569,7 @@ test('an entry in another currency carries what it is worth at home', async (t) 
           await refusal(
             w.write(other, '2026-05-04', 'USD', [
               [other.costs, 'D', 100],
-              [other.bank, 'C', 100],
+              [other.loan, 'C', 100],
             ]),
           ),
           'ledger.rateMissing: USD, 2026-05-04',

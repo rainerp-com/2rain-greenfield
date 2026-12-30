@@ -113,13 +113,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   g platform.open_item_approval_grants; binding jsonb; applying boolean; company uuid; paying uuid; books platform.ledger_companies; chosen platform.currency_setups;
   ids uuid[]; paper record; lines jsonb; day date; entry uuid; n integer; one record; storage jsonb; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
+  -- Nobody here has another currency: nothing carries a rate, nothing more is read, and a use that
+  -- is not in order is told in the words of before.
+  IF NOT EXISTS (SELECT FROM platform.currency_setups s WHERE (s.tenant_id, s.environment_id) = (t, e)) THEN RETURN; END IF;
   SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id, a.environment_id, a.grant_id) = (t, e, grant_key);
   IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id() OR g.release_id IS DISTINCT FROM released
       OR g.capability_id NOT IN ('northstar.openitem:capability.open_item_apply', 'northstar.openitem:capability.open_item_unapply')
       OR g.principal_id IS DISTINCT FROM nullif(current_setting('north_star.principal_id', true), '')::uuid THEN
     RAISE EXCEPTION 'openItemPost.unboundGrant'; END IF;
-  -- Nobody here has another currency: nothing carries a rate, and nothing more is read.
-  IF NOT EXISTS (SELECT FROM platform.currency_setups s WHERE (s.tenant_id, s.environment_id) = (t, e)) THEN RETURN; END IF;
   storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
   applying := g.capability_id = 'northstar.openitem:capability.open_item_apply';
   binding := north_star_internal.open_item_post_binding(released, g.operation_id, g.capability_id);
