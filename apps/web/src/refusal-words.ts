@@ -1979,6 +1979,10 @@ export function refusalWords(error: unknown): RefusalWords | null {
     // DEMAND-1: why an engine gives no list, whole and in its own words.
     if (carried === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
       return { code: carried, sentence: why, certain: true };
+    // LOGIC-MUST-1: what a company's calculation gave and its field cannot
+    // take. The sentence holds labels and limits of the design, never a value.
+    if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
+      return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,
