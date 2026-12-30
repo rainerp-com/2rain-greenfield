@@ -267,6 +267,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.
     'packages/postgres-provider/src/gathered-cost-step.ts',
+    // BOOKS-IN-1: the journal's own Post for each entry of a list, at the one
+    // yes to all of them, over the day, currency and sums that were read, for
+    // the lines the list holds; one that comes out otherwise is not made.
+    'packages/postgres-provider/src/journal-post-step.ts',
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
