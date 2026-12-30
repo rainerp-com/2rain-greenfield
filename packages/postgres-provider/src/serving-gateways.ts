@@ -1048,7 +1048,9 @@ export function composeServingGateways(
     queryGateway,
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Not `storage`: that is there only where files are set up, and a press asks
+    // everywhere.
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({

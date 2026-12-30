@@ -76,6 +76,84 @@ const IN_SQL: Readonly<Record<string, 'asks' | 'not offered'>> = {
   '0264_record_holds.sql': 'not offered',
   '0398_time_rules.sql': 'asks',
 };
+/**
+ * SQL that writes on a table of records and keeps no receipt in the same file:
+ * how many such statements, and what becomes of a stage they move. `asks`: the
+ * press that runs them asks. `not offered`: an engine or the system moves it, and
+ * no check can be put on that move. `no stage`: they write values, links, a choice
+ * or the archive. Who adds one says here which it is.
+ */
+type Moving = readonly [
+  statements: number,
+  stage: 'asks' | 'not offered' | 'no stage',
+];
+const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
+  // The one state writer.
+  'module-runtime-interpreter.ts': [5, 'asks'],
+  // A paper that moves its own stock: the engine asks before its end.
+  'document-stock.ts': [1, 'asks'],
+  // The system readies and discards its own slips.
+  'line-stock-draft.ts': [1, 'not offered'],
+  // Orders, invoices, bills and payments, by the presses of their engines.
+  'fulfillment-lifecycle.ts': [4, 'not offered'],
+  'open-item-capability-executor.ts': [3, 'not offered'],
+  'purchasing-order-lifecycle.ts': [2, 'not offered'],
+  'settlement-capability-executor.ts': [1, 'not offered'],
+  'billed-line-removal.ts': [1, 'no stage'],
+  'fulfillment-projections.ts': [1, 'no stage'],
+  'line-stock-hold.ts': [5, 'no stage'],
+  'line-stock-owed.ts': [1, 'no stage'],
+  'module-storage-materializer.ts': [2, 'no stage'],
+  'received-quantity-projection.ts': [1, 'no stage'],
+  'stock-count-route.ts': [2, 'no stage'],
+  // Posting a journal, as it was written anew each time: through the common door.
+  '0079_ledger_document_post.sql': [1, 'asks'],
+  '0095_document_transition_occurrence.sql': [1, 'asks'],
+  '0102_ledger_cost_objects.sql': [1, 'asks'],
+  '0154_ledger_scheduled_reversals.sql': [1, 'asks'],
+  '0317_supplier_tax.sql': [1, 'asks'],
+  '0302_credit_limit_closed.sql': [1, 'no stage'],
+};
+const WRITES_A_RECORD =
+  /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;
+
+test('SQL that moves a stage without keeping a receipt asks, or its move is not offered', () => {
+  const found: Record<string, number> = {};
+  for (const path of [
+    ...files(PROVIDER).filter((one) => one.endsWith('.ts')),
+    ...files('db/migrations').filter((one) => one.endsWith('.sql')),
+  ]) {
+    const name = path.split('/').at(-1)!;
+    const statements = code(path).match(WRITES_A_RECORD)?.length ?? 0;
+    if (statements && !(name in RECEIPTS) && !(name in IN_SQL))
+      found[name] = statements;
+  }
+  assert.deepEqual(
+    found,
+    Object.fromEntries(
+      Object.entries(WRITES_RECORDS).map(([name, [count]]) => [name, count]),
+    ),
+    'say in WRITES_RECORDS whether the press asks before this moves a stage',
+  );
+  // What `asks` rests on, for each of them.
+  assert.match(
+    code(`${PROVIDER}/module-runtime-interpreter.ts`),
+    /async function requireConditionsMet\([\s\S]{0,400}?await readyBeforeMove\(/u,
+  );
+  assert.match(
+    code(`${PROVIDER}/inventory-posting-service.ts`),
+    WRITERS_CALLED_BY['inventory-posting-service.ts']!,
+  );
+  const journal = 'northstar.ledger:capability.general_ledger';
+  assert.ok(journal in PRESSES_THAT_ASK);
+  assert.deepEqual(
+    holding(
+      files(PROVIDER).filter((path) => path.endsWith('.ts')),
+      /platform\.ledger_apply_document_post\b/u,
+    ),
+    ['ledger-capability-executor.ts'],
+  );
+});
 
 test('every place that keeps the receipt of a press asks, or its presses are not offered', () => {
   assert.deepEqual(

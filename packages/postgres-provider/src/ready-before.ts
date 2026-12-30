@@ -70,6 +70,7 @@ import {
   readsOnHeldConnection,
   withoutReadSnapshot,
   withTrustedRequestTransaction,
+  wrapsConnection,
 } from './request-context.js';
 
 /** What one server reads lists with, found by its pool. */
@@ -322,6 +323,47 @@ async function standingOf(
   };
 }
 
+/** What the database says itself when a statement ran out of its time. */
+const outOfTime = () =>
+  Object.assign(new Error('the lists of a press ran out of their time'), {
+    code: '57014',
+  });
+
+/**
+ * The connection of the press while a list is read on it. One list takes several
+ * statements, and each gets only what is left for all the lists together: a
+ * reader's own shorter limit stays, a longer one does not count. What only undoes
+ * is always let through.
+ */
+function untilTimeIsUp(client: PoolClient, until: number): PoolClient {
+  const query = client.query.bind(client) as (
+    ...asked: unknown[]
+  ) => Promise<unknown>;
+  const limited = new Proxy(client, {
+    get(target, property) {
+      if (property === 'query')
+        return async (...asked: unknown[]) => {
+          if (
+            typeof asked[0] === 'string' &&
+            asked[0].startsWith('ROLLBACK TO SAVEPOINT ')
+          )
+            return query(...asked);
+          const left = Math.floor(until - performance.now());
+          if (left <= 0) throw outOfTime();
+          await query(
+            `SELECT set_config('statement_timeout', least($1::integer, nullif(setting::integer, 0))::text, true)
+               FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'`,
+            [left],
+          );
+          return query(...asked);
+        };
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return wrapsConnection(limited, client);
+}
+
 /** The same, on the connection of the press, and with an end to its time. */
 async function onThePress(
   asking: Asking,
@@ -331,15 +373,13 @@ async function onThePress(
   const reader = readers.get(pool);
   // No reader here: nobody can say that the list is empty.
   if (!reader) return { state: 'gone' };
-  const left = Math.floor(asking.until - performance.now());
-  if (left <= 0) return { state: 'tooMany' };
-  await client.query(
-    `SAVEPOINT ready_list; SET LOCAL statement_timeout = ${String(left)}; SET LOCAL ROLE NONE`,
-  );
+  if (asking.until <= performance.now()) return { state: 'tooMany' };
+  await client.query('SAVEPOINT ready_list; SET LOCAL ROLE NONE');
+  const limited = untilTimeIsUp(client, asking.until);
   try {
     return await withoutReadSnapshot(() =>
-      readsOnHeldConnection(pool, context, client, () =>
-        withRecordCompanyPolicyClient(pool, client, context, () =>
+      readsOnHeldConnection(pool, context, limited, () =>
+        withRecordCompanyPolicyClient(pool, limited, context, () =>
           standingOf(reader, asking, check),
         ),
       ),

@@ -155,6 +155,21 @@ export const pressedTypeOf = (
 const isCompany = (entityId: string) =>
   entityId.endsWith(':entity.legal_entity');
 
+/** Whether each record of this type is of one company. A type we ship says so
+ * by its own get, which asks for the company, and not by `companyOwnership`: a
+ * journal is one. */
+const ofOneCompany = (def: unknown, entity: Json): boolean =>
+  entity.companyOwnership === 'entityOwned' ||
+  rows(def, 'queries').some(
+    (q) =>
+      active(q) &&
+      q.queryType === 'get' &&
+      target(q.sourceEntity) === entity.entityId &&
+      q.queryId ===
+        `${String(entity.entityId).replace(':entity.', ':query.')}_get` &&
+      (q.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne',
+  );
+
 /** Why a press cannot wait for a list, as the end of a sentence; or null. */
 export function readyPressRefusal(
   def: unknown,
@@ -210,7 +225,7 @@ export function readyPressRefusal(
   const type = pressedTypeOf(def, operation);
   const entity = rows(def, 'entities').find((one) => one.entityId === type);
   if (!type || !active(entity)) return 'it stands on no record';
-  if (!isCompany(type) && entity.companyOwnership !== 'entityOwned')
+  if (!isCompany(type) && !ofOneCompany(def, entity))
     return 'its record belongs to every company, and a list is of one';
   return null;
 }

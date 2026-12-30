@@ -494,6 +494,40 @@ test(
         assert.equal(outcome, 'succeeded', 'an empty list still holds it back');
       });
 
+      await t.test(
+        'the time counts for the whole list, not for each of its statements',
+        async () => {
+          const firing = await k.made(FIRING, { name: 'Patient bricks' });
+          const chore = await k.made(CHORE, { name: 'Wait' }, { firing });
+          // Each table a list reads in turn answers after three seconds: no
+          // statement by itself is over the five, the list is.
+          const slow = [`${NS}:entity.legal_entity`, `${NS}:entity.${CHORE}`];
+          await w.pool.query(`
+            CREATE SCHEMA slow_list;
+            GRANT USAGE ON SCHEMA slow_list TO PUBLIC;
+            CREATE FUNCTION slow_list.waits() RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$ BEGIN
+              IF (current_query() LIKE 'SELECT "record_id"::text AS legal_entity_id%' OR current_query() LIKE '%"table_source"%')
+                 AND current_setting('slow_list.at', true) IS DISTINCT FROM statement_timestamp()::text THEN
+                PERFORM set_config('slow_list.at', statement_timestamp()::text, true), pg_sleep(3); END IF;
+              RETURN true; END $$;
+            ${slow.map((one) => `CREATE POLICY slow_list ON ${w.table(one).name} AS RESTRICTIVE FOR SELECT USING (slow_list.waits());`).join('\n')}`);
+          const press = () =>
+            k.refusal(k.press(FIRE, { recordId: firing, expectedRevision: 1 }));
+          try {
+            assert.match(await press(), /too large to look at in one go/u);
+          } finally {
+            await w.pool.query(
+              `${slow.map((one) => `DROP POLICY slow_list ON ${w.table(one).name};`).join(' ')} DROP SCHEMA slow_list CASCADE`,
+            );
+          }
+          assert.match(await press(), /1 open \(Wait/u);
+          await k.press(`${CHORE}_action_do`, {
+            recordId: chore,
+            expectedRevision: 1,
+          });
+        },
+      );
+
       await t.test('100,000 rows answer in under a second', async () => {
         const chores = w.table(`${NS}:entity.${CHORE}`);
         const firing = await k.made(FIRING, { name: 'The whole street' });

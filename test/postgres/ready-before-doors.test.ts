@@ -3,7 +3,9 @@
  * CLOSE-LIST-1 on PostgreSQL: the engines that keep the evidence of a press
  * themselves ask its lists as well. Taking parts from stock, confirming a booking
  * and starting a clock each wait for a company's own list of chores; what was
- * refused moved nothing, and the same press again tells its first answer.
+ * refused moved nothing, and the same press again tells its first answer. So do
+ * the presses of the ledger that come through the common door: posting a journal,
+ * the recognition run and its undo.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -30,6 +32,7 @@ import {
 import { fabricationAuthored, STEP, WORK } from '../helpers/clocks-fixture.js';
 import { clocksWorld } from '../helpers/clocks-world.js';
 import { clicksOn } from '../helpers/happened-world.js';
+import { REVERSE, RUN, withJobMonths } from '../helpers/job-months-world.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
 import {
   ISSUE,
@@ -37,6 +40,10 @@ import {
   prepareLineStockWorld,
 } from '../helpers/line-stock-world.js';
 import { NS, type Json } from '../helpers/monthly-books-designs.js';
+import {
+  applicationFromFixture,
+  openItemAuthored,
+} from '../helpers/open-item-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import {
   CHORE,
@@ -313,4 +320,106 @@ test('a clock does not start while the list is open, and always stops', async ()
   assert.equal((await press('in')).outcome, 'succeeded');
   assert.equal((await w.heads()).length > 0, true);
   assert.deepEqual(await answers(w.admin, `${STEP}_clock_in`), ['0']);
+});
+
+test('a journal, a recognition run and its undo wait for the list', async () => {
+  const local = (operation: string) => operation.split('operation.')[1]!;
+  const POST = 'bookkeeping_draft_post';
+  const design = applicationFromFixture(
+    openItemAuthored({
+      posting: true,
+      recognition: 'periods',
+      extraPatches: [
+        ...chores,
+        ...[POST, local(RUN), local(REVERSE)].map((press) =>
+          readyBefore(press, choreList, TAB),
+        ),
+      ],
+    }),
+  );
+  await withJobMonths(
+    'ready-ledger',
+    'invoice',
+    async (w) => {
+      const owner = await w.company();
+      const made = async (type: string, values: Json, relations: Json = {}) => {
+        const recordId = randomUUID();
+        const { outcome } = await w.world.invoke(`${type}_create`, {
+          recordId,
+          legalEntityId: owner,
+          values: Object.fromEntries(
+            Object.entries(values).map(([name, value]) => [
+              `${NS}:field.${type}_${name}`,
+              value,
+            ]),
+          ),
+          relations,
+        } as never);
+        assert.equal(outcome, 'succeeded');
+        return { recordId };
+      };
+      const entries = async () =>
+        (
+          await w.pool.query<{ kind: string }>(
+            'SELECT entry_kind AS kind FROM platform.ledger_entries WHERE company_id = $1 ORDER BY entry_number',
+            [owner],
+          )
+        ).rows.map(({ kind }) => kind);
+      /** Held while a chore is open and nothing is booked; then it goes. */
+      const waits = async (name: string, press: () => Promise<unknown>) => {
+        const before = await entries();
+        const one = await made(CHORE, { name: 'Sweep' });
+        assert.match(await refusal(press()), HELD, name);
+        assert.deepEqual(await entries(), before, name);
+        assert.deepEqual(await answers(w.pool, name), []);
+        await done(w.world as unknown as World, one);
+        await press();
+        assert.equal((await entries()).length, before.length + 1, name);
+        assert.deepEqual(await answers(w.pool, name), ['0']);
+      };
+
+      const draft = await made('bookkeeping_draft', {
+        kind: `${NS}:option.bookkeeping_draft_kind_manual`,
+        currency: 'CAD',
+        date: '2025-01-31',
+        memo: 'Till',
+      });
+      for (const [at, [account, side]] of [
+        ['4000', 'debit'],
+        ['4100', 'credit'],
+      ].entries())
+        await made(
+          'bookkeeping_draft_line',
+          {
+            number: String(at + 1),
+            account_code: account,
+            side: `${NS}:option.bookkeeping_draft_line_side_${side!}`,
+            amount: '5',
+          },
+          {
+            [`${NS}:relation.bookkeeping_draft_line_draft`]: draft.recordId,
+          },
+        );
+      await w.world.invoke('bookkeeping_draft_ready', {
+        ...draft,
+        expectedRevision: 1,
+      });
+      await waits(POST, async () => {
+        const { outcome } = await w.world.invoke(POST, {
+          ...draft,
+          expectedRevision: 2,
+        });
+        assert.equal(outcome, 'succeeded');
+      });
+
+      const paper = await w.document('fee_note', owner, '2025-01-01', [
+        { amount: '200', from: '2025-01-01', months: 2 },
+      ]);
+      await paper.issue('200');
+      await waits(local(RUN), () => w.press(RUN, owner));
+      await waits(local(REVERSE), () => w.press(REVERSE, owner));
+    },
+    undefined,
+    design,
+  );
 });
