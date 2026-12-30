@@ -654,7 +654,7 @@ export const DRAFTER_KINDS = {
   amendSignatureConsent: {
     input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
     guidance:
-      'Change the consent wording of a listed signature slot (slot: its field ID or label; entity: its record type when two record types have a slot of that name); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
+      'Change the consent wording of a listed signature slot. slot is its field ID or label; entity is its record type when two record types have a slot of that name. The platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
   },
   addDocumentTemplateRevision: {
     input: DocumentTemplateDraftSchema,
