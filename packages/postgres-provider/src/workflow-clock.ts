@@ -155,11 +155,9 @@ export function workflowClockKind(
         // take turns here. "Once for a record" the database asks for each: a
         // start that waits its turn stands for its record as a run does, and
         // one that was dropped does not. None is given back for those.
-        await client.query(
-          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-          [
-            `northstar.workflow-clock/v1:${scope.tenant_id}/${scope.environment_id}/${companyId}/${workflowId}`,
-          ],
+        await turnOf(
+          client,
+          `northstar.workflow-clock/v1:${scope.tenant_id}/${scope.environment_id}/${companyId}/${workflowId}`,
         );
         const { rows: left } = await client.query<{ record: string | null }>(
           `SELECT asked.record FROM unnest($5::uuid[]) AS asked(record)
@@ -233,6 +231,20 @@ export function workflowClockKind(
       }
     },
   };
+}
+/** Its turn, kept to the end of the transaction. The login of this work may ask
+ * for a lock and not wait in it (`outside_visitor`), so it asks again, for some
+ * ten seconds; after that the time is taken up again like any that was busy. */
+async function turnOf(client: PoolClient, name: string): Promise<void> {
+  for (let asked = 0; asked < 200; asked += 1) {
+    const { rows } = await client.query<{ mine: boolean }>(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS mine',
+      [name],
+    );
+    if (rows[0]?.mine) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('another start of this workflow is still under way');
 }
 /** A new version went live between two pages: the time is taken up again, by the
  * version that is live then. What was started is not started twice. */
