@@ -1,5 +1,14 @@
 # DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
 
+## Handover, 30 December 2026: PAUSED at the owner's order
+1. **Two sessions built the cures of the read at the same time.** What stands here is the other one's (05ccc88aab, 36d35e3ad8): S1-1, S3-1, the first should, 1,000 a day. Mine is d679ffb9f0. It is merged into the history **without its content**; nothing of it is in the files.
+2. **Tested on slice 4 as closed (e2bd301397):** everything in its section "Gates", eleven controls red and restored.
+3. **Not tested by me:** the files as they stand now, that is slice 4 together with these cures. I know of nothing red.
+4. **Only in d679ffb9f0, and tested there:** a colleague's line takes the word "Nobody has checked it" away and stops Undo (should 2); the sentence for a change where somebody changed the same field (4); 50 at a time is said in the list (5); the yes says that a draft can decide who approves (6); an index for looking up an act by its trail row, which every record page asks. Undo by the very act the app used (3) is written there and not tried on a type with two.
+5. There `program-app-told`, `-do`, `-acts`, `-ask`, `program-door` and `program-apps` passed, and five controls were red and restored. Stopped in the middle: `door-2-a-line-under-anyones` and `door-2-undo-over-a-person`.
+6. **Next:** run `program-app-ask`, `-told`, `-do`, `program-apps` and the types on the files as they are; take point 4 over from d679ffb9f0 (`git show d679ffb9f0`); then CODE FINAL DOOR-2 AGAIN. The read of slice 4 is still to come; its section 4 names three things to look at.
+7. After that: slice 3 of `DOOR-1.md` ("It is told"), which wants a design read first. DOOR-LOCKS-1 before the door faces the internet.
+
 Status: CODE FINAL in four slices, each with its own record; their reads are still to come. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
 In slices, each closed and read by itself: **1 what an app may do alone, and the yes to it** (`DOOR-2-SLICE-1.md`); **2 Do** (`DOOR-2-SLICE-2.md`); **3 the stop, what this app did, the word on a draft** (`DOOR-2-SLICE-3.md`); **4 Ask** (`DOOR-2-SLICE-4.md`).
 
