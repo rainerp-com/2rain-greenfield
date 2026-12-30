@@ -1,0 +1,3 @@
+# LIST-FLOW-1
+Do `lane-briefs/LIST-COMMON.md`. Branch `claude/list-flow-1` from `origin/main` f8fca1f721.
+Your acts: the 10 of workflow and the 6 of docgen in `docs/design-notes/behave/probes/acts.tsv` (on `claude/behave-plan`). `probes/acts/workflow-yes.json` and `docgen-create.json` were sorted in groups, not one by one: a start, not a result. A step of a workflow, and a record made by a button, end in ANOTHER act: stop there, and say which act and what has to be handed to it (that hand-over is where musts get lost: READ.md, M5, M6 and M9). Say for each act whether anybody is there to answer when something is missing; where nobody is, a must is a run that stands still.

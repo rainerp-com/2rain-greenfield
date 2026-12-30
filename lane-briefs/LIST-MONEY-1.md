@@ -1,0 +1,3 @@
+# LIST-MONEY-1
+Do `lane-briefs/LIST-COMMON.md`. Branch `claude/list-money-1` from `origin/main` f8fca1f721.
+Your acts: the 11 of settlement and the 2 of billing in `docs/design-notes/behave/probes/acts.tsv` (on `claude/behave-plan`). `probes/acts/settle-confirm.json` and `billing-generate.json` were sorted in groups, not one by one: use them as a start, not as a result. A sale and a purchase are two sides of the same code: open the shared part once. `billing generate` has some 370 refusals and ends in the draft writer; its musts often lie on another record (prices, the source of a copy): those are set-ups, take care with each.
