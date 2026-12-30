@@ -47,10 +47,10 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back".
 
 ## Next
-**Next:** slice 2 waits for BOOKS-EASE-1 and FIRST-STOCK-1 (batch 290), as ordered.
+**Next:** slice 2, by TAKEOVER-1230. First shoulds 2, 3 and 4 and "Into slice 2", then the first day that can be taken off, then the taxes and the set itself.
 
 ## Gates (of the cures; what ran at d713bc26d7 and was not touched was not run again)
-- **The last must and its shoulds (1, 5, 6, 7, 8, 9), PostgreSQL, green:** `ready-set-back` (7 parts), `ready-set-changed` (3), `ready-set-page-gone` (new), `ready-set-people` (5). Types and lint clean. Controls `bs1-named-inside-json` and `bs1-rights-of-before-to-write` red and restored.
+- **The last must and its shoulds (1, 5, 6, 7, 8, 9), PostgreSQL, green:** `ready-set-back` (7 parts), `ready-set-changed` (3), `ready-set-page-gone` (new), `ready-set-people` (5). Types and lint clean. Controls `bs1-named-inside-json` and `bs1-rights-of-before-to-write` red and restored, and again the three whose list of reds grew by the new case.
 - **PostgreSQL, green, before that:** `ready-set-back` (6 parts, new: musts 1, 2 and 4), `ready-set-changed` (3 parts, new: must 3), `ready-set-clicks` (10), `ready-set-people` (5). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `engine-grants-explicit`, `migrations`, `ledger-books-by-hand`, `staff-open-kinds`, `bill-first-today`, `file-import-rights`, `merge-records`.
 - **Unit and architecture:** 28 files these lines touch, 354 of 355 parts green. Lint of the touched files and `regen-shared --check`: clean. `db/schema.snapshot.json` made anew from PostgreSQL; the other snapshot did not change.
 - **Controls before that:** 13, each red and restored (`test/evidence/BOOKS-START-1.expected-red.json`). The 7 of before, and: told in another order; a taking back that never ends; taken back while used; who may learn that an account is used; the rights of today's set alone; another act in the same place.
