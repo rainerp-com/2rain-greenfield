@@ -373,12 +373,12 @@
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "north-pay: paid, booked, brought and ended; connected again nothing is new",
-          "expected": "\\+\\s+6,|\\+\\s+12,"
+          "expected": "'closing' !== 'ended'"
         },
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "south-money: paid, booked, brought and ended; connected again nothing is new",
-          "expected": "\\+\\s+6,|\\+\\s+12,"
+          "expected": "'closing' !== 'ended'"
         },
         {
           "file": "test/postgres/online-account-again.test.ts",
