@@ -821,6 +821,7 @@ const CLASSIFIED = 2822;
  * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
+  'as-closed-sql', // DO block (it adds the steps' own name to staff_part_waits; nothing later rewrites it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
