@@ -106,6 +106,8 @@ export interface LauncherRenderData {
   } | null;
   /** SIGNIN-CARE-1: on Today, the journals this person still has to reverse. */
   readonly reversals?: ReversalsWaiting;
+  /** BOOKS-START-1: the ready-made sets offered here, drawn. */
+  readonly readySets?: string;
   /** STARTER-INSTALL-1: the way to the starter app, while nothing is entered. */
   readonly starter?: StarterInvitation;
   /** The last code scanned and why it opened nothing; null before a scan. */
@@ -758,7 +760,7 @@ export function renderLauncherTiles(
     .filter((tile) => tile.preview)
     .map((tile) => renderQueuePreview(tile, present))
     .join('');
-  const starter = data.starter ? starterInvitePanel(data.starter) : '';
+  const starter = `${data.readySets ?? ''}${data.starter ? starterInvitePanel(data.starter) : ''}`;
   // Every tile left out: the page says so instead of showing nothing.
   if (data.tiles.length === 0 && !data.metrics?.length)
     return `${starter}<p class="launcher-empty" role="status" data-launcher-nothing>Nothing here for your role yet. Use the menu.</p>`;

@@ -1,0 +1,27 @@
+{
+  "packet": "BOOKS-START-1",
+  "rationale": {
+    "unobserved": "Ready-made sets (readySets: what a set asks, which acts it does and when it is offered) are absent from the first-party release and stand only in the design of a company that made one in Customize (declareReadySet). test/unit/declare-ready-set-customize.test.ts saves, changes, refuses and takes off such sets and says what their answers come to; test/postgres/ready-set-clicks.test.ts and ready-set-people.test.ts release a made-up one and press it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.readySets.$presence",
+    "authoredLanguage:$.readySets[].offered.$presence",
+    "authoredLanguage:$.readySets[].offered.unless.$presence",
+    "authoredLanguage:$.readySets[].questions[].asks[].options.$presence",
+    "authoredLanguage:$.readySets[].questions[].asks[].required",
+    "authoredLanguage:$.readySets[].questions[].asks[].required.$presence",
+    "authoredLanguage:$.readySets[].questions[].asks[].type",
+    "authoredLanguage:$.readySets[].questions[].from.$presence",
+    "authoredLanguage:$.readySets[].questions[].from.where.$presence",
+    "authoredLanguage:$.readySets[].questions[].options.$presence",
+    "authoredLanguage:$.readySets[].questions[].required",
+    "authoredLanguage:$.readySets[].questions[].required.$presence",
+    "authoredLanguage:$.readySets[].questions[].type",
+    "authoredLanguage:$.readySets[].status",
+    "authoredLanguage:$.readySets[].steps[].answers[].answer.$presence",
+    "authoredLanguage:$.readySets[].steps[].answers[].row.$presence",
+    "authoredLanguage:$.readySets[].steps[].answers[].says.$presence",
+    "authoredLanguage:$.readySets[].steps[].each.$presence",
+    "authoredLanguage:$.readySets[].steps[].when.$presence"
+  ]
+}

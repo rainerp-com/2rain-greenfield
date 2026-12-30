@@ -101,6 +101,7 @@ test('the places where an act goes back and goes on use the helper', () => {
       'linked-step-runner.ts takenPart linked_move_optional',
       'module-runtime-interpreter.ts takenSavepoint starting_values',
       'record-writer-transaction.ts takenSavepoint record_writer_request',
+      'record-writer-transaction.ts takenSavepoint rehearsed_step',
     ],
   );
 });

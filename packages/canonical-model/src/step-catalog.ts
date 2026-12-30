@@ -306,6 +306,41 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /** BOOKS-START-1: it may stand in a ready-made set, whose one yes covers
+   * several acts, and how it is then taken back. Absent means never. Only an act
+   * whose review writes nothing, and that leaves a receipt under the key it was
+   * pressed with (`keys: 'form'`), has it. */
+  readonly inSet?: StepInSet;
+}
+/** What an act says itself in every set, and how a set takes it back. */
+export interface StepInSet {
+  readonly says?: Readonly<Record<string, string>>;
+  /** Done once for a company: a set with it is not done a second time. */
+  readonly once?: true;
+  /** What it says instead where the plain act is refused, because what it makes
+   * is there from before and was taken back: then it is put back. The act itself
+   * holds this to what is there, and the person reads it before the yes. */
+  readonly again?: Readonly<
+    Record<string, { readonly same: string } | { readonly says: string }>
+  >;
+  readonly takenBack:
+    | {
+        readonly act: StepEngineKind;
+        /** Each answer of that act: that of this one, or fixed. */
+        readonly answers: Readonly<
+          Record<string, { readonly same: string } | { readonly says: string }>
+        >;
+        /** Only while nothing uses what it made: its engine is asked
+         * (`StepEngine.usedBy`) before the yes and again at the step, under the
+         * lock the act holds. In use it stays, and the engine says why. */
+        readonly unlessUsed?: true;
+        /** Until when it goes, in words that follow "Taken back by …". */
+        readonly until?: string;
+        readonly keeps?: readonly StepEngineKind[];
+      }
+    /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
+     * whose work cannot go while this stands. It is tried before them. */
+    | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
 }
 
 const EFFECTS = {
@@ -4990,10 +5025,12 @@ function companyAct({
   posts,
   undo,
   offersFrom,
+  inSet,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
     ...(posts && { onlyByYes: 'posts' }),
+    ...(inSet && { inSet }),
     button: {
       version: 1,
       on: 'record',
@@ -5106,7 +5143,10 @@ function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked' | 'onRow'> & {
+  more: Pick<
+    StepCatalogEntry,
+    'onlyByYes' | 'also' | 'ticked' | 'onRow' | 'inSet'
+  > & {
     readonly notAStep: string;
     readonly button: StepButton | string;
   },

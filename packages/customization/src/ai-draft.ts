@@ -1,5 +1,6 @@
 import { formulaFields } from './formula-fields.js';
 import { formulaText, parseFormula } from './formula-text.js';
+import { readySetLines } from './change-kinds/declare-ready-set.js';
 import {
   enginePartLines,
   laterWords,
@@ -385,6 +386,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Ready parts (declareEnginePart; part and page exactly as listed, show true to add, false to take off):',
           ...enginePartLines(parts),
+        ]
+      : []),
+    ...(targets.readySetOffers?.length
+      ? [
+          'Ready-made sets (declareReadySet): the acts one may hold, with what each asks (* must be answered), and the sets there are:',
+          ...readySetLines(targets.readySetOffers),
         ]
       : []),
     ...(targets.customerCreditRefunds?.length
@@ -2343,6 +2350,8 @@ function draftContext(
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
       ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),
+      // BOOKS-START-1: the same.
+      ...(selected.has('declareReadySet') ? {} : { readySetOffers: [] }),
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')
         ? {}

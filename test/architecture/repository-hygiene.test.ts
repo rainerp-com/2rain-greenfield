@@ -250,6 +250,7 @@ const suiteDefinitions = [
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/declare-prepared-bills-customize.test.ts',
       'test/unit/declare-ready-before-customize.test.ts',
+      'test/unit/declare-ready-set-customize.test.ts',
       'test/unit/declare-record-codes-customize.test.ts',
       'test/unit/declare-record-copy-customize.test.ts',
       'test/unit/declare-result-mark-customize.test.ts',

@@ -55,6 +55,7 @@ import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
+import type { ReadySetOffer } from './change-kinds/declare-ready-set.js';
 import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
@@ -643,6 +644,7 @@ export interface CustomizationTargets {
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly menuCountOffers?: readonly MenuCountOffer[];
+  readonly readySetOffers?: readonly ReadySetOffer[];
   readonly enginePartOffers?: readonly EnginePartOffer[];
   readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];

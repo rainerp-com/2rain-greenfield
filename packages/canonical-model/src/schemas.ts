@@ -104,6 +104,7 @@ import {
 } from './source-report.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { placedThingSchemas } from './placed-things-schema.js';
+import { readySetSchemas } from './ready-set-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
@@ -4017,6 +4018,7 @@ const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
+const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
@@ -4628,6 +4630,7 @@ const v6NormalizedShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
@@ -4839,6 +4842,7 @@ const v6AuthoredShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,

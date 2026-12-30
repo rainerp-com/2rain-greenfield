@@ -4,6 +4,8 @@
  * balances or of old months in another currency than that of the books is refused
  * when it is looked at, in words, and nothing of it is made; and no month of old
  * books is offered to a line of the bank, on whatever statement that line stands.
+ * An account that a setting names by its number alone counts as used, whichever
+ * list or set would take it back.
  * Everything is invented.
  */
 import assert from 'node:assert/strict';
@@ -13,7 +15,9 @@ import test from 'node:test';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
 import {
+  COMPANIES,
   JOURNAL,
   listOf,
   OLD_BOOKS,
@@ -51,7 +55,7 @@ test(
         (
           await w.asOwner<{ entries: number; journals: number }>(
             `SELECT (SELECT count(*)::integer FROM platform.ledger_entries WHERE company_id=$1) AS entries,
-                    (SELECT count(*)::integer FROM platform.record_creation_occurrences WHERE entity_id='northstar.app:entity.bookkeeping_draft') AS journals`,
+                    (SELECT count(*)::integer FROM platform.record_creation_occurrences WHERE record_type='northstar.app:entity.bookkeeping_draft') AS journals`,
             [COMPANY],
           )
         )[0]!;
@@ -104,6 +108,44 @@ test(
         },
       );
 
+      await t.test(
+        'an account of a list that a repeating journal names stays on',
+        async () => {
+          const list = await w.brought(COMPANIES, [
+            ['Number', 'Name', 'Kind'],
+            ['6190', 'Lights', 'Costs'],
+            ['6191', 'Ropes', 'Costs'],
+          ]);
+          assert.match(
+            (await w.begun(COMPANIES, list)).text,
+            /Saved: 2\./u,
+            list.text,
+          );
+          await w.asOwner(
+            `INSERT INTO platform.ledger_journal_repeats(tenant_id,environment_id,company_id,repeat_id,version,from_month,until_month,
+               day_of_month,journal,source_record_id,principal_id)
+             SELECT tenant_id,environment_id,company_id,$2,1,(date_trunc('month',now())+interval '1 month')::date,
+                 (date_trunc('month',now())+interval '6 months')::date,1,
+                 jsonb_build_object('currency','CAD','memo','Lights','lines',jsonb_build_array(
+                   jsonb_build_object('account','6190','side','D','amount','10'),
+                   jsonb_build_object('account','1010','side','C','amount','10'))),$2,
+                 (SELECT principal_id FROM platform.record_creation_batches LIMIT 1)
+               FROM platform.ledger_companies WHERE company_id=$1`,
+            [COMPANY, randomUUID()],
+          );
+          await w.back(COMPANIES, list.jobId);
+          assert.deepEqual(
+            (await w.chart())
+              .filter(({ code }) => ['6190', '6191'].includes(code))
+              .map(({ code, active }) => [code, active]),
+            [
+              ['6190', true],
+              ['6191', false],
+            ],
+          );
+        },
+      );
+
       const balances = await w.brought(JOURNAL, BALANCES);
       assert.match((await w.begun(JOURNAL, balances)).text, /Saved: 1\./u);
 
@@ -153,7 +195,7 @@ test(
           // The statement of January, which ends before the books start.
           await setClosedThroughAsOwner(
             w.pool,
-            `INSERT INTO platform.bank_reconciliations SELECT tenant_id,environment_id,company_id,$2,account_id,'CAD','2026-01-01','2026-01-31',0,120000,repeat('a',64),'open',0,now()
+            `INSERT INTO platform.bank_reconciliations SELECT tenant_id,environment_id,company_id,$2,account_id,'CAD','2026-01-01','2026-01-31',0,120000,repeat('a',64),'open',1,NULL
                FROM platform.ledger_accounts WHERE company_id=$1 AND account_code='1010'`,
             [COMPANY, reconciliation],
           );
@@ -225,3 +267,50 @@ test(
       );
     }),
 );
+
+test('an account that matching with the bank names is in use', async () =>
+  withMonthlyBooks(
+    'batch-299-account-used',
+    [
+      {
+        kind: 'declareMatching',
+        days: '5',
+        most: '2.50',
+        differenceAccount: '6190',
+      },
+    ],
+    async (w) => {
+      for (const code of ['6190', '6191'])
+        await w.asOwner(
+          "SELECT north_star_internal.ledger_put_account($1,$2,$3,'northstar.ledger:role.expense',$3,true)",
+          [COMPANY, randomUUID(), code],
+        );
+      const used = (code: string) =>
+        w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) => {
+            const { tenantId, environmentId, principalId } =
+              trustedContextForRequestRuntimeView(view);
+            const client = await w.pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [tenantId, environmentId, principalId],
+              );
+              return (
+                await client.query<{ used: string | null }>(
+                  'SELECT platform.ledger_account_used($1,$2) AS used',
+                  [COMPANY, code],
+                )
+              ).rows[0]!.used;
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          },
+        );
+      assert.equal(await used('6190'), 'setting', 'the rule names it');
+      assert.equal(await used('6191'), null);
+    },
+  ));

@@ -551,6 +551,14 @@ export interface StepEngine {
     ask: string,
     value: string,
   ): Promise<string>;
+  /** Why what it made with these answers cannot go now, because something uses
+   * it by now, as a sentence; null while nothing does. Asked inside the open
+   * transaction, once the act that takes it back holds its lock. */
+  usedBy?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    answers: StepAnswers,
+  ): Promise<string | null>;
   /** The companies this person may act in: for an entry that asks for one. */
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */

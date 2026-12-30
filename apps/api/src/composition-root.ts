@@ -444,6 +444,8 @@ export async function startComposedApplication(
           }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
+          // BOOKS-START-1: a set waits for its own review there.
+          readySets: runtime.readySets,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,

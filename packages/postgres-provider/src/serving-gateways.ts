@@ -185,6 +185,7 @@ import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
 import { putAccountEngine } from './account-put-step.js';
+import { createReadySetGateway } from './ready-set-run.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -230,7 +231,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
-import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  parseNormalizedApplicationPackageJson,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
 import {
   SUPPORTED_STORAGE_TARGET_PAYLOAD_VERSIONS,
   type StorageTargetPayloadV1,
@@ -1513,7 +1517,18 @@ export function composeServingGateways(
     files: heldFiles,
     paper,
   });
+  // BOOKS-START-1: ready-made sets that ask and act.
+  const readySets = createReadySetGateway({
+    pool: runtimePool,
+    engines,
+    queryGateway,
+    rowsOfSource: sourceLists.rowsOfRecord,
+    definition: async (releaseId) =>
+      (await servingFor(releaseId)).openItems()
+        .definition as VersionedNormalizedApplicationPackage,
+  });
   return {
+    readySets,
     workflowAnswers,
     companyCivilDays,
     companyQueries,

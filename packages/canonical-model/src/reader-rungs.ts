@@ -124,6 +124,7 @@ import { READY_BEFORE_OPERATION_READER } from './ready-before.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
+import { READY_SETS_AGENT_READER } from './ready-set.js';
 import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
 import { TICK_ACTIONS_OPERATION_READER } from './tick-actions.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
@@ -957,6 +958,7 @@ export const QUERY_READER_RUNGS = rungTable({
 export const AGENT_READER_RUNGS = rungTable({
   REVERSIBILITY_AGENT_READER,
   PLACED_THINGS_AGENT_READER,
+  READY_SETS_AGENT_READER,
 });
 
 function highest(rungs: Readonly<Record<string, number>>): number {

@@ -93,5 +93,6 @@
   "declareCostLines",
   "declarePartnerCodes",
   "declareNewBeside",
-  "declareEnginePart"
+  "declareEnginePart",
+  "declareReadySet"
 ]

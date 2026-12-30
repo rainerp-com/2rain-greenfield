@@ -41,6 +41,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
+import type { ReadySetGateway } from './ready-set-run.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -424,6 +425,9 @@ export interface ComposedApplicationRuntime {
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
   readonly matchItself: MatchItself;
+  /** BOOKS-START-1: ready-made sets that ask and act. The local app only, until
+   * the owner opens them where people sign in. */
+  readonly readySets: ReadySetGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
@@ -790,6 +794,7 @@ export async function createComposedApplicationRuntime(
       ledgerFiles,
       stepButtons,
       matchItself,
+      readySets,
       figuresOfRecord,
       rowsOfRecord,
     } = composeServingGateways(
@@ -917,6 +922,7 @@ export async function createComposedApplicationRuntime(
       engines,
       stepButtons,
       matchItself,
+      readySets,
       figuresOfRecord,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),

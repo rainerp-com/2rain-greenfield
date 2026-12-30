@@ -20,6 +20,7 @@ import { STORED_CURRENCY_CODES } from './logical-field.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 import { BANK_LEFT_SOURCE } from './standing-open-sources.js';
+import type { StepInSet } from './step-catalog.js';
 
 export type BooksActKind =
   | 'setBooksStart'
@@ -60,6 +61,8 @@ export interface BooksAsk {
   readonly label: string;
   readonly type?: 'day' | 'yesNo' | 'choice' | 'several';
   readonly optional?: true;
+  /** What it means that this is said as nothing, for the review. */
+  readonly none?: string;
   readonly most?: number;
   /** BOOKS-EASE-1: it is picked from a list of an engine. */
   readonly from?: AskList;
@@ -104,6 +107,11 @@ export interface BooksAct {
   /** The ledger proposes the whole of it, and that is what is confirmed: no
    * answer is an argument (`ends` names a cost that is booked to its end). */
   readonly proposed?: true;
+  /** What it makes, and the answer that names it: for whoever asks whether that
+   * is in use by now. */
+  readonly makes?: { readonly thing: 'account'; readonly by: string };
+  /** BOOKS-START-1: it may stand in a ready-made set (`StepInSet`). */
+  readonly inSet?: StepInSet;
 }
 
 const LEDGER = 'northstar.ledger';
@@ -197,12 +205,28 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     kind: 'setBooksStart',
     capabilityId: ledger('books_start'),
     label: 'Set the first day of the books (books start)',
-    does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded.',
+    does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded, except openings that were taken back.',
     asks: [
-      day('date', 'Books start'),
+      {
+        ...day('date', 'Books start'),
+        none: 'No first day: this company keeps no books here from then on',
+      },
       day('expectedPrior', 'Current books start (empty the first time)', true),
     ],
-    undo: 'Set another day, as long as nothing is recorded.',
+    undo: 'Set another day, as long as nothing is recorded but openings that were taken back.',
+    inSet: {
+      once: true,
+      // A set begins what is not there yet, so it expects no day.
+      says: { expectedPrior: '' },
+      takenBack: {
+        act: 'setBooksStart',
+        until:
+          'until something is booked that is not an opening which was taken back, and never once stock is kept in the books',
+        answers: { date: { says: '' }, expectedPrior: { same: 'date' } },
+        // Without accounts every issue from that day on would be refused.
+        keeps: ['putAccount'],
+      },
+    },
   },
   {
     kind: 'putAccount',
@@ -218,6 +242,30 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       yesNo('expectedActive', 'In use now (empty for a new number)', true),
     ],
     undo: 'Put the account again with its earlier name, or switch it off.',
+    makes: { thing: 'account', by: 'code' },
+    inSet: {
+      // A new account: one that is there is refused, never overwritten.
+      says: { active: 'yes', expectedLabel: '', expectedActive: '' },
+      // One of this very name that was switched off is switched on.
+      again: {
+        expectedLabel: { same: 'label' },
+        expectedActive: { says: 'no' },
+      },
+      takenBack: {
+        act: 'putAccount',
+        // Off, every booking on it would be refused from then on.
+        unlessUsed: true,
+        // Renamed or switched off by somebody since: refused, so it stays.
+        answers: {
+          code: { same: 'code' },
+          kind: { same: 'kind' },
+          label: { same: 'label' },
+          active: { says: 'no' },
+          expectedLabel: { same: 'label' },
+          expectedActive: { says: 'yes' },
+        },
+      },
+    },
   },
   {
     kind: 'setUpChart',

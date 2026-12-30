@@ -134,6 +134,7 @@ import {
   readStepSubmission,
   stepButton,
   stepPage,
+  stepParts,
   type StepButtonGateway,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
@@ -141,6 +142,13 @@ import { isSourceForm } from '../../../packages/canonical-model/src/source-forms
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
+import {
+  readySetAt,
+  readySetHref,
+  readySetOffers,
+  readySetPage,
+  type ReadySetGateway,
+} from './ready-set-screen.js';
 import {
   STANDARD_LOOK,
   companyLookOf,
@@ -1989,6 +1997,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons?: StepButtonGateway;
+  /** BOOKS-START-1: absent where people sign in, until its own review. */
+  readonly readySets?: ReadySetGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord?: FiguresOfRecord;
   /** The rows of an engine's list that are about one record. */
@@ -3282,6 +3292,8 @@ async function renderSurfaceRuntimeWithDataInContext(
   }
 
   const url = new URL(requestUrl, 'http://surface-runtime.local');
+  if (gateways.readySets && readySetAt(url))
+    return renderReadySet(view, gateways, selection, url, null);
   const legalEntitySelection = legalEntitySelectionForSurface(binding, url);
   if (selection.selected.surfaceRole === 'form' && !selection.selected.beside)
     await loadBeside(
@@ -3700,6 +3712,14 @@ async function renderSurfaceRuntimeWithDataInContext(
     const reversals = landing
       ? await gateways.journalReversals?.waiting(view).catch(() => undefined)
       : undefined;
+    // BOOKS-START-1. Optional: Today opens without it when it cannot be read.
+    const readySets =
+      landing && company && gateways.readySets
+        ? await gateways.readySets
+            .today(view, company)
+            .then(({ offers, all }) => readySetOffers(offers, company, all))
+            .catch(() => '')
+        : '';
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -3725,6 +3745,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...(metrics ? { metrics } : {}),
             ...(starter ? { starter } : {}),
             ...(reversals?.total ? { reversals } : {}),
+            ...(readySets ? { readySets } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -11373,6 +11394,20 @@ async function submitSurfaceRuntimeIntentInContext(
       link,
     );
   }
+  // BOOKS-START-1: a form of a ready-made set.
+  if (Object.hasOwn(submission, 'setStage')) {
+    if (!sameOrigin || fragment)
+      return renderApplicationDiagnostic(400, {
+        code: 'UNTRUSTED_CONTEXT_REJECTED',
+      });
+    return renderReadySet(
+      view,
+      gateways,
+      selection,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
   // BUTTON-ACTS-1: a button of this page that starts an engine's action.
   if (Object.hasOwn(submission, 'stepButton')) {
     if (!sameOrigin || fragment)
@@ -15066,6 +15101,63 @@ async function submitStepButton(
       title,
     ),
     statusCode: status,
+  });
+}
+
+/** BOOKS-START-1: a ready-made set: its form, what it does, and how far it is. */
+async function renderReadySet(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  url: URL,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const at = readySetAt(url);
+  const page =
+    at &&
+    gateways.readySets &&
+    (await readySetPage(
+      gateways.readySets,
+      view,
+      at,
+      submission as Readonly<Record<string, string>> | null,
+      {
+        url: readySetHref(at.setId, at.company),
+        parts: (parts) =>
+          stepParts(parts, ({ changes, zone }) =>
+            changeWords(
+              view,
+              {
+                changes,
+                zone,
+                leftOut: false,
+                older: false,
+                workedOut: false,
+                complete: { kind: 'whole' },
+              },
+              displayFieldValue,
+            ).rows.map(({ cells: [, , what, from, to] }) => [what, from, to]),
+          ),
+      },
+    ));
+  if (!page)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  if ('location' in page)
+    return { html: '', statusCode: 303, location: page.location };
+  await loadShellMenu(view, gateways);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      selection.selected,
+      `<section class="panel step-page">${page.html}</section>`,
+      null,
+      true,
+      null,
+      page.title,
+    ),
+    statusCode: page.status,
   });
 }
 

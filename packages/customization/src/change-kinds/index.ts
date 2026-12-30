@@ -15,6 +15,7 @@ import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
 import { newBesideKind } from './declare-new-beside.js';
 import { menuCountKind } from './declare-menu-count.js';
+import { readySetKind } from './declare-ready-set.js';
 import { enginePartKind } from './declare-engine-part.js';
 import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
@@ -70,6 +71,7 @@ export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
 export { newBesideKind } from './declare-new-beside.js';
 export { menuCountKind } from './declare-menu-count.js';
+export { readySetKind } from './declare-ready-set.js';
 export { enginePartKind } from './declare-engine-part.js';
 export { readyBeforeKind } from './declare-ready-before.js';
 export { matchingKind } from './declare-matching.js';
@@ -179,6 +181,7 @@ export const CHANGE_KINDS = Object.freeze([
   outsidePageKind,
   enginePartKind,
   readyBeforeKind,
+  readySetKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

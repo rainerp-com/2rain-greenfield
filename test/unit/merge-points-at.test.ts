@@ -138,6 +138,8 @@ const HISTORY: Answers = {
     document_versions personal_inbox`),
   'what a step of the record waited for when it was taken, and why somebody went past it; nobody acts on it again and it keeps the name it had':
     words('ready_before_answers'),
+  'a ready-made set is filled in for a company, and names no record of any type':
+    words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -483,6 +485,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'postingRules',
       'quantityEntries',
       'queries',
+      'readySets',
       'resolvedValues',
       'roleReads',
       'schemaVersion',

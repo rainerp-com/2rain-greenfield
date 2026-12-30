@@ -204,6 +204,8 @@ export const BLOCKS = {
       'addPopupActionRevision',
       // BOOKS-PARTS-1: the buttons of an engine that belong together, in one press.
       'declareEnginePart',
+      // BOOKS-START-1: several acts under one yes, on no record type's page.
+      'declareReadySet',
       'addPresentationRevision',
       'addBoardViewRevision',
       'addCalendarViewRevision',

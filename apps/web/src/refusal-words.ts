@@ -11,6 +11,7 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import { FIRST_DAY_STAYS } from '../../../packages/postgres-provider/src/books-refused.js';
 import {
   CURRENCY_REFUSALS,
   currencySentence,
@@ -33,6 +34,7 @@ import {
 import { ownEquipmentSentence } from '../../../packages/postgres-provider/src/own-equipment-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { readySetSentence } from '../../../packages/runtime/src/ready-set-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
@@ -341,8 +343,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
-  'ledger.booksStartLocked':
-    'The books of this company already hold an entry, so the day they start can no longer change.',
+  ...FIRST_DAY_STAYS,
   'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
   'ledger.openingRefused':
     'What the books hold does not agree with this list any more. Nothing was booked. Check the list again.',
@@ -1964,6 +1965,8 @@ function elsewhere(error: Error): string | null {
     }
     case 'recordCode':
       return recordCodeSentence(message);
+    case 'readySet':
+      return readySetSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

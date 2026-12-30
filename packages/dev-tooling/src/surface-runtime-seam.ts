@@ -671,6 +671,9 @@ function scanForBypass(
     'apps/web/src/step-button.ts',
     // OUTSIDE-1: any page made of parts for people outside.
     'apps/web/src/outside-page.ts',
+    // BOOKS-START-1: the one form, proposal and progress of every ready-made
+    // set, a company's own too; imported only by surface-runtime.ts.
+    'apps/web/src/ready-set-screen.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
