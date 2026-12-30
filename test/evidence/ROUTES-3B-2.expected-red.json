@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "pf-trip-held",
-      "claim": "Bookings: the trip is held while its plan is read and written, also where no booking changes and no stop is there yet. Without it two people each see room for one, and both are written.",
+      "claim": "Bookings: the trip is held while its plan is read and written, also where no booking changes and no stop is there yet. Without it work is put into a trip that somebody is changing at that moment, by times that are no longer so.",
       "file": "packages/postgres-provider/src/place-plan-engines.ts",
       "original": "AND r.${trips.id} = $2 FOR UPDATE NOWAIT`",
       "replacement": "AND r.${trips.id} = $2`",

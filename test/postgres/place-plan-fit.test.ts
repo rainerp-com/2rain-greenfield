@@ -259,7 +259,7 @@ test("a role's own Hold books another one, or one for an empty link: told as wel
       { name, leaves: at('19:00'), home_by: at('20:00'), base: pinned(0) },
       links,
     );
-    await w.invokeAs(w.ana, memberOp(QUAX, 'hold'), {
+    await w.invokeAs(w.ana, memberOp(QUAX, 'hold').split(':operation.')[1]!, {
       recordId: id,
       expectedRevision: await w.revision(id),
       arguments: {
@@ -409,6 +409,22 @@ test('two people into a trip that is empty and books nothing: one of them', asyn
       return fit(id, places.find(({ label }) => label.startsWith('Bare'))!.id);
     }),
   );
+  // While somebody is changing the trip itself nobody is put into it.
+  const changing = await w.admin.connect();
+  try {
+    await changing.query('BEGIN');
+    const { name, id: key } = await w.stored(bare);
+    await changing.query(
+      `SELECT 1 FROM north_star_module."${name}" WHERE "${key}" = $1 FOR NO KEY UPDATE`,
+      [bare],
+    );
+    const said = await both[0]!.yes();
+    assert.equal(said?.kind === 'refused' ? said.reason : said?.kind, 'held');
+  } finally {
+    await changing.query('ROLLBACK');
+    changing.release();
+  }
+  assert.deepEqual(await orderOf(bare), []);
   const said = await Promise.all(both.map(({ yes }) => yes()));
   assert.equal(
     said.filter((answer) => answer?.kind === 'done').length,
