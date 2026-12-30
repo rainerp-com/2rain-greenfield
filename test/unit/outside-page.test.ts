@@ -719,7 +719,7 @@ test('a date with a time that a company made is answered by its moment alone, an
     });
   });
   // The day this is allowed, the readers must give its zone (OUTSIDE-1-C1).
-  const { authored } = shop(own, (now) => ({
+  const { authored } = shop(own, (now: Json) => ({
     kind: 'declareOutsideView',
     entity: entity(JOB),
     audience: 'everyone',
