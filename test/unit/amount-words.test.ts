@@ -156,7 +156,7 @@ test('the form offers each amount in words and no other field, and the assistant
       ([key]) =>
         !['kind', 'retireCustomerLinks', 'previousRevisionId'].includes(key),
     ),
-  );
+  ) as unknown as typeof made;
   const revision = { ...paper, schemaVersion: 'v6' as const };
   assert.ok(DocumentTemplateRevisionSchema.safeParse(revision).success);
   assert.ok(printsAmountInWords(revision as never));
