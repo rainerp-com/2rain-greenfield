@@ -12,9 +12,12 @@
  * the first and never in the second waits for itself: that is ORDER.
  *
  * Every other record is taken to help as much as it can, as in
- * `record-wait-ring.ts`: "does not hold" is never a guess. What hangs on two
- * stored values, on an engine's inside or on code is "not known", and "not
- * known" is never good. Its best word for people is "nothing found"
+ * `record-wait-ring.ts`: "does not hold" is never a guess. But where another
+ * record can end so that this one is stuck for ever, that is told
+ * (`waitsForEver`). What an ordinary act waits for is a hint. What hangs on two
+ * stored values, on an engine's inside or on code, on a key nobody names
+ * (`unstated`) or on more than is followed is "not known", and "not known" is
+ * never good. Its best word for people is "nothing found"
  * (`VERDICT_WORDS`): it never says that a set-up works.
  */
 import { checkAct, heldBehaviors, type ActValue } from './act-behavior.js';
@@ -1367,7 +1370,10 @@ class Walk {
   ): boolean {
     if (stage === null) return false;
     const next = new Map<string, readonly string[]>();
-    const from = (start: string, enters = (_: string) => true) => {
+    const from = (
+      start: string,
+      enters: (to: string) => boolean = () => true,
+    ) => {
       const seen = new Set([start]);
       for (const at of seen) {
         const to =
@@ -1396,13 +1402,19 @@ class Walk {
   }
   /** How many actions each stage is away from the first one. */
   #far(entityId: string): ReadonlyMap<string, number> {
+    const known = this.#steps.get(entityId);
+    if (known) return known;
     const steps = new Map([[this.first(entityId), 0]]);
     for (const [at, far] of steps)
-      for (const one of this.whole.of.get(entityId) ?? [])
+      for (const one of this.whole.of.get(entityId) ?? []) {
+        this.spend();
         if (one.to && one.from?.includes(at) && !steps.has(one.to))
           steps.set(one.to, far + 1);
+      }
+    this.#steps.set(entityId, steps);
     return steps;
   }
+  readonly #steps = new Map<string, ReadonlyMap<string, number>>();
   /**
    * A record that got to `at` is out of `stage` when it cannot come back to it,
    * or only by beginning again: “Declined”, from where somebody may ask once
@@ -1543,7 +1555,7 @@ class Walk {
     const follow = (
       from: Iterable<readonly [string, string]>,
       without?: Act,
-      enters = (_: string) => true,
+      enters: (to: string) => boolean = () => true,
     ): Map<string, readonly [string, string]> => {
       const seen = new Map(
         [...from].map((one) => [pair(...one), one] as const),
