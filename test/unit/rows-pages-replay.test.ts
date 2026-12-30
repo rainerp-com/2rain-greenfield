@@ -46,11 +46,13 @@ import {
 } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
+// Taken again with CURRENCY-1: the shipped application has six operations more. Over
+// the application of before, the bytes were the same.
 const PINS = {
-  budget: '400f7fb9fc672750536a713a3572c39f23afddb6871afb0a3530dbbe33bf34ce',
-  file: 'fa3ddf1d391de057b7d4019895fa3a6efb6c99f3204f9657f4529809f43d3f08',
-  oldest: '256cf195cdc678360123015e222fe15b7954dd26314e23512759e8654f074e23',
-  dueDate: '8b5c59764a472da465e491766704c7e48fe14e3f139239a3740610bdfebfc775',
+  budget: 'd5350b3deb7ce9a2297760a1103b4b1357bea3b6c918e67d17e33ad097df8c1b',
+  file: '898d5fecc27f7f5b07807c52128a79a9bbed9fc4b7765d01128a22c995911a2a',
+  oldest: '9d7f2b11c22f316592c9549977481264df6bca813ec46f2c1f8d22ecf9380cc9',
+  dueDate: 'e27a8e7efde4973fc44b933c70520e5ba40f062ea1d3cfadd33e35d4335399a8',
 };
 const { authored: plain } = composeSteps(MOVE_IN_STEPS.slice(0, -2));
 const apply = (base: Json, ...patches: Json[]): Json => {
