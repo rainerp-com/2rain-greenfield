@@ -26,6 +26,11 @@
           "file": "test/postgres/batch-290-one-company.test.ts",
           "name": "a count with a line whose goods moved: that line is taken out",
           "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "the total stops a price too many",
+          "expected": "Expected values"
         }
       ]
     },

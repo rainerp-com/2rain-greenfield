@@ -629,6 +629,7 @@ test(
               const pull = await made('pull', { name: 'Pull', quantity: '20' });
               const table = `north_star_module.${physicalNameFor('table', id('entity.custom_frame'))}`;
               const other = await pool.connect();
+              let letGo: Promise<unknown> | undefined;
               try {
                 await other.query('BEGIN');
                 const { rowCount } = await other.query(
@@ -636,14 +637,27 @@ test(
                   [of],
                 );
                 assert.equal(rowCount, 1);
-                // Not saved without the width: it is said, and done again.
+                const said = lay('pull', 'frame', pull, of);
+                // It gives up after two seconds. The record is free right after
+                // that: whoever takes this for a refusal saves without the width.
+                for (let waits = false; !waits;) {
+                  const { rows } = await pool.query<{ waits: boolean }>(
+                    `SELECT EXISTS (SELECT FROM pg_stat_activity
+                       WHERE $1 = ANY(pg_blocking_pids(pid))) AS waits`,
+                    [(other as unknown as { processID: number }).processID],
+                  );
+                  waits = rows[0]!.waits;
+                }
+                letGo = new Promise((then) => setTimeout(then, 3_000)).then(
+                  () => other.query('ROLLBACK'),
+                );
                 assert.match(
-                  await lay('pull', 'frame', pull, of),
+                  await said,
                   /Somebody else is changing the same record/u,
                 );
                 assert.equal(await shown('pull', pull, 'width'), null);
               } finally {
-                await other.query('ROLLBACK');
+                await (letGo ?? other.query('ROLLBACK'));
                 other.release();
               }
               assert.equal(await shown('frame', of, 'pulled'), '0');
