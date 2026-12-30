@@ -137,7 +137,8 @@ const answers = (what: Seen): Asked[] | string => {
   if (!order && !name) return `heard: ${what.said}`;
   if (what.results.length === 0)
     return [
-      resolve('party', order ? NAMES.cascade : NAMES.lethbridge),
+      // One word, which stands in its contact too: renamed, it is found again.
+      resolve('party', order ? NAMES.cascade : 'Lethbridge'),
       resolve('item', NAMES.notebook),
     ];
   if (what.results.length === 2)
