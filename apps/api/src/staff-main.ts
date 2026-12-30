@@ -89,11 +89,6 @@ async function main() {
     await superviseStaffServices({ ...process.env, ...provider });
     return;
   }
-  if (mode === 'site') {
-    const { runSite } = await import('./staff-services.js');
-    await runSite();
-    return;
-  }
   if (mode === 'room') {
     // CODE-ROOM-1: before any setting of the realm: it is told none of them.
     const { startCodeRoom } =
@@ -147,6 +142,11 @@ async function main() {
         )
       : 'nowhere',
   );
+  if (mode === 'site') {
+    const { runSite } = await import('./staff-services.js');
+    await runSite();
+    return;
+  }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
