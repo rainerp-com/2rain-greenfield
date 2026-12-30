@@ -9,9 +9,7 @@
       "original": "(paper->>'left')::bigint - up.asked - up.came, 0)",
       "replacement": "(paper->>'left')::bigint - up.asked, 0)",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -48,9 +46,7 @@
       "original": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') THEN 'closed' ELSE k.state END AS state",
       "replacement": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') OR k.end_why IS NOT NULL THEN 'closed' ELSE k.state END AS state",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -72,9 +68,7 @@
       "original": "    if (!signed) return falsely();",
       "replacement": "    if (!signed && body.length === 0) return falsely();",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -91,9 +85,7 @@
       "original": "WHEN z.state = 'heard' THEN 'heard' WHEN z.booked_record IS NOT NULL THEN CASE",
       "replacement": "WHEN z.booked_record IS NOT NULL THEN CASE",
       "test": {
-        "files": [
-          "test/postgres/online-payment-pages.test.ts"
-        ]
+        "files": ["test/postgres/online-payment-pages.test.ts"]
       },
       "kills": [
         {
@@ -110,9 +102,7 @@
       "original": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.company_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "replacement": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -129,9 +119,7 @@
       "original": "  IF NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "replacement": "  IF false AND NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -148,9 +136,7 @@
       "original": "     AND NOT (oc.takes_payments_in IS NOT NULL AND o.slot = 'signing')\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -167,9 +153,7 @@
       "original": "    wrong := seen->>'account' IS DISTINCT FROM c.account_ref OR (seen->>'trial')::boolean;",
       "replacement": "    wrong := false;",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -186,9 +170,7 @@
       "original": "     OR (OLD.state = 'confirmed' AND (NEW.state,",
       "replacement": "     OR (false AND (NEW.state,",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -205,9 +187,7 @@
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.runtime:permission.payment_ask', 'northstar.runtime:connector.payments') THEN",
       "replacement": "  IF company IS NULL THEN",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -224,9 +204,7 @@
       "original": "<> (said->>'net')::bigint THEN 'sum'",
       "replacement": "IS NULL THEN 'sum'",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -243,9 +221,7 @@
       "original": "OR bool_or(q.value->>'kind' = 'payment' AND EXISTS (",
       "replacement": "OR bool_or(false AND EXISTS (",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -262,9 +238,7 @@
       "original": "x.digest <> now_digest THEN",
       "replacement": "false THEN",
       "test": {
-        "files": [
-          "test/postgres/online-payments.test.ts"
-        ]
+        "files": ["test/postgres/online-payments.test.ts"]
       },
       "kills": [
         {
@@ -276,6 +250,74 @@
           "file": "test/postgres/online-payments.test.ts",
           "name": "south-money: three payments and their fees in one payout, asked for every day, kept once",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pay-told-fee-to-the-cent",
+      "claim": "Wrong amount: above the limit of the company only that is booked which the confirmed payout itself says the service kept; without the comparison any amount goes to the account for differences.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": "= ($2#>>'{0,amount}')::bigint AND $3 = o.net - d.total) $$;",
+      "replacement": "= ($2#>>'{0,amount}')::bigint) $$;",
+      "test": {
+        "files": ["test/postgres/online-payout.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout.test.ts",
+          "name": "three payments with their fees are one entry of 1,500.00 and one line of 1,455.90",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pay-comes-with-its-payout",
+      "claim": "Counted twice: a payment that came online is brought to the bank only with its payout; without it somebody banks it alone and the payout never fits.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": "THEN\n    RAISE EXCEPTION 'bank.comesWithPayout'; END IF;",
+      "replacement": "THEN\n    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/online-payout.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout.test.ts",
+          "name": "three payments with their fees are one entry of 1,500.00 and one line of 1,455.90",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pay-banked-void-only-by-its-act",
+      "claim": "Money missing: a payment that is in a deposit is made void only by the act that takes back what the service gave back; without it a plain void leaves the deposit with money that is no payment any more.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": " AND y.taken_back @> jsonb_build_array(jsonb_build_object('voided', NEW.record_id))) THEN RAISE",
+      "replacement": ") THEN RAISE",
+      "test": {
+        "files": ["test/postgres/online-payout.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout.test.ts",
+          "name": "a payment in a deposit is made void by nobody, unless the service gave it back",
+          "expected": "actual to be strictly unequal"
+        }
+      ]
+    },
+    {
+      "name": "pay-booked-as-confirmed",
+      "claim": "Wrong amount: what is booked is held against what the service confirmed, behind the locks; without it another amount, day or customer stands for the payment.",
+      "file": "db/migrations/0415_online_payments.sql",
+      "original": "  IF (made.amount * 10::numeric ^ places, made.currency, made.day) IS DISTINCT FROM (amount::numeric, currency, on_day)\n",
+      "replacement": "  IF false\n",
+      "test": {
+        "files": ["test/postgres/online-payment-book.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-book.test.ts",
+          "name": "another payment of the books is never taken for it, and nobody without the right books",
+          "expected": "pay.bookedOtherwise: payment"
         }
       ]
     }

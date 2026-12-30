@@ -580,6 +580,40 @@ test(
                   return true;
                 },
               );
+            // Behind that, each thing the service said is compared with the books.
+            const [stood] = await w.asOwner<{
+              amount: string;
+              on: string;
+            }>(
+              `SELECT (y.amount - y.gone)::text AS amount, x.accounting_date::text AS on FROM platform.pay_payments y JOIN platform.ledger_entries x
+                 ON x.record_id = y.booked_record AND x.reason_code = 'openItem.issue' WHERE y.booked_record = $1`,
+              [other],
+            );
+            const compared = (amount: number, on: string, whose: string) =>
+              w
+                .asOwner(
+                  "SELECT north_star_internal.pay_booked_right($1,$2,$3,$4,'CAD',$5::date,ARRAY[$6]::uuid[],'{}')",
+                  [COMPANY, entity, other, amount, on, whose],
+                )
+                .then(() => 'right', refusal);
+            const amount = Number(stood!.amount);
+            const whose = (
+              await w.asOwner<{ id: string }>(
+                `SELECT party_id AS id FROM platform.pay_links k JOIN platform.pay_payments y USING (link_id) WHERE y.booked_record = $1`,
+                [other],
+              )
+            )[0]?.id;
+            for (const [cents, on, who, why] of [
+              [amount + 1, stood!.on, whose ?? ada, 'payment'],
+              [amount, day(300), whose ?? ada, 'payment'],
+              [amount, stood!.on, randomUUID(), 'payment'],
+              // All of it is right, and it was not made in this press.
+              [amount, stood!.on, whose ?? ada, 'press'],
+            ] as const)
+              assert.equal(
+                await compared(cents, on, who),
+                `pay.bookedOtherwise: ${why}`,
+              );
             const buyer = engineHttp(w.app.baseUrl, {
               cookie: 'northstar-demo-actor=buyer',
             });

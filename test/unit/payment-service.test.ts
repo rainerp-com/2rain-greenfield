@@ -68,6 +68,7 @@ for (const declared of [NORTH_PAY, SOUTH_MONEY]) {
         account: there.account,
         trial: false,
         fee: '1480',
+        returns: [],
         page: declared.payment.page === undefined ? null : page.reference,
       },
     ]);
@@ -233,6 +234,31 @@ for (const declared of [NORTH_PAY, SOUTH_MONEY]) {
         code('pay.answer'),
       );
     }
+  });
+
+  void test(`${name}: what went back is told each time apart, and never more than came`, async () => {
+    const there = stand();
+    const service = asService(there);
+    const paid = there.payWithoutPage(50000n, 'CAD');
+    there.giveBack(paid, 20000n);
+    there.giveBack(paid, 10000n);
+    const told = await service.payment(paid.id);
+    assert.deepEqual(
+      told?.returns,
+      paid.back.map(({ id, amount }) => ({
+        reference: id,
+        amount: amount.toString(),
+      })),
+    );
+    assert.equal(told?.state, 'taken');
+    there.giveBack(paid, 20001n);
+    await assert.rejects(service.payment(paid.id), code('pay.answer'));
+    paid.back.pop();
+    paid.back.push(paid.back[0]!);
+    await assert.rejects(service.payment(paid.id), code('pay.answer'));
+    paid.back.pop();
+    paid.back.push({ ...paid.back[0]!, id: `${paid.id}00`, amount: 0n });
+    await assert.rejects(service.payment(paid.id), code('pay.answer'));
   });
 
   void test(`${name}: an answer against the contract is no answer`, async () => {

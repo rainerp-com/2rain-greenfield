@@ -767,10 +767,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     (SELECT q#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') q WHERE q->>'relationId' = item->>'counterpartyRelationId'),
     spec->>'physicalTableName', spec#>>'{legalEntity,column}') INTO made USING t, e, company, record;
   IF (made.amount * 10::numeric ^ places, made.currency, made.day) IS DISTINCT FROM (amount::numeric, currency, on_day)
-     OR made.party IS NULL OR made.party <> ALL (parties) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+     OR made.party IS NULL OR made.party <> ALL (parties) THEN RAISE EXCEPTION 'pay.bookedOtherwise: payment'; END IF;
   -- Issued in this press; where the company keeps books, with the one entry it says.
   IF NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code)
-      = (t, e, company, entity, record, 'openItem.issue') AND d.xmin = pg_current_xact_id()::xid) THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF;
+      = (t, e, company, entity, record, 'openItem.issue') AND d.xmin = pg_current_xact_id()::xid) THEN RAISE EXCEPTION 'pay.bookedOtherwise: press'; END IF;
   FOR posted IN SELECT x.entry_id, x.currency_code, x.accounting_date FROM platform.open_item_post_dispositions d JOIN platform.ledger_entries x
       ON (x.tenant_id, x.environment_id, x.entry_id) = (d.tenant_id, d.environment_id, d.entry_id)
       WHERE (d.tenant_id, d.environment_id, d.company_id, d.entity_id, d.record_id, d.reason_code) = (t, e, company, entity, record, 'openItem.issue') LOOP
@@ -778,11 +778,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        OR (SELECT array_agg((l.role_id, l.side, l.amount)::text ORDER BY l.side) FROM platform.ledger_lines l
          WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, posted.entry_id))
        IS DISTINCT FROM ARRAY[('northstar.ledger:role.receivable', 'C', amount)::text, ('northstar.ledger:role.undeposited_funds', 'D', amount)::text] THEN
-      RAISE EXCEPTION 'pay.bookedOtherwise'; END IF; END LOOP;
+      RAISE EXCEPTION 'pay.bookedOtherwise: entry'; END IF; END LOOP;
   FOR one IN SELECT * FROM north_star_internal.pay_uses(ops, storage, entity) LOOP
     EXECUTE format('SELECT count(*) FROM north_star_module.%I u WHERE (u.tenant_id, u.environment_id, u.%I) = ($1, $2, $3) AND u.archived_at IS NULL AND NOT (u.%I = ANY ($4))',
       one.tab, one.source, one.target) INTO elsewhere USING t, e, record, papers;
-    IF elsewhere > 0 THEN RAISE EXCEPTION 'pay.bookedOtherwise'; END IF; END LOOP; END $$;
+    IF elsewhere > 0 THEN RAISE EXCEPTION 'pay.bookedOtherwise: paper'; END IF; END LOOP; END $$;
 -- Where the uses of a type of payment stand: the table and its two ends.
 CREATE FUNCTION north_star_internal.pay_uses(ops jsonb, storage jsonb, entity text) RETURNS TABLE (tab text, source text, target text)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$

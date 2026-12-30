@@ -11,7 +11,10 @@ import {
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
-import { PAY_SOURCE } from '../../packages/canonical-model/src/online-payment-types.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+} from '../../packages/canonical-model/src/online-payment-types.js';
 import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
@@ -209,7 +212,8 @@ const writtenOff = () => {
 const paidOnline = () => {
   const chain = [mooringInvoice()];
   chain.push(mooringPayment(chain, null));
-  chain.push(readyList(PAY_SOURCE)(booksAuthored(chain) as never) as never);
+  for (const source of [PAY_SOURCE, PAYOUTS_SOURCE])
+    chain.push(readyList(source)(booksAuthored(chain) as never) as never);
   return booksAuthored(chain) as Row;
 };
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */

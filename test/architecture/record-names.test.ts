@@ -59,7 +59,7 @@ const ADMITTED: readonly {
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
       // who may do both.
-      'match-steps.ts': 2,
+      'paper-payment.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,

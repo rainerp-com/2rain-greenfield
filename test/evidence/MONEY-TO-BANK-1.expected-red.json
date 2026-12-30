@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "mtb-banked-payment-offered-again",
-      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "claim": "A payment is banked once: were a payment in a live deposit still offered, the page would show the same CAD 10.00 waiting and invite a second deposit (the ledger's own once-only store is the control bank-deposit-once).",
       "original": "            = (t, e, company, l.entry_id, l.line_number) AND i.live)",
       "replacement": "            = (t, e, company, l.entry_id, l.line_number) AND i.live AND false)",
@@ -22,7 +22,7 @@
     },
     {
       "name": "mtb-deposit-without-its-payments",
-      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "claim": "A deposit is posted with the payments it holds: were its entry written without them, the bank would go up while the same payments still wait and could be banked again.",
       "original": "      FROM jsonb_array_elements(picked) p;\n  RETURN north_star_internal.bank_textual",
       "replacement": "      FROM jsonb_array_elements(picked) p WHERE false;\n  RETURN north_star_internal.bank_textual",
@@ -40,7 +40,7 @@
     },
     {
       "name": "mtb-other-company-payment-offered",
-      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "claim": "Crossed company boundary: the deposit page of one company offers only its own payments; without the company in the read, another company's CAD 77.00 would be offered.",
       "original": "      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.side = 'D' AND x.entry_kind = 'posting'",
       "replacement": "      WHERE (l.tenant_id, l.environment_id) = (t, e) AND l.side = 'D' AND x.entry_kind = 'posting'",

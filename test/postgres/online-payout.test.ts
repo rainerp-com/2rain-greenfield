@@ -37,6 +37,7 @@ import {
 import {
   type Connected,
   harbour,
+  refusal,
   withOnlinePayments,
 } from '../helpers/online-payment-world.js';
 import {
@@ -251,6 +252,18 @@ test(
               )
             )[0]!.entry
           }_1`;
+        /** One step of the books, sent without any page. */
+        const step = async (local: string, args: Json) => {
+          const [now] = await w.asOwner<{ revision: string }>(
+            'SELECT north_star_internal.ledger_company_live($1, false)::text AS revision',
+            [COMPANY],
+          );
+          return w.world.invoke(local, {
+            recordId: COMPANY,
+            expectedRevision: Number(now!.revision),
+            arguments: args,
+          } as never);
+        };
         const paper = async (record: string) =>
           (
             await w.asOwner<{ told: { left: number } }>(
@@ -338,6 +351,22 @@ test(
               [await payment(three[0]!), COMPANY, w.releaseId],
             );
             assert.equal(plain!.found, '0');
+            const [receipt] = await w.asOwner<{ entry: string }>(
+              `SELECT x.entry_id AS entry FROM platform.pay_payments y JOIN platform.ledger_entries x ON x.record_id = y.booked_record WHERE y.payment_id = $1`,
+              [await payment(three[0]!)],
+            );
+            await assert.rejects(
+              step('bookkeeping_bank_deposit', {
+                date: today(),
+                bankAccountId: bank,
+                receipts: [{ entryId: receipt!.entry, lineNumber: 1 }],
+                expectedTotal: 50000,
+              }),
+              (error) => {
+                assert.match(refusal(error), /comes with|comesWithPayout/u);
+                return true;
+              },
+            );
             // Two people at once: it is brought once.
             const forms = await Promise.all(
               [1, 2].map(() =>
@@ -365,6 +394,24 @@ test(
               /What you ticked comes to|still to come|Left after it/u,
             );
             assert.doesNotMatch(wrong.says, /what the payment service kept/u);
+            // The books refuse it too, whoever sends it.
+            await assert.rejects(
+              step('bookkeeping_bank_match', {
+                act: 'match',
+                parts: [
+                  {
+                    lineId: await line(145580),
+                    entryId: (await entryOf(id)).slice(0, 36),
+                    lineNumber: 1,
+                    amount: 150000,
+                  },
+                ],
+              }),
+              (error) => {
+                assert.match(refusal(error), /partsDoNotAddUp/u);
+                return true;
+              },
+            );
             const right = await line(145590);
             assert.match(
               await press(paths.lines, acts.match, right, {
