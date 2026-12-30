@@ -45,8 +45,8 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 - **Smallest cure.** One function answers the mode for company, item and day, and all of these ask it. Add two rules: what left before the day asks for its number when it comes back, and an open count of that item is named and must be posted or dropped before the start. RESTATE-1 gets the files.
 
 ### 7. Adding a company is an ordinary save, so nothing sets the company up (COMPANY-2, A.4 rule 2; READ)
-- **Where.** `legal_entity_create` is a plain create with no confirmation (RAN over `app.authored.json`): form, import and assistant all reach it. COMPANY-2 names `composed-application-runtime.ts`, which is the start of the server. `provision_inventory_scope` is taken from everybody (`0015:504-526`) and is called there by the installer's login.
-- **Story.** Ana adds Harbour Kites by a file. No step "add a company" ran: no stock row, no clock, no part rows. By rule 2 the credit limit is then not there, and Harbour sells to Birch Hall over its limit without a word.
+- **Where.** `legal_entity_create` is a plain create with no confirmation (RAN over `app.authored.json`): whatever road calls it saves a company and nothing more. COMPANY-2 names `composed-application-runtime.ts`, which is the start of the server. `provision_inventory_scope` is taken from everybody (`0015:504-526`) and is called there by the installer's login.
+- **Story.** Ana presses New under Companies, or restores an archived one. No step "add a company" ran: no stock row, no clock, no part rows. By rule 2 the credit limit is then not there, and Harbour sells to Birch Hall over its limit without a word.
 - **Smallest cure.** The set-up hangs on the write itself, for every road: one database function, called in the transaction of the create, which writes stock, clock and part rows and asks who may make a company. The plain create is refused without it. Add the interpreter to the packet, and say what a company is told whose parts nobody has chosen yet.
 
 ### 8. PROBES-OUT-1 rests on a login that is not used there (door 12; READ)
@@ -57,7 +57,7 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 ### 9. The upgrade gives every company every new part (A.9; READ)
 - **Where.** "An upgrade places every part that is new in the register, in every design that is there."
 - **Two different things are called new.** An old page that a part now takes in must be placed, or it is lost. A part we have only just built was never there, and placing it breaks the owner's rule of 23 December for every company that exists.
-- **The proof does not see it.** It asks only whether something was lost. It also compares only operations, queries and pages (`placed-things.ts`, `DECLARED`, `unplacedIn`), so a BOX that is lost passes as well.
+- **The proof does not see it.** It asks whether something was lost, never whether something came. And its first half compares only operations, queries and pages (`placed-things.ts`, `DECLARED`, `unplacedIn`), so it does not see a lost BOX.
 - **Story.** In March we ship "Customers pay online". Noor, there since January, finds it on every invoice.
 - **Smallest cure.** Place a part only where the live release has something active that the part names. The proof compares both ways and counts fields too: nothing gone, nothing new.
 
@@ -68,3 +68,7 @@ One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51
 - A.2 keeps a ticked right although its part is gone; A.5 says rights never come back by themselves. `applyEnginePart` writes no right, so a role has the act again on the day the part returns. Name the packet that takes the ticks away.
 - Say what happens to `part_rows` when a release is rolled back.
 - 73 parts need a mark in the design for the upgrade; the design itself says NOT CHECKED. Settle it before PARTS-1 is given out, not in it.
+
+**Point 2, RULE ZERO and the owner's limits**
+- "What do you do?" / "I have goods in a shop" must be an ordinary ready-made set a company can open, change and copy, found by words. A list of businesses in code would be an edition. Say so in A.7 or SET-ASKS-1.
+- "No right comes without a yes" and decision F.20 (a person sees the own hours without the right) do not agree. See point 6.
