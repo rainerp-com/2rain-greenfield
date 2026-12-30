@@ -1,4 +1,4 @@
-// postgres-suite: postgres-819 (estimate 60 s)
+// postgres-suite: postgres-219 (estimate 60 s)
 /**
  * MUST-FILL-1, the read's two musts: a text that must be filled and was ADDED
  * LATER, in a second release, to a type with records. Its column may be empty
@@ -223,7 +223,7 @@ test(
               ['red', of],
               ['red', of],
             ]);
-            const [, , [knot, from]] = (await all()) as string[][];
+            const [knot, from] = (await all())[2] as [string, string];
             assert.equal(knot, 'red');
             await repaint(recordId, to);
             assert.deepEqual(await all(), [
@@ -231,7 +231,7 @@ test(
               ['red', STAYS],
               [
                 'red',
-                `Stays as it was: it must be filled in. Nothing in “${from!}”`,
+                `Stays as it was: it must be filled in. Nothing in “${from}”`,
               ],
             ]);
             // Nobody typed it, so with the next link it follows again.
