@@ -252,6 +252,8 @@ export interface FileTells {
     readonly columns: readonly string[];
     readonly rows: readonly (readonly string[])[];
   }[];
+  /** CURRENCY-1: rates that the yes is bound to: each of them is said. */
+  readonly rates?: true;
 }
 export interface FileMoves {
   readonly currency: string;

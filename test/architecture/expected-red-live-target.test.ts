@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2976;
+const CLASSIFIED = 2979;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
   'b294-by-itself-in-a-set',
   'b294-words-in-a-set',
+  'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0444; read by hand: nothing later says that function anew)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)

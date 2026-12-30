@@ -192,6 +192,9 @@ export type StepPart =
       readonly kind: 'follows';
       readonly title?: string;
       readonly sentences: readonly StepSentence[];
+      /** CURRENCY-1: a rate that the yes is bound to. A page that puts many
+       * records under one yes says every such sentence, however many. */
+      readonly rate?: true;
     }
   /** What changes on a record and its lines, told as its history tells it. */
   | {

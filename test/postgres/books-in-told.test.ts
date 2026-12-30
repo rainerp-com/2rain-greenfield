@@ -20,6 +20,7 @@ import {
   words,
 } from '../helpers/books-in-world.js';
 import { DRAFT, firstOf, NS } from '../helpers/monthly-books-world.js';
+import { correctRate, useOtherCurrencies } from '../helpers/other-currency.js';
 import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
 import { workbook } from '../helpers/workbook.js';
 
@@ -265,7 +266,30 @@ test('what a list of entries is told, and what the press asks again', async (t) 
           await w.pool.query(
             "INSERT INTO platform.ledger_currencies (currency_code, minor_unit) VALUES ('JPY', 0)",
           );
+          // CURRENCY-1: the books are kept in CAD, so yen need a rate of the day.
+          assert.match(
+            (await checked(list, 'JPY')).text,
+            /Set up JPY as another currency first, or write this in CAD/u,
+          );
+          await useOtherCurrencies(w.pool, COMPANY, {
+            JPY: [[day, '0.0093']],
+          });
+          const read = await checked(list, 'JPY');
+          assert.match(
+            read.text,
+            new RegExp(
+              `What is in JPY is booked in CAD at 0\\.0093, the rate of ${day}\\.`,
+              'u',
+            ),
+            read.text,
+          );
+          // Another rate since then: nothing is posted at what nobody read.
+          await correctRate(w.pool, COMPANY, 'JPY', day, '0.0095');
+          const was = await w.entryCount();
+          await posted(read);
+          assert.equal(await w.entryCount(), was, 'posted at an unread rate');
           const page = await checked(list, 'JPY');
+          assert.match(page.text, /in CAD at 0\.0095/u, page.text);
           assert.match(
             page.text,
             /10\.50* has more decimals than its currency/u,
