@@ -82,6 +82,7 @@ interface KeptStep {
   readonly parts: readonly StepPart[];
   readonly request: string;
 }
+type Wanted = Pick<KeptStep, 'key' | 'label' | 'act' | 'answers'>;
 /** One step of taking back: the act that undoes, or why it stays. */
 type BackStep = { readonly undoes: KeptStep; readonly key: string } & (
   Omit<KeptStep, 'key'> | { readonly label: string; readonly stays: string }
@@ -458,12 +459,15 @@ export function createReadySetGateway(options: {
     const entry = buttonEntry(act)!;
     return { does: entry.button.does, effects: stepEffects(entry) };
   };
-  const backWords = (act: StepEngineKind): string => {
-    const back = buttonEntry(act)?.inSet?.takenBack;
-    return !back || 'stays' in back
-      ? (back?.stays ?? 'It cannot be taken back.')
-      : `Taken back by “${nameOf(back.act)}”.`;
-  };
+  /** How each of these goes back if all of them are done: one that stays may
+   * keep another with it, and that is read before the yes. */
+  const backWords = (steps: readonly Wanted[]): ReadonlyMap<string, string> =>
+    new Map(
+      backOf(steps).map(({ key, back }) => [
+        key,
+        'stays' in back ? back.stays : `Taken back by “${nameOf(back.act)}”.`,
+      ]),
+    );
   const shownOf = ({ set, stored }: Opened): ReadySetShown => {
     const { run } = stored;
     if (!run)
@@ -477,6 +481,9 @@ export function createReadySetGateway(options: {
         steps: [],
         stop: null,
       };
+    const goes = backWords(
+      run.state === 'agreed' ? (run.plan as readonly KeptStep[]) : [],
+    );
     const steps = run.plan.map((one): ReadySetStepShown => {
       if ('stays' in one)
         return {
@@ -493,7 +500,7 @@ export function createReadySetGateway(options: {
         ...actShown(one.act),
         parts: one.parts,
         state: one.done ? 'done' : 'todo',
-        ...(run.state === 'agreed' && { back: backWords(one.act) }),
+        ...(goes.has(one.key) && { back: goes.get(one.key)! }),
       };
     });
     const left = steps.some(({ state }) => state === 'todo');
@@ -545,7 +552,6 @@ export function createReadySetGateway(options: {
         ).rows[0]!.revision,
     );
 
-  type Wanted = Pick<KeptStep, 'key' | 'label' | 'act' | 'answers'>;
   /** Reads one act and does it, inside the transaction that is open. */
   const act = (
     view: RequestRuntimeView,
@@ -833,6 +839,10 @@ export function createReadySetGateway(options: {
               ];
       }),
     ];
+    const goes = backWords([
+      ...standing,
+      ...all.filter(({ key }) => !left.has(key) && !stands.has(key)),
+    ]);
     return {
       plan,
       review: {
@@ -846,7 +856,7 @@ export function createReadySetGateway(options: {
             key: step.key,
             label: step.label,
             ...actShown(step.act),
-            back: backWords(step.act),
+            ...(goes.has(step.key) && { back: goes.get(step.key)! }),
             parts: told?.parts ?? [
               {
                 kind: 'facts',

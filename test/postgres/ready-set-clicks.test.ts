@@ -81,6 +81,8 @@ test(
           assert.equal(review.status, 200, review.text.slice(0, 900));
           assert.match(review.text, /Bank.*Savings.*Till/su);
           assert.match(review.text, /The first day of the books stays/u);
+          assert.match(review.text, /because “First day” stays and needs it/u);
+          assert.doesNotMatch(review.text, /Taken back by/u);
           // The rehearsal left nothing.
           assert.deepEqual(await s.accounts(), []);
           assert.equal(await s.firstDay(), null);
@@ -152,6 +154,7 @@ test(
           void _again;
           const read = await more.press({ ...without, setThen: 'review' });
           assert.equal(read.status, 200, read.text.slice(0, 700));
+          assert.match(read.text, /Taken back by “Put account”/u);
           const changed = await more.press({
             ...read.form('edit'),
           });
