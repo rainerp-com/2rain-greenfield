@@ -40,3 +40,4 @@ How to work
 | OUTSIDE-1-A8 | only the closing checks your record names as open | CODE FINAL OUTSIDE-1-A8 |
 | YEAR-SLIPS-1 | part C, with every ruling of the last note's review written into the record in the first commit; no second design read | CODE FINAL YEAR-SLIPS-1 |
 | DOOR-1 | the newest note on the branch (a real order, not the stop): two musts, the shoulds it names, and the control that was not run again | CODE FINAL DOOR-2 THIRD |
+| BATCH-291 | the newest note on the branch (a real order, not the stop): the must, the owner's table, the merge of batch 290. Your brief is BATCH-291.md | JOINED BATCH-291 |
