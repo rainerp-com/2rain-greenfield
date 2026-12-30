@@ -44,6 +44,8 @@ Branch `packet/BOOKS-IN-1B` (the whole of `packet/BOOKS-IN-1` as one commit, 94f
 **Controls:** the two new ones, the ten of part 2 and the three of part 1 whose files changed again, each run red and restored by the runner. **Five of the older ones named only the first case that falls and not those that fall with it, so the runner refused them; their lists are whole now.** Not run again, their files did not change: `books-in-not-as-read`, `-later-day-for-closed-only`, `-chat-money-limit`, `-second-press`.
 **One limit found:** the lines of a record are numbered by the field its editor names; a journal type without an editor takes no list (every type made in Customize has one).
 
+**Preflight:** 17 of 19 steps green. Red: the two cases that root cannot meet, and `declarations` (two inferred types, in `assistant-endpoint.ts` and `serving-gateways.ts`). That second one is as red at 94fede22f7, before these cures; main f8fca1f721 is green and has both places written otherwise. Left alone here; **look at it after the join.**
+
 **For whoever joins this:** the old branch carries one commit (ba8c70f78f) in which a type check had written compiled files beside the sources, and the next one (791447d41f) takes them out again. The net change is clean; a join as one commit leaves nothing of them.
 
 ### What part 1 rests on (from its first read, all cured)
