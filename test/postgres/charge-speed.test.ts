@@ -141,7 +141,9 @@ test(
     const query = pg.Client.prototype.query;
     pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
       const [first] = args as [string | { text?: string }];
-      asked.push(typeof first === 'string' ? first : (first.text ?? ''));
+      // BATCH-293: the worker looks for its own work every few seconds.
+      if (this.user !== 'north_star_workflow_worker')
+        asked.push(typeof first === 'string' ? first : (first.text ?? ''));
       return (query as (...all: unknown[]) => unknown).apply(this, args);
     } as typeof query;
     t.after(() => {

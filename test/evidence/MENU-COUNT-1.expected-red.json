@@ -23,7 +23,7 @@
       "name": "menu-count-other-company-shown",
       "claim": "The number of one company never stands in the menu of another.",
       "file": "apps/web/src/menu-count.ts",
-      "original": "      session,\n      company,\n      view.release.contentHash,\n",
+      "original": "      session,\n      place,\n      view.release.contentHash,\n",
       "replacement": "      session,\n      view.release.contentHash,\n",
       "test": {
         "files": ["test/unit/menu-count-memory.test.ts"]

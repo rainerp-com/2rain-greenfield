@@ -24521,13 +24521,25 @@ const framedDocument = (
   </body>
 </html>`;
 
+/** Where a menu stands, for the memory of its numbers: the company of its page,
+ * and the one this person works in now, whose roles say which pages of the
+ * company's own are in it. A page of no company has only the second. */
+export const menuStandsIn = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string | null,
+): string => JSON.stringify([company, rememberedCompany(view) ?? null]);
+
 /** MENU-COUNT-1: the menu asks for its numbers, in this company; those asked a
  * moment ago stand there at once. */
 function menuCountsMark(
   view: RuntimeViewContract.RequestRuntimeView,
   company: string | null,
 ): string {
-  const kept = menuCountMemory.recall(view, sessionNow(), company);
+  const kept = menuCountMemory.recall(
+    view,
+    sessionNow(),
+    menuStandsIn(view, company),
+  );
   return ` data-menu-counts="${escapeHtml(company ?? '')}"${kept ? ` data-menu-counts-now="${escapeHtml(JSON.stringify(kept))}"` : ''}`;
 }
 
