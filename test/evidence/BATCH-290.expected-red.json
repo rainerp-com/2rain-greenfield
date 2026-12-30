@@ -19,6 +19,11 @@
         },
         {
           "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "both carts leave, 30.00 each",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
           "name": "a count with a line whose goods moved: that line is taken out",
           "expected": "Expected values"
         }
