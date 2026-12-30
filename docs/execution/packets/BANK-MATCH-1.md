@@ -65,7 +65,7 @@ The kept `amount` comes from the stored line and entry line, never from the call
 Kept: same account and currency; no entry after the statement's end (a line on no reconciliation: none after the days the company allows); no voided deposit unless both halves; no reversed entry; a finished reconciliation refuses.
 Readers that change: `bank_open_lines` and the unmatched source tell what is **left**, `bank_figures` adds parts, outstanding items carry the rest, a line counts as done when nothing is left.
 
-## 3. The finder (fixed code, `packages/domain/src/matching`)
+## 3. The finder (fixed code, `find-parts.ts` and `match-rule.ts` in `packages/canonical-model/src`)
 In: one amount with day and text; candidates with amount, day, party, names, numbers. Out: ranked answers, each with its reasons, and whether all was searched. It reads and writes nothing.
 1. One candidate with the amount. 2. Several of one party. 3. Up to four of different parties. 4. One candidate, or several of one party, within the allowed difference.
 - **Rank:** number in the text, name in the text, chosen before for such a text, fewer parts, nearer day. Every point is a sentence the person reads.

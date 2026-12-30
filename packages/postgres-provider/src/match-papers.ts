@@ -25,11 +25,11 @@ import {
   findParts,
   type Found,
   type OpenAmount,
-} from '../../domain/src/matching/find-parts.js';
+} from '../../canonical-model/src/find-parts.js';
 import {
   ASK_ALWAYS,
   type MatchRule,
-} from '../../domain/src/matching/match-rule.js';
+} from '../../canonical-model/src/match-rule.js';
 import {
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,

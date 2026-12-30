@@ -7,7 +7,7 @@ import {
   findParts,
   type FindOptions,
   type OpenAmount,
-} from '../../packages/domain/src/matching/find-parts.js';
+} from '../../packages/canonical-model/src/find-parts.js';
 
 const DAY = '2026-04-15';
 const open = (

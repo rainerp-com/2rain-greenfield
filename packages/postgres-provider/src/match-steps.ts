@@ -9,7 +9,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { waitsFor, waitsWords } from '../../domain/src/matching/match-rule.js';
+import { waitsFor, waitsWords } from '../../canonical-model/src/match-rule.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,

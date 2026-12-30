@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { findParts } from '../../packages/domain/src/matching/find-parts.js';
+import { findParts } from '../../packages/canonical-model/src/find-parts.js';
 import {
   waitsFor,
   waitsWords,
   type MatchRule,
-} from '../../packages/domain/src/matching/match-rule.js';
+} from '../../packages/canonical-model/src/match-rule.js';
 
 const found = (amount: number, text = 'ALDER WORKS') =>
   findParts(

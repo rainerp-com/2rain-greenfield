@@ -1,6 +1,6 @@
 -- BANK-MATCH-1, slice 2: a line finds what it stands for, also among papers nobody booked a
 -- payment for yet. The finder and the proof are fixed code of the engine
--- (packages/domain/src/matching); here stands what the books must hold.
+-- (find-parts.ts and match-rule.ts of the canonical model); here stands what the books must hold.
 --   * One press may make a payment for each party and use it on its papers, book the
 --     difference and match all of it, or nothing. That is several entries in one
 --     transaction: a customer's payment and a bank difference become classes of the plan of
