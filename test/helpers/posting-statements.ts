@@ -31,7 +31,10 @@ proto.query = function (this: unknown, ...given) {
     typeof first === 'string'
       ? first
       : (first as { text?: string } | undefined)?.text;
-  if (text !== undefined && !STOCK_KEY.test(text)) listening?.push(text);
+  // BATCH-293: the worker looks for its own work every few seconds.
+  const worker = (this as pg.Client).user === 'north_star_workflow_worker';
+  if (text !== undefined && !worker && !STOCK_KEY.test(text))
+    listening?.push(text);
   if (restate && text?.includes('platform.stock_attest_legacy(')) {
     const values = [...(given[1] as unknown[])];
     const review = JSON.parse(String(values.at(-1))) as Parameters<Restate>[0];
