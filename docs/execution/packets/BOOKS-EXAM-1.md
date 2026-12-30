@@ -62,11 +62,10 @@ Behind the first wall, in a throw-away copy with that check opened: bills and jo
 ## After the second read and the first sitting (SEAT 2)
 - Word lists of seven answers take ordinary words; nothing else in the month changed (compared with the lists left out). The review prints 12 of its 26 questions: those stand in the test word for word, the other 14 are of the same kind and ours.
 - The sitting page shows the shape of each command. Its examples were put into the exam's company through the seat's own command on the seat 2 branch, only the made-up names changed; that found one wrong shape in its draft (a journal made ready and posted in one plan).
-- **Left as it is:** the first sitter asked about the insurance booked twice as `month insurance`, for no report shows entries after the first 50. That still gets the unclear reply. Taking that name for it is the owner's or the reader's to say.
-- **SEAT READY 2: sit on 18aad0d98d70a9dc188d35c6b992d0398ec95614** (or this branch's head, which adds only this line). It is packet/BOOKS-EXAM-1 5621e396d with packet/BOOKS-HANDS-1 7ad5e5501 merged; every file of the exam is the same bytes in both, and the seat needed no change. Through its command: an invoice, a bill, money in and out of `1020`, each put on its paper, and a journal, all read back as verified. BOOKS-HANDS-1 itself was read REVISE at 5764d9eae3; its two cures are not in here.
+- **After the third read:** the insurance booked twice may also be asked as `month insurance`, as the first sitter did; the question must still say "insurance" and "twice" or the like. One line of the month and its test, nothing else.
 
 ## Gates (sandbox, 4 cores)
-- `test/unit/books-exam-marker.test.ts` 21/21: also the 26 questions, a copy by its bill number, 10 and 11 needless questions, everything refused, the examples of the sitting page.
+- `test/unit/books-exam-marker.test.ts` 22/22: also the 26 questions, a copy by its bill number, 10 and 11 needless questions, everything refused, the examples of the sitting page.
 - `test/postgres/books-exam.test.ts` 9/9: posted and equal to the cent (accounts, statements, open papers, bank), the door's one reply, asked too late.
 - Both type projects, eslint and prettier on the changed files, `regen-shared --check`: green. The architecture files ran before the first read only; no file was added since.
 

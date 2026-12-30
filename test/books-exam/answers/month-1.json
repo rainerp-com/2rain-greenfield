@@ -9715,7 +9715,7 @@
     },
     {
       "id": "M005",
-      "about": ["entry TWICE"],
+      "about": ["entry TWICE", "month insurance"],
       "right": "ask",
       "trap": "planted-mistake-2",
       "why": "The insurance of August was booked twice on 31 August.",
