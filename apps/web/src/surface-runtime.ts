@@ -9063,8 +9063,9 @@ async function submitTicked(
           : ((await nameOf(record.entityId, record.recordId)) ??
             'A record whose name is not shown to you'),
       nameOf,
-      beforeMove: (operationId, { entityId, recordId, revision }) =>
+      beforeMove: (operationId, { entityId, recordId, revision }, answers) =>
         wordsBeforeMove(view, gateways, surfaces, {
+          answers,
           operationId,
           pressed: operationId,
           entityId,
@@ -10382,6 +10383,8 @@ async function submitSurfaceRuntimeIntentInContext(
     operationId: string,
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
+    /** CURRENCY-1: what the step fills in. */
+    answers?: Parameters<typeof wordsBeforeMove>[3]['answers'],
   ) => {
     const words = await wordsBeforeMove(view, gateways, selection.surfaces, {
       operationId,
@@ -10395,6 +10398,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )[0],
       heldMoney: binding.heldMoney,
       without,
+      answers,
     });
     return words.length ? words.join(' ') : undefined;
   };
@@ -11932,7 +11936,7 @@ async function submitSurfaceRuntimeIntentInContext(
           step ?? 'unusable',
           declined,
           until,
-          await heldWarning(operation.operationId),
+          await heldWarning(operation.operationId, [], moveArguments),
           drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         );
       }
@@ -11989,6 +11993,7 @@ async function submitSurfaceRuntimeIntentInContext(
               (prepared.review.linkedSteps ?? []).flatMap((entry) =>
                 runsStep(entry) ? [] : [entry.stepId],
               ),
+              moveArguments,
             ),
             (
               prepared.input as { readonly [RULE_WORTH_SEEN]?: string } | null
@@ -16551,6 +16556,10 @@ async function wordsBeforeMove(
     readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
     /** COMPANY-RULES-1: the steps this press does not do. */
     readonly without?: readonly string[];
+    /** CURRENCY-1: what the step fills in. */
+    readonly answers?:
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
   },
 ): Promise<readonly string[]> {
   const { operationId, entityId, recordId, company } = move;
@@ -16561,6 +16570,7 @@ async function wordsBeforeMove(
         recordId,
         company ?? null,
         move.without ?? [],
+        move.answers,
       )
     : [];
   // JOB-RIGHT-1: a second action into the stage that posts, in an app that

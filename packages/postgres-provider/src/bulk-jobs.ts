@@ -469,6 +469,7 @@ export class BulkJobs {
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
+      | 'previewRuleWorth'
     >,
     private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly mediation: Pick<
@@ -1731,7 +1732,25 @@ export class BulkJobs {
       let input = this.#inputOf(operation, job, one);
       let grant: string | null = null;
       let review: ImmutableJsonValue = null;
-      if (warnsBeforeMove(pinnedCatalog(view), operation)) {
+      const pinned = pinnedCatalog(view);
+      // CURRENCY-1: only a rate that somebody has to read leaves it out; a step that
+      // posts in the money of the books is asked nothing more than any other.
+      const worth = pinned.postsByRule(operation)
+        ? await this.operations.previewRuleWorth(
+            view as never,
+            operationId,
+            one.recordId,
+            job.companyId,
+            job.description.arguments as never,
+          )
+        : null;
+      if (worth !== null)
+        return {
+          ordinal,
+          state: 'failed',
+          why: `${BULK_SAYS.needsAPerson} ${worth}`,
+        };
+      if (warnsBeforeMove(pinned.operations, operation)) {
         const stop = await this.operations.previewMoveStop(
           view as never,
           operationId,

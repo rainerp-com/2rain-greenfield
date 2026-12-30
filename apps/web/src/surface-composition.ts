@@ -8209,6 +8209,29 @@ async function submitTaskStage(
               : [];
         for (const id of ids)
           if (typeof id === 'string' && id) {
+            // CURRENCY-1: what the step fills in, as far as it is known by now.
+            const answers = Object.fromEntries(
+              step.bindings.flatMap(({ path, value }) =>
+                path.length === 2 &&
+                path[0] === 'arguments' &&
+                ['record', 'input', 'selected', 'literal'].includes(
+                  value.source,
+                )
+                  ? [
+                      [
+                        path[1]!,
+                        resolveValue(
+                          value,
+                          current.data,
+                          { ...inputs, ...preparedRows[id] },
+                          {},
+                          {},
+                        ),
+                      ],
+                    ]
+                  : [],
+              ),
+            );
             // SELL-HOME-1: a press that would be refused is not offered.
             const stop = current.data.scope
               ? await gateways.operationGateway.previewMoveStop(
@@ -8230,6 +8253,8 @@ async function submitTaskStage(
                 step.operation.targetId,
                 id,
                 current.data.scope,
+                [],
+                answers,
               )),
             );
             // CURRENCY-1: the yes holds for the rate it was shown.
@@ -8238,6 +8263,7 @@ async function submitTaskStage(
               step.operation.targetId,
               id,
               current.data.scope,
+              answers,
             );
             if (worth !== null) {
               worths[`${step.operation.targetId} ${id}`] = worth;

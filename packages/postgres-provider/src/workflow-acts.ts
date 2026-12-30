@@ -284,6 +284,7 @@ export function workflowEngines(
       }
       if (does.changes.length)
         parts.push({ kind: 'changes', rows: fields(view, does.changes) });
+      if (does.worth) parts.push({ kind: 'follows', sentences: [does.worth] });
       for (const { recordTypeId, values } of does.makes)
         parts.push({
           kind: 'table',

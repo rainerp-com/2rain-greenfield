@@ -4072,6 +4072,12 @@ export class PostgresModuleRuntimeInterpreter
             request.definition.operationId,
             request.recordId,
             request.booksByRule.amount,
+            await this.#asAnswered(
+              client,
+              request,
+              storage,
+              request.booksByRule.answers,
+            ),
           ));
         if (worth) warnings.push(worth);
         const operations = parsePinnedOperationCatalog(
@@ -4250,15 +4256,67 @@ export class PostgresModuleRuntimeInterpreter
       NonNullable<SemanticOperationExecutor['previewRuleWorth']>
     >[0],
   ): Promise<string | null> {
-    return withTrustedRequestTransaction(this.pool, request.context, (client) =>
-      ruleWorthWords(
-        client,
-        request.view.release.releaseId,
-        request.definition.operationId,
-        request.recordId,
-        request.amount,
-      ),
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        ruleWorthWords(
+          client,
+          request.view.release.releaseId,
+          request.definition.operationId,
+          request.recordId,
+          request.amount,
+          await this.#asAnswered(client, request, null, request.answers),
+        ),
     );
+  }
+
+  /**
+   * CURRENCY-1: what a step fills in, as the write will put it into the record: read as the
+   * press reads it, with the stored formulas that follow from it. It is looked at, not held.
+   * Null where nothing is filled in, or where the press will refuse it and say why.
+   */
+  async #asAnswered(
+    client: PoolClient,
+    request: {
+      readonly view: SemanticOperationExecutionRequest['view'];
+      readonly context: TrustedRequestContext;
+      readonly definition: SemanticOperationExecutionRequest['definition'];
+      readonly recordId: string;
+    },
+    known: StorageTargetPayloadV1 | null,
+    answers: Readonly<Record<string, ImmutableJsonValue>> | undefined,
+  ): Promise<Readonly<Record<string, ImmutableJsonValue>> | null> {
+    const { view, recordId } = request;
+    if (!answers || !Object.keys(answers).length) return null;
+    const definition =
+      request.definition as RegisteredTransitionOperationDefinition;
+    const storage =
+      known ?? (await this.#loadPinnedStorageTarget(client, request));
+    const entity = requiredEntity(storage, definition.effect.entity.targetId);
+    return withModuleRuntimeRole(client, async () => {
+      const prior = await loadRawRecord(client, entity, recordId, false, []);
+      if (!prior) return null;
+      try {
+        const { input } = await deriveStoredDecimals(
+          client,
+          storage,
+          entity,
+          definition,
+          view,
+          parseMutationInput(
+            definition,
+            { recordId, expectedRevision: prior.revision, arguments: answers },
+            view.projections.surface.payload,
+          ),
+          prior,
+        );
+        return input.patch;
+      } catch (error) {
+        if (error instanceof ModuleRuntimeInterpreterError) return null;
+        throw error;
+      }
+    });
   }
 
   /**
