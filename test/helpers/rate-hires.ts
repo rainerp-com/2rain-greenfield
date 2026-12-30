@@ -116,6 +116,7 @@ async function openHires(
     payments,
     visits,
     more,
+    last,
     prepared,
     followed,
     installed,
@@ -132,6 +133,7 @@ async function openHires(
       ...(payments && { payments }),
       ...(visits && { visits }),
       ...(more && { more }),
+      ...(last && { last }),
       ...(prepared && { prepared }),
     });
   const { first, second } = drafts(types);

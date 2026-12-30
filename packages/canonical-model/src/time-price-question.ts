@@ -184,12 +184,13 @@ export function timeQuestions(
         howMany: 'howMany',
         amount: { beside: 'before tax', whys: TIME_WHYS, also: TIME_ALSO },
         rests: {
-          // A price of one customer is not for who is kept to their own records.
-          queryIds: [read.queryId],
-          wholeQueryIds: [read.queryId],
+          // No role can be kept to its own records of a type that is billed
+          // (`roleReadsProblem`), so whoever reads one may read every price.
+          queryIds: [],
           readQueryIds: [
-            ...new Set(
-              its.flatMap(({ bindings, quote }) => [
+            ...new Set([
+              read.queryId,
+              ...its.flatMap(({ bindings, quote }) => [
                 String(bindings.quoteQueryId),
                 String(bindings.evidenceQueryId),
                 ...Object.values(
@@ -200,7 +201,7 @@ export function timeQuestions(
                   (bindings.arrearsSource as Json | undefined)?.queryId,
                 ].flatMap((one) => (one === undefined ? [] : [String(one)])),
               ]),
-            ),
+            ]),
           ],
           fieldIds: [],
         },

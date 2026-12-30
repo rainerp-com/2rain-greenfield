@@ -92,7 +92,9 @@ const LEAST = type('fardels', {
 });
 const TYPES = [ONCE, WEEKLY, MONTHLY, REACHED, SHARES, LEAST];
 const FEE = price(10, 90);
-const AHEAD = [...rates(90, 400, 1200), '12'];
+const [A_DAY, A_WEEK, A_28] = rates(90, 400, 1200);
+// The form asks for them by their names: day, fourWeek, waiver, week.
+const AHEAD = [A_DAY!, A_28!, '12', A_WEEK!];
 
 test(
   'OUTSIDE-1-B2: the answer is the bill of the same thing, to the cent',
@@ -216,7 +218,7 @@ test(
           },
         );
       },
-      { installed: true, more: pagesThatAsk([...TYPES, UNITS]) },
+      { installed: true, credits: true, last: pagesThatAsk([...TYPES, UNITS]) },
     ),
 );
 /** The instant of a minute of that company's wall clock. */

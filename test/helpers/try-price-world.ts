@@ -5,9 +5,11 @@
  */
 import assert from 'node:assert/strict';
 
+import type { EngineSourceProvider } from '../../packages/canonical-model/src/engine-sources.js';
 import type { TryPart } from '../../packages/canonical-model/src/page-parts.js';
 import { timeQuestionId } from '../../packages/canonical-model/src/time-price-question.js';
 import type { QuestionShown } from '../../packages/postgres-provider/src/engine-questions.js';
+import type { EngineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { DesignChange } from './hire-design.js';
 import { publishedEarlier } from './hire-invoices.js';
@@ -23,7 +25,57 @@ import {
 
 const N = 'northstar.app:';
 export const questionOf = (type: { readonly local: string }) =>
-  timeQuestionId(`${N}entity.${type.local}`);
+  type.local === 'babbler'
+    ? BABBLER
+    : timeQuestionId(`${N}entity.${type.local}`);
+
+/** A question of amounts that no engine of ours has, and what it says for each
+ * line, by its number where it is a function: also what it must not. */
+export const BABBLER = 'example.babbler:question.amount';
+export const BABBLES = '4711 of Secret Customer Ltd';
+export const babblerSays: { line: unknown } = { line: null };
+export const babbler: EngineSourceProvider & EngineSourceReader = {
+  provider: 'example.babbler',
+  questions: (revision) => {
+    const minute = { type: 'minute', required: true, starts: 'empty' } as const;
+    const [query] = (revision as { queries: { queryId: string }[] }).queries;
+    return [
+      {
+        questionId: BABBLER,
+        label: 'What it is worth',
+        about: 'It is made up.',
+        given: {
+          once: [],
+          each: {
+            id: 'lines',
+            label: 'Lines',
+            type: 'lines',
+            most: 3,
+            asks: [
+              { id: 'from', label: 'From', ...minute },
+              { id: 'until', label: 'Until', ...minute },
+            ],
+          },
+        },
+        amount: {
+          beside: 'made up',
+          whys: { not: 'It is not.' },
+          also: { so: 'It is so.' },
+        },
+        rests: { queryIds: [], readQueryIds: [query!.queryId], fieldIds: [] },
+      },
+    ];
+  },
+  answer: (_at, _question, { lines }) =>
+    Promise.resolve({
+      lines: lines.map(
+        (_, at) =>
+          (typeof babblerSays.line === 'function'
+            ? (babblerSays.line as (at: number) => unknown)(at)
+            : babblerSays.line) as never,
+      ),
+    }),
+};
 export const SAYS = { yes: 'Yes', no: 'No', unsure: 'Ring the yard' };
 export const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 export const buyer = { headers: { cookie: 'northstar-demo-actor=buyer' } };
@@ -179,10 +231,10 @@ export async function billOf(
   }
   if (type.tools && !(type as HireRule).agreed) {
     if (stopped) {
-      const back = await on.out(null);
+      await on.out(null);
       await on.elapsed(length);
       await stopped(on);
-      await back(length);
+      await on.move('return');
     } else await on.out(length);
   }
   await on.elapsed(length + 60 * DAY);
