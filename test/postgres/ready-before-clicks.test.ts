@@ -19,6 +19,7 @@ import {
   OperationsAgentSession,
   type PlanForApproval,
 } from '../../packages/operations-agent/src/index.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { clicksOn } from '../helpers/happened-world.js';
@@ -160,6 +161,7 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
         async () => {
           const shown: PlanForApproval[] = [];
           const assistant = new OperationsAgentSession({
+          immediateEdits: firstPartyImmediateEdits(),
             runtime: w.app.runtime,
             personHeaders: { cookie: 'northstar-demo-actor=manager' },
             companyId: COMPANY,
