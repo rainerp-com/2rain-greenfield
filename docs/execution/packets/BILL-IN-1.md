@@ -1,6 +1,6 @@
 # BILL-IN-1: a paper that arrives becomes a draft with all its lines
 
-Status: CODE FINAL, slice D (A, B and C are ACCEPTED at 9b5bcb8122; the design of D read REVISE at 9d266ca7f6, its five musts, rulings and shoulds are in; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
+Status: CODE FINAL, slice D again (its code read REVISE at f4f42c866b: the one must and shoulds 1 to 4 are in; A, B and C are ACCEPTED at 9b5bcb8122; the design of D read REVISE at 9d266ca7f6, its five musts, rulings and shoulds are in; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
 CI tier: pull request
 Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b and `packet/LINES-AT-ONCE-1` 50067b7a0 (accepted, joined in BATCH-290) merged. Critical: outside content, money, rights, once only, two migrations (0413, 0414). Invented names only.
 
@@ -25,7 +25,8 @@ Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b 
 | `platform.file_start_next`, `platform.file_start_failed` | `north_star_workflow_worker`, writes | The next file whose turn it is, within the limits; and one whose start failed, five times at most |
 | `platform.file_of_run` | `north_star_workflow_worker`, reads | Whether a run may still have the file it began with, asked anew before each step |
 | `north_star_internal.file_kept_from`, `file_opened_by`, `file_by_person`, `file_starts_it`, and the checks when a start is set and when a run is made | no login may call them | Is the file still there, and may the person whose start it is still open it |
-| changed: `mail_start_next` | as today | Mail and files share one part of the starts |
+| `north_star_internal.start_lane_full` | no login may call it | Has this workflow enough under way in this company, by files or by mail |
+| changed: `mail_start_next` | as today | Mail and files share one part of the starts; a workflow that is full in a company is passed over, and the others take turns |
 | changed: `workflow_record_trigger_scope`, `workflow_lock_runnable_effect`, `workflow_standing` | as today | The run knows its file; the last look before a write asks for it; the list of clocks shows this start |
 | changed: `paper_call`, `file_reading_begin`, `file_readings_kept`, `file_readings_read` | as today | A paper may come from a file that was handed in; its row is shown only as below |
 
@@ -40,9 +41,13 @@ Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b 
 | A sender field in the grant | Refused by the compiler: nobody sent it. So there is no mark about a sender |
 | Once | One row for each file and workflow, in the transaction of the press; the run and its mark in one transaction, with a key behind them |
 | The same photo twice | One draft: the same bytes for the same type in this company are "there", also when they came by email. Another photo OF the same paper has other bytes: `noOther` refuses it, or it gets the doubt "another with the same date and total" |
-| Limits | One share with mail (300 starts an hour, or what a mailbox was given; 100 running; 5,000 open), of which files alone have at most 100 and 50; files are asked first. Papers a day count for each workflow and type; the part of the monthly limit is one for all papers |
+| Limits | One share with mail (300 starts an hour, or what a mailbox was given; 100 running; 5,000 open), of which files alone have at most 100 and 50; files are asked first. **Whose turn:** below. Papers a day count for each workflow and type; the part of the monthly limit is one for all papers |
 | Who reads the list "Papers that were read" | All of a row: who may open that very file AND may see the files of the type it was read into. Everybody else only through the record that was made, with the fixed sentences |
 | Known | A photo counts twice in the 100 MB of files, once on each record. HEIC is refused with the reason. Several photos are several papers. A file put on by a customer's page starts nothing |
+
+**The code read of f4f42c866b (one must).** One busy workflow kept every other one waiting, in every company. Now a lane is a workflow AND a company. It is passed over when it has ten runs under way, when a paper of one of them waits for its day, the month's limit or the reader, or when 500 are open. The lanes take turns: fewest starts of the last hour first, then the oldest file. The totals (50, 100, the share with mail) stay. **Mail had the same fault and is cured by the same question**; a lane there is a workflow at a mailbox, which has one company. So one workflow has ten emails under way in a company where it had a hundred; the rest wait their turn. 0067's 120 starts an hour still count for a workflow in all companies together.
+**Shoulds 1 to 4 of that read.** (1) A run by a file is told only to who may stop runs or whose start it is. (2) Its picture says "A file that is handed in starts it.", and a reading says "It read a file." (for mail too). (3) Whoever's start it is may not open that very record: the run stands still and says so, no silent refusal. (4) The list of clocks counts files that started nothing by the reason, also those of a start that ended or was replaced, and when no start is left.
+**Known, from that read:** should 5 (the question about the person is asked anew for each file, not once for a lane), 6 (the trigger asks about the person before it looks for a start), 7 (some refusals rest on reading, not on a test) and 8 (504 and 408 count as free; to decide with the service). Two that this cure leaves: five lanes that all wait for a limit, with ten runs each, still fill the 50; and one paper that the reader keeps failing on holds up its own lane, no other, until it is given up (some fifteen hours).
 
 **The three shoulds of the read of 9b5bcb8122:** "Take photo" is off while a file is read; a longer name that does not hold ours (a street in our address) is a doubt; a call that broke off counts, unless the service was never reached or answered with an error.
 
