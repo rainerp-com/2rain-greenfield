@@ -221,6 +221,30 @@ test('the form, the assistant and the approver say the same', async () => {
     /Who may do it is a right of its own: the role “Admin” has it now/u,
   );
   assert.match(reason!, /is refused while “Why over the limit”/u);
+  // OUTSIDE-1-A1: asked only of some at the action, held afterwards all the same.
+  const LATER =
+    / Where that cannot be told, it is asked\. That is about this action alone: once a record counts as agreed, a change that makes it worth more is held to the limit, whether or not it was asked here\.$/u;
+  const some = moveConditionLines(
+    before as never,
+    normalizeApplicationPackage(
+      applied({
+        ...creditRule(),
+        askedWhen: {
+          kind: 'filled',
+          schemaVersion: 'v6',
+          operand: {
+            kind: 'field',
+            schemaVersion: 'v6',
+            fieldId: `${NS}field.${ORDER}_name`,
+            select: 'value',
+          },
+        },
+      }) as never,
+    ) as never,
+  );
+  assert.match(some[0]!, LATER);
+  assert.ok(some.slice(1).every((line) => !LATER.test(line)));
+  assert.doesNotMatch(stops!, LATER);
 });
 
 test('what cannot be asked is refused in words', () => {

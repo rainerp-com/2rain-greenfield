@@ -709,6 +709,34 @@ function askedThings(source: Source, entityId: string) {
   return found;
 }
 
+/** Whether some of the actions of a rule ask it already and others do not:
+ * `wanted` and `there` are names of `askedThings`. */
+function askedByPart(
+  wanted: readonly string[],
+  there: readonly string[],
+): boolean {
+  const read = (key: string) => {
+    const [on, what] = JSON.parse(key) as [string | string[], unknown];
+    return { key, on, what: canonicalize([what]) };
+  };
+  const old = there.map(read);
+  const all = wanted.map(read);
+  return all.some(
+    ({ key, on, what }) =>
+      !there.includes(key) &&
+      (typeof on === 'string'
+        ? // A condition stands on each action by itself.
+          all.some((one) => one.what === what && there.includes(one.key))
+        : // A guard rule names all of its actions.
+          old.some(
+            (one) =>
+              one.what === what &&
+              typeof one.on !== 'string' &&
+              one.on.some((id) => on.includes(id)),
+          )),
+  );
+}
+
 /** The same design with nothing asked on the actions of a type. */
 function askingNothing(authored: Json, entityId: string): Json {
   const bare = structuredClone(authored);
@@ -751,12 +779,16 @@ export function applyGuardMove(
   );
   const before = askedThings(source, patch.entity);
   const type = entityLabel(source, patch.entity);
+  if (askedByPart([...whole.keys()], [...before.keys()]))
+    return invalid(
+      `The actions that lead ${type} to the same stage as “${patch.action}” do not all ask this: one was added or taken off since the rule was made. Of which records a thing is asked is said for all of them at once, so it cannot be said here.`,
+    );
   if (![...whole.keys()].every((key) => before.has(key))) {
     if (askedWhen === null)
       return invalid(
         `“${patch.action}” on ${type} does not ask this, so there is nothing to ask of every record again.`,
       );
-    const wrong = applyRequirement(authored, patch);
+    const wrong = applyRequirement(authored, patch, true);
     if (wrong) return wrong;
   }
   const now = askedThings(source, patch.entity);
@@ -812,7 +844,12 @@ export const askedWords = (
  * Apply (note §2.2, §2.3): resolve the labels, refuse in one sentence, and add
  * the compiled guard. The X3 binder still admits or refuses it at compile.
  */
-function applyRequirement(authored: Json, patch: Requirement): Outcome | null {
+function applyRequirement(
+  authored: Json,
+  patch: Requirement,
+  /** OUTSIDE-1-A1: it will be asked only of some records. */
+  ofSome = false,
+): Outcome | null {
   const source = authored as unknown as Source;
   const typeLabel = entityLabel(source, patch.entity);
   const entity = source.entities.find(
@@ -991,7 +1028,14 @@ function applyRequirement(authored: Json, patch: Requirement): Outcome | null {
     );
     return loose
       ? invalid(loose)
-      : addMoveCondition(source, machine, transition, condition, patch.message);
+      : addMoveCondition(
+          source,
+          machine,
+          transition,
+          condition,
+          patch.message,
+          ofSome,
+        );
   }
   const link = linkedLifecycles(source, patch.entity).find(
     (candidate) => candidate.link === requires.link,
@@ -1376,6 +1420,9 @@ const askedOf = (one: MoveConditionDefinition) =>
           ? one.fieldId
           : '';
 
+const isNobodyHas = (one: MoveConditionDefinition) =>
+  one.kind === 'notBooked' && one.nobodyHas === true;
+
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
  * the guard rule does. FORM-GAPS-1: a text is asked for by its own action
@@ -1389,6 +1436,7 @@ function addMoveCondition(
   transition: Row,
   condition: MoveConditionDefinition,
   message: string | undefined,
+  ofSome = false,
 ): Outcome | null {
   const entityId = ref(machine.entity);
   const typeLabel = entityLabel(source, entityId);
@@ -1404,23 +1452,29 @@ function addMoveCondition(
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
     // SELL-HOME-1: the wider question takes the place of the older one, and
-    // never makes a refusal a warning.
+    // never makes a refusal a warning. OUTSIDE-1-A1: asked only of some records
+    // it stands beside the older one, which goes on being asked of every one.
     const older = had.findIndex(
       (one) =>
         condition.kind === 'notBooked' &&
         condition.nobodyHas &&
         one.kind === 'notBooked' &&
         !one.nobodyHas &&
-        (condition.otherwise === 'refuse' || one.otherwise === 'warn'),
+        (ofSome ||
+          condition.otherwise === 'refuse' ||
+          one.otherwise === 'warn'),
     );
-    if (older >= 0) {
+    const beside = older >= 0 && (ofSome || had.some(isNobodyHas));
+    if (older >= 0 && !beside) {
       move.conditions = had.with(older, condition);
       continue;
     }
     if (
       had.some(
-        (one) =>
-          one.kind === condition.kind && askedOf(one) === askedOf(condition),
+        (one, at) =>
+          !(beside && at === older) &&
+          one.kind === condition.kind &&
+          askedOf(one) === askedOf(condition),
       )
     )
       return invalid(
@@ -1552,7 +1606,13 @@ function stillBookable(
 /** The sentence the form, the assistant and the approver read. */
 export const moveConditionSentence = (
   ...of: Parameters<typeof wholeConditionSentence>
-): string => wholeConditionSentence(...of) + askedWords(of[0], of[1], of[3]);
+): string =>
+  wholeConditionSentence(...of) +
+  askedWords(of[0], of[1], of[3]) +
+  // The limit is kept afterwards whatever the action asked (credit-limit-kept).
+  (of[3].kind === 'creditLimit' && of[3].askedWhen
+    ? ' That is about this action alone: once a record counts as agreed, a change that makes it worth more is held to the limit, whether or not it was asked here.'
+    : '');
 function wholeConditionSentence(
   source: Source,
   entityId: string,

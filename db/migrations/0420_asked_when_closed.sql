@@ -1,6 +1,7 @@
--- OUTSIDE-1-A1: north_star_internal.staff_member_closed_part, 0415's text and one line. A rule on an
--- action may be opened to a signed-in owner; of which records it is asked at all waits there for a
--- review of its own, as every wider rule before it did. No table, role, right or grant.
+-- OUTSIDE-1-A1: of which records an action asks something at all waits, in the real sign-in, for a review of
+-- its own: alone by north_star_internal.staff_member_closed_part (0415's text and one row), and inside a set
+-- by north_star_internal.staff_part_waits (the last text, 0416 with the row of 0419, and one line more).
+-- No table, role, right or grant.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -178,3 +179,13 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareFarDates','$.**.of ? (@ == "stockBack")')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
+
+-- A set is judged by its members' kinds, and a rule that waits for a signature may be one: no name opens
+-- this part of it there. The text is the last one with that one line more; anything else stops here.
+DO $$ DECLARE said text; was CONSTANT text := $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$; BEGIN
+  said := pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'OUTSIDE-1-A1: staff_part_waits is not the text this change was written for'; END IF;
+  EXECUTE replace(said, was, $b$    -- OUTSIDE-1-A1: nor a rule on an action that is asked only of some records.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "guardMove").**.askedWhen')
+$b$ || was); END $$;
