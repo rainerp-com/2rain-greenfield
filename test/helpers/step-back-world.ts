@@ -68,3 +68,47 @@ export async function secondApprover(
   );
   return page;
 }
+
+/** What somebody who only reviews designs may do with a preparation (0192): by the
+ * authority that Decisions asks, and by the row of the approval. */
+export async function designReviewerMay(
+  f: BrowserStaffFixture,
+  principal: string,
+  preparation: string,
+): Promise<{ readonly asked: boolean; readonly recorded: boolean }> {
+  const { tenantId, environmentId } = f.realm;
+  const client = await f.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      [tenantId, environmentId],
+    );
+    // For this one transaction this person reviews designs and nothing else.
+    await client.query(`
+      CREATE OR REPLACE FUNCTION north_star_internal.staff_design_review_only(t uuid, p uuid)
+        RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT p = '${principal}'::uuid $$;
+      CREATE TEMP TABLE approving (tenant_id uuid, environment_id uuid, preparation_id uuid, approving_human_id uuid);
+      CREATE TRIGGER scope BEFORE INSERT ON approving FOR EACH ROW
+        EXECUTE FUNCTION north_star_internal.staff_design_reviewer_scope()`);
+    const { rows } = await client.query<{ may: boolean }>(
+      "SELECT north_star_internal.staff_customize_approver_authority($1,$2,$3,NULL,'customize','approve',ARRAY[$4::uuid]) AS may",
+      [tenantId, environmentId, principal, preparation],
+    );
+    const recorded = await client
+      .query('INSERT INTO approving VALUES ($1,$2,$4,$3)', [
+        tenantId,
+        environmentId,
+        principal,
+        preparation,
+      ])
+      .then(
+        () => true,
+        () => false,
+      );
+    return { asked: rows[0]!.may, recorded };
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}

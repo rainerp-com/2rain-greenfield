@@ -22,6 +22,7 @@ import {
 } from '../helpers/staff-browser-sign-in.js';
 import {
   askStepBack,
+  designReviewerMay,
   secondApprover,
   stepBackRequest,
 } from '../helpers/step-back-world.js';
@@ -79,6 +80,12 @@ test('a second person approves the way back from a change, and whoever asked can
       await assert.rejects(
         readAndConfirm(page, origin, preparation),
         'whoever asked for it could approve it',
+      );
+      const { principalId: second } = await store.person(other);
+      assert.deepEqual(
+        await designReviewerMay(f, second, preparation),
+        { asked: true, recorded: true },
+        'who reviews designs cannot decide the way back from a change',
       );
       const said = await signed(preparation);
       assert.ok(said.includes('“Crate note” on Item'), said);

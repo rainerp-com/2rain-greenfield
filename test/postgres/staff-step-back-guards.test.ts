@@ -10,6 +10,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type pg from 'pg';
 
+import { activateDecisionAttempt } from '../../apps/api/src/staff-decisions.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -399,7 +400,12 @@ test('a step back is asked, prepared, approved and made live by nobody who may n
         'a right comes back by somebody who does not hold it',
       );
       await both.loses(ALSO, false);
-      await review.approve(wider, both.principal);
+      const { attempt } = await review.approve(wider, both.principal);
+      // The operator's own way asks nobody anything, so it is not one for this.
+      await assert.rejects(
+        activateDecisionAttempt(review.verifier, realm, attempt),
+        /made live by the staff worker alone/u,
+      );
       await both.loses(ALSO);
       const [stopped] = await review.activations();
       assert.ok(

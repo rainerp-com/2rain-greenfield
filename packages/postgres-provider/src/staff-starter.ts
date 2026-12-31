@@ -3,6 +3,7 @@
  * It reads the live application and the saved changes and writes nothing: a
  * step is previewed, saved, sent and approved by the Builder's own path.
  */
+import { CHANGE_TAKEN_BACK, changeStandsSql } from './change-stands.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
@@ -53,18 +54,7 @@ export async function starterChanges(
     `SELECT * FROM (
        SELECT saved.patch_id, saved.payload, saved.payload_digest,
               saved.created_at, saved.authored_by = $3 AS own,
-              EXISTS (
-                SELECT FROM platform.release_activation_preparations AS prep
-                  JOIN platform.release_approvals AS approval
-                    ON approval.tenant_id = prep.tenant_id
-                   AND approval.environment_id = prep.environment_id
-                   AND approval.preparation_id = prep.preparation_id
-                  JOIN platform.release_activation_verification_receipts AS receipt
-                    ON receipt.activation_attempt_id = approval.activation_attempt_id
-                   AND receipt.status = 'SWAPPED_VERIFIED'
-                 WHERE prep.tenant_id = saved.tenant_id
-                   AND prep.environment_id = saved.environment_id
-                   AND prep.staff_review_patch_id = saved.patch_id) AS live
+              ${changeStandsSql('saved.tenant_id', 'saved.environment_id', 'saved.patch_id')} AS live
          FROM platform.customization_patches AS saved
         WHERE saved.tenant_id = $1 AND saved.environment_id = $2
           AND saved.patch_kind = 'changeSet') AS change
@@ -124,6 +114,7 @@ async function withStarterRequests(
   const unknown = kept.filter((change) => !change.live && !line(change));
   const asked = new Map<string, string>();
   const givenUp = new Map<string, string>();
+  const takenBack = new Set<string>();
   if (unknown.length)
     await withTrustedRequestTransaction(pool, context, async (client) => {
       for (const { patchId } of unknown) {
@@ -157,6 +148,20 @@ async function withStarterRequests(
           [context.tenantId, context.environmentId, approved],
         );
         for (const row of rows) givenUp.set(row.patch_id, row.reason);
+        // ROAD-SIGNED-1: what its last approval put live, and is not live now.
+        const went = await client.query<{ patch_id: string; went: boolean }>(
+          `SELECT DISTINCT ON (prep.staff_review_patch_id) prep.staff_review_patch_id AS patch_id,
+                  EXISTS (SELECT FROM platform.release_activation_verification_receipts AS receipt
+                    WHERE receipt.activation_attempt_id = approval.activation_attempt_id
+                      AND receipt.status = 'SWAPPED_VERIFIED') AS went
+             FROM platform.release_activation_preparations AS prep
+             JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+            WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+              AND prep.staff_review_patch_id = ANY($3)
+            ORDER BY prep.staff_review_patch_id, approval.decided_at DESC`,
+          [context.tenantId, context.environmentId, approved],
+        );
+        for (const row of went.rows) if (row.went) takenBack.add(row.patch_id);
       }
     });
   return kept.map((change) => {
@@ -166,6 +171,11 @@ async function withStarterRequests(
       return {
         ...change,
         request: { status: shown.status, sentence: shown.sentence },
+      };
+    if (takenBack.has(change.patchId))
+      return {
+        ...change,
+        request: { status: 'TAKEN_BACK', sentence: CHANGE_TAKEN_BACK },
       };
     const reason = givenUp.get(change.patchId);
     if (reason !== undefined)

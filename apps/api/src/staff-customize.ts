@@ -708,6 +708,10 @@ export function staffCustomize(
             back && {
               ...back,
               refused: back.refused && plain(back.refused),
+              mine: back.mine && {
+                ...back.mine,
+                sentence: plain(back.mine.sentence),
+              },
             }
           );
         },
@@ -729,7 +733,18 @@ export function staffCustomize(
           (await drafting.withdrawStaffReview(requestId, person)),
       },
       upgradeAnswers: {
-        state: () => drafting.staffUpgradeAnswers(person),
+        async state() {
+          const state = await drafting.staffUpgradeAnswers(person);
+          return (
+            state && {
+              ...state,
+              mine: state.mine && {
+                ...state.mine,
+                sentence: plain(state.mine.sentence),
+              },
+            }
+          );
+        },
         questions: asked,
         withdraw: async (requestId) =>
           WHOLE_ID.test(requestId) &&

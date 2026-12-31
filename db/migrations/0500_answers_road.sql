@@ -100,27 +100,6 @@ RETURNS TABLE (at text,approval jsonb) LANGUAGE sql IMMUTABLE SET search_path=pg
    WHERE jsonb_typeof(op->'changeApproval')='object'
 $$;
 
--- Whether this person may write that role into `design`: the rule that 0301 asks of
--- the author of a role. All that it names is held within one company or everywhere;
--- one that sees shared names is written by whoever sees them there; and what its ticks
--- bring is held.
-CREATE FUNCTION north_star_internal.staff_role_writable(t uuid,e uuid,asker uuid,design jsonb,role jsonb)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT (role->'choices' IS NULL OR north_star_internal.staff_choices_held(t,e,asker,design,role))
-    AND EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION
-        SELECT m.legal_entity_id FROM platform.current_policy_memberships m
-         WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,asker) AND m.legal_entity_id IS NOT NULL AND m.revoked_at IS NULL) scope
-      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements_text(role->'applicationPermissions') named(id)
-        WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
-          JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-          JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-         WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,asker)
-           AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)
-           AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=named.id
-           AND (role->'sharedNames' IS DISTINCT FROM 'true'::jsonb OR m.legal_entity_id IS NULL
-             OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id)))))
-$$;
-
 -- What this version asks of whoever answered it, or NULL: what a change asks of its
 -- author. Asked when it is prepared, at the review, at the signing and in the row of
 -- the approval, as everything that `staff_release_terms` asks.
@@ -133,21 +112,24 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       platform.document_app(t,e,u.candidate_release_id) AS next,
       platform.document_app(t,e,north_star_internal.release_shipped_version(t,e,u.source_release_id)) AS ours,
       platform.document_app(t,e,u.base_release_id) AS ours_next),
-  -- Everybody with a full role would have these: held as one role that names them.
-  opened AS (SELECT p->>'permissionId' AS id FROM d,jsonb_array_elements(coalesce(d.next->'permissions','[]')) p
+  opened AS (SELECT coalesce(array_agg(p->>'permissionId'),'{}') AS ids FROM d,jsonb_array_elements(coalesce(d.next->'permissions','[]')) p
     WHERE p->>'lifecycle'='active' AND p->'byNameOnly' IS DISTINCT FROM 'true'::jsonb
       AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(d.now->'permissions','[]')) was
         WHERE was->>'permissionId'=p->>'permissionId' AND was->'byNameOnly'='true'::jsonb)),
   handed AS (SELECT one#>'{answer,to,role}' AS role FROM jsonb_array_elements(coalesce(convert_from(u.payload,'UTF8')::jsonb->'answers','[]')) one
-     WHERE one#>>'{answer,to,kind}'='saveStaffRole'
-    UNION ALL SELECT jsonb_build_object('applicationPermissions',jsonb_agg(id)) FROM opened HAVING count(*)>0),
+     WHERE one#>>'{answer,to,kind}'='saveStaffRole'),
   gone AS (SELECT was.at FROM d,north_star_internal.design_approvals(d.now) was
       WHERE NOT EXISTS (SELECT FROM north_star_internal.design_approvals(d.next) still WHERE (still.at,still.approval)=(was.at,was.approval))),
   ours AS (SELECT was.at FROM d,north_star_internal.design_approvals(d.ours) was
       WHERE NOT EXISTS (SELECT FROM north_star_internal.design_approvals(d.ours_next) still WHERE (still.at,still.approval)=(was.at,was.approval)))
   SELECT CASE
-    WHEN EXISTS (SELECT FROM handed,d WHERE north_star_internal.staff_role_writable(t,e,asker,d.next,handed.role) IS NOT TRUE)
-      THEN 'RIGHT_COMES_BACK'
+    WHEN NOT (SELECT north_star_internal.staff_holds_together(t,e,asker,opened.ids,false) FROM opened) THEN 'RIGHT_COMES_BACK'
+    -- What 0301 asks of the author of a role.
+    WHEN EXISTS (SELECT FROM handed,d WHERE CASE WHEN jsonb_typeof(role->'applicationPermissions') IS DISTINCT FROM 'array'
+        THEN NOT platform.staff_has_role(t,e,asker,'staff-owner')
+        ELSE NOT north_star_internal.staff_holds_together(t,e,asker,ARRAY(SELECT jsonb_array_elements_text(role->'applicationPermissions')),
+            role->'sharedNames' IS NOT DISTINCT FROM 'true'::jsonb)
+          OR (role->'choices' IS NOT NULL AND NOT north_star_internal.staff_choices_held(t,e,asker,d.next,role)) END) THEN 'RIGHT_COMES_BACK'
     WHEN EXISTS (SELECT FROM gone WHERE gone.at NOT IN (SELECT ours.at FROM ours))
       AND NOT platform.staff_has_role(t,e,asker,'staff-owner') THEN 'OWNER_SEAT_REQUIRED' END
 $$;
@@ -289,6 +271,7 @@ DECLARE s platform.staff_sessions; live platform.active_release_pointers;
       'name',(SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,waiting.principal_id))) END,
     'mine',CASE WHEN mine.request_id IS NOT NULL THEN jsonb_build_object('request',mine.request_id,
       'given',mine.answers,'findings',mine.refusal_findings,'overtaken',live.fence IS DISTINCT FROM mine.expected_fence,
+      'since',live.fence>mine.expected_fence+1,
       'live',EXISTS (SELECT FROM platform.release_approvals a JOIN platform.release_activation_verification_receipts c
           USING (tenant_id,environment_id,activation_attempt_id)
         WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,mine.preparation_id) AND c.status='SWAPPED_VERIFIED'),
@@ -355,7 +338,6 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_answers_shut(),
   north_star_internal.staff_answers_standing(uuid,uuid),
   north_star_internal.staff_upgrade_answered_by(uuid,uuid,uuid,uuid),
   north_star_internal.design_approvals(jsonb),
-  north_star_internal.staff_role_writable(uuid,uuid,uuid,jsonb,jsonb),
   north_star_internal.staff_answers_needs(uuid,uuid,uuid,platform.customization_upgrades),
   north_star_internal.staff_answers_as_sent(platform.customization_upgrades,jsonb),
   north_star_internal.staff_answers_refusal(uuid,uuid,platform.staff_customize_review_requests,platform.customization_upgrades),

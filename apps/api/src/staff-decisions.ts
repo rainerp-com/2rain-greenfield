@@ -298,12 +298,19 @@ export async function activateDecisionAttempt(
       [realm.tenantId, realm.environmentId, attempt],
     );
     check(approval.rows[0]);
+    // ROAD-SIGNED-1: the staff worker makes it live, for it asks once more, of whoever
+    // asked for it, what the version before gives back.
+    if (approval.rows[0].step_back)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'a step back is made live by the staff worker alone; start it, and it goes live in its next pass',
+      );
     await assertDecisionKeepsLineage(
       client,
       system,
       approval.rows[0].expected_pointer_id,
       approval.rows[0].target_release_id,
-      approval.rows[0].step_back,
+      false,
     );
   });
   const kernel = new PostgresReleaseActivationService(pool, {

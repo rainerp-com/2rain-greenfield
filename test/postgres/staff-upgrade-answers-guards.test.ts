@@ -502,7 +502,10 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
 
       // A role that an answer hands out is held in one company, or everywhere: not one
       // part of it here and the other part there.
-      const writable = (companies: readonly [string, string], shared = false) =>
+      const handedOut = (
+        companies: readonly [string, string],
+        shared = false,
+      ) =>
         tried(async (client) => {
           await client.query('SET LOCAL session_replication_role = replica');
           for (const [index, company] of companies.entries()) {
@@ -520,28 +523,41 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
               [tenantId, environmentId, role, second.principal, company],
             );
           }
-          const { rows } = await client.query<{ may: boolean }>(
-            'SELECT north_star_internal.staff_role_writable($1,$2,$3,NULL,$4) AS may',
+          const role = {
+            applicationPermissions: ['made.up:part_0', 'made.up:part_1'],
+            ...(shared && { sharedNames: true }),
+          };
+          const payload = Buffer.from(
+            JSON.stringify({
+              answers: [
+                {
+                  answer: { do: 'change', to: { kind: 'saveStaffRole', role } },
+                },
+              ],
+            }),
+          );
+          const { rows } = await client.query<{ needs: string | null }>(
+            `SELECT north_star_internal.staff_answers_needs($1,$2,$3,jsonb_populate_record(NULL::platform.customization_upgrades,to_jsonb(u)
+                || jsonb_build_object('payload',$5::text,'candidate_release_id',u.source_release_id,'base_release_id',north_star_internal.release_shipped_version($1,$2,u.source_release_id)))) AS needs
+               FROM platform.customization_upgrades u WHERE upgrade_id=$4`,
             [
               tenantId,
               environmentId,
               second.principal,
-              {
-                applicationPermissions: ['made.up:part_0', 'made.up:part_1'],
-                ...(shared && { sharedNames: true }),
-              },
+              asked.upgrade,
+              '\\x' + payload.toString('hex'),
             ],
           );
-          return rows[0]!.may;
+          return rows[0]!.needs;
         });
       const [here, there] = [randomUUID(), randomUUID()];
       assert.deepEqual(
         [
-          await writable([here, here]),
-          await writable([here, there]),
-          await writable([here, here], true),
+          await handedOut([here, here]),
+          await handedOut([here, there]),
+          await handedOut([here, here], true),
         ],
-        [true, false, false],
+        [null, 'RIGHT_COMES_BACK', 'RIGHT_COMES_BACK'],
         'a role was put together from two companies',
       );
 

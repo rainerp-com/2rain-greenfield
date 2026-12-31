@@ -150,6 +150,12 @@ test('a sole owner takes the latest change back with their passkey, and what was
         page.getByRole('button', { name: 'Ask to go one step back' }),
       ).toHaveCount(0);
 
+      const line = async () =>
+        (await f.review!.drafting.staffReviewRequestLines(owner))!.find(
+          (one) => one.patchId === patchId,
+        );
+      assert.equal((await line())?.status, 'TAKEN_BACK');
+
       // Everybody who may open the drafting screens reads that nobody else checked it.
       await page.goto(erpOrigin + previewPaths(f).builder);
       await expect(
@@ -159,12 +165,14 @@ test('a sole owner takes the latest change back with their passkey, and what was
       // The very same change, by the same person, is the first thing after it.
       const again = await store.sent(text('Crate count'), owner);
       assert.equal(again.patchId, patchId);
+      assert.equal((await line())?.status, 'PREPARED');
       const back = await readAndConfirm(page, origin, again.preparation);
       assert.ok(
         back.read!.includes('What was typed before comes back'),
         back.read!,
       );
       assert.deepEqual((await store.pass()).live, ['SWAPPED_VERIFIED']);
+      assert.equal((await line())?.status, 'LIVE');
       await record();
       await expect(page.getByText('Forty-one crates')).toBeVisible();
     },

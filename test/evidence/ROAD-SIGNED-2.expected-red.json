@@ -159,8 +159,8 @@
       "name": "answers-role-from-two-companies",
       "claim": "A role that an answer hands out is held whole within one company or everywhere (wider authority).",
       "file": "db/migrations/0500_answers_road.sql",
-      "original": "           AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)\n",
-      "replacement": "",
+      "original": "     WHERE one#>>'{answer,to,kind}'='saveStaffRole'),\n",
+      "replacement": "     WHERE false),\n",
       "test": {
         "files": ["test/postgres/staff-upgrade-answers-guards.test.ts"]
       },

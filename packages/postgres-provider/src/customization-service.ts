@@ -23,6 +23,7 @@ import {
   underWayRows,
 } from './under-way.js';
 import { stepBackHides } from './step-back-text.js';
+import { CHANGE_TAKEN_BACK, changeStandsSql } from './change-stands.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -833,13 +834,18 @@ export interface StaffReviewRequestLine {
   readonly label: string;
   /** OWNER-JOURNEYS-5: LIVE is an APPROVED request the worker made live.
    *  BATCH-250C (round 2, D2): NOT_LIVE is one it closed or gave up. */
-  readonly status: StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
+  readonly status:
+    | StaffReviewRequestStatus['status']
+    | 'LIVE'
+    | 'NOT_LIVE'
+    /** ROAD-SIGNED-1: it was live, and one step back took it away. */
+    | 'TAKEN_BACK';
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly sentence: string;
 }
 
 const STEP_BACK_RIGHT_RETURNS =
-  'it would let people have something again that is given by name only now, or give a role more than it has; only a person who holds all of that may ask for it, such as the owner';
+  'it would let people have something again that is given by name only now, or give a role more than it has; only a person who holds all of that, everywhere or in one company, may ask for it, such as the owner';
 const STEP_BACK_OWNER_ONLY =
   'it would take an approval away, or make it another one, so only a person in the owner seat may ask for it';
 
@@ -968,8 +974,15 @@ export function staffReviewRequestSentence(
 /** ROAD-SIGNED-1: how one's own request for a step back stands, or ended. */
 function stepBackSentence(
   status: StaffReviewRequestStatus,
-  ended: { readonly live: boolean; readonly gaveUp: string | null },
+  ended: {
+    readonly live: boolean;
+    readonly gaveUp: string | null;
+    /** After it was done, another version went live. */
+    readonly since: boolean;
+  },
 ): string {
+  if (ended.live && ended.since)
+    return 'Done: the version before was live again. Something else has gone live since.';
   if (ended.live)
     return status.ownApproved
       ? 'Done: the version before is live again. Approved by you, who asked for it: you were the owner and the only person who could approve, so nobody else checked it.'
@@ -1063,8 +1076,14 @@ export interface StaffStepBack {
 /** ROAD-SIGNED-2: how one's own answers to a new version stand, or ended. */
 function answersSentence(
   status: StaffReviewRequestStatus,
-  ended: { readonly live: boolean; readonly gaveUp: string | null },
+  ended: {
+    readonly live: boolean;
+    readonly since: boolean;
+    readonly gaveUp: string | null;
+  },
 ): string {
+  if (ended.live && ended.since)
+    return 'Done: the new version was live with your answers. Something else has gone live since.';
   if (ended.live)
     return status.ownApproved
       ? 'Done: the new version is live with your answers. Approved by you, who gave them: you were the owner and the only person who could approve, so nobody else checked it.'
@@ -1180,6 +1199,7 @@ interface AnswersState {
     readonly findings:
       NonNullable<StaffUpgradeAnswers['mine']>['findings'] | null;
     readonly overtaken: boolean;
+    readonly since: boolean;
     readonly live: boolean;
     readonly gaveUp: string | null;
   } | null;
@@ -7292,25 +7312,31 @@ export class PostgresCustomizationService {
           // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
           // live (its activation verified after the switch), so waiting ends
           // on this line too.
-          const live =
-            status.status === 'APPROVED' &&
-            (
-              await client.query<{ live: boolean }>(
-                `SELECT EXISTS (
-                   SELECT FROM platform.release_activation_preparations AS prep
-                   JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
-                   JOIN platform.release_activation_verification_receipts AS receipt
-                     ON receipt.activation_attempt_id = approval.activation_attempt_id
-                    AND receipt.status = 'SWAPPED_VERIFIED'
-                  WHERE prep.tenant_id = $1 AND prep.environment_id = $2
-                    AND prep.staff_review_patch_id = $3) AS live`,
-                [actor.tenantId, actor.environmentId, row.patch_id],
-              )
-            ).rows[0]?.live === true;
+          const [went] =
+            status.status === 'APPROVED'
+              ? (
+                  await client.query<{ stands: boolean; went: boolean }>(
+                    `SELECT ${changeStandsSql('$1', '$2', '$3')} AS stands,
+                            coalesce((SELECT EXISTS (
+                                SELECT FROM platform.release_activation_verification_receipts AS receipt
+                                 WHERE receipt.activation_attempt_id = approval.activation_attempt_id
+                                   AND receipt.status = 'SWAPPED_VERIFIED')
+                               FROM platform.release_activation_preparations AS prep
+                               JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                              WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                                AND prep.staff_review_patch_id = $3
+                              ORDER BY approval.decided_at DESC LIMIT 1), false) AS went`,
+                    [actor.tenantId, actor.environmentId, row.patch_id],
+                  )
+                ).rows
+              : [];
+          const live = went?.stands === true;
+          // ROAD-SIGNED-1: it was live, and one step back took it away.
+          const takenBack = went?.went === true && !live;
           // BATCH-250C (round 2, D2): an approved request the worker closed
           // or gave up never goes live, so its line stops saying it will.
           const notLive =
-            status.status === 'APPROVED' && !live
+            status.status === 'APPROVED' && !live && !takenBack
               ? (
                   await client.query<{ reason: string }>(
                     `SELECT given.reason
@@ -7329,6 +7355,7 @@ export class PostgresCustomizationService {
           let closed = false;
           if (
             !live &&
+            !takenBack &&
             notLive === undefined &&
             ['PREPARED', 'APPROVED'].includes(status.status)
           ) {
@@ -7349,9 +7376,11 @@ export class PostgresCustomizationService {
             label: staffReviewLabel(row.patch_kind, row.payload),
             status: live
               ? 'LIVE'
-              : notLive !== undefined
-                ? 'NOT_LIVE'
-                : status.status,
+              : takenBack
+                ? 'TAKEN_BACK'
+                : notLive !== undefined
+                  ? 'NOT_LIVE'
+                  : status.status,
             refusalCode: status.refusalCode,
             // BATCH-250B: once live, an own approval still says so in the
             // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
@@ -7359,11 +7388,13 @@ export class PostgresCustomizationService {
               ? status.ownApproved
                 ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
                 : 'Live: approved and made live by the staff worker.'
-              : notLive !== undefined
-                ? `Approved, but it did not go live: ${notLive}`
-                : closed
-                  ? STAFF_CHANGE_CLOSED_AGAIN
-                  : staffReviewRequestSentence(status),
+              : takenBack
+                ? CHANGE_TAKEN_BACK
+                : notLive !== undefined
+                  ? `Approved, but it did not go live: ${notLive}`
+                  : closed
+                    ? STAFF_CHANGE_CLOSED_AGAIN
+                    : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }
@@ -8487,6 +8518,7 @@ export class PostgresCustomizationService {
               request: string;
               overtaken: boolean;
               live: boolean;
+              since: boolean;
               gaveUp: string | null;
             } | null;
           };
