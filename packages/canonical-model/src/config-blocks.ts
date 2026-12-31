@@ -10,6 +10,7 @@
  */
 import './config-blocks-shown.js';
 import './config-blocks-found.js';
+import './config-blocks-outside.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -2617,8 +2618,6 @@ for (const [place, because] of [
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],
-  ['outsidePages', 'what a customer sees and may press'],
-  ['outsideViews', 'what a customer sees, and in which stages'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
   ['postingRules', 'engine: which values a posting needs'],
