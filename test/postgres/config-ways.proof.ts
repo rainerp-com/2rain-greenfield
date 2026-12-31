@@ -18,6 +18,7 @@ import {
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { realDesign } from '../helpers/config-designs.js';
 import { designOf, MADE_UP } from '../helpers/config-made-up.js';
+import { FOURTH } from '../helpers/config-reader-four.js';
 import { DESIGNS } from '../helpers/config-reader-three.js';
 import { SECOND } from '../helpers/config-reader-two.js';
 import { PAIRS } from '../helpers/config-reader.js';
@@ -82,7 +83,7 @@ const OWN = (): readonly (readonly [string, () => Promise<Made>])[] => [
     (name) =>
       [`real: ${name}`, async () => [await realDesign(name)] as const] as const,
   ),
-  ...[...DESIGNS, ...SECOND, ...PAIRS].flatMap(twins),
+  ...[...FOURTH, ...DESIGNS, ...SECOND, ...PAIRS].flatMap(twins),
   ...WORKED.flatMap(({ key, wrong, right }) =>
     twins({ key, wrong: () => [wrong()], right: () => [right()] }),
   ),
@@ -124,28 +125,55 @@ for (const [at, share] of shares.entries()) {
     },
     async (t) => {
       const made: (readonly [string, Row])[] = [];
+      /** Of the fourth reader's, those with people of their own stand alone. */
+      const staffed: (readonly [string, Row, CheckInput])[] = [];
       for (const [name, make] of share)
         try {
-          const [design] = await make();
+          const [design, more] = await make();
           hireRelease(design);
-          made.push([name, design]);
+          if (more?.people && /^[UV]\d/u.test(name))
+            staffed.push([name, design, { ...HERE, ...more }]);
+          else made.push([name, design]);
         } catch {
           t.diagnostic(`${name}: Customize or the compiler refuses it`);
         }
       const no: string[] = [];
       /** One that cannot go live stops the installation of all beside it: then
        * each half is tried by itself. */
-      const press = async (some: typeof made, name: string): Promise<void> => {
-        const alone = some[0]![0].startsWith('real: ');
+      const press = async (
+        some: typeof made,
+        name: string,
+        input = HERE,
+      ): Promise<void> => {
+        const alone = input !== HERE || some[0]![0].startsWith('real: ');
         const design = alone
           ? some[0]![1]
           : sideBySide(some.map(([, one]) => one));
         // The people of the application are one for each role, and the owner.
-        const report = checkConfig(design, HERE);
+        const report = checkConfig(design, input);
         const { acts } = together(design, HERE.companies![0]!);
         let live = false;
-        const work = async (world: ConfigWorld) => {
+        const work = async (at: ConfigWorld) => {
           live = true;
+          // Each of them by the role they hold.
+          const named = (of: ConfigWorld['people']) =>
+            new Map([
+              ...of,
+              ...(input.people ?? []).map(({ name, roles }) => {
+                const { label } = (design.staffRoles as Row[]).find(
+                  ({ roleKey }) => roleKey === roles[0]!.roleKey,
+                )!;
+                return [
+                  name,
+                  of.get(`somebody with the role “${String(label)}”`)!,
+                ] as const;
+              }),
+            ]);
+          const world = {
+            ...at,
+            people: named(at.people),
+            second: named(at.second),
+          };
           const driver = new ConfigDriver(world, design, report, true);
           for (const [n, [of]] of some.entries()) {
             const own = [...report.ways].filter(([id]) =>
@@ -196,7 +224,10 @@ for (const [at, share] of shares.entries()) {
           await press(some.slice(half), `${name}b`);
         }
       };
-      if (made.length) await press(made, `config-ways-${PART}-${String(at)}`);
+      const app = `config-ways-${PART}-${String(at)}`;
+      if (made.length) await press(made, app);
+      for (const [n, [name, design, input]] of staffed.entries())
+        await press([[name, design]], `${app}-${String(n)}`, input);
       assert.deepEqual(no, []);
     },
   );

@@ -836,6 +836,7 @@ export const reachabilityProducers = [
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
     'test/unit/config-reader.test.ts',
+    'test/unit/config-closed.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

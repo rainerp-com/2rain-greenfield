@@ -444,9 +444,12 @@ export class World {
             : [...own, this.#comes(slot.entityId)];
         for (const act of slot.acts) this.#reads(slot, act);
         for (const act of slot.n === 0 ? slot.acts : [])
-          if (this.#once(act))
-            for (const { back } of act.alsoMakes!)
-              if (back !== undefined) this.#here(slot, back, false);
+          for (const made of act.alsoMakes ?? [])
+            if (
+              made.back !== undefined &&
+              (this.#once(act) || this.#checked(made))
+            )
+              this.#here(slot, made.back, false);
         // And whatever closes a box: a stage, a check at its save, or who made it.
         for (const val of slot.vals.values())
           for (const act of this.#editors(val)) {
@@ -467,6 +470,24 @@ export class World {
         this.#byButton(slot);
       }
     }
+  }
+  /** What a button copies is asked by a check of the record it makes. */
+  #checked({ entityId, copies = [] }: Makes): boolean {
+    const maker = this.ground.maker(entityId);
+    return (
+      maker !== undefined &&
+      this.ground
+        .rules(maker)
+        .some((rule) =>
+          this.ground
+            .operands(rule)
+            .some((one) =>
+              copies.some(
+                ({ to }) => one.kind !== 'path' && operandKeyOf(one) === to,
+              ),
+            ),
+        )
+    );
   }
   /** Whether another act presses a button too that works only once. */
   #once(act: Act): boolean {
@@ -527,6 +548,7 @@ export class World {
         const once = this.#once(act);
         if (
           !once &&
+          !(act.entityId === this.entityId && this.#checked(made)) &&
           hand &&
           !ground.shut(hand, null) &&
           [...slot.links.keys()].every((id) => id === back || puts(id)) &&
