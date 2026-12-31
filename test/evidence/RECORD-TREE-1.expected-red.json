@@ -220,8 +220,8 @@
       "name": "record-tree-other-company-counted",
       "claim": "Rights 9: what another company has under a shared record closes nobody's list.",
       "file": "packages/postgres-provider/src/record-tree-walk.ts",
-      "original": "                  : companies && type.company !== null\n                    ? ` AND ${companyOf(type)} = ANY($2::uuid[])`",
-      "replacement": "                  : companies && type.company !== null\n                    ? ` AND ($2::uuid[] IS NOT NULL)`",
+      "original": "                : companies && type.company !== null\n                  ? ` AND ${companyOf(type)} = ANY($2::uuid[])`",
+      "replacement": "                : companies && type.company !== null\n                  ? ` AND ($2::uuid[] IS NOT NULL)`",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
       },
