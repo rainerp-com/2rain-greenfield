@@ -332,6 +332,11 @@ function changeThere(design: Design, namespace: string, change: Row): boolean {
       return startingValues(
         rows(design, 'resolvedValues') as unknown as StartingValueDeclaration[],
       ).some((rule) => (rule.fieldId as string) === change.fieldId);
+    // BOOKS-START-1: one that was taken off was there too.
+    case 'declareReadySet':
+      return rows(design, 'readySets').some(
+        ({ setId }) => setId === (change.set as Row).setId,
+      );
     case 'declareBuyingOrders':
       return buyingOrderHosts(design).some(
         (host) => host.entityId === entity && host.ordering,

@@ -9,12 +9,12 @@
       "original": "    readQueryIds: costedBy(definition),",
       "replacement": "    readQueryIds: costedBy(definition).slice(0, 0),",
       "test": {
-        "files": ["test/postgres/source-rights-everywhere.test.ts"],
+        "files": ["test/postgres/source-rights-stock.test.ts"],
         "namePattern": "no right that goes changes a figure of stock without a word"
       },
       "kills": [
         {
-          "file": "test/postgres/source-rights-everywhere.test.ts",
+          "file": "test/postgres/source-rights-stock.test.ts",
           "name": "no right that goes changes a figure of stock without a word",
           "expected": "was \"58.80\" and is null"
         }

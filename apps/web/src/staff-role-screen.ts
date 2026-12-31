@@ -74,6 +74,7 @@ export type StaffRoleResult =
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
+      readonly ready?: readonly StaffReadyRole[];
     }
   | {
       readonly status: 'preview';
@@ -86,6 +87,7 @@ export type StaffRoleResult =
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
+      readonly ready?: readonly StaffReadyRole[];
       readonly draft?: {
         readonly token: string;
         save(token: string): Promise<
@@ -131,6 +133,17 @@ export interface StaffRoleScreen {
   /** The company's own fields that no box shows, in words. */
   readonly ownFields?: string | null;
   readonly waiting?: readonly StaffRoleWaiting[];
+  readonly ready?: readonly StaffReadyRole[];
+}
+
+/** LOOK-ONLY-1: a role that is ready to be given: this form, filled in. */
+export interface StaffReadyRole extends StaffRoleChoice {
+  readonly id: string;
+  readonly about: string;
+  /** Of its permissions, what is no part of what it is for, only named by it. */
+  readonly reached: readonly string[];
+  /** Boxes that are not open here. */
+  readonly leftOut: readonly RoleChoice[];
 }
 
 /** People who hold a role but were not given its newer version yet. */

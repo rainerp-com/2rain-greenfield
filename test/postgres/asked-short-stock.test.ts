@@ -1,4 +1,4 @@
-// postgres-suite: postgres-912 (estimate 150 s)
+// postgres-suite: postgres-932 (estimate 150 s)
 /**
  * ASKED-SHORT-1, an amount: a job needs five of an item and three are at its
  * place. Kept where a move holds the stock and refuses, and where goods are taken

@@ -39,7 +39,7 @@
     {
       "name": "tax-read-codes-at-date",
       "claim": "The codes offered on a day carry the version in force that day.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND w.effective_from <= at ORDER BY",
       "replacement": "ORDER BY",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "tax-read-code-at-date",
       "claim": "One code read on a day carries its version in force that day.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": " AND v.effective_from <= at\n",
       "replacement": "\n",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "tax-read-codes-inactive",
       "claim": "An inactive code is never offered.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHERE c.tenant_id = t AND c.environment_id = e AND c.active",
       "replacement": "WHERE c.tenant_id = t AND c.environment_id = e",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "tax-read-code-inactive",
       "claim": "An inactive code refuses an exact read.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF NOT held.active THEN RAISE EXCEPTION 'tax.codeInactive'; END IF;",
       "replacement": "",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "tax-read-codes-tenant",
       "claim": "Another tenant reads none of these codes.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHERE c.tenant_id = t AND c.environment_id = e AND c.active",
       "replacement": "WHERE c.active",
       "test": {
@@ -538,7 +538,7 @@
     {
       "name": "tax-read-codes-grant",
       "claim": "Reading the codes needs the catalog read grant.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF at IS NULL OR NOT north_star_internal.tax_granted(NULL, 'northstar.tax:permission.tax_catalog_read', 'any') THEN",
       "replacement": "IF at IS NULL THEN",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "tax-read-code-grant",
       "claim": "Reading one code needs the catalog read grant.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF NOT north_star_internal.tax_granted(NULL, 'northstar.tax:permission.tax_catalog_read', 'any') OR at IS NULL THEN",
       "replacement": "IF at IS NULL THEN",
       "test": {

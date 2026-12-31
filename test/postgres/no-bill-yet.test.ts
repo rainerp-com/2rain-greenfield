@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 110 s)
+// postgres-suite: postgres-925 (estimate 110 s)
 /**
  * ACCRUE-1 on PostgreSQL: a bill that comes every month and did not come. Six of
  * them come to 410.00 on average, so 410.00 is drafted for the month; the real
@@ -31,7 +31,7 @@ test(
       'no-bill-yet',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const company = await w.company();
         const other = await w.company();

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 150 s)
+// postgres-suite: postgres-930 (estimate 150 s)
 /**
  * ASKED-SHORT-1 on PostgreSQL: fourteen times a dance school had no room on a
  * Tuesday evening in May, 1,120.00 not earned. Nothing of a refused booking

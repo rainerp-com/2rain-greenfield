@@ -67,6 +67,8 @@ export async function withOrderEntryFixture(
     Parameters<typeof startComposedApplication>[0],
     'assistantModel' | 'draftingProvider'
   > = {},
+  /** BILL-IN-1: a scripted reader of files for this host. */
+  formFill?: Parameters<typeof startComposedApplication>[0]['formFill'],
 ) {
   await withEphemeralPostgres(
     'order-entry',
@@ -76,6 +78,7 @@ export async function withOrderEntryFixture(
         ...(compiledApplication === undefined ? {} : { compiledApplication }),
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         port: 0,
+        ...(formFill && { formFill }),
         seedProfile,
         tenantSlug: 'order-entry',
       });

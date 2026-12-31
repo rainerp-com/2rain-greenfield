@@ -30,6 +30,7 @@ import {
   readDeclaration,
   type WorkflowReads,
 } from './workflow-engine-reads.js';
+import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
@@ -50,6 +51,8 @@ export interface WorkflowGrants {
   readonly proposes?: readonly string[] | undefined;
   /** Sources and figures of engines the body reads. */
   readonly reads?: readonly string[] | undefined;
+  /** BILL-IN-1: the record types a paper may be read into. */
+  readonly papers?: readonly PaperFill[] | undefined;
 }
 
 /** Generated per member from WORKFLOW_TRIGGER_EVENT_FIELDS (ADR-0073 A1). */
@@ -117,6 +120,33 @@ export type WorkflowEvent =
       readonly recordTypeId: string;
       readonly recordId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      /** MAIL-2: what a stranger wrote; a value like any other, never a word of
+       * the program. */
+      readonly type: 'mail';
+      readonly eventId: string;
+      readonly mailId: string;
+      readonly arrivedAt: string;
+      readonly from: string;
+      readonly fromName: string;
+      readonly subject: string;
+      readonly text: string;
+      readonly files: string;
+      readonly senderCheck: 'failed' | 'passed' | 'notChecked';
+      /** The record whose email it answers; empty where it answers none. */
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'file';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly fieldId: string;
+      readonly handedInAt: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -144,6 +174,13 @@ export type WorkflowCall =
       readonly act: string;
       readonly input: Readonly<Record<string, ImmutableJsonValue>>;
       readonly says: string;
+    }
+  | {
+      /** BILL-IN-1: file number `file` of the email that began this run; 1 is
+       * the one file of a run that a handed-in file began. */
+      readonly kind: 'readPaper';
+      readonly file: number;
+      readonly as: string;
     }
   | { readonly kind: 'withdraw'; readonly ticket: number }
   | { readonly kind: 'waitFor'; readonly branches: readonly FlowBranch[] };
@@ -224,6 +261,16 @@ export function generateWorkflowSdk(
       : [],
   );
 
+  const papers = new Set(
+    (grants.papers ?? []).map(({ recordTypeId }) => recordTypeId),
+  );
+  if (papers.size && version === LEGACY_WORKFLOW_SDK_VERSION)
+    throw new Error('A workflow that reads papers needs the current SDK');
+  const startedBy = typeof trigger === 'object' ? trigger.kind : trigger;
+  if (papers.size && startedBy !== 'mail' && startedBy !== 'file')
+    throw new Error(
+      'A workflow reads the files of the email, or the file, that starts it: let one of them start it',
+    );
   const approvalMethods = legacyApproval
     ? ''
     : [...operations.values()].map(approvalDeclaration).join('\n');
@@ -236,7 +283,7 @@ export function generateWorkflowSdk(
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
       ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...[...queries.values()].map((one) => queryDeclaration(one, flows)), ...(grants.reads ?? []).map((id) => readDeclaration(known, id))].join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
-    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
+    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort(), startedBy === 'file') : ''}}
   `;
   return Object.freeze({
     release: Object.freeze({
@@ -279,6 +326,22 @@ export function generateWorkflowSdk(
         return call;
       }
       switch (value.kind) {
+        case 'readPaper':
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES.readPaper);
+          if (typeof value.as !== 'string' || !papers.has(value.as))
+            throw new Error(
+              `Workflow may not read a paper into ${String(value.as)}: no such grant`,
+            );
+          if (
+            typeof value.file !== 'number' ||
+            !Number.isInteger(value.file) ||
+            value.file < 1 ||
+            value.file > MOST_FILES_OF_AN_EMAIL
+          )
+            throw new Error(
+              `Workflow readPaper: file is the number of a file, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
+            );
+          return { kind: 'readPaper', file: value.file, as: value.as };
         case 'query':
         case 'operation': {
           const { kind, id, input } = value;
@@ -381,6 +444,13 @@ export function generateWorkflowSdk(
     },
   });
 }
+
+/** As many as MAIL-2 keeps of one email. */
+const MOST_FILES_OF_AN_EMAIL = 10;
+const readPaperDeclaration = (types: readonly string[], handedIn: boolean) =>
+  `/** Reads ${handedIn ? 'the file that was handed in (file: 1)' : 'file number `file` of the email (1 is the first line of event.files)'} into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. doubts: how many places of the draft that person has to look at. */
+      readPaper(input: { file: number; as: ${types.map((one) => JSON.stringify(one)).join(' | ')} }): Readonly<{ outcome: "made" | "there" | "refused"; recordId: string | null; reason: string; doubts: number }>;
+    `;
 
 /**
  * CODE-FLOW-1: the record type an act is on, by the read of its own operation:
@@ -729,6 +799,7 @@ export const WORKFLOW_CALL_ENVELOPES = Object.freeze({
   now: ['kind'],
   sleep: ['kind', 'milliseconds'],
   requestApproval: ['kind', 'summary', 'operationId', 'input'],
+  readPaper: ['kind', 'file', 'as'],
 } as const);
 
 /**
@@ -765,7 +836,7 @@ function assertKeys(
 }
 
 /**
- * START-1: why a workflow that starts by the clock without a record cannot be
+ * START-1: why a workflow that starts by the clock or an email, without a record, cannot be
  * saved: it may link what it makes to the record that began it and to no other
  * (ADR-0073 A1), and nothing began this one. Null: it links nothing.
  */
@@ -782,7 +853,7 @@ export function linksWithoutRecord(
   const { kind, each } = (
     typeof trigger === 'object' ? (trigger ?? {}) : {}
   ) as { readonly kind?: string; readonly each?: unknown };
-  if (kind !== 'clock' || each) return null;
+  if ((kind !== 'clock' || each) && kind !== 'mail') return null;
   const needs = catalog.find(
     ({ operationId, inputContract }) =>
       grants.operations.includes(operationId) &&
@@ -800,6 +871,8 @@ export function linksWithoutRecord(
       );
     }),
   );
+  if ((needs || links) && kind === 'mail')
+    return 'An email starts this workflow and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it propose this to a person.';
   return needs || links
     ? 'This workflow starts by the clock and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it start once for each record of a view, or let it propose this to a person.'
     : null;

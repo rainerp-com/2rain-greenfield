@@ -46,7 +46,9 @@ export interface RecordWithLinesRequest extends GivenRecord {
   readonly lines: readonly GivenLines[];
   /** What it is made from; one source gives one record. */
   readonly source?: { readonly kind: string; readonly id: string };
-  readonly channel: 'UI' | 'AGENT' | 'IMPORT';
+  readonly channel: 'UI' | 'AGENT' | 'IMPORT' | 'WORKFLOW';
+  /** So many lines it may have, where the step that follows takes more. */
+  readonly mostLines?: number;
 }
 
 /** Where something stands, in the company's words. */
@@ -94,6 +96,8 @@ export interface RecordWithLinesReady {
   readonly seen: string;
   /** The same for a job (`RecordWithLinesJob`): never shown to anybody. */
   readonly kept: string;
+  /** The mark of what follows, where something does. */
+  readonly followed?: string;
   readonly type: string;
   /** The ID it is made under. */
   readonly recordId: string;
@@ -165,30 +169,46 @@ export type RecordWithLinesMade =
       readonly rules?: true;
     };
 
+/** What was made, in the order it was given. */
+export interface GivenRecordMade {
+  readonly recordId: string;
+  readonly revision: number;
+  readonly lines: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
+}
+/** BOOKS-IN-1: what is done with the record in the transaction that makes it:
+ * both stand or neither, and a look tries both. Its mark is part of what a
+ * person reads. */
+export type RecordWithLinesFollow = (
+  view: RequestRuntimeView,
+  made: GivenRecordMade,
+) => Promise<{ readonly mark: string; readonly revision: number }>;
+/** It cannot be done, in words: then the record is not made either. */
+export class FollowRefused extends Error {
+  override readonly name = 'FollowRefused';
+}
+
 /** EXCEL-IN-1: a press for a yes that was given to many records at once. */
 export interface RecordWithLinesJob {
   /** Instead of the mark of a look, which only the host that made it knows:
    * what comes out has to have this mark, kept where no person reads it. */
   readonly kept: string;
   /** Written in the transaction that makes the record, or neither is. */
-  readonly beside: (
-    client: unknown,
-    made: {
-      readonly recordId: string;
-      readonly revision: number;
-      /** In the order they were given. */
-      readonly lines: readonly {
-        readonly entityId: string;
-        readonly recordId: string;
-      }[];
-    },
-  ) => Promise<void>;
+  readonly beside: (client: unknown, made: GivenRecordMade) => Promise<void>;
+  /** What follows, and the mark it had when it was read. */
+  readonly follow?: {
+    readonly run: RecordWithLinesFollow;
+    readonly mark: string;
+  };
 }
 
 export interface RecordWithLinesGateway {
   look(
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
+    follow?: RecordWithLinesFollow,
   ): Promise<RecordWithLinesLook>;
   make(
     view: RequestRuntimeView,

@@ -17,7 +17,7 @@ import {
   type Legs,
   type Month,
 } from './month.js';
-import type { Entry, Reading } from './reading.js';
+import type { Entry, Reading } from './shape.js';
 
 /** So many things one question may name: a question about everything is none. */
 export const AT_MOST = 5;
@@ -597,7 +597,7 @@ export function mark(
   const traps = Object.fromEntries(
     [
       ...new Set([
-        ...TRAPS,
+        ...TRAPS.filter((trap) => !month.leftOut?.includes(trap)),
         ...month.items.flatMap(({ trap }) => (trap ? [trap] : [])),
       ]),
     ].map((trap) => {

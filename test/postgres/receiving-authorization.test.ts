@@ -389,11 +389,18 @@ test(
                 // X30 merge with #188: no operation admits a caller-named
                 // company key any more (port ruling 5), so the amendment
                 // refuses a foreign or forged company like every route.
-                for (const company of [entityB, entityA])
+                // LOOK-ONLY-1: of a record of B, somebody of A hears only that
+                // the right is missing; of their own, what was wrong.
+                for (const company of [entityB, entityA]) {
                   await assert.rejects(
                     run(foreign, randomUUID(), { legalEntityId: company }),
+                    SemanticOperationPolicyDeniedError,
+                  );
+                  await assert.rejects(
+                    run(draft, randomUUID(), { legalEntityId: company }),
                     MalformedSemanticOperationRequestError,
                   );
+                }
                 assert.deepEqual(
                   await effects(),
                   foreignBefore,

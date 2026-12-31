@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2955;
+const CLASSIFIED = 3082;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -822,12 +822,11 @@ const CLASSIFIED = 2955;
  * into functions that stand (WEAR-1).
  */
 const PINNED_UNCLASSIFIED = [
-  'as-closed-sql', // DO block (it adds the steps' own name to staff_part_waits; nothing later rewrites it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
-  'b294-by-itself-in-a-set',
-  'b294-words-in-a-set',
+  'b296-closed-part-inside-a-set', // DO-block clause (0444 staff_part_waits; the text that stands, nothing later restates it)
+  'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
@@ -837,6 +836,7 @@ const PINNED_UNCLASSIFIED = [
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
+  'file-list-to-its-readers', // DO-block text put into file_readings_read (0464; nothing later replaces that function)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
@@ -850,6 +850,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
   'mc-wear-before-the-way-back', // DO-block clause (0436 own_equipment_plan; the text that stands, nothing later restates it)
+  'moving-over-machine-not-twice', // DO-block phrase of fixed_asset_entry_stands (0444; read by hand: nothing later says that function anew)
   'outside-customer-closed-list', // GRANT (two functions to the customers' login; no later migration grants it more)
   'outside-door-rights-per-login', // GRANT (outside_note_write to the worker's verifier login only)
   'outside-pictures-no-login-more', // GRANT (the three functions of the small copies to the worker's clean-up login only)

@@ -259,6 +259,15 @@ export function unplacedThings(
         kept.add(one);
     }
 
+  // A page that takes a file's rows does its step with each: what the step does
+  // stays with it, unless the type it is of goes with its own page.
+  const closingTypes = new Set(closing.flatMap((id) => types.of(id)));
+  for (const { entityId, step } of rows(design, 'fileImports') as readonly {
+    readonly entityId?: string;
+    readonly step?: { readonly operationId: string };
+  }[])
+    if (step && !closingTypes.has(String(entityId))) kept.add(step.operationId);
+
   const closed = new Set(statements.filter((id) => !standing.has(id)));
   const working = written(
     WORKS_WITH.map((key) => rows(design, key).filter(active)),

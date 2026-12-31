@@ -22,7 +22,10 @@ const ADMITTED: readonly {
   {
     why: 'The shared namer itself, the title of the pressed record, the record a limit is about, which asks the total, the names and whose the record is before it (TOTALS-RULE-1), and timelines, which a type kept to own records cannot have.',
     files: {
-      'module-runtime-interpreter.ts': 7,
+      // FIRST-GUESS-1: the eighth is the list a guess is made from: whose each
+      // record is stands in the statement, after the read of its type and of
+      // its title was asked (`guessListOf`; control first-guess-records-of-others).
+      'module-runtime-interpreter.ts': 8,
     },
   },
   {
@@ -34,6 +37,9 @@ const ADMITTED: readonly {
       'approval-read.ts': 1,
       // The record it was asked on, the same way (ASKED-SHORT-1).
       'asked-short-read.ts': 1,
+      // The accounts this program proposes; no record of anybody.
+      'books-start-read.ts': 1,
+      'currency-read.ts': 1,
       'due-again-read.ts': 5,
       // Expected numbers are for who may read all of them and what they are of;
       // a design keeps nobody to their own records of these types.
@@ -41,11 +47,15 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // `typedRecords`, as above: the emails, and the papers that were read.
+      'mail-read.ts': 5,
       // Many at once only for who may read the whole list, not only their own.
       'many-record-labels.ts': 1,
       // Its papers, and the names of all parties of the type, are read only for who may
       // read every one of them (`readsPapers`).
       'match-papers.ts': 2,
+      // Payments online: each joined with its paper through `typedRecords`.
+      'online-payment-read.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       // EXPLAIN-1: what an odd entry is called, told to who may read its whole
@@ -69,7 +79,7 @@ const ADMITTED: readonly {
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
       // who may do both.
-      'match-steps.ts': 2,
+      'paper-payment.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,
@@ -83,12 +93,14 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      'mail-files.ts': 1,
       // The names of the person's own companies, told only where they passed.
       'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
       // The names of fields, as the design has them.
+      // What the design calls a field, for the review.
       'record-with-lines.ts': 1,
       'request-context.ts': 1,
       // The answers of two reports, each read as that report by itself.

@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "= 'costObject' THEN ' FOR SHARE NOWAIT)' ELSE",
       "replacement": "= 'costObject' THEN ')' ELSE",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "x21-balance",
       "claim": "A breakdown with a balance discrepancy is withheld.",
-      "file": "db/migrations/0145_ledger_dimensions.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "IF NOT reconciled THEN",
       "replacement": "IF false AND NOT reconciled THEN",
       "test": {

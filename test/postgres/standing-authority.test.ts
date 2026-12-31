@@ -996,6 +996,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.move_approval_is_person($1)',
         [p],
       ],
+      // PAY-ONLINE-1: who books what came online, or takes it back.
+      'north_star_internal.pay_presser': [
+        'north_star_internal.pay_presser() IS NOT NULL',
+        [],
+      ],
       'north_star_internal.ai_require_owner': [
         'north_star_internal.ai_require_owner()',
         [],
@@ -1210,6 +1215,82 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "platform.outside_door_counts($1,'everyone')",
         [w.west],
       ],
+      // BANK-RULES-1: who keeps what was made of a row, undoes it, reads of it, or
+      // has seen what a rule would do.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [some, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$1,false)',
+        [some, w.west],
+      ],
+      'platform.row_makes_of': [
+        'EXISTS (SELECT FROM platform.row_makes_of($2,$1,NULL,NULL))',
+        [some, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [some, w.west],
+      ],
+      // MAIL-1 and MAIL-2: who has a mailbox, reads what came, sends from it, looks
+      // after it or empties it; and whose sign-in at Microsoft it was.
+      'north_star_internal.mail_owner': [
+        'north_star_internal.mail_owner($1)',
+        [w.west],
+      ],
+      'north_star_internal.mail_boxes_read': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.mail_boxes_read($1)),false)',
+        [w.west],
+      ],
+      'north_star_internal.mail_may_read': [
+        'north_star_internal.mail_may_read($1,$2,$3,$4)',
+        [tenantId, environmentId, p, some],
+      ],
+      'north_star_internal.mail_may_send': [
+        `north_star_internal.mail_may_send($1,$2,$3,jsonb_populate_record(NULL::platform.document_emails,
+           jsonb_build_object('tenant_id',$1::uuid,'environment_id',$2::uuid,'company_id',$4::uuid,'purpose','trial')))`,
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.mail_may_send_any': [
+        'north_star_internal.mail_may_send_any($1,$2,$3,$4)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.mail_rights': [
+        '(SELECT r.owner OR r.sends FROM north_star_internal.mail_rights($1) r)',
+        [w.west],
+      ],
+      'north_star_internal.mail_rows_read': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.mail_rows_read($1,NULL,NULL,NULL,true)),false)',
+        [w.west],
+      ],
+      'platform.mail_box_take_over': [
+        'platform.mail_box_take_over($1,$2,1)',
+        [w.west, some],
+      ],
+      'platform.mail_in_blank': [
+        'platform.mail_in_blank($1,$2,NULL,false)',
+        [w.west, some],
+      ],
+      'platform.mail_readers_put': [
+        'platform.mail_readers_put($1,$2,$3,true)',
+        [w.west, some, p],
+      ],
+      'platform.mail_sign_in_use': [
+        "platform.mail_sign_in_use($1,$2,decode('00','hex'),'{}')",
+        [w.west, some],
+      ],
+      // BILL-IN-1: whether a person handed a file in, so that it may start a workflow.
+      'north_star_internal.file_by_person': [
+        `north_star_internal.file_by_person(jsonb_populate_record(NULL::platform.document_versions,
+           jsonb_build_object('tenant_id',$1::uuid,'environment_id',$2::uuid,'actor_id',$3::uuid)))`,
+        [tenantId, environmentId, p],
+      ],
+      // BOOKS-START-1: who starts a ready-made set.
+      'platform.ready_set_go': [
+        "platform.ready_set_go($1,'books','[]',1,'begin','{}')",
+        [w.west],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>
@@ -1220,7 +1301,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied/u.test(
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied|notAllowed|onlyAPerson/u.test(
               answer,
             )),
         `${name} took a robot for a person: ${String(answer)}`,
@@ -1257,6 +1338,13 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.workflow_only_they_answer',
       // For a workflow's own robot alone: by which roles its approver held a right.
       'platform.workflow_approved_roles',
+      // MAIL-1 and MAIL-2, for the programs of the mail: they ask it of whoever connected
+      // the mailbox or began the sign-in, and no robot can stand in those columns (below).
+      'north_star_internal.document_email_hand_over',
+      'platform.mail_in_begin',
+      'platform.mail_sign_in_done',
+      // BILL-IN-1: for a workflow's own robot, or whoever handed the paper in.
+      'north_star_internal.paper_call',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p
@@ -1293,6 +1381,10 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
+  // CARD-1: who said whose an account is, and who took that back. The yes stands in
+  // the one-time grant of the press, as for the rest of the bank's work.
+  'bank_account_holders.back_principal_id',
+  'bank_account_holders.principal_id',
   // BANK-LINES-1 and BANK-MATCH-1: who brought lines in or took them back, who named
   // the account's statements, who matched and who undid it. The yes stands in the
   // one-time grant of the press; by itself a match is made in a run of the AI.
@@ -1308,6 +1400,11 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   // MADE-COST-1: who pressed when costs were set to wait, as for a run of
   // depreciation; the press uses up the person's signed yes (`cost_head`).
   'cost_waits.principal_id',
+  // CURRENCY-1: who said a company has other currencies, exchanged money or closed a
+  // month in them; each uses up the one-time grant of the press, as any posting does.
+  'currency_exchanges.principal_id',
+  'currency_month_ends.principal_id',
+  'currency_setups.principal_id',
   'custody_events.principal_id',
   'dated_factors.recorded_by',
   'document_match_evaluations.principal_id',

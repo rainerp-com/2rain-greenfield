@@ -5,7 +5,7 @@
     {
       "name": "file-origin-own-job",
       "claim": "Only the person who brought the file can write that a record came from it.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "(j.owner_principal_id IS DISTINCT FROM person OR j.state<>'running'",
       "replacement": "(j.state<>'running'",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "file-origin-after-the-yes",
       "claim": "Before the yes, and while a job waits, no record can be written as one of its rows.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "OR j.state<>'running' OR j.undo_of",
       "replacement": "OR j.undo_of",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "file-origin-its-type",
       "claim": "A job of one record type cannot vouch for a record of another.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "IS DISTINCT FROM (entity,page,file,digest)\n      --",
       "replacement": "IS DISTINCT FROM (j.description#>>'{file,entityId}',page,file,digest)\n      --",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "file-origin-checked-rows",
       "claim": "A record of no checked row of the file is not written as one of it.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "AND w.state IN ('open','alone','begun') AND w.seen IS NOT NULL\n",
       "replacement": "\n",
       "test": {
@@ -187,7 +187,7 @@
     {
       "name": "file-jobs-keep-the-order-of-posting",
       "claim": "Undo, said anew for files, still puts back the last posted first.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "CASE WHEN NOT at_once THEN d.total+1-r.wave END",
       "replacement": "NULL::integer",
       "test": {

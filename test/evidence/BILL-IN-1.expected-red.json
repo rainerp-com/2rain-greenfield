@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "packet": "BILL-IN-1",
+  "entries": [
+    {
+      "name": "paper-line-not-lost",
+      "claim": "A line of a paper that cannot be placed is told, never dropped in silence.",
+      "file": "packages/runtime/src/file-lines.ts",
+      "original": "      placeless += 1;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "a line that cannot be read stands empty with its reason, and is not dropped",
+          "expected": "could not be placed"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-no-record-by-id",
+      "claim": "The ID of a record printed on a paper links nothing.",
+      "file": "packages/runtime/src/file-lines.ts",
+      "original": "    else if (RECORD_ID.test(value))",
+      "replacement": "    else if (value === '')",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "a link that is a record’s own ID on the paper is no link",
+          "expected": "deep-equal|deepEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "paper-never-says-where-money-goes",
+      "claim": "No link by which money goes somewhere is asked of a paper.",
+      "file": "packages/postgres-provider/src/paper-record.ts",
+      "original": "              (allowed.has(relationId) ||\n                !isNeverFilled(relationId, linkLabel(relationId))),",
+      "replacement": "              relationId !== '',",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "no field and no link by which money goes somewhere is asked of a paper",
+          "expected": "a paper was asked where the money goes"
+        }
+      ]
+    },
+    {
+      "name": "paper-total-is-compared",
+      "claim": "A total of the paper that its lines do not make is told with both figures, and ours is written.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "          kind.totals.includes(fieldId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/paper-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-record.test.ts",
+          "name": "lines that do not add up to the paper’s total are told, ours stays",
+          "expected": "doubts|ready|status"
+        },
+        {
+          "file": "test/postgres/paper-record.test.ts",
+          "name": "every line is linked, and the sums of paper and design agree",
+          "expected": "doubts|ready|status"
+        }
+      ]
+    },
+    {
+      "name": "paper-form-is-its-persons",
+      "claim": "A paper is never read into the open form of somebody else.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "    !buffer ||\n    buffer.owner !== workspacePrincipalKey(view) ||\n    buffer.release !==",
+      "replacement": "    !buffer ||\n    buffer.release !==",
+      "test": {
+        "files": ["test/postgres/paper-form-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-form-clicks.test.ts",
+          "name": "the open form of one person is nothing to another",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "paper-keeps-what-was-typed",
+      "claim": "What a person typed stays, and the paper's own is said beside it.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "      if (!free(fieldId) && plain(draft.values[fieldId]) !== plain(value)) {",
+      "replacement": "      if (!free(fieldId) && plain(value) === '') {",
+      "test": {
+        "files": ["test/postgres/paper-form-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-form-clicks.test.ts",
+          "name": "each line is there, linked or marked, and nothing is saved",
+          "expected": "My own name"
+        }
+      ]
+    },
+    {
+      "name": "paper-for-somebody-else",
+      "claim": "A paper that is made out to another company makes no draft here.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "  if (!own || ",
+      "replacement": "  if (",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a paper for somebody else is no draft here, and one from a strange address is marked",
+          "expected": "addressed to|must be of type string|input"
+        }
+      ]
+    },
+    {
+      "name": "paper-asked-once",
+      "claim": "The same bytes are asked once in a company.",
+      "file": "db/migrations/0463_file_readings.sql",
+      "original": "= (t, e, own.company_id, typ, hash, own.question)",
+      "replacement": "= (t, e, own.company_id, typ, hash, own.question || 'x')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the same bytes are read once, however often they come",
+          "expected": "the reader was asked again for the same bytes"
+        }
+      ]
+    },
+    {
+      "name": "paper-another-account",
+      "claim": "Another account number than ours is always a doubt.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (!ours || !bare(ours) || bare(ours) !== bare(asked))",
+      "replacement": "if (ours === '')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "twenty emails give seventeen drafts; the double, the advert and the false demand none, each with its reason",
+          "expected": "another bank account"
+        }
+      ]
+    },
+    {
+      "name": "paper-twice",
+      "claim": "A paper whose number and sender are there already makes no second draft.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (said === 'yes')",
+      "replacement": "if (said === 'never')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "twenty emails give seventeen drafts; the double, the advert and the false demand none, each with its reason",
+          "expected": "18|17"
+        },
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the paper itself stands on its draft",
+          "expected": "one for each draft"
+        }
+      ]
+    },
+    {
+      "name": "paper-asks-what-was-ticked",
+      "claim": "A field that whoever approved did not tick is not asked of a paper.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "one.compared || ticked.has(one.fieldId)",
+      "replacement": "one.compared || one.fieldId !== ''",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the reader is told that a paper is data, and no ID or record of ours",
+          "expected": "Remark"
+        }
+      ]
+    },
+    {
+      "name": "paper-share-of-the-limit",
+      "claim": "Papers cannot use up more than their share of the monthly limit.",
+      "file": "db/migrations/0463_file_readings.sql",
+      "original": " OR papers + most > allowed * (c#>>'{fill,sharePercent}')::integer / 100",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "over the limit a paper waits and says so; nobody is asked, nothing is lost",
+          "expected": "limitReached"
+        }
+      ]
+    },
+    {
+      "name": "paper-words-to-its-readers",
+      "claim": "What a paper says is told only to who reads the mailbox it came to.",
+      "file": "db/migrations/0463_file_readings.sql",
+      "original": "FILTER (WHERE b.mine OR x.fixed)",
+      "replacement": "FILTER (WHERE true)",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "the list says what became of each paper, and of its words only to who may read them",
+          "expected": "99|Compare"
+        }
+      ]
+    },
+    {
+      "name": "paper-sender-not-checked",
+      "claim": "A paper whose sender did not pass the check is marked, also where the address is the one we have.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "if (found.senderCheck !== null && found.senderCheck !== 'passed')",
+      "replacement": "if (found.senderCheck === '')",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "whoever is not checked is marked, also with the very address we have",
+          "expected": "Nobody checked"
+        }
+      ]
+    },
+    {
+      "name": "paper-doubts-with-its-draft",
+      "claim": "A draft never stands without its doubts: both are written in one transaction.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "      told = await this.#settled(client, call, {",
+      "replacement": "      told = await ((became: Became) => this.#settle(call, became).catch(() => ({ outcome: 'made' as const, recordId, reason: '', doubts: 0 })))({",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a stop while it is settled leaves no draft; the next try makes it with every doubt",
+          "expected": "a draft stands without its doubts"
+        },
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "its words go with the words of its email, and after a year; that it was read stays",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "paper-for-a-sister",
+      "claim": "A paper for another company of the same customer, whose name holds ours, makes no draft here.",
+      "file": "packages/postgres-provider/src/workflow-papers.ts",
+      "original": "one.length > own.length && one.includes(own)",
+      "replacement": "one === ''",
+      "test": {
+        "files": ["test/postgres/workflow-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "a paper for a company of the same owner is no draft here, however alike their names are",
+          "expected": "refused|made"
+        }
+      ]
+    },
+    {
+      "name": "file-starts-once",
+      "claim": "One file starts a workflow once, whatever the worker does.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "CREATE UNIQUE INDEX workflow_instances_file_once",
+      "replacement": "CREATE INDEX workflow_instances_file_once",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "two workers at once and one that dies: one file, one run",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "file-by-a-person",
+      "claim": "Only a file that a person of the staff handed in starts a workflow: not the robot’s own file on its draft, not one from a customer’s page.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "  IF NOT north_star_internal.file_by_person(NEW) THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "only a person’s file on that field counts: no other field, no customer’s page",
+          "expected": "trays: waits"
+        },
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a draft that is given its own file starts nothing; a person’s file on it does",
+          "expected": "slips"
+        }
+      ]
+    },
+    {
+      "name": "file-taken-off",
+      "claim": "A file that was taken off starts nothing and is not read.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": " OR platform.document_link_off(t,e,v.link_id)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a file that is taken off before its turn starts nothing; one that is taken off while it waits is not read",
+          "expected": "trays: started"
+        }
+      ]
+    },
+    {
+      "name": "file-right-asked-anew",
+      "claim": "Whose start it is may open the file at every step, or the run stands still.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "THEN RETURN 'clock-person-no-right'; END IF;",
+      "replacement": "THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "who loses a right that it needs starts no draft: it stands still, says so, and goes on when it is back",
+          "expected": "COMPLETED"
+        }
+      ]
+    },
+    {
+      "name": "file-list-to-its-readers",
+      "claim": "Handing a file in shows nobody what was made of it, or why nothing was.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "WHERE platform.document_fields(company::text, z.record_type, ''view'') IS NOT NULL",
+      "replacement": "WHERE z.record_type IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "the list shows a whole row only to who may open the file and see what is made of it",
+          "expected": "Expected values to be"
+        }
+      ]
+    },
+    {
+      "name": "file-share-with-mail",
+      "claim": "Files and mail together never take the share that is left for records and clocks.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "every.both_runs >= 100 OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "files and mail share one part of the starts, files the smaller one, and a record still starts its workflow",
+          "expected": "10 !== 5"
+        }
+      ]
+    },
+    {
+      "name": "file-of-its-company",
+      "claim": "A file starts a workflow of the company it stands under, and of no other.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "(s.tenant_id,s.environment_id,s.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.owner_scope::uuid)",
+      "replacement": "(s.tenant_id,s.environment_id)=(NEW.tenant_id,NEW.environment_id)",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "another company starts nothing here, and no login touches the starts",
+          "expected": "trays"
+        }
+      ]
+    },
+    {
+      "name": "file-lane-passed-over",
+      "claim": "A workflow whose papers wait for a limit keeps no other workflow, and no other company, from starting.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "      OR north_star_internal.start_lane_full(t,e,lane.workflow_id,lane.company_id);",
+      "replacement": "      OR false;",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a workflow whose papers wait keeps no other waiting, nor itself in another company",
+          "expected": "trays: waits"
+        },
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a paper that the reader fails on keeps the next one of its workflow from nothing",
+          "expected": "13 !== 10"
+        }
+      ]
+    },
+    {
+      "name": "file-reader-away-holds-none",
+      "claim": "One paper that the reader fails on does not keep the next ones of its workflow from starting.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "f.waits IN ('dayFull','limitReached','noLimit')",
+      "replacement": "f.waits IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a paper that the reader fails on keeps the next one of its workflow from nothing",
+          "expected": "trays: waits"
+        }
+      ]
+    },
+    {
+      "name": "mail-lane-passed-over",
+      "claim": "One workflow has at most ten runs by email under way in a company.",
+      "file": "db/migrations/0464_file_starts.sql",
+      "original": "count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 10",
+      "replacement": "count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 1000",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "a flood stays in its own rows, and stops no other workflow",
+          "expected": "!== 15"
+        }
+      ]
+    }
+  ]
+}

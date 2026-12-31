@@ -322,7 +322,7 @@ registerEngineSourceProvider({
         readonly kind?: string;
         readonly each?: unknown;
       };
-      return kind === 'clock' && !each;
+      return (kind === 'clock' && !each) || kind === 'mail' || kind === 'file';
     });
     // Who may be told of each is asked by the engine, as for every row.
     const byClock = (of: readonly Row[]) =>
@@ -330,7 +330,7 @@ registerEngineSourceProvider({
         ? [
             {
               partId: WORKFLOW_CLOCK_PART,
-              label: 'Started by the clock',
+              label: 'Started by the clock, an email or a file',
               rests: { queryIds: [], fieldIds: [] },
             },
           ]

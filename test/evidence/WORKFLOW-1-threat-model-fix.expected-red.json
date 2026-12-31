@@ -6,8 +6,8 @@
       "name": "workflow-missing-dependency-proof",
       "claim": "An unattended write with unknown dependencies commits no semantic operation receipt.",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "      if (\n        operation?.tier !== 'o0' ||\n        operation.confirmation !== 'none' ||\n        operation.effect.kind !== 'createRecordEffect' ||\n        !operation.inputContract ||\n        !proof ||\n        proof.releaseRoot !== run.release_root ||\n        proof.operationDigest !== sha256(canonicalize(operation)) ||\n        proof.inputContractDigest !==\n          sha256(canonicalize(operation.inputContract)) ||\n        !Array.isArray(proof.reachableWriteEntities) ||\n        proof.reachableWriteEntities.length !== 1 ||\n        proof.reachableWriteEntities[0] !== operation.effect.entity.targetId ||\n        !Array.isArray(proof.tierBIntersections) ||\n        proof.tierBIntersections.length !== 0\n      ) {\n",
-      "replacement": "      if (false) {\n",
+      "original": "      if (!operation || !provenAlone(run, operation)) {\n",
+      "replacement": "      if (!operation) {\n",
       "test": {
         "files": ["test/postgres/workflow-consumer.test.ts"]
       },

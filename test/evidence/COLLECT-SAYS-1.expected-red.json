@@ -46,6 +46,16 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "BATCH-296: a press that only refuses still says how many there are",
           "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*"
         }
       ]
     },

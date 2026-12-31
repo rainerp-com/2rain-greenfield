@@ -48,6 +48,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'who holds goods, a party of the program itself; its events are asked',
   daily_items: 'a day’s work list; what it did leaves its own change',
   discussion_notice_source: 'comes with a message, which is asked',
+  document_email_mailboxes:
+    'from which mailbox an email goes, written with the email, which is asked',
   document_match_evaluations: AMOUNTS,
   document_tax_assessments: AMOUNTS,
   document_tax_line_components: AMOUNTS,
@@ -62,6 +64,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',
+  file_readings:
+    'which paper a record was made from; what happened with it since is asked',
   intercompany_bills: AMOUNTS,
   intercompany_parties:
     'which of the own companies a customer or supplier is; a record that was removed stands for none any more',
@@ -93,10 +97,14 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,
+  open_item_settlements: AMOUNTS,
   open_item_target_sources: AMOUNTS,
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
   outside_pictures: 'a small copy of a file, made by itself; the file is asked',
+  pay_links:
+    'where a paper can be paid online: asked for only on a paper that stands in the books, whose undo its posting answers',
+  pay_payments: POSTED,
   personal_inbox: 'a notice to a person about something that is asked',
   ready_before_answers:
     'what a press waited for, kept for good with the change it made, which is asked',
@@ -104,6 +112,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',
   record_template_creations:
     'the lines a template brought are lines of the record, which are asked',
+  report_papers:
+    'every word of a paper is kept with it; when its record goes, the next papers say that nothing is reported any more',
   staff_authentication_audit: 'signing in, not a record',
   staff_record_links: 'the sign-in of a worker, a record of the program itself',
   stock_clearing_entitlements: POSTED,

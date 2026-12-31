@@ -351,12 +351,30 @@ export interface ChosenTold {
   readonly times: number;
   /** There are more than were counted. */
   readonly more?: true;
+  /** FIRST-GUESS-1: so many of them stand on records that a file brought in:
+   * nobody here looked at those. */
+  readonly brought?: number;
   /** The day by the company's calendar, `YYYY-MM-DD`; null: not known. */
   readonly last: string | null;
   readonly by: string | null;
 }
-export const chosenWords = ({ times, more, last, by }: ChosenTold): string =>
-  `chosen ${more ? 'at least ' : ''}${times === 1 ? 'once' : `${String(times)} times`} before${last === null ? '' : `, last on ${last}`}${by === null ? '' : ` by ${by}`}`;
+export const chosenWords = ({
+  times,
+  more,
+  brought = 0,
+  last,
+  by,
+}: ChosenTold): string =>
+  `chosen ${more ? 'at least ' : ''}${times === 1 ? 'once' : `${String(times)} times`} ${
+    brought === 0
+      ? 'before'
+      : brought === times
+        ? 'in records that were brought in'
+        : `before, ${String(brought)} of them in records that were brought in`
+  }${last === null ? '' : `, last on ${last}`}${by === null ? '' : ` by ${by}`}`;
+
+/** FIRST-GUESS-1: never told as a choice, and never without its reason. */
+export const guessWords = (why: string): string => `A guess: ${why}`;
 
 /** Why a place that holds something gives nothing. */
 export type PlaceRefusal = 'unseen' | 'archived' | 'company' | 'long';
