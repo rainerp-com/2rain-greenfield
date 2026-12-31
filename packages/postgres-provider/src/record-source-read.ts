@@ -6,6 +6,7 @@
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import {
   recordColumnLinks,
+  storedLinksOf,
   recordColumnPath,
   recordSourceList,
   RECORDS_PROVIDER,
@@ -64,6 +65,23 @@ registerEngineSourceReader({
     };
     const columns: Record<string, string> = {};
     const selected = declared.columns.map(({ columnId, value }, i) => {
+      const byLink = storedLinksOf(columnId);
+      if (byLink) {
+        const { alias, entity: from } = through(byLink.slice(0, -1));
+        const link = storage.relations.find(
+          (r) =>
+            r.relationId === byLink.at(-1) &&
+            r.sourceEntityId === from.entityId,
+        );
+        if (
+          !link ||
+          value.kind !== 'record' ||
+          !value.typeIds.includes(link.targetEntityId)
+        )
+          throw new Error(`${columnId} names another record`);
+        columns[`c${String(i)}`] = columnId;
+        return `'${link.targetEntityId.replaceAll("'", "''")} '||${alias}.${q(link.relationColumn.physicalName)}::text AS ${q(`c${String(i)}`)}`;
+      }
       const links = recordColumnLinks(columnId);
       if (links) {
         // The type stands before the ID, as in every column of a record.

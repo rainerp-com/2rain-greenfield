@@ -250,7 +250,10 @@ import {
   treeTypes,
   type TreeType,
 } from './record-tree-walk.js';
-import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import {
+  pinnedRecordTrees,
+  type BoundRecordTree,
+} from '../../canonical-model/src/record-tree.js';
 import {
   areSetParts,
   lockSetHeader,
@@ -27418,6 +27421,116 @@ interface ListTreeScopePlan {
   readonly predicate: (alias: string, values: unknown[]) => string;
 }
 /**
+ * The records of some types that stand under one record, as this person may
+ * read them; null: the record at the top is not there for them. More than one
+ * read goes through, or deeper than a tree may be, is a refusal in words.
+ */
+export async function recordsInTree(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  tree: BoundRecordTree,
+  top: {
+    readonly recordId: string;
+    readonly entityId: string;
+    readonly own?: readonly OwnRecordsPlan[];
+  },
+  wanted: readonly {
+    readonly entityId: string;
+    /** The record at the top counts among them, where it is of this type. */
+    readonly withTop?: true;
+    readonly own?: readonly OwnRecordsPlan[];
+  }[],
+  readScope: Pick<VerifiedLegalEntityReadScope, 'legalEntityIds'> | null,
+): Promise<ReadonlyMap<
+  string,
+  readonly { readonly id: string; readonly company: string | null }[]
+> | null> {
+  const types = treeTypes(storage, tree);
+  const above = requiredEntity(storage, top.entityId);
+  const values: unknown[] = [top.recordId];
+  const where = [
+    `c.${quoted(above.recordIdentity.column)} = $1::uuid`,
+    ...(top.own ?? []).map((plan) =>
+      ownRecordsPredicate(
+        above,
+        resolveOwnRecords(storage, plan, true),
+        values,
+        'c',
+      ),
+    ),
+  ].join(' AND ');
+  const under = await recordsUnder(
+    client,
+    types,
+    types.findIndex(({ entityId }) => entityId === above.entityId),
+    top.recordId,
+    {
+      where:
+        where +
+        legalEntityReadScopeJoinConjunction(above, readScope, values, 'c'),
+      values,
+    },
+    readScope?.legalEntityIds ?? [],
+  );
+  if (under === 'tooMany' || under === 'tooDeep')
+    throw failure(
+      under === 'tooMany'
+        ? 'MODULE_RECORD_TREE_TOO_LARGE'
+        : 'MODULE_RECORD_TREE_TOO_DEEP',
+      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
+        tree.label,
+      ),
+      tree.treeId,
+    );
+  if (!under) return null;
+  const found = new Map<
+    string,
+    readonly { readonly id: string; readonly company: string | null }[]
+  >();
+  for (const { entityId, withTop, own } of wanted) {
+    const target = requiredEntity(storage, entityId);
+    let met = [
+      ...(under.byType.get(entityId) ?? []),
+      ...(withTop && entityId === above.entityId
+        ? [{ id: top.recordId, company: under.company }]
+        : []),
+    ];
+    if (met.length && own?.length) {
+      const read: unknown[] = [met.map(({ id }) => id)];
+      const theirsOnly = own.map((plan) =>
+        ownRecordsPredicate(
+          target,
+          resolveOwnRecords(storage, plan),
+          read,
+          'c',
+        ),
+      );
+      const id = `c.${quoted(target.recordIdentity.column)}`;
+      const company = target.legalEntity
+        ? `c.${quoted(target.legalEntity.column)}::text`
+        : 'NULL::text';
+      const { rows } = await client.query<{
+        id: string;
+        company: string | null;
+      }>(
+        `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
+          WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
+            AND c.environment_id = north_star_internal.trusted_environment_id()
+            AND ${id} = ANY($1::uuid[])
+            AND ${theirsOnly.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
+        read,
+      );
+      const known = (one: { id: string; company: string | null }) =>
+        `${one.id} ${one.company ?? ''}`;
+      const theirs = new Set(rows.map(known));
+      met = met.filter((one) => theirs.has(known(one)));
+    }
+    found.set(entityId, met);
+  }
+  return found;
+}
+
+/**
  * RECORD-TREE-1: what stands under one record, read by the shared walk before
  * the list's statement and in its snapshot. The record at the top is read under
  * this person's own conditions: one kept from them leaves no row, as one that is
@@ -27451,73 +27564,29 @@ async function treeScopePlan(
       'a list kept to a tree was not authorized for it',
       asked.treeId,
     );
-  const types = treeTypes(storage, tree);
-  const top = requiredEntity(storage, list.treeTop.targetEntityId);
-  const values: unknown[] = [asked.recordId];
-  const where = [
-    `c.${quoted(top.recordIdentity.column)} = $1::uuid`,
-    ...(list.treeTop.own ?? []).map((plan) =>
-      ownRecordsPredicate(
-        top,
-        resolveOwnRecords(storage, plan, true),
-        values,
-        'c',
-      ),
-    ),
-  ].join(' AND ');
-  const under = await recordsUnder(
-    client,
-    types,
-    types.findIndex(({ entityId }) => entityId === top.entityId),
-    asked.recordId,
-    {
-      where:
-        where +
-        legalEntityReadScopeJoinConjunction(top, readScope, values, 'c'),
-      values,
-    },
-    readScope?.legalEntityIds ?? [],
-  );
-  if (under === 'tooMany' || under === 'tooDeep')
-    throw failure(
-      under === 'tooMany'
-        ? 'MODULE_RECORD_TREE_TOO_LARGE'
-        : 'MODULE_RECORD_TREE_TOO_DEEP',
-      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
-        tree.label,
-      ),
-      asked.treeId,
-    );
   const target = link ? requiredEntity(storage, link.targetEntityId) : entity;
-  // By a link the record at the top counts as well: its own jobs are under it.
-  let met = [
-    ...(under?.byType.get(target.entityId) ?? []),
-    ...(under && link && target.entityId === top.entityId
-      ? [{ id: asked.recordId, company: under.company }]
-      : []),
-  ];
-  if (link && met.length && list.treeTop.linkedOwn) {
-    const read: unknown[] = [met.map(({ id }) => id)];
-    const own = list.treeTop.linkedOwn.map((plan) =>
-      ownRecordsPredicate(target, resolveOwnRecords(storage, plan), read, 'c'),
-    );
-    const id = `c.${quoted(target.recordIdentity.column)}`;
-    const company = target.legalEntity
-      ? `c.${quoted(target.legalEntity.column)}::text`
-      : 'NULL::text';
-    const { rows } = await client.query<{ id: string; company: string | null }>(
-      `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
-        WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
-          AND c.environment_id = north_star_internal.trusted_environment_id()
-          AND ${id} = ANY($1::uuid[])
-          AND ${own.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
-      read,
-    );
-    const known = (one: { id: string; company: string | null }) =>
-      `${one.id} ${one.company ?? ''}`;
-    const theirs = new Set(rows.map(known));
-    met = met.filter((one) => theirs.has(known(one)));
-  }
+  const under = await recordsInTree(
+    client,
+    storage,
+    tree,
+    {
+      recordId: asked.recordId,
+      entityId: list.treeTop.targetEntityId,
+      ...(list.treeTop.own && { own: list.treeTop.own }),
+    },
+    // By a link the record at the top counts as well: its own jobs are under it.
+    link
+      ? [
+          {
+            entityId: target.entityId,
+            withTop: true,
+            ...(list.treeTop.linkedOwn && { own: list.treeTop.linkedOwn }),
+          },
+        ]
+      : [{ entityId: target.entityId }],
+    readScope,
+  );
+  const met = under?.get(target.entityId) ?? [];
   return {
     predicate: (alias, operands) => {
       if (!under) return 'false';
@@ -33513,7 +33582,7 @@ function appendLegalEntityReadScopePredicate(
 
 function legalEntityReadScopeJoinConjunction(
   entity: StorageEntity,
-  readScope: VerifiedLegalEntityReadScope | null,
+  readScope: Pick<VerifiedLegalEntityReadScope, 'legalEntityIds'> | null,
   values: unknown[],
   alias: string,
 ): string {

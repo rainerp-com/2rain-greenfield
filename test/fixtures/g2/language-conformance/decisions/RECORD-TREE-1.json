@@ -1,0 +1,7 @@
+{
+  "packet": "RECORD-TREE-1",
+  "rationale": {
+    "unobserved": "RECORD-TREE-1: a tree of records (`recordTrees`: a name and the links that lead up) is written only by a company in Customize over its own links; no first-party package and no coverage sample declares one. test/unit/declare-record-tree-customize.test.ts declares, changes, refuses and ends one; test/postgres/record-tree.test.ts, record-tree-moves.test.ts, record-tree-lists.test.ts and record-tree-rows.test.ts keep records and read lists and figures by it."
+  },
+  "obligationKinds": ["authoredLanguage:$.recordTrees.$presence"]
+}

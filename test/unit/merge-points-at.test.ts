@@ -460,6 +460,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names record types; what was said to be right stays with the entry it was said of',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
+  recordTrees:
+    'names links; a record with live ones under it is asked through those links, `openReferences`',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [
