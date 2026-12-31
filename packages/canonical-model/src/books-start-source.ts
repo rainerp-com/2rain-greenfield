@@ -60,6 +60,7 @@ registerEngineSourceProvider({
           label: 'The beginning of the books',
           rests: {
             queryIds: journals,
+            wholeQueryIds: journals,
             fieldIds: [],
             operationIds: [String(start.operationId)],
           },

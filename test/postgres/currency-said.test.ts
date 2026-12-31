@@ -1127,7 +1127,7 @@ test(
           );
           const asked = await tick(rows);
           const named = (label: string) =>
-            new RegExp(`name="([^"]+)" aria-label="${label}"`, 'u').exec(
+            new RegExp(`<label for="([^"]+)"><span>${label}<`, 'u').exec(
               asked.html,
             )?.[1] ?? assert.fail(pageText(asked.html).slice(0, 900));
           const seen = await review(asked, {
