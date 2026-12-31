@@ -86,6 +86,28 @@
           "expected": "strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "pas1-word-lapses-questions",
+      "claim": "What an app asked lapses by its own keys, never because the word is off while another key ends.",
+      "file": "db/migrations/0500_programs_processes.sql",
+      "original": "EXECUTE replace(said, was, 'north_star_internal.connection_key_counts(');",
+      "replacement": "EXECUTE replace(said, was, was || '');",
+      "test": {
+        "files": ["test/postgres/program-apps-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps-signed.test.ts",
+          "name": "one of two keys ends: what the other asked waits on",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-apps-signed.test.ts",
+          "name": "the app works in the real sign-in",
+          "expected": "strictly equal"
+        }
+      ]
     }
   ]
 }

@@ -897,6 +897,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
   // PROGRAMS-APPS-SIGNED-1 (0500): what a DO puts into connection_key_live; nothing later restates it.
   'pas1-open-call-goes-on',
+  'pas1-word-lapses-questions', // the same (0500), in program_asks_off
   'ps1-going-on-is-signed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0499 puts the one word into functions that stand; nothing later restates them)

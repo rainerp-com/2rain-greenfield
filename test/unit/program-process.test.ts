@@ -156,6 +156,12 @@ test('the commands say why they do not start, in one line', async () => {
     [await door.ended, await answer.ended, await beside.ended],
     [1, 1, 1],
   );
+  const keyed = staffMode('answer', { ANTHROPIC_API_KEY: 'hunter2' });
+  assert.equal(await keyed.ended, 1);
+  assert.match(
+    keyed.said(),
+    /^staff answer does not start while its environment holds ANTHROPIC_API_KEY\. [^\n]*\n$/u,
+  );
   assert.equal(
     door.said(),
     'staff door needs the setting PROGRAM_DOOR_ORIGIN.\n',

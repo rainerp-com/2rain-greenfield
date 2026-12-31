@@ -158,7 +158,8 @@ async function main() {
     // of them, and has no login beside its own.
     const { assertAlone, programSetting } =
       await import('./program-process.js');
-    assertAlone(mode, process.env);
+    // With the keys that were taken out above: they were within its reach.
+    assertAlone(mode, { ...process.env, ...provider });
     programSetting(mode, process.env, 'PROGRAM_ANSWER_SOCKET');
     await databaseSetting('PROGRAM_ANSWER_DATABASE_URL');
     const { startAnswer } = await import('./answer-main.js');
