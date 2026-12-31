@@ -298,6 +298,28 @@ test('a change that would leave a day out, or bring one back, is no change', asy
       ['calendar.tooFarAtOnce'],
       'a day came back',
     );
+    // By exactly a whole day: one day would stand twice, or not at all. Half an
+    // hour less fits. Neither place changes its clocks.
+    for (const [begins, said] of [
+      ['11:30', 'calendar.tooFarAtOnce'],
+      ['11:00', '2'],
+    ] as const)
+      assert.deepEqual(
+        await change([
+          ['Asia/Kolkata', '00:00'],
+          ['America/Phoenix', begins],
+        ]),
+        [said],
+        'a day stood twice',
+      );
+    assert.deepEqual(
+      await change([
+        ['America/Phoenix', '11:30'],
+        ['Asia/Kolkata', '00:00'],
+      ]),
+      ['calendar.tooFarAtOnce'],
+      'a day was passed over',
+    );
     // In two steps, as the sentence says; and the farthest one that fits.
     assert.deepEqual(
       await change([

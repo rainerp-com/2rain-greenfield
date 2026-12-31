@@ -154,9 +154,10 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); t uuid:=north_star_i
   IF first_day<(standing->>'first')::date OR first_day>(standing->>'last')::date THEN RAISE EXCEPTION 'calendar.dayNotOffered'; END IF;
   starts:=(first_day+prior.business_day_boundary) AT TIME ZONE prior.time_zone;
   IF NOT EXISTS(SELECT FROM pg_catalog.pg_timezone_names z WHERE z.name=zone) THEN RAISE EXCEPTION 'calendar.timeZoneUnknown'; END IF;
-  -- Days follow each other: that moment is of the day that begins there, or still of the one before it. A zone and an hour
+  -- Days follow each other: that moment, and the one just before it, are of the day that begins there or of the one before it. A zone and an hour
   -- that together move the clock by a whole day would leave a day out, or bring one back.
-  IF north_star_internal.business_day_of(zone,day_begins,starts) NOT IN (first_day,first_day-1) THEN RAISE EXCEPTION 'calendar.tooFarAtOnce'; END IF;
+  IF north_star_internal.business_day_of(zone,day_begins,starts) NOT IN (first_day,first_day-1)
+    OR north_star_internal.business_day_of(zone,day_begins,starts-interval '1 microsecond') NOT IN (first_day,first_day-1) THEN RAISE EXCEPTION 'calendar.tooFarAtOnce'; END IF;
   next_version:=north_star_internal.business_calendar_put(t,NULL,NULL,starts,zone,day_begins,prior.week_start,prior.fiscal_year_start_month);
   INSERT INTO platform.business_calendar_changes(tenant_id,calendar_id,version,form_id,first_day,set_by) VALUES(t,t,next_version,form,first_day,who);
   RETURN next_version; END $$;

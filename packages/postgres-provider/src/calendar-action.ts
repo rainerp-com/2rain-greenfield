@@ -74,9 +74,9 @@ export class CalendarOfOwner {
     return (await this.standing()) !== null;
   }
 
-  /** Whether days follow each other over the change: the moment it begins is of
-   * its first day, or still of the one before it, by the new calendar too. The
-   * database asks it again. */
+  /** Whether days follow each other over the change: the moment it begins, and the
+   * one just before it, are of its first day or of the one before it by the new
+   * calendar too. The database asks it again. */
   async daysFollow(before: Held, next: Held, from: string): Promise<boolean> {
     return withTrustedRequestTransaction(
       this.pool,
@@ -84,8 +84,9 @@ export class CalendarOfOwner {
       async (client) =>
         (
           await client.query<{ follow: boolean }>(
-            `SELECT (((($1::date+$2::time) AT TIME ZONE $3) AT TIME ZONE $4)-$5::time)::date
-                    IN ($1::date,$1::date-1) AS follow`,
+            `SELECT bool_and(((m.at AT TIME ZONE $4)-$5::time)::date IN ($1::date,$1::date-1)) AS follow
+               FROM (SELECT ($1::date+$2::time) AT TIME ZONE $3 AS starts) s
+              CROSS JOIN LATERAL (VALUES (s.starts),(s.starts-interval '1 microsecond')) m(at)`,
             [from, before.dayBegins, before.zone, next.zone, next.dayBegins],
           )
         ).rows[0]!.follow,
@@ -139,7 +140,12 @@ const REFUSALS: Readonly<Record<string, StepRefused>> = {
 };
 const inWords = (error: unknown): StepRefused => {
   if (codeOf(error) === '42501') return refused('notAllowed');
-  const known = error instanceof Error ? REFUSALS[error.message] : undefined;
+  const known =
+    codeOf(error) === '22023'
+      ? REFUSALS['calendar.timeZoneUnknown']
+      : error instanceof Error
+        ? REFUSALS[error.message]
+        : undefined;
   if (known) return known;
   throw error;
 };
@@ -247,16 +253,21 @@ export function calendarEngine(
           })),
         ],
       };
-      const problem = filled
-        ? (wrong(answers, zones, hours, standing, before) ??
-          ((await of(view, thing).daysFollow(
+      const mistyped = filled
+        ? wrong(answers, zones, hours, standing, before)
+        : null;
+      const follows =
+        !filled ||
+        mistyped !== null ||
+        (await of(view, thing)
+          .daysFollow(
             before,
             { zone: answers.zone!, dayBegins: answers.dayBegins! },
             answers.from!,
-          ))
-            ? null
-            : TOO_FAR))
-        : null;
+          )
+          .catch(inWords));
+      if (typeof follows === 'object') return follows;
+      const problem = mistyped ?? (follows ? null : TOO_FAR);
       if (!filled || problem !== null)
         return {
           kind: 'ask',

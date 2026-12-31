@@ -239,6 +239,14 @@ test(
           'calendar.changedSince',
         ]);
         assert.equal((await versions()).length, 3);
+        // The form says it before the yes: a whole day in one step.
+        const whole = await owner.review({
+          zone: 'Pacific/Pago_Pago',
+          dayBegins: '12:00',
+          from: await day(40),
+        });
+        assert.match(visibleText(whole.html), /by a whole day at once/u);
+        assert.doesNotMatch(whole.html, /data-step-review/u);
         assert.equal(
           await own(
             '(SELECT count(*) FROM platform.business_calendar_changes)',

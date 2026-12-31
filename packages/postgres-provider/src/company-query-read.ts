@@ -249,7 +249,11 @@ function engineSaid(
     return value.kind === 'choice'
       ? (value.options.find(({ optionId }) => optionId === text)?.label ?? null)
       : null;
-  if (said === 'moment') return companyMoment(new Date(text), calendar.zone);
+  if (said === 'moment')
+    return companyMoment(
+      new Date(text),
+      calendarAt(new Date(text), calendar.spans, calendar).zone,
+    );
   return value.kind === 'yesNo' ? text === 'true' : text;
 }
 /** One row of an engine's source, as the program is handed it. */
@@ -364,7 +368,10 @@ function rowOf(
         break;
       }
       case 'moment':
-        values[key] = companyMoment(new Date(text), calendar.zone);
+        values[key] = companyMoment(
+          new Date(text),
+          calendarAt(new Date(text), calendar.spans, calendar).zone,
+        );
         break;
       default:
         values[key] =

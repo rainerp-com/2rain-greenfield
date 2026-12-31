@@ -130,8 +130,8 @@
       "name": "calendar-set-days-follow",
       "claim": "A change of the calendar leaves no day out and brings none back.",
       "file": "db/migrations/0447_calendar_set.sql",
-      "original": "starts) NOT IN (first_day,first_day-1) THEN",
-      "replacement": "starts) NOT IN (first_day,first_day-1) AND false THEN",
+      "original": "  IF north_star_internal.business_day_of(zone,day_begins,starts) NOT IN (first_day,first_day-1)",
+      "replacement": "  IF false",
       "test": {
         "files": ["test/postgres/calendar-set-days.test.ts"]
       },
@@ -139,7 +139,24 @@
         {
           "file": "test/postgres/calendar-set-days.test.ts",
           "name": "a change that would leave a day out, or bring one back, is no change",
-          "expected": "a day was left out"
+          "expected": "a day was passed over"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-no-day-twice",
+      "claim": "A change back by exactly a whole day, after which one day would stand twice, is refused.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "    OR north_star_internal.business_day_of(zone,day_begins,starts-interval '1 microsecond') NOT IN (first_day,first_day-1) THEN RAISE",
+      "replacement": "    THEN RAISE",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a change that would leave a day out, or bring one back, is no change",
+          "expected": "a day stood twice"
         }
       ]
     }
