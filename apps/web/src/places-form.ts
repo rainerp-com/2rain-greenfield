@@ -56,6 +56,7 @@ export const PLACES_STYLESHEET_HREF = registerStaticAsset(
 .places-acts{display:flex;flex-wrap:wrap;gap:6px}
 .places button,.places select,.places input{min-height:36px}
 .places select{max-width:100%}
+.customize-page .places ol>li>select{flex:0 1 190px;width:auto}
 .places-preview{position:sticky;top:var(--gap);padding:var(--row-y) var(--pad-x);border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sunk)}
 .places-preview ul{margin:0;padding:0;list-style:none}
 .places-preview li{padding:2px 0}

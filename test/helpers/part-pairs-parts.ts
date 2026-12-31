@@ -2515,15 +2515,10 @@ part(
   }),
   { needs: ['role.outside'] },
 );
-part(
-  'menu.arranged',
-  'The menu has a group for the jobs',
-  'declareMenu',
-  {
-    kind: 'declareMenu',
-    groups: [{ name: 'Workshop', entries: [`${NS}:surface.${JOB}_list`] }],
-  },
-);
+part('menu.arranged', 'The menu has a group for the jobs', 'declareMenu', {
+  kind: 'declareMenu',
+  groups: [{ name: 'Workshop', entries: [`${NS}:surface.${JOB}_list`] }],
+});
 part(
   'menu.count',
   'The menu says how many jobs there are',

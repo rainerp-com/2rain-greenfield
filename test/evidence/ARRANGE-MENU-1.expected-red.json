@@ -3,19 +3,47 @@
   "packet": "ARRANGE-MENU-1",
   "entries": [
     {
-      "name": "declare-menu-first-party-refused",
-      "claim": "declareMenu never writes onto a record type the owner did not build.",
+      "name": "arrange-menu-way-back-refused",
+      "claim": "Nobody can take the last list that leads to Customize off the menu.",
       "file": "packages/customization/src/apply/declare-menu.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
-      "test": {
-        "files": ["test/unit/declare-menu-customize.test.ts"]
-      },
+      "original": "  if (ways.length && ways.every((id) => off.has(id)))",
+      "replacement": "  if (ways.length > 99 && ways.every((id) => off.has(id)))",
+      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
       "kills": [
         {
           "file": "test/unit/declare-menu-customize.test.ts",
-          "name": "declareMenu refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "the last way to Customize keeps its link, whatever it is called",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "arrange-menu-hides-a-page",
+      "claim": "Taking a link away is no right: the release has every page as before.",
+      "file": "packages/customization/src/apply/declare-menu.ts",
+      "original": "  if (menu) authored.ownMenu = menu;",
+      "replacement": "  if (menu) for (const one of list(authored, 'surfaces')) if (menu.noLink.includes(String(one.surfaceId))) one.label = 'Hidden';\n  if (menu) authored.ownMenu = menu;",
+      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "the release carries the menu, and an older reader refuses it",
+          "expected": "Hidden"
+        }
+      ]
+    },
+    {
+      "name": "arrange-menu-written-unasked",
+      "claim": "The release of a company that never arranged its menu says nothing of it.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "  if (ownMenuOf(verificationPackageRevision)) {",
+      "replacement": "  if (verificationPackageRevision) {",
+      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "without the key the menu is that of the design, and nothing is written",
+          "expected": "ERR_ASSERTION"
         }
       ]
     }

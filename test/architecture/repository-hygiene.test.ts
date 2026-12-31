@@ -469,6 +469,7 @@ const suiteDefinitions = [
       'test/unit/match-rule.test.ts',
       'test/unit/match-variance.test.ts',
       'test/unit/menu-count-memory.test.ts',
+      'test/unit/menu-suggestion.test.ts',
       'test/unit/merge-costs.test.ts',
       'test/unit/merge-live-bodies.test.ts',
       'test/unit/merge-owed.test.ts',

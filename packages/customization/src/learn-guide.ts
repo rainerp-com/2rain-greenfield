@@ -18,10 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import {
-  arrangedMenu,
-  ownMenuOf,
-} from '../../canonical-model/src/own-menu.js';
+import { arrangedMenu, ownMenuOf } from '../../canonical-model/src/own-menu.js';
 import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,

@@ -34,7 +34,6 @@ import {
 import { JOB, MACHINE, shop } from '../helpers/role-reads-fixture.js';
 
 type Json = Record<string, unknown>;
-type Request = Parameters<customization.DraftingModel['next']>[0];
 const BASE = [...TRADES, ...MORE, officeRole];
 const JOBS = surface(`${JOB}_list`);
 const ROUNDS = surface(`${ROUND}_list`);
@@ -217,9 +216,9 @@ test('a page of the company stands in one place, by either form', () => {
   assert.equal(into(design), group.groupId);
   assert.ok(group.entries.includes(id));
   // The page's own form moves it in the arranged menu, and offers its groups.
-  const offered = targetsOf(design).firstPageOffers!.find(
-    ({ page: one }) => one,
-  )!;
+  const offered = targetsOf(design).firstPageOffers!.flatMap((one) =>
+    one.roleKey === undefined && one.page ? [one] : [],
+  )[0]!;
   assert.ok(offered.menus!.some(({ value }) => value === group.groupId));
   assert.equal(offered.page!.menu, group.groupId);
   const off = made(page(), grouped, page({ page: id, menu: 'none' }));
@@ -311,7 +310,7 @@ test('the form and the assistant propose the same change', async () => {
   ];
   const model: customization.DraftingModel = {
     modelId: 'declare-menu',
-    next(_request: Request) {
+    next() {
       const answer = answers[asked++];
       return Promise.resolve({
         text: answer ? '' : 'no tool',
