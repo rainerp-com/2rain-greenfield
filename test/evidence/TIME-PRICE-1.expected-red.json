@@ -155,6 +155,40 @@
           "expected": "ZERO"
         }
       ]
+    },
+    {
+      "name": "tp1-unbilled-goes-on-being-told",
+      "claim": "While an amount that ends by a return stands on a draft, what the record still has to be billed is told (silent harm: 9,400.00 not billed, and nobody hears of it).",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "      if (key !== undefined && !isEndCell(key)) of.keys.add(key);\n",
+      "replacement": "      if (key !== undefined) of.keys.add(key);\n",
+      "test": {
+        "files": ["test/postgres/time-price-lost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-lost.test.ts",
+          "name": "the last is lost, and still to bill",
+          "expected": "withheld"
+        }
+      ]
+    },
+    {
+      "name": "tp1-moved-end-names-its-record",
+      "claim": "After a refused Issue the record whose end moved is named.",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "            ? endedNow({ entityId, recordId, key })\n",
+      "replacement": "            ? value\n",
+      "test": {
+        "files": ["test/postgres/time-price-lost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-lost.test.ts",
+          "name": "the last is lost, and still to bill",
+          "expected": "false"
+        }
+      ]
     }
   ]
 }
