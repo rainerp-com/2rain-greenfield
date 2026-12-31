@@ -9,7 +9,9 @@
       "original": "    ({ id, said }) => said === 'states' && id !== button.company?.ask,",
       "replacement": "    ({ id, said }) => said !== undefined && id !== button.company?.ask,",
       "test": {
-        "files": ["test/unit/step-buttons.test.ts"],
+        "files": [
+          "test/unit/step-buttons.test.ts"
+        ],
         "namePattern": "STANDING-YES-1: what may be prepared"
       },
       "kills": [
@@ -27,7 +29,9 @@
       "original": "    WHEN 'preparesMore' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')",
       "replacement": "    WHEN 'preparesMore' THEN true",
       "test": {
-        "files": ["test/postgres/workflow-prepared-acts.test.ts"]
+        "files": [
+          "test/postgres/workflow-prepared-acts.test.ts"
+        ]
       },
       "kills": [
         {
@@ -44,7 +48,9 @@
       "original": "WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'live') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.state IN ('live','prepared') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
       "test": {
-        "files": ["test/postgres/standing-yes.test.ts"]
+        "files": [
+          "test/postgres/standing-yes.test.ts"
+        ]
       },
       "kills": [
         {
@@ -61,7 +67,9 @@
       "original": "IS DISTINCT FROM y.currency\n    THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;",
       "replacement": "IS DISTINCT FROM y.currency\n    AND false THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;",
       "test": {
-        "files": ["test/postgres/standing-yes.test.ts"]
+        "files": [
+          "test/postgres/standing-yes.test.ts"
+        ]
       },
       "kills": [
         {
@@ -83,7 +91,9 @@
       "original": "=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today) FOR UPDATE;",
       "replacement": "=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today);",
       "test": {
-        "files": ["test/postgres/standing-yes.test.ts"]
+        "files": [
+          "test/postgres/standing-yes.test.ts"
+        ]
       },
       "kills": [
         {
@@ -100,7 +110,9 @@
       "original": "IF (to_jsonb(NEW)->>TG_ARGV[0])::bigint < (to_jsonb(OLD)->>TG_ARGV[0])::bigint OR to_jsonb(NEW)",
       "replacement": "IF false AND (to_jsonb(NEW)->>TG_ARGV[0])::bigint < (to_jsonb(OLD)->>TG_ARGV[0])::bigint OR to_jsonb(NEW)",
       "test": {
-        "files": ["test/postgres/standing-yes-walls.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-walls.test.ts"
+        ]
       },
       "kills": [
         {
@@ -117,7 +129,9 @@
       "original": "IF no IS NOT NULL THEN RAISE EXCEPTION 'standingYes.never' USING DETAIL = no; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'standingYes.never' USING DETAIL = no; END IF;",
       "test": {
-        "files": ["test/postgres/standing-yes.test.ts"]
+        "files": [
+          "test/postgres/standing-yes.test.ts"
+        ]
       },
       "kills": [
         {
@@ -139,7 +153,9 @@
       "original": "WHEN north_star_internal.standing_program_digest(t,e,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'The program",
       "replacement": "WHEN false THEN 'The program",
       "test": {
-        "files": ["test/postgres/standing-yes-walls.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-walls.test.ts"
+        ]
       },
       "kills": [
         {
@@ -156,7 +172,9 @@
       "original": "AND s.status = 'active') THEN 'account'",
       "replacement": "AND s.status <> 'gone') THEN 'account'",
       "test": {
-        "files": ["test/postgres/standing-yes-walls.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-walls.test.ts"
+        ]
       },
       "kills": [
         {
@@ -173,7 +191,9 @@
       "original": "'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) THEN RAISE",
       "replacement": "'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) AND false THEN RAISE",
       "test": {
-        "files": ["test/postgres/standing-yes-walls.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-walls.test.ts"
+        ]
       },
       "kills": [
         {
@@ -190,7 +210,9 @@
       "original": "THEN RAISE EXCEPTION 'standingYes.notCounted'; END IF;",
       "replacement": "THEN RETURN NULL; END IF;",
       "test": {
-        "files": ["test/postgres/standing-yes-walls.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-walls.test.ts"
+        ]
       },
       "kills": [
         {
@@ -207,7 +229,9 @@
       "original": "UNION SELECT act,'act' UNION SELECT move->>'transitionId','act' FROM it",
       "replacement": "UNION SELECT move->>'transitionId','act' FROM it",
       "test": {
-        "files": ["test/postgres/standing-yes-judge.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-judge.test.ts"
+        ]
       },
       "kills": [
         {
@@ -224,7 +248,9 @@
       "original": "AND p.taken_xid=pg_current_xact_id() AND q.used_lease IS NOT NULL",
       "replacement": "AND q.used_lease IS NOT NULL",
       "test": {
-        "files": ["test/postgres/standing-yes-stock.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -241,7 +267,9 @@
       "original": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    THEN RAISE",
       "replacement": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    AND false THEN RAISE",
       "test": {
-        "files": ["test/postgres/standing-yes-stock.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -258,7 +286,9 @@
       "original": "WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))'",
       "replacement": "WHERE w.person IS NOT DISTINCT FROM NEW.human_id)'",
       "test": {
-        "files": ["test/postgres/standing-yes-stock.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -275,7 +305,9 @@
       "original": "AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/standing-yes-stock.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -292,7 +324,9 @@
       "original": "=(a.tenant_id,a.environment_id,a.holder_principal_id)\n   WHERE coalesce(",
       "replacement": "=(a.tenant_id,a.environment_id,a.robot_principal_id)\n   WHERE coalesce(",
       "test": {
-        "files": ["test/postgres/standing-yes-stock.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -309,12 +343,29 @@
       "original": ".flatMap((words) => words.trim() || []),",
       "replacement": ".flatMap(() => []),",
       "test": {
-        "files": ["test/postgres/standing-yes-stock-back.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-stock-back.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/standing-yes-stock-back.test.ts",
           "name": "what is held for another record gives way only to a person",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "a job over many leaves the one with a warning to a person, on its own page",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "a place that is not marked as usable is read by a person",
+          "expected": "\"state\":\"done\""
+        },
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "goods of a moment before a later count are read by a person",
           "expected": "\"state\":\"done\""
         }
       ]
@@ -326,7 +377,9 @@
       "original": "->>'type']) m WHERE m IS NOT NULL $$;",
       "replacement": "->>'type']) m WHERE false $$;",
       "test": {
-        "files": ["test/postgres/standing-yes-judge.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-judge.test.ts"
+        ]
       },
       "kills": [
         {
@@ -343,7 +396,9 @@
       "original": ": await readsCounted(queryGateway, view, company, one),",
       "replacement": ": true,",
       "test": {
-        "files": ["test/postgres/standing-yes-bills.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-bills.test.ts"
+        ]
       },
       "kills": [
         {
@@ -360,7 +415,9 @@
       "original": "WHERE u.posting ? 'gathers')",
       "replacement": "WHERE u.posting ? 'gathered')",
       "test": {
-        "files": ["test/postgres/standing-yes-judge.test.ts"]
+        "files": [
+          "test/postgres/standing-yes-judge.test.ts"
+        ]
       },
       "kills": [
         {
