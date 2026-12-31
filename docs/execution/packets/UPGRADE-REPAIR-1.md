@@ -21,6 +21,10 @@ The control `downgrade-judged-by-version` (STAFF-APPROVAL-MERGE-1) names the lin
 
 Ran here, all on these files: on PostgreSQL `upgrade-not-locked-out` (288 s) and `staff-upgrade-storage-waits` (85 s), both new, `books-parts-older`, `staff-upgrade-settles`, `staff-owner-activation-recovery`, `customization-label-upgrade`, `written-at-apply-upgrade`, `customization-boot-and-record-upgrade`; `upgrade-stands`, `staff-customize`, `customize-screen`, `upgrade-staging-retry`; both type checks (the one over the PostgreSQL tests needs 6144 MB as on GitHub, 5120 were too few by now), eslint, prettier; architecture files that name what it touches (one red that this sandbox always has: "matrix lock and legacy-process waits fail busy at their bounded deadline").
 
+## SLICE 2 TRIGGER (migration 0447, provisional number)
+No design goes live, or back, in which something that is under way could not be ended any more: a running clock, a booking that is out or still to come, a request for a yes. One rule, asked of the two releases: could the live one end it, and can the next one? Asked before the storage of a go-live is changed and by a trigger inside the pointer write, for every go-live and every step back, not only for upgrades. Read-only: no table, right or setting. New for everybody: a step back is refused while somebody is on a clock that only the newer design can stop, and a change that takes an approval away waits until who was asked has answered.
+Ran here: `under-way-kept` (new, 134 s), and with it `booking-edges-rollback`, `hire-corrections-rollback`, `hire-right`, `booking-set-customize`, all green as before; both schema snapshots made again (the replay one did not change).
+
 ## FOR THE OWNER
 No new table, right, setting or migration.
 

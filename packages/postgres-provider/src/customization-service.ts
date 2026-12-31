@@ -2,6 +2,7 @@ import {
   upgradeStandsOf,
   type UpgradeStands,
 } from '../../customization/src/upgrade-stands.js';
+import { underWayWords, type CountedSort } from './under-way.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -396,6 +397,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
+  | 'CUSTOMIZE_UNDER_WAY'
   | 'CUSTOMIZE_PART_RETURNS_USED'
   | 'CUSTOMIZE_ARRIVALS_HELD'
   | 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING'
@@ -7481,6 +7483,9 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
+      // Before its storage is changed: the trigger of 0447 asks the same inside
+      // the pointer write, when only this one approval could still go live.
+      await refuseUnderWay(admin, context, active, record.resultingReleaseId);
       await assertNoStoredStructureCycle(
         this.connection.runtimePool,
         context,
@@ -9804,6 +9809,30 @@ function creditsWaitingRefusal(
   );
 }
 
+interface UnderWayRow {
+  readonly sort: CountedSort;
+  readonly part: string;
+  readonly many: number | string;
+}
+/** UPGRADE-REPAIR-1: what somebody could not end any more, and who ends it. */
+const underWayRefusal = (rows: readonly UnderWayRow[]) =>
+  new CustomizationServiceRefusal(
+    'CUSTOMIZE_UNDER_WAY',
+    rows.map(({ sort, many }) => underWayWords(sort, Number(many))).join(' '),
+  );
+async function refuseUnderWay(
+  admin: Pick<pg.PoolClient, 'query'>,
+  context: TrustedRequestContext,
+  { releaseId, pointer }: ActiveState,
+  next: MintedUuid,
+): Promise<void> {
+  const { rows } = await admin.query<UnderWayRow>(
+    'SELECT * FROM north_star_internal.under_way_stranded($1,$2,$3,$4,$5)',
+    [context.tenantId, context.environmentId, releaseId, pointer.fence, next],
+  );
+  if (rows.length) throw underWayRefusal(rows);
+}
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
@@ -9820,6 +9849,8 @@ export function stockUnitsOut(
       entering === 'entering',
     );
   }
+  if (error.message === 'release.underWay')
+    return underWayRefusal(JSON.parse(detail) as readonly UnderWayRow[]);
   if (error.message === 'stock.arrivalsHeld') {
     const [holds, records] = detail.split(' ');
     return arrivalsHeldRefusal(Number(holds), Number(records));

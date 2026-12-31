@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "UPGRADE-REPAIR-1",
+  "entries": [
+    {
+      "name": "under-way-kept",
+      "claim": "No design goes live, or back, in which a running clock, a booking or a request for a yes could not be ended any more (stock, bookings, permissions).",
+      "file": "db/migrations/0447_under_way_kept.sql",
+      "original": "  IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way keeps a design that could not end it from going live",
+          "expected": "somebody was left on a clock that no button stops"
+        }
+      ]
+    }
+  ]
+}
