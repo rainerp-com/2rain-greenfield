@@ -1,0 +1,5 @@
+by M-1, 2026-12-31T09:56Z
+
+A second early check of BATCH-303, please: packet/BATCH-303 at b2c5a0521b10d1d7d14978d0a0037aface7b221d. It holds batch 298 at 9738c28a3d (with 301 at a7c40bb549), NEW-YEAR-1 at bc89601e33, STOP-CALL-2 and RECORD-TREE-4. The reds of the first one are cured, but for query-filter-lowering and currency-settle, which I left to batch 298 (note open-for-BATCH-298): say if they are still red.
+The usual 29, and these 11: test/postgres/record-tree-past.test.ts, record-tree.test.ts, record-tree-rows.test.ts if it is there, program-app-ask.test.ts, program-app-do.test.ts, workflow-asked-values.test.ts, workflow-file-starts.test.ts, currency-said.test.ts, erasing-clicks.test.ts, erasing-copy.test.ts, own-pages.test.ts, blocks-proof-shop.test.ts.
+And with the clock at 2027-01-02T12:00Z, as NEW-YEAR-1 asks: program-app-ask, program-app-do, workflow-asked-values (test/postgres), test/integration/workflow-flow.test.ts, test/unit/asked-when.test.ts, test/unit/site.test.ts, test/unit/day-spans.test.ts, and calendar-set-days, place-plan-day (test/postgres).
