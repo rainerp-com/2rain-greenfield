@@ -127,7 +127,7 @@ const press = async (
                 false,
               );
             else {
-              const does = one.press.endsWith('_generate')
+              const does = /_generate$|^archive$/u.test(one.press)
                 ? one.press
                 : `action_${one.press}`;
               const id = operation(`${type}_${does}`);

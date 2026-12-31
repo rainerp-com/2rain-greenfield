@@ -785,6 +785,7 @@ const offers = (): Made => [
       ...rights('offer', 'order'),
       'offer_action_send',
       'offer_action_accept',
+      'offer_order_generate',
       'order_action_print',
     ]),
     role('keeper', 'Keeper', ['offer_read']),
@@ -905,11 +906,12 @@ export const DESIGNS: readonly Design[] = [
     types: ['table', 'reservation'],
     wrong: () => [heldTable('Free')],
     right: () => [heldTable('Held')],
-    press: () => [
+    press: (which) => [
       { make: 'table' },
       { make: 'reservation', links: { table: 'table' } },
       { press: 'confirm', on: 'reservation' },
       { press: 'arrive', on: 'reservation' },
+      ...(which === 'wrong' ? [{ press: 'archive', on: 'reservation' }] : []),
     ],
   },
   {
@@ -1032,7 +1034,11 @@ export const DESIGNS: readonly Design[] = [
     right: () => [comesBack(false)],
     press: () => [
       { make: 'sale' },
-      { press: 'parcel_generate', on: 'sale' },
+      {
+        make: 'parcel',
+        links: { sale: 'sale' },
+        values: { kind: option('parcel_kind', 'returned') },
+      },
       { edit: { kind: option('parcel_kind', 'sold') }, on: 'parcel' },
       { press: 'send', on: 'parcel' },
     ],
@@ -1100,6 +1106,7 @@ export const DESIGNS: readonly Design[] = [
           ]
         : []),
       { press: 'close', on: 'round' },
+      ...(which === 'wrong' ? [{ press: 'archive', on: 'round' }] : []),
     ],
   },
   {
