@@ -45,11 +45,13 @@ export const saidOfTerms = (
 };
 
 /** `readsFigure`: this reader may read the field that is counted; to anybody else
- * neither this amount nor the limits and the sum of that day are told. */
+ * neither this amount nor the limits and the sum of that day are told. `readsAll`:
+ * of every record, for the sum of a day tells of the others as well. */
 export function standingYesWords(
   told: StandingYesTold,
   zone: string,
   readsFigure: boolean,
+  readsAll: boolean,
   /** What the act itself had to say of its work, as this reader may read it. */
   notes: readonly string[] = [],
 ): string {
@@ -66,6 +68,6 @@ export function standingYesWords(
   const limits =
     told.most_one === null || told.most_day === null || !readsFigure
       ? `${String(most_count)} a day${told.most_one === null || told.most_day === null ? '' : ', and up to an amount that you may not read'}. This was number ${String(day_n)} of that day.`
-      : `${some(told.most_one)} each, and ${some(told.most_day)} and ${String(most_count)} a day. This one: ${some(figure)}. That day so far: ${some(day_sum)}, ${String(day_n)} in all.`;
+      : `${some(told.most_one)} each, and ${some(told.most_day)} and ${String(most_count)} a day. This one: ${some(figure)}. ${readsAll ? `That day so far: ${some(day_sum)}, ${String(day_n)} in all.` : `This was number ${String(day_n)} of that day.`}`;
   return `Done by the program “${program}” by itself, under the standing yes that ${holder} signed on ${day}: up to ${limits} Nobody read this one before it was done. ${holder} answers for the standing yes.${notes.length ? ` The act said of it: ${notes.join(' ')}` : ''}`;
 }

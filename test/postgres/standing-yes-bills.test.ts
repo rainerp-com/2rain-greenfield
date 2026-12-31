@@ -46,6 +46,36 @@ const DESK = {
     ),
   },
 };
+/** Reads the jobs, their lines and the bills, but not all that stands on a line. The
+ * charge itself no design hides from who reads the bills made of it. */
+const CLERK_RIGHTS = [
+  ...DESK_RIGHTS,
+  ['customer_bill', 'read'],
+  ['customer_bill_lines', 'read'],
+] as const;
+const CLERK = [
+  {
+    kind: 'addField',
+    entity: `${NS}:entity.${JOB}_lines`,
+    field: { label: 'Remark', type: 'text' },
+  },
+  {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'clerk',
+      label: 'Clerk',
+      applicationPermissions: CLERK_RIGHTS.map(
+        ([type, act]) => `${NS}:permission.custom_${type}_${act}`,
+      ).sort(),
+    },
+  },
+  {
+    kind: 'declareRoleReads',
+    roleKey: 'clerk',
+    entity: `${NS}:entity.${JOB}_lines`,
+    hiddenFields: [field(`${JOB}_lines_remark`)],
+  },
+];
 /** “Up to 100.00 each, and 150.00 and 5 a day.” */
 const DRAFTS: YesTerms = {
   most_count: 5,
@@ -59,7 +89,7 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
   const designOf = (before: readonly unknown[] = []) =>
     timeBillingAuthored(
       undefined,
-      [NUDGE, HISTORY, DESK, ...before].map((change) => () => change),
+      [NUDGE, HISTORY, DESK, ...CLERK, ...before].map((change) => () => change),
     );
   const release = releaseOf(designOf().authored);
   const s = await timeBillingWorld('standing-yes-bills', release);
@@ -208,6 +238,16 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
       String(await y.as('manager', told(partly) as never)),
       /The act said of it: .*was not billed/u,
     );
+    // From whom something of a line is kept is told that one was left, not which one
+    // nor for how much, though they read the bills.
+    const clerk = await y.person('clerk', CLERK_RIGHTS as never, 'clerk');
+    const plain = String(await clerk(told(partly) as never));
+    assert.match(plain, /This one: CAD 45\.00/u);
+    assert.match(
+      plain,
+      /The act said of it: A line of this record was not billed\./u,
+    );
+    assert.doesNotMatch(plain, /is 0\.00 and was not billed/u);
     // What no yes stands for: a line below nothing, and a draft in another currency.
     const drafts = await bills();
     const below = await done('lines', await lined('Below', ['45', '-5']), 1);

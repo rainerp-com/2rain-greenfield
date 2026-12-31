@@ -149,6 +149,22 @@ test(
               { id: yes, state: 'live', type: entity('zarf'), field: FEE },
               { id: gone, state: 'ended', type: entity('zarf'), field: FEE },
             ]);
+            const listed = await w.asOwner<{
+              id: string;
+              stands: string;
+              changed: string | null;
+            }>(
+              'SELECT authority_id::text AS id, stands, changed FROM north_star_internal.standing_yes_list($1)',
+              [COMPANY],
+            );
+            assert.deepEqual(
+              listed.find(({ id }) => id === gone),
+              {
+                id: gone,
+                stands: 'ended',
+                changed: 'the act is not there any more',
+              },
+            );
             // What was in hand is done, and the day counts on.
             assert.equal((await w.answer(lease)).kind, 'done');
             const done = await w.ask(second);

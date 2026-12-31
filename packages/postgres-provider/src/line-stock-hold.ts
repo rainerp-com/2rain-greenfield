@@ -2624,6 +2624,7 @@ export async function planLineStockSentBack(
         hostId,
         label,
         slipName: '',
+        hostEntityId: binding.host.entity,
         ended: 'Went back to the supplier',
         rows,
       });

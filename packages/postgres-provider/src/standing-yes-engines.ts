@@ -363,6 +363,8 @@ export function standingYesEngines({
             'Nothing of this act is an amount. Only how many a day counts.',
           );
     const unit = said('unit');
+    if (goods && !units.length)
+      return wrong('unit', 'There are no goods yet; add an item first.');
     if (goods && !unit)
       return wrong(
         'unit',

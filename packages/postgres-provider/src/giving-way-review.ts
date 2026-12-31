@@ -1,6 +1,6 @@
 /**
  * WAITING-STOCK-1: before the yes to a return to the supplier or a count, which
- * holds of free stock would give way. It is worked out by the posting's own
+ * holds of free stock would give way, and which lines lose what came for them. It is worked out by the posting's own
  * plan, without its locks, so the posting may find another line younger; it
  * works it out again. A record is named as the person's own read shows it, and
  * one they may not open is told as another record, without its quantity.
@@ -38,6 +38,7 @@ export async function givingWayWords(
   /** What leaves, each a positive quantity. */
   leaving: readonly FreedStock[],
   /** The return to the supplier, whose own lines' holds go with their goods. */
+  /** The return to the supplier, whose own lines' holds go with their goods. */
   sent?: {
     readonly operationId: string;
     readonly lines: Parameters<typeof planLineStockSentBack>[7];
@@ -46,7 +47,7 @@ export async function givingWayWords(
   const catalog = view.projections.operation.payload;
   if (!mayGiveWay(catalog)) return null;
   const context = trustedContextForRequestRuntimeView(view);
-  const { giving: plans } = await withRecordWrite(
+  const { giving, goes } = await withRecordWrite(
     service.pool,
     context,
     (client) =>
@@ -63,44 +64,55 @@ export async function givingWayWords(
               sent.lines,
             )
           : [];
-        return planGivingWay(
+        const { giving } = await planGivingWay(
           { client, target, catalog, scope: context, company },
           leaving,
           named,
           '',
           EVERY_RECORD,
         );
+        return { giving, goes: named };
       }),
   );
-  if (!plans.length) return null;
-  const said: string[] = [];
-  for (const { hostEntityId, hostId, rows } of plans) {
-    const name = (
-      await readRecordLabels(
-        service.queryGateway,
-        view,
-        hostEntityId!,
-        [hostId],
-        company,
-        true,
-      )
-    ).get(hostId)!;
-    if (name === UNOPENABLE_RECORD) {
-      said.push('another record');
-      continue;
+  if (!giving.length && !goes.length) return null;
+  /** Each line that loses some of what is held for it, by how much. */
+  const saidOf = async (plans: typeof giving) => {
+    const said: string[] = [];
+    for (const { hostEntityId, hostId, rows } of plans) {
+      const name = (
+        await readRecordLabels(
+          service.queryGateway,
+          view,
+          hostEntityId!,
+          [hostId],
+          company,
+          true,
+        )
+      ).get(hostId)!;
+      if (name === UNOPENABLE_RECORD) {
+        said.push('another record');
+        continue;
+      }
+      for (const row of rows)
+        said.push(
+          `${name}, line ${row.lineNumber}: ${fulfillmentDecimal(row.relief)} of the ${fulfillmentDecimal(row.quantity)} ${row.unit} held`,
+        );
     }
-    for (const row of rows)
-      said.push(
-        `${name}, line ${row.lineNumber}: ${fulfillmentDecimal(row.relief)} of the ${fulfillmentDecimal(row.quantity)} ${row.unit} held`,
-      );
-  }
+    return said.join('; ');
+  };
   return {
-    words: ` Free stock that is held for lines that wait gives way, the youngest line first: ${said.join('; ')}.`,
+    words:
+      (goes.length
+        ? ` These goods came for lines that wait for them, which lose what is held: ${await saidOf(goes)}.`
+        : '') +
+      (giving.length
+        ? ` Free stock that is held for lines that wait gives way, the youngest line first: ${await saidOf(giving)}.`
+        : ''),
     // What the yes to a return is bound to: the same lines, by as much.
     digest: createHash('sha256')
       .update(
         JSON.stringify(
-          plans.flatMap(({ rows }) =>
+          [...goes, ...giving].flatMap(({ rows }) =>
             rows.map((r) => [r.line, String(r.relief), String(r.quantity)]),
           ),
         ),

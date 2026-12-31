@@ -698,6 +698,31 @@ test(
               ),
               /does more with goods/u,
             );
+            // And one inside of how a slip is made.
+            const slipping = (more: Row): Row => ({
+              ...making,
+              operations: (making.operations as Row[]).map((one) =>
+                one.operationId === STOCK.takeOperationId
+                  ? {
+                      ...one,
+                      lineStock: { ...(one.lineStock as Row), ...more },
+                    }
+                  : one,
+              ),
+            });
+            const { host } = (
+              actOf(making, STOCK.takeOperationId) as unknown as {
+                lineStock: { host: Row };
+              }
+            ).lineStock;
+            for (const more of [
+              { besides: true },
+              { host: { ...host, besides: true } },
+            ])
+              assert.match(
+                String(await judged(slipping(more), STOCK.takeOperationId)),
+                /does more than make a slip/u,
+              );
             // What an arrival takes a record out of is told, and so is a slip that is made.
             const starts = (design: Row, trigger: Row) =>
               withPart(design, 'workflows', { workflowId: 'starts', trigger });
@@ -787,6 +812,8 @@ test(
                 },
               })),
               button((one) => ({ ...one, rules: { upTo: [] } })),
+              // Nobody needs it here: it works beside a share, and that is closed.
+              button((one) => ({ ...one, rules: { deposit: {} } })),
             ])
               assert.match(
                 String(await judged(closed, LINES)),

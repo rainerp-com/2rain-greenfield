@@ -584,6 +584,9 @@ const definitionOf = (view: RequestRuntimeView, act: string) =>
     (one) => one.operationId === act && one.lifecycle === 'active',
   );
 
+/** As `standing_yes_count` says that a day would be too full. */
+const OF_A_DAY = ' that day would be above ';
+
 /** What one look has asked already: each question once. */
 type Looked = Map<string, Promise<boolean>>;
 interface FlowReadOptions {
@@ -1835,12 +1838,13 @@ export function createWorkflowAnswers(options: {
         { recordTypeId: record_type, recordId: record_id },
         company_id,
       );
-      return (
-        found.counted_type === record_type
-          ? found.counted_field !== null &&
-            Object.hasOwn(record?.values ?? {}, found.counted_field)
-          : await readsCounted(options.queries, view, company_id, found)
-      )
+      // The sum of a day tells of the other records too: only to who reads them all.
+      if (await readsCounted(options.queries, view, company_id, found))
+        return found.why;
+      return found.counted_type === record_type &&
+        found.counted_field !== null &&
+        !found.why.includes(OF_A_DAY) &&
+        Object.hasOwn(record?.values ?? {}, found.counted_field)
         ? found.why
         : found.plainly;
     },

@@ -191,7 +191,7 @@ export const actedByButton = (
   if (kind !== 'registeredCapabilityEffect') return null;
   if (operation!.documentPosting)
     return (on) =>
-      `It moved the goods of ${on}. Undo does not bring them back, and there is no record to put away: a return does it, on the page of ${on}.`;
+      `It moved the goods of ${on}. Undo does not reverse this. Where your design has a return for it, that does, on the page of ${on}; otherwise correct the stock.`;
   if (operation!.lineStock)
     return (on) =>
       `It made a slip for ${on}. Nothing has left the stock by that. Throw the slip away on its own page; ${on} stays as it is.`;

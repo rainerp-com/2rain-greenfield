@@ -384,6 +384,23 @@
           "expected": "custom_finish_undone_action_move_goods"
         }
       ]
+    },
+    {
+      "name": "sy1-what-an-act-said-is-told-to-who-reads-it",
+      "claim": "What an act of a program said of its work was said with the rights of its owner: history tells a sentence whole only to who reads all of every type it is about, with no field of it withheld. Asked by the right to the type alone, whoever may not read a charge reads it there.",
+      "file": "packages/postgres-provider/src/standing-yes-told.ts",
+      "original": "?.size === 0)\n      whole.add(type);",
+      "replacement": "?.size !== undefined)\n      whole.add(type);",
+      "test": {
+        "files": ["test/postgres/standing-yes-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-bills.test.ts",
+          "name": "hours and lines go on a draft by themselves, each counted by what it adds",
+          "expected": "A line of this record was not billed"
+        }
+      ]
     }
   ]
 }

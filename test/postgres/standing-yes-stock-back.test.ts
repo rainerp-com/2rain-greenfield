@@ -202,12 +202,30 @@ test(
           await t.test(
             'what an owner reads before they sign, and what “Undo” says after',
             async () => {
-              await bought('NAIL', '1');
               const what = `workflow:${made.workflowId} ${RECEIVE}`;
+              // As in a company that has written down nothing yet.
+              const units = 'north_star_internal.standing_yes_units()';
+              const { rows: was } = await pool.query<{ text: string }>(
+                `SELECT pg_get_functiondef('${units}'::regprocedure) AS text`,
+              );
+              await pool.query(
+                `CREATE OR REPLACE FUNCTION ${units} RETURNS text[] LANGUAGE sql STABLE AS $$ SELECT '{}'::text[] $$`,
+              );
+              const none = await y.form(
+                { what, howMany: '5', mostOne: '5', mostDay: '20', unit: 'EA' },
+                true,
+              );
+              assert.ok(none.kind === 'ask', J(none));
+              assert.equal(
+                none.problem,
+                'There are no goods yet; add an item first.',
+              );
+              await pool.query(was[0]!.text);
+              await bought('NAIL', '1');
               const asked = await y.form({ what });
               assert.ok(asked.kind === 'ask', J(asked));
-              const units = asked.choices!.unit!.map(({ id }) => id);
-              assert.ok(units.includes('EA'), J(units));
+              const offered = asked.choices!.unit!.map(({ id }) => id);
+              assert.ok(offered.includes('EA'), J(offered));
               const typed = {
                 what,
                 howMany: '5',
@@ -219,7 +237,8 @@ test(
               assert.ok(wrong.kind === 'ask', J(wrong));
               assert.equal(wrong.problem, 'Choose a unit from the list.');
               const read = J(await y.form({ ...typed, unit: 'EA' }, true));
-              const undo = /“Undo” does not bring goods back, a return does\./u;
+              const undo =
+                /“Undo” does not reverse this\. Where your design has a return for it, that does; otherwise correct the stock\./u;
               const waiting =
                 /What comes in may be held at once for a record that waits for it\./u;
               for (const words of [/Today only/u, undo, waiting])
@@ -254,7 +273,7 @@ test(
                 );
               assert.match(
                 await undone(BACK),
-                /^It moved the goods of “S-1”\. Undo does not bring them back/u,
+                /^It moved the goods of “S-1”\. Undo does not reverse this\./u,
               );
               assert.match(
                 await undone(STOCK.takeOperationId),
@@ -442,6 +461,39 @@ test(
               assert.deepEqual(await held(kiln), [4]);
               assert.equal(await onHand(seal), 4);
               // A person reads whose it is, and may.
+              await w.confirmSent(goes);
+              assert.deepEqual(await held(kiln), [3]);
+            },
+          );
+
+          await t.test(
+            'goods that came for a line of a job go back only with a person',
+            async () => {
+              const wick = await w.item('WICK');
+              const kiln = await w.job('Kiln', [[wick, '4']]);
+              const { lines, recordId } = await w.order('Order WICK', [
+                { item: wick, quantity: '4', for: kiln.lines[0]! },
+              ]);
+              const truck = await w.arrival('Truck WICK', recordId, [
+                { item: wick, quantity: '4', origin: lines[0]!, cost: '3' },
+              ]);
+              await w.receive(truck);
+              assert.deepEqual(await held(kiln), [4]);
+              const goes = await w.sendBack(truck, lines, ['1']);
+              assert.equal(await waits('back', SENT, goes), READ_FIRST);
+              assert.deepEqual(await held(kiln), [4]);
+              const { review } = await desk.as('manager', (_, view) =>
+                w.runtime.operationGateway.prepareIssueConfirmation(
+                  view as never,
+                  BACK,
+                  goes,
+                  COMPANY,
+                ),
+              );
+              assert.match(
+                review.summary,
+                /These goods came for lines that wait for them, which lose what is held: Kiln, line 1: 1 of the 4 EA held\./u,
+              );
               await w.confirmSent(goes);
               assert.deepEqual(await held(kiln), [3]);
             },

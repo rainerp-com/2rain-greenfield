@@ -1243,6 +1243,7 @@ function recordChangesReads(options: ChangesReadOptions) {
           : kinds
               .find(({ type }) => type.entityId === row.entityId)
               ?.rows.get(row.recordId);
+      const all = await readsCounted(queryGateway, view, company, one);
       standing.set(
         one.document_id,
         standingYesWords(
@@ -1251,7 +1252,8 @@ function recordChangesReads(options: ChangesReadOptions) {
           one.counted_type === row.entityId
             ? one.counted_field !== null &&
                 Object.hasOwn(seen?.values ?? {}, one.counted_field)
-            : await readsCounted(queryGateway, view, company, one),
+            : all,
+          all,
           await notesFor(
             queryGateway,
             view,

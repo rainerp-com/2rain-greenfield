@@ -14,6 +14,9 @@ ALTER TABLE platform.standing_yes_terms DROP CONSTRAINT standing_yes_terms_unit_
   -- Where the figure stands that is counted, its type and its field: told only to who reads that.
   ADD COLUMN counted_type text, ADD COLUMN counted_field text;
 ALTER TABLE platform.standing_yes_terms ALTER COLUMN word DROP DEFAULT;
+-- A yes can also have ended because its act is gone.
+ALTER TABLE platform.standing_authorities DROP CONSTRAINT standing_authorities_stop_reason_check,
+  ADD CONSTRAINT standing_authorities_stop_reason_check CHECK (stop_reason IN ('owner','replaced','account','seat','company','right','act'));
 
 -- What the act leaves behind and is no change of its record: the type, and the link by which that names the record
 -- it was made from. Of a move, a document of goods or the draft of a bill the record itself says it.
@@ -60,7 +63,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.standing_yes_beside(design jsonb, act text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE north_star_internal.standing_yes_kind(x.o,x.makes)
-      WHEN 'goods' THEN '“Undo” does not bring goods back, a return does.'||CASE WHEN x.o#>>'{documentPosting,effect}' IN ('receive','takeBack') THEN ' What comes in may be held at once for a record that waits for it.' ELSE '' END
+      WHEN 'goods' THEN '“Undo” does not reverse this. Where your design has a return for it, that does; otherwise correct the stock.'||CASE WHEN x.o#>>'{documentPosting,effect}' IN ('receive','takeBack') THEN ' What comes in may be held at once for a record that waits for it.' ELSE '' END
       WHEN 'slip' THEN '“Undo” does not throw a slip away; that is done on its own page.'
       WHEN 'bill' THEN 'What is counted is before tax. “Undo” does not empty a draft; its lines are removed on its own page.' END
     FROM north_star_internal.standing_act_of(design,act) x $$;
@@ -133,9 +136,12 @@ $x$),
   IF family='goods' AND EXISTS (WITH RECURSIVE undone(posting,depth) AS (SELECT o->'documentPosting',0 UNION ALL SELECT x->'documentPosting',u.depth+1 FROM undone u, north_star_internal.standing_rows(design,'operations') x
         WHERE u.depth<4 AND x->>'operationId' IN (u.posting->>'receiveOperation',u.posting->>'sendBackOperation')) SELECT FROM undone u WHERE u.posting ? 'gathers')
     THEN RETURN 'finished goods, and what takes them back, are a person’s'; END IF;
+  IF family='slip' AND ((o->'lineStock')-'{bindingVersion,noun,host,slip,return}'::text[]<>'{}' OR (o#>'{lineStock,slip}')-'{issueOperation,host,hostLine}'::text[]<>'{}'
+      OR (o#>'{lineStock,host}')-'{entity,lineEntity,lines,item,quantity,limitPerSlip,unit,location,reopenMoves,hold,takeIn,beforeApproval,orderedOn,linesFollow,itemLater,costPlan,costFor,sets}'::text[]<>'{}')
+    THEN RETURN 'it does more than make a slip for what is needed'; END IF;
   IF family='bill' AND ((makes->'target')-'{kind,documentEntityId,counterpartyRelationId,currency,lines,earned,fenceFieldIds,holdStateIds,draftNameFieldId}'::text[]<>'{}'
       OR (makes#>'{target,lines}')-'{kind,relationId,amountFieldId,role,taxCode,copy,words,lock,takeOperationId,priceFieldId,totalFieldId,describeFieldId,rate,rounding,detail,approvedStateIds}'::text[]<>'{}'
-      OR coalesce(makes->'rules','{}')-'{marks,difference,deposit,workedOut}'::text[]<>'{}') THEN RETURN 'it does more than put the lines of one record on one draft'; END IF;$x$),
+      OR coalesce(makes->'rules','{}')-'{marks,difference,workedOut}'::text[]<>'{}') THEN RETURN 'it does more than put the lines of one record on one draft'; END IF;$x$),
     ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$makes IS NOT NULL AND (o#>>'{effect,capability,targetId}' IS DISTINCT FROM 'northstar.docgen:capability.generate' OR makes#>>'{target,kind}' IS DISTINCT FROM 'create'
       OR makes#>>'{target,repeat}' IS DISTINCT FROM 'once') THEN RETURN 'an act of this kind is always a person’s'; END IF;
   IF (makes->'target')-'{kind,entityId,backLinkRelationId,stampFieldIds,header,repeat}'::text[]<>'{}' THEN RETURN 'it also makes lines, and nothing counts those yet'; END IF;
@@ -261,6 +267,7 @@ $x$),
         =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y.currency$x$,
       $x$north_star_internal.standing_yes_shown((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
         =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y$x$),
+    ($x$north_star_internal.standing_yes_list(uuid)$x$, $x$CASE t.stands WHEN 'act' THEN$x$, $x$CASE WHEN t.stop_reason='act' THEN 'the act is not there any more' WHEN t.stands='act' THEN$x$),
     ($x$platform.standing_yes_offer(uuid,jsonb)$x$, $x$'worksWith',f.works_with$x$,
       $x$'currency',(SELECT r#>>'{fieldType,currencyCode}' FROM north_star_internal.standing_rows(d.design,'fields') r WHERE r->>'fieldId'=f.id),'worksWith',f.works_with$x$),
     ($x$platform.standing_yes_offer(uuid,jsonb)$x$, $x$LATERAL (SELECT north_star_internal.standing_act_never(d.design,x->>'act',h.type) AS never OFFSET 0) n$x$,
@@ -437,7 +444,7 @@ DO $$ DECLARE x record; counted record; BEGIN
       WHERE y.measure<>'none' LOOP
     SELECT k.* INTO counted FROM north_star_internal.standing_counted_in(north_star_internal.standing_design(x.tenant_id,x.environment_id),x.act,x.record_type,x.terms) k WHERE num_nonnulls(k.on_type,k.by_field)=2;
     IF NOT FOUND THEN
-      UPDATE platform.standing_authorities a SET state='ended',stopped_at=clock_timestamp(),stop_reason='right' WHERE (a.tenant_id,a.environment_id,a.authority_id)=(x.tenant_id,x.environment_id,x.authority_id) AND a.state<>'ended'; END IF;
+      UPDATE platform.standing_authorities a SET state='ended',stopped_at=clock_timestamp(),stop_reason='act' WHERE (a.tenant_id,a.environment_id,a.authority_id)=(x.tenant_id,x.environment_id,x.authority_id) AND a.state<>'ended'; END IF;
     UPDATE platform.standing_yes_terms y SET counted_type=coalesce(counted.on_type,x.record_type),counted_field=coalesce(counted.by_field,y.measure_field) WHERE (y.tenant_id,y.environment_id,y.authority_id)=(x.tenant_id,x.environment_id,x.authority_id); END LOOP; END $$;
 ALTER TABLE platform.standing_yes_terms ENABLE TRIGGER standing_yes_terms_fixed,
   ADD CONSTRAINT standing_yes_terms_counted CHECK (num_nonnulls(counted_type,counted_field)=CASE measure WHEN 'none' THEN 0 ELSE 2 END);

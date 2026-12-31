@@ -14,6 +14,7 @@ import {
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { aPersonReadsFirst } from '../../packages/postgres-provider/src/standing-yes.js';
+import { standingYesWords } from '../../packages/postgres-provider/src/standing-yes-words.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -108,4 +109,30 @@ test('one function signs a yes, and with nobody present only for an act of a lea
     source.slice(signs, signs + 200),
     /standingProofOf\(standing\)/u,
   );
+});
+
+test('the sum of a day tells of other records too: only who reads them all is told it', () => {
+  const told = {
+    document_id: '',
+    program: 'Reminders',
+    holder: 'Kim',
+    signed_at: new Date('2026-12-30T18:00:00Z'),
+    measure: 'field',
+    counted_type: 'type',
+    counted_field: 'field',
+    called_in: 'CAD',
+    most_count: 5,
+    most_one: '10000',
+    most_day: '15000',
+    figure: '1500',
+    day_n: 2,
+    day_sum: '10000',
+  };
+  assert.match(
+    standingYesWords(told, 'UTC', true, true),
+    /This one: CAD 15\.00\. That day so far: CAD 100\.00, 2 in all\./u,
+  );
+  const own = standingYesWords(told, 'UTC', true, false);
+  assert.match(own, /This one: CAD 15\.00\. This was number 2 of that day\./u);
+  assert.doesNotMatch(own, /so far/u);
 });
