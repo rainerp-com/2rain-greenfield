@@ -143,6 +143,11 @@
           "file": "test/postgres/asked-short.test.ts",
           "name": "the same ask within a day counts once",
           "expected": "an ask of the next day is lost"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "whatever keeps the asks from being kept, a booking goes on",
+          "expected": "20 !== 21"
         }
       ]
     },
