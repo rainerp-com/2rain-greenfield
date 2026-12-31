@@ -138,6 +138,11 @@
           "file": "test/postgres/asked-short.test.ts",
           "name": "nobody fills the table by pressing often",
           "expected": "pressing often filled the table"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "the same ask within a day counts once",
+          "expected": "an ask of the next day is lost"
         }
       ]
     },
