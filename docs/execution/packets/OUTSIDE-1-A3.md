@@ -1,6 +1,6 @@
 # OUTSIDE-1-A3 — "Needs a valid paper": at least one record of a type names it, in time
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A3` from packet/OUTSIDE-1-A1 at eb97c080cb. Design: `OUTSIDE-1-SITE.md`, sections 9, 16 (row A3) and 17. Critical: rights and company separation, for an action goes on by what another record says.
 
@@ -34,7 +34,8 @@ Branch `packet/OUTSIDE-1-A3` from packet/OUTSIDE-1-A1 at eb97c080cb. Design: `OU
 - `test/postgres/linked-has.test.ts` (17 cases): the five of the row, each red for its own reason: another customer's, another company's of the same customer, a day before (and the very day, and none), taken back while the action runs, without a link one that names another record. Beside them archived, withdrawn, the record itself, a moment at 22:30 that is the next day by UTC, a warning, has and has none, a reader without the right, both locks of the database, the count for whoever writes it.
 - `linked-has-clicks.test.ts`: both rules said by clicking in Chromium, approved, put live, pressed on three records. `booking-edges-exchange-return.test.ts`, one case more: after an exchange the certificate of the first machine is not enough. `test/unit/linked-has.test.ts` (11): offers, compiled shape, refusals, words, forms, assistant, closed.
 - Controls, all run red and restored: `lh-other-customer`, `lh-other-record`, `lh-other-company`, `lh-a-day-short`, `lh-taken-back`, `lh-left-out-is-held`, `lh-unknown-is-asked`, `lh-told`, `lh-now-the-other-one`, `lh-closed`, `lh-closed-in-a-set`, `lh-row-in-the-database`, `lh-set-in-the-database`. All 9,043 control texts name live text.
-- **Green in the sandbox:** GATES
+- **Green in the sandbox:** both type projects, the build with its declarations, eslint and prettier of the changed files, new document names, `regen-shared --check`, language coverage, all control texts; 73 unit files that touch rules on actions, conditions, the assistant, stored designs and closed parts, and `test/compiler`; 30 PostgreSQL files, among them all of A1, facts, guards, bookings after an exchange, bills, credit, signing, approvals in steps, ticked rows, migrations, both kinds of grants and trust-substrate; `test/architecture` whole. Not run: the other unit files, integration, the agent's: those are the full run's. Red here and not by this: what wants a real Docker (seven tests of `dependency-boundaries`, one of `repository-hygiene`, one of `tenant-completeness`), a user who is not root (two of `test-lock-observability`), the whole history (two of `ci-checkout`, `check-records`), the pinned Node and an idle machine (three of `test/compiler`, red on the base too).
+- Two lists of the architecture checks learned the piece: `linked-has-forms.ts` stands beside the other forms of Customize that may write markup (`surface-runtime-seam.ts`), and the two controls on the migration are pinned as looked at by hand.
 - **Time, before and after:** the page of Customize for this company 300 and 334 ms, 504 and 509 KB; a press 39 ms with nothing asked, 45 ms where one of 40 permits is needed, 51 ms where a note is asked only when there is none.
 
 ## Limits
