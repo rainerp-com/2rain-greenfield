@@ -1,7 +1,12 @@
 import {
+  EXPIRED_ALLOWED_COLUMNS,
+  EXPIRED_ALLOWED_SOURCE,
   HOW_FOLLOWED_SOURCE,
   KEPT_ON_HOLD_SOURCE,
-  LOT_DAYS_WAY,
+  LOT_DAYS_COLUMNS,
+  LOT_DAYS_SOURCE,
+  LOTS_COLUMNS,
+  LOTS_SOURCE,
   MARKED_PLACE_SOURCE,
   NUMBER_MOVES_COLUMNS,
   NUMBER_MOVES_SOURCE,
@@ -21,9 +26,10 @@ import type {
   StockNumberTrace,
   TracedRecord,
 } from '../../../../packages/postgres-provider/src/stock-number-trace.js';
-import { lotExpiryWith } from '../daily-stock.js';
+import { companyMomentWords } from '../../../../packages/runtime/src/company-time.js';
+import type { LotExpiryView } from '../daily-stock.js';
 import { composed } from './composed.js';
-import { named, row, toldOr } from './rows.js';
+import { named, notTold, row, toldOr } from './rows.js';
 
 const said = (source: string, words: string): RecordPartAnswer => ({
   source,
@@ -115,28 +121,161 @@ export function numberMovesAnswer(
   };
 }
 
-/** SHOP-STOCK-1: the way to the days of its lots, only where it leads somewhere
- * for this reader. */
-async function lotDays(at: EngineRecordAt) {
-  const { view, record, company } = at;
-  const shown = await composed(at)
-    .dailyStock?.shown(view as never)
-    .catch(() => undefined);
-  const dates = shown?.added.find(
-    (one) =>
-      one.item === record.recordId && (!company || one.company === company),
+type LotsPage = LotExpiryView;
+const NOBODY = 'A person without a name here';
+/** SHOP-STOCK-1: the lots of one item in each company that gives them a day. */
+export function lotAnswers(
+  pages: readonly {
+    readonly company: string;
+    readonly zone: string | null;
+    readonly page: LotsPage | 'withheld';
+  }[],
+  /** The companies by name; one alone is not named. */
+  companies: ReadonlyMap<string, string>,
+): readonly RecordPartAnswer[] {
+  const several = pages.length > 1;
+  const called = (id: string) => companies.get(id) ?? 'a company';
+  const of = (id: string) => (several ? called(id) : null);
+  const at = (instant: string, zone: string | null) => ({
+    text: companyMomentWords(instant, zone),
+    value: instant,
+  });
+  const told = pages.flatMap((one) =>
+    one.page === 'withheld' ? [] : [{ ...one, page: one.page }],
   );
-  return shown?.lotExpiry && (shown.owner || dates)
-    ? [
-        {
-          wayId: LOT_DAYS_WAY,
-          label: 'Expiry dates of its lots',
-          opens: 'thisPage' as const,
-          with: lotExpiryWith(dates?.company ?? company, record.recordId),
-        },
-      ]
-    : [];
+  const lots = told.flatMap(({ company, page }) =>
+    [...Map.groupBy(page.lots, ({ lot }) => lot)].map(([lot, rows]) =>
+      row(LOTS_COLUMNS, `${company}/${lot}`, [
+        of(company),
+        lot,
+        rows.map(({ quantity, place }) => `${quantity} at ${place}`).join(', '),
+        rows[0]!.expires
+          ? { text: rows[0]!.expires, value: rows[0]!.expires }
+          : 'No date',
+        rows[0]!.expires ? (rows[0]!.expired ? 'Expired' : 'Good') : null,
+      ]),
+    ),
+  );
+  const expired = told.filter(({ page }) =>
+    page.lots.some((lot) => lot.expired),
+  );
+  const allowed = told.flatMap(({ company, zone, page }) =>
+    (page.item?.yeses ?? []).map((yes, k) =>
+      row(EXPIRED_ALLOWED_COLUMNS, `${company}/${String(k)}`, [
+        of(company),
+        yes.lot,
+        { text: yes.expires, value: yes.expires },
+        yes.quantity,
+        yes.by ?? NOBODY,
+        at(yes.at, zone),
+        yes.reason,
+        yes.taken ? `${yes.taken} on ${yes.takenOn!}` : 'Not used',
+      ]),
+    ),
+  );
+  const days = told.flatMap(({ company, zone, page }) =>
+    (page.item?.dates ?? []).map((one, k) =>
+      row(LOT_DAYS_COLUMNS, `${company}/${String(k)}`, [
+        of(company),
+        one.lot,
+        one.expires ?? 'Taken off',
+        one.by ?? NOBODY,
+        at(one.at, zone),
+        one.reason,
+      ]),
+    ),
+  );
+  return [
+    {
+      source: LOTS_SOURCE,
+      columns: named(LOTS_COLUMNS),
+      rows: lots,
+      say: [
+        ...pages.flatMap(({ company, page }) =>
+          page === 'withheld'
+            ? [
+                `You may not see the stock movements of ${called(company)}, so its lots are not shown to you.`,
+              ]
+            : [],
+        ),
+        ...(told.length && !lots.length
+          ? ['No lot of this item is on hand.']
+          : []),
+        ...(told.length ? ['A lot is good to the end of its day.'] : []),
+        ...expired.map(
+          ({ company, page }) =>
+            `${several ? `${called(company)}: ` : ''}${
+              page.rule.refuse
+                ? 'This company does not let an expired lot go out.'
+                : 'An expired lot is not shipped or taken without a yes, for one shipment or slip of the same person within a day.'
+            }`,
+        ),
+      ],
+    },
+    ...(allowed.length
+      ? [
+          {
+            source: EXPIRED_ALLOWED_SOURCE,
+            columns: named(EXPIRED_ALLOWED_COLUMNS),
+            rows: allowed,
+            say: [],
+          },
+        ]
+      : []),
+    ...(days.length
+      ? [
+          {
+            source: LOT_DAYS_SOURCE,
+            columns: named(LOT_DAYS_COLUMNS),
+            folded: `Show ${days.length === 1 ? '1 entry' : `${String(days.length)} entries`}`,
+            rows: days,
+            say: [],
+          },
+        ]
+      : []),
+  ];
 }
+
+/** Only in the companies whose lots of this item have a day. */
+async function lotsOf(
+  at: EngineRecordAt,
+): Promise<readonly RecordPartAnswer[]> {
+  const { view, record, company, page } = at;
+  const { dailyStock, pressTold } = composed(at);
+  const shown = await dailyStock?.shown(view as never);
+  if (!dailyStock || !shown?.lotExpiry) return [];
+  const here = [
+    ...new Set(
+      shown.added.flatMap((one) =>
+        one.part === 'lotExpiry' &&
+        one.item === record.recordId &&
+        (!company || one.company === company)
+          ? [one.company]
+          : [],
+      ),
+    ),
+  ];
+  if (!here.length) return [];
+  const names = new Map(
+    (await page.companies()).map(
+      ({ companyId, label }) => [companyId, label] as const,
+    ),
+  );
+  return lotAnswers(
+    await Promise.all(
+      here.map(async (one) => ({
+        company: one,
+        zone: (await pressTold?.zoneOf(view, one)) ?? null,
+        page: await dailyStock.page(view as never, one, {
+          itemId: record.recordId,
+        }),
+      })),
+    ),
+    names,
+  );
+}
+
+const LOT_SOURCES = [LOTS_SOURCE, EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE];
 
 registerEngineSourceReader({
   provider: 'northstar.numbers',
@@ -145,6 +284,7 @@ registerEngineSourceReader({
     NUMBER_MOVES_SOURCE,
     MARKED_PLACE_SOURCE,
     KEPT_ON_HOLD_SOURCE,
+    ...LOT_SOURCES,
   ],
   record: async (at, wants) => {
     const { view, record, company, query, page } = at;
@@ -163,7 +303,12 @@ registerEngineSourceReader({
         : null,
     ]);
     if (kept) return [said(KEPT_ON_HOLD_SOURCE, kept)];
-    if (!note) return [];
+    // A serial number has no date; an item off the shelf still has its history.
+    const lots =
+      thing && wants(...LOT_SOURCES)
+        ? await lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])
+        : [];
+    if (!note) return lots;
     if (place) return [said(MARKED_PLACE_SOURCE, note)];
     const followed = Object.entries(record.values).flatMap(([field, value]) =>
       field.endsWith(':field.item_tracking')
@@ -173,12 +318,7 @@ registerEngineSourceReader({
     )[0];
     const trace = stockNumbers?.trace;
     const answers = await Promise.all([
-      wants(HOW_FOLLOWED_SOURCE)
-        ? // A serial number has no date.
-          (followed === 'batch' ? lotDays(at) : Promise.resolve([])).then(
-            (ways) => ({ ...said(HOW_FOLLOWED_SOURCE, note), ways }),
-          )
-        : null,
+      wants(HOW_FOLLOWED_SOURCE) ? said(HOW_FOLLOWED_SOURCE, note) : null,
       followed && trace && wants(NUMBER_MOVES_SOURCE)
         ? toldOr(NUMBER_MOVES_SOURCE, async () => {
             const asked = (query.get(partLook(NUMBER_MOVES_SOURCE)) ?? '')
@@ -206,6 +346,6 @@ registerEngineSourceReader({
           })
         : null,
     ]);
-    return answers.flatMap((one) => one ?? []);
+    return [...answers.flatMap((one) => one ?? []), ...lots];
   },
 });

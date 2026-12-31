@@ -641,7 +641,7 @@ import {
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
-  renderDailyStockPage,
+  renderPickChoice,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -989,12 +989,8 @@ import {
   ARRIVAL_DAY,
   dailyStockPage,
   typedLotDays,
-  leadsToExpiry,
-  LOT_EXPIRY_TITLE,
-  lotExpiryHref,
   pickChoiceFor,
   type DailyStockGateway,
-  type DailyStockShown,
 } from './daily-stock.js';
 import type {
   GuideDocument,
@@ -24289,7 +24285,7 @@ async function raisedWords(
   );
 }
 
-/** SHOP-STOCK-1: the pick list, or the expiry dates of lots. */
+/** PICK-LIST-1: which records take from stock. */
 export async function renderDailyStock(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
@@ -24326,7 +24322,7 @@ export async function renderDailyStock(
   if (page.kind === 'absent') return denied();
   if (page.kind === 'go')
     return { html: '', statusCode: 303, location: page.to };
-  const body = renderDailyStockPage(page);
+  const body = renderPickChoice(page);
   return {
     statusCode: page.status,
     html: shellDocument(
@@ -24490,9 +24486,6 @@ function shellDocument(
   const myResult = loadedShellMenus.get(view)?.myResult
     ? `<a href="${escapeHtml(myResultHref())}">${MY_RESULT_TITLE}</a>`
     : '';
-  // SHOP-STOCK-1: named only where they are open.
-  const daily = loadedShellMenus.get(view)?.dailyStock;
-  const dailyStock = `${daily && leadsToExpiry(daily) ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const menuTree = withoutUnusedList(
     view,
     sidebarNavigation(navigation, launcher),
@@ -24550,7 +24543,7 @@ function shellDocument(
           ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}
           <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
@@ -25306,8 +25299,6 @@ interface ShellMenu {
   readonly unusedList: string | null;
   /** CLOSED-WORDS-1: the lists this person may not open. */
   readonly closedLists: ReadonlySet<string>;
-  /** SHOP-STOCK-1: absent where neither is open. */
-  readonly dailyStock?: DailyStockShown;
   /** SOURCES-MORE-1: a company can make a list over an engine's rows here. */
   readonly listsAreMade: boolean;
   /** PAGES-1: the company's own pages this person finds in the menu. */
@@ -25324,7 +25315,6 @@ export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    | 'dailyStock'
     | 'heldRoles'
     | 'listsAreMade'
     | 'ownResult'
@@ -25335,9 +25325,6 @@ export async function loadShellMenu(
 ): Promise<void> {
   // PAGES-1: a piece and a page in a frame have no menu.
   if (loadedShellMenus.has(view) || drawnAs()) return;
-  const dailyStock = await gateways.dailyStock
-    ?.shown(view as never)
-    .catch(() => undefined);
   const manifest = readCompiledSurfaceManifest(view);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
@@ -25360,7 +25347,6 @@ export async function loadShellMenu(
       manifest.surfaces,
       menuSurfaces(manifest.navigation?.entries ?? []),
     ).catch(() => new Set<string>()),
-    ...(dailyStock && { dailyStock }),
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
   });

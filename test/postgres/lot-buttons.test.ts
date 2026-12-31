@@ -14,7 +14,7 @@ import {
 } from '../helpers/daily-stock-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { engineForm, engineHttp, N } from '../helpers/engine-press.js';
-import { itemPage, placeLotButtons } from '../helpers/lot-press.js';
+import { itemPage, placeLotButtons, lotSetup } from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { trackedStockWorld, words } from '../helpers/tracked-stock-world.js';
 
@@ -102,16 +102,9 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
         );
       });
       await openDailyStock(f.pool, scope, ['lotExpiry']);
-      const on = await fetch(
-        `${f.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: f.scope, item: paint }).toString()}`,
-        {
-          method: 'POST',
-          redirect: 'manual',
-          headers: { cookie: COOKIE, origin: f.app.baseUrl },
-          body: new URLSearchParams({ act: 'on' }),
-        },
-      );
-      assert.equal(on.status, 303);
+      const { turn } = lotSetup(f.app.baseUrl, COOKIE, f.scope);
+      const on = await turn(paint, true);
+      assert.ok(on.given, words(on.html).slice(0, 900));
 
       await t.test(
         'the company’s own words on the page and the form',
@@ -279,7 +272,12 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
           popupActions: Record<string, unknown>[];
         }[]
       ).find(({ surfaceId }) => surfaceId === `${N}surface.item_detail`)!;
-      const own = surface.popupActions.splice(-2);
+      const isOwn = ({ target }: Record<string, unknown>) =>
+        ['dateLot', 'allowExpiredLot'].includes(
+          (target as { action: string }).action,
+        );
+      const own = surface.popupActions.filter(isOwn);
+      surface.popupActions = surface.popupActions.filter((one) => !isOwn(one));
       Object.assign(own[0]!, {
         actionId: DATED,
         label: { schemaVersion: 'v6', text: 'Stamp the tin' },

@@ -22,7 +22,7 @@ import type { StockNumberTrace } from '../../../../packages/postgres-provider/sr
 import type { StockTrackingScreens } from '../../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import type { UnbilledLinesGateway } from '../bill-stage-words.js';
 import type { BookedStockGateway } from '../booked-stock.js';
-import type { DailyStockShown } from '../daily-stock.js';
+import type { DailyStockGateway } from '../daily-stock.js';
 import type { DuePageGateway } from '../due-again.js';
 import type { JournalReversalsGateway } from '../journal-reversal.js';
 import type {
@@ -83,9 +83,7 @@ interface EngineReads {
       recordIds: readonly string[],
     ) => Promise<ReadonlyMap<string, { readonly long: string }>>;
   };
-  readonly dailyStock: {
-    shown(view: never): Promise<DailyStockShown>;
-  };
+  readonly dailyStock: Pick<DailyStockGateway, 'page' | 'shown'>;
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;

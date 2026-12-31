@@ -15,7 +15,7 @@ import {
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { lotPress, placeLotButtons } from '../helpers/lot-press.js';
+import { lotPress, placeLotButtons, lotSetup } from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { refused } from '../helpers/tracked-documents.js';
 import { trackedStockWorld, words } from '../helpers/tracked-stock-world.js';
@@ -80,21 +80,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
             [scope.tenantId, after],
           )
         ).rows[0]!.day;
-      const press = async (form: Record<string, string>) => {
-        const response = await fetch(
-          `${f.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: f.scope, item: paint }).toString()}`,
-          {
-            method: 'POST',
-            redirect: 'manual',
-            headers: {
-              cookie: 'northstar-demo-actor=manager',
-              origin: f.app.baseUrl,
-            },
-            body: new URLSearchParams(form),
-          },
-        );
-        return response.status;
-      };
+      const setup = lotSetup(f.app.baseUrl, undefined, f.scope);
       const lot = lotPress(f.app.baseUrl, undefined, f.scope);
       const pressed = async (form: Parameters<typeof lot>[1]) => {
         const { given, html } = await lot(paint, form);
@@ -140,12 +126,12 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         );
 
       await t.test('closed: no page, and no lot is filled in', async () => {
-        assert.equal(await press({ act: 'on' }), 403);
+        assert.equal((await setup.turn(paint, true)).given, false);
         const { line, task } = await ship('7');
         assert.deepEqual(starts((await task()).review, line), ['', '']);
       });
       await openDailyStock(f.pool, scope, ['lotExpiry']);
-      assert.equal(await press({ act: 'on' }), 303);
+      assert.equal((await setup.turn(paint, true)).given, true);
       await pressed({ act: 'date', lot: 'X', expires: await day(20) });
       await pressed({ act: 'date', lot: 'Y', expires: await day(80) });
 

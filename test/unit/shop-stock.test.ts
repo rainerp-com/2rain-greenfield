@@ -6,10 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  leadsToExpiry,
-  pickChoiceFor,
-} from '../../apps/web/src/daily-stock.js';
+import { pickChoiceFor } from '../../apps/web/src/daily-stock.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { SharedLots } from '../../apps/web/src/stock-numbers.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
@@ -167,11 +164,6 @@ test('SHOP-STOCK-1 to take: it says nothing is short, or to take, only when it k
 
 test('SHOP-STOCK-1 menu: a page is named only where it leads somewhere', () => {
   const shown = { lotExpiry: true, pickList: true, owner: false, added: [] };
-  assert.equal(leadsToExpiry(shown), false);
-  assert.equal(leadsToExpiry({ ...shown, owner: true }), true);
-  const added = [{ company: 'b', part: 'lotExpiry' as const, item: 'i' }];
-  assert.equal(leadsToExpiry({ ...shown, added }), true);
-  assert.equal(leadsToExpiry({ ...shown, added, lotExpiry: false }), false);
   // Which records take from stock: for the owner alone.
   assert.equal(pickChoiceFor(shown), null);
   assert.equal(pickChoiceFor({ ...shown, owner: true }), '/?pickList=');

@@ -159,10 +159,6 @@
       "page": "What the pick list is made of",
       "replacedBy": "after BOOKS-REPORT-1"
     },
-    "LOT_EXPIRY_PARAMETER": {
-      "page": "Expiry dates of lots",
-      "replacedBy": "BOOKS-REPORT-1"
-    },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",
       "replacedBy": "after BOOKS-REPORT-1"

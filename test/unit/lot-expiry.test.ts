@@ -8,13 +8,11 @@ import test from 'node:test';
 
 import {
   arrivalDayName,
-  readLotDays,
   typedLotDays,
 } from '../../apps/web/src/daily-stock.js';
-import {
-  renderArrivingLots,
-  renderDailyStockPage,
-} from '../../apps/web/src/surface-composition.js';
+import { lotAnswers } from '../../apps/web/src/engine-answers/numbers.js';
+import { renderArrivingLots } from '../../apps/web/src/surface-composition.js';
+import { readLotDays } from '../../packages/canonical-model/src/lot-days-list.js';
 import { lotValue } from '../../packages/postgres-provider/src/item-worth.js';
 
 const problem = (text: string) => {
@@ -100,23 +98,94 @@ test('LOT-EXPIRY-1 value: all of an item is its value to the cent, a part is its
     assert.equal(lotValue(found, quantity), null, quantity);
 });
 
-test('LOT-EXPIRY-1 page: the choice of the owner; which lots end soon is a report', () => {
-  const page = (owner: boolean, mayDate = false) =>
-    renderDailyStockPage({
-      kind: 'expiry',
-      title: 'Expiry dates of lots',
-      zone: 'America/Edmonton',
-      status: 200,
-      companies: [{ id: 'c1', name: 'One' }],
-      company: 'c1',
-      owner,
-      problem: null,
-      pasted: '',
-      read: { mayDate, rule: { refuse: true }, lots: [], item: null },
-    });
-  assert.match(page(true), /value="refuse" checked/u);
-  assert.match(page(true), /a report: Customize, Reports, “Lots that run out/u);
-  assert.doesNotMatch(page(true), /soonDays|name="days"/u);
-  assert.doesNotMatch(page(false), /data-lot-rule|data-lot-days-file/u);
-  assert.match(page(false, true), /data-lot-days-file/u);
+test('HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and nothing hidden told as nothing', () => {
+  const lot = (name: string, more: object = {}) => ({
+    itemId: 'i',
+    item: 'Paint',
+    lot: name,
+    place: 'Shelf',
+    quantity: '5',
+    expires: '2031-01-31',
+    expired: false,
+    ...more,
+  });
+  const page = (refuse: boolean, lots: ReturnType<typeof lot>[]) => ({
+    mayDate: false,
+    rule: { refuse },
+    lots,
+    item: {
+      id: 'i',
+      label: 'Paint',
+      mode: 'batch' as const,
+      unit: 'EA',
+      on: true,
+      dates: [
+        {
+          lot: 'X',
+          expires: null,
+          reason: 'Wrong',
+          by: null,
+          at: '2031-01-01T12:00:00Z',
+        },
+      ],
+      yeses: [],
+    },
+  });
+  const names = new Map([
+    ['a', 'North'],
+    ['b', 'South'],
+  ]);
+  const zone = 'America/Edmonton';
+  const alone = lotAnswers(
+    [
+      {
+        company: 'a',
+        zone,
+        page: page(false, [
+          lot('X', { expired: true }),
+          lot('X', { place: 'Van', quantity: '2', expired: true }),
+          lot('Y', { expires: null }),
+        ]),
+      },
+    ],
+    names,
+  );
+  const [lots, days] = alone;
+  const text = (at: number) =>
+    Object.values(lots!.rows[at]!.cells).map((cell) => cell.text);
+  assert.deepEqual(text(0), [
+    'X',
+    '5 at Shelf, 2 at Van',
+    '2031-01-31',
+    'Expired',
+  ]);
+  assert.deepEqual(text(1), ['Y', '5 at Shelf', 'No date']);
+  assert.match(lots!.say.join(' '), /not shipped or taken without a yes/u);
+  assert.doesNotMatch(
+    JSON.stringify(alone),
+    /North/u,
+    'one company is not named',
+  );
+  assert.equal(days!.folded, 'Show 1 entry');
+  assert.match(
+    JSON.stringify(days!.rows),
+    /Taken off.*A person without a name here/u,
+  );
+
+  const two = lotAnswers(
+    [
+      { company: 'a', zone, page: page(true, [lot('X', { expired: true })]) },
+      { company: 'b', zone, page: 'withheld' },
+    ],
+    names,
+  );
+  assert.match(JSON.stringify(two[0]!.rows), /North/u);
+  assert.match(
+    two[0]!.say.join(' '),
+    /You may not see the stock movements of South, .*North: This company does not let an expired lot go out/u,
+  );
+  // Only what may not be seen: never "no lot is on hand".
+  const hidden = lotAnswers([{ company: 'b', zone, page: 'withheld' }], names);
+  assert.equal(hidden.length, 1);
+  assert.doesNotMatch(hidden[0]!.say.join(' '), /No lot|end of its day/u);
 });

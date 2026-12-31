@@ -7,24 +7,14 @@
  * decide everything shown and written. The markup is the composition
  * interpreter's (`renderDailyStockPage`).
  */
-export const LOT_EXPIRY_PARAMETER = 'lotExpiry';
 export const PICK_LIST_PARAMETER = 'pickList';
-export const LOT_EXPIRY_TITLE = 'Expiry dates of lots';
 export const TO_TAKE_TITLE = 'What is to be taken from stock';
-const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const realDay = (value: string) =>
   DAY.test(value) &&
   Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
-export const lotExpiryWith = (company: string | null, itemId?: string) => ({
-  [LOT_EXPIRY_PARAMETER]: '',
-  ...(company && { company }),
-  ...(itemId && { item: itemId }),
-});
-export const lotExpiryHref = (company: string | null, itemId?: string) =>
-  `/?${new URLSearchParams(lotExpiryWith(company, itemId)).toString()}`;
 export const PICK_STAGE = 'stage:';
 /** Where a type of booked unit is kept, or `off`. */
 export const PICK_UNIT = 'unit:';
@@ -42,10 +32,6 @@ export interface DailyStockShown {
     readonly item: string | null;
   }[];
 }
-/** Whether a menu may name the page: it leads somewhere for this reader. */
-export const leadsToExpiry = (shown: DailyStockShown): boolean =>
-  shown.lotExpiry &&
-  (shown.owner || shown.added.some((one) => one.part === 'lotExpiry'));
 /** PICK-LIST-1: where the owner says in Customize which records take from
  * stock; null for everybody else. */
 export const pickChoiceFor = (shown: DailyStockShown | null): string | null =>
@@ -72,16 +58,6 @@ export interface DailyStockGateway {
       readonly on: boolean;
     },
   ): Promise<string | null>;
-  setDate(
-    view: never,
-    change: {
-      readonly company: string;
-      readonly itemId: string;
-      readonly lot: string;
-      readonly expires: string | null;
-      readonly reason?: string;
-    },
-  ): Promise<string | null>;
   /** LOT-EXPIRY-1: the lots a Task brings in that have, or may have, a day. */
   arriving(
     view: never,
@@ -104,27 +80,6 @@ export interface DailyStockGateway {
       readonly lot: string;
       readonly expires: string;
     }[],
-  ): Promise<string | null>;
-  setRule(
-    view: never,
-    company: string,
-    rule: { readonly refuse: boolean },
-  ): Promise<string | null>;
-  fromFile(
-    view: never,
-    company: string,
-    rows: readonly LotDayRow[],
-  ): Promise<string | null>;
-  allow(
-    view: never,
-    yes: {
-      readonly company: string;
-      readonly itemId: string;
-      readonly lot: string;
-      readonly expires: string;
-      readonly quantity: string;
-      readonly reason: string;
-    },
   ): Promise<string | null>;
   page(
     view: never,
@@ -163,13 +118,7 @@ export interface ArrivingLotView {
   readonly lot: string;
   readonly expires: string | null;
 }
-interface LotDayRow {
-  readonly row: number;
-  readonly item: string;
-  readonly lot: string;
-  readonly expires: string;
-}
-interface LotExpiryView {
+export interface LotExpiryView {
   readonly mayDate: boolean;
   readonly rule: { readonly refuse: boolean };
   readonly lots: readonly {
@@ -226,12 +175,6 @@ interface PageHead {
   /** Why the press just made changed nothing. */
   readonly problem: string | null;
 }
-export interface LotExpiryShown extends PageHead {
-  readonly kind: 'expiry';
-  /** What was pasted, when it was refused. */
-  readonly pasted: string;
-  readonly read: LotExpiryView | 'withheld';
-}
 /** The owner's choice of what the list is made of. */
 export interface PickChoiceShown extends PageHead {
   readonly kind: 'choice';
@@ -268,7 +211,6 @@ export interface PickChoiceShown extends PageHead {
 export type DailyStockPage =
   | { readonly kind: 'absent' }
   | { readonly kind: 'go'; readonly to: string }
-  | LotExpiryShown
   | PickChoiceShown;
 type Form = Readonly<Record<string, string>>;
 export interface DailyStockContext {
@@ -290,66 +232,19 @@ export async function dailyStockPage(
   context: DailyStockContext,
   form: Form | null,
 ): Promise<DailyStockPage> {
-  const expiry = url.searchParams.has(LOT_EXPIRY_PARAMETER);
   const shown = await context.gateway.shown(view);
-  if (!(expiry ? shown.lotExpiry : shown.pickList)) return { kind: 'absent' };
-  // Who is not the owner sees only the companies that added it, whichever
-  // comes first; the owner sees them all, to add it.
-  const part = expiry ? 'lotExpiry' : 'pickList';
+  // The owner alone, in every company they work in.
+  if (!shown.pickList || !shown.owner) return { kind: 'absent' };
+  const { companies } = context;
   const adds = (id: string) =>
-    shown.added.some((one) => one.company === id && one.part === part);
-  const companies = context.companies.filter(
-    ({ id }) => shown.owner || adds(id),
-  );
+    shown.added.some((one) => one.company === id && one.part === 'pickList');
   const asked = url.searchParams.get('company');
   const company = asked
     ? companies.find(({ id }) => id === asked)?.id
     : (companies.find(({ id }) => adds(id)) ?? companies[0])?.id;
-  if (!company) return { kind: 'absent' };
-  context = { ...context, companies };
-  return expiry
-    ? expiryPage(view, url, context, form, shown, company)
-    : choicePage(view, context, form, shown, company);
-}
-
-/** Most rows of one paste. */
-const MAXIMUM_PASTED = 500;
-/**
- * LOT-EXPIRY-1: rows "item, lot, day" from a spreadsheet, between tabs, or
- * else semicolons, or else commas. Nothing is guessed: a heading, a missing
- * cell or a day written another way is named by its row.
- */
-export function readLotDays(
-  text: string,
-): { readonly rows: readonly LotDayRow[] } | { readonly problem: string } {
-  const lines = text
-    .split(/\r\n|\r|\n/u)
-    .map((line, index) => ({ line, row: index + 1 }))
-    .filter(({ line }) => line.trim());
-  if (!lines.length)
-    return { problem: 'Paste at least one row. Nothing was changed.' };
-  if (lines.length > MAXIMUM_PASTED)
-    return {
-      problem: `Paste at most ${String(MAXIMUM_PASTED)} rows at a time. Nothing was changed.`,
-    };
-  const rows: LotDayRow[] = [];
-  for (const { line, row } of lines) {
-    const between = ['\t', ';', ','].find((mark) => line.includes(mark));
-    const cells = between
-      ? line.split(between).map((cell) => cell.trim())
-      : [line.trim()];
-    const [item, lot, expires] = cells;
-    if (cells.length !== 3 || !item || !lot || !expires)
-      return {
-        problem: `Row ${String(row)} is not three cells: item, lot, day. Nothing was changed.`,
-      };
-    if (!realDay(expires))
-      return {
-        problem: `Row ${String(row)}: “${expires}” is not a day such as 2027-01-31. Leave out a heading. Nothing was changed.`,
-      };
-    rows.push({ row, item, lot, expires });
-  }
-  return { rows };
+  return company
+    ? choicePage(view, context, form, shown, company)
+    : { kind: 'absent' };
 }
 
 /** The box beside an arriving lot, named by the lot itself. */
@@ -385,62 +280,6 @@ export function typedLotDays(
     days.push({ itemId, lot, expires: typed });
   }
   return { days };
-}
-
-async function expiryPage(
-  view: never,
-  url: URL,
-  context: DailyStockContext,
-  form: Form | null,
-  shown: DailyStockShown,
-  company: string,
-): Promise<DailyStockPage> {
-  const { gateway } = context;
-  const askedItem = url.searchParams.get('item');
-  const itemId = askedItem && UUID.test(askedItem) ? askedItem : null;
-  let problem: string | null = null;
-  if (form && !itemId) {
-    if (form.act === 'rule')
-      problem =
-        form.expired !== 'ask' && form.expired !== 'refuse'
-          ? 'Choose what happens with an expired lot. Nothing was changed.'
-          : await gateway.setRule(view, company, {
-              refuse: form.expired === 'refuse',
-            });
-    else if (form.act === 'file') {
-      const read = readLotDays(form.rows ?? '');
-      problem =
-        'problem' in read
-          ? read.problem
-          : await gateway.fromFile(view, company, read.rows);
-    } else return { kind: 'absent' };
-    if (problem === null) return { kind: 'go', to: lotExpiryHref(company) };
-  } else if (form && itemId) {
-    const { act } = form;
-    if (act === 'on' || act === 'off')
-      problem = await gateway.setPart(view, {
-        company,
-        part: 'lotExpiry',
-        itemId,
-        on: act === 'on',
-      });
-    else return { kind: 'absent' };
-    if (problem === null)
-      return { kind: 'go', to: lotExpiryHref(company, itemId) };
-  }
-  const read = await gateway.page(view, company, { itemId });
-  return {
-    kind: 'expiry',
-    title: LOT_EXPIRY_TITLE,
-    status: problem === null ? 200 : 422,
-    companies: context.companies,
-    company,
-    zone: (await context.zoneOf?.(company)) ?? null,
-    owner: shown.owner,
-    problem,
-    pasted: problem !== null && form?.act === 'file' ? (form.rows ?? '') : '',
-    read,
-  };
 }
 
 /** What the list is made of. The owner alone opens and changes it. */

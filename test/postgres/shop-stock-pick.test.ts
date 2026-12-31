@@ -36,7 +36,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { lotButtons, lotPress } from '../helpers/lot-press.js';
+import { lotButtons, lotPress, lotSetup } from '../helpers/lot-press.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf } from '../helpers/tracked-documents.js';
 import { words } from '../helpers/tracked-stock-world.js';
@@ -264,17 +264,8 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               ['Y', '8'],
               ['X', '5'],
             ]);
-            const expiry = `${line.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: paint }).toString()}`;
-            assert.equal(
-              (
-                await fetch(expiry, {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: { ...MANAGER.headers, origin: line.app.baseUrl },
-                  body: new URLSearchParams({ act: 'on' }),
-                })
-              ).status,
-              303,
+            assert.ok(
+              (await lotSetup(line.app.baseUrl).turn(paint, true)).given,
             );
             for (const [lot, expires] of [
               ['X', '2098-01-31'],

@@ -93,11 +93,7 @@ import {
 } from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
-import {
-  LOT_EXPIRY_PARAMETER,
-  PICK_LIST_PARAMETER,
-  pickChoiceFor,
-} from './daily-stock.js';
+import { PICK_LIST_PARAMETER, pickChoiceFor } from './daily-stock.js';
 import {
   asksInOurFrame,
   awayFromFrame,
@@ -1946,11 +1942,10 @@ async function handleRequest(
       );
       return;
     }
-    // SHOP-STOCK-1: the pick list and the expiry dates of lots.
+    // PICK-LIST-1: which records take from stock, as the owner says it.
     if (
       gateways?.dailyStock &&
-      (url.searchParams.has(PICK_LIST_PARAMETER) ||
-        url.searchParams.has(LOT_EXPIRY_PARAMETER)) &&
+      url.searchParams.has(PICK_LIST_PARAMETER) &&
       !submission?.localDemoActAs
     ) {
       if (submission && !sameOriginRequest(request)) {

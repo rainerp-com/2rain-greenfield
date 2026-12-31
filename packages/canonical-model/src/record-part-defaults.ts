@@ -122,6 +122,28 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'for',
     'party',
   ]),
+  part('notices', 'Lots on hand', 'numbers/lots', 'table', [
+    'company',
+    'lot',
+    'on_hand',
+    'expires',
+    'state',
+  ]),
+  part(
+    'notices',
+    'Expired lots that were allowed',
+    'numbers/expired_allowed',
+    'table',
+    ['company', 'lot', 'expired', 'allowed', 'by', 'when', 'why', 'taken'],
+  ),
+  part('notices', 'Who entered the expiry dates', 'numbers/lot_days', 'table', [
+    'company',
+    'lot',
+    'expires',
+    'by',
+    'when',
+    'why',
+  ]),
   part(
     'notices, every page',
     'Reversal of this journal',

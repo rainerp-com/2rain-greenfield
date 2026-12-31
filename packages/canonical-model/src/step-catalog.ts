@@ -121,6 +121,9 @@ export type StepEngineKind =
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'datesForLots'
+  | 'expiredLotRule'
+  | 'dateLotsFromList'
   | 'holdStock'
   | 'holdTraced'
   | 'releaseStock'
@@ -1203,6 +1206,12 @@ const LOT_REFUSALS = {
   withheld:
     'You may not see the stock movements of this company, so its lots are not shown to you.',
   said: 'Nothing was changed.',
+} as const;
+const LOT_SETUP_COMPARED =
+  'What it is now and what it becomes are compared before the run. Another change at that very moment is an ordinary later one, and a lot that got another day meanwhile refuses the whole list.';
+const LOT_SETUP_REFUSALS = {
+  ...LOT_REFUSALS,
+  notOpen: 'Expiry dates of lots are not open here yet. Nothing was changed.',
 } as const;
 /** BOM-1: the types whose lines are added from a linked record. A fill is an
  * action of its own for each link, under the right of the type's edit. */
@@ -2987,6 +2996,100 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'The same form gives one yes, however often it is sent.',
       undo: 'A yes that is not used ends after a day by itself.',
       compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // HAND-SCREENS-1: what the page of the lots asked by hand. The database asks
+  // for the owner's own hand, or the right to bring stock in, at the write.
+  datesForLots: engine('datesForLots', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Expiry dates for its lots',
+      does: 'It says whether the lots of an item have an expiry date in a company. Then the day is asked when a lot comes in, the lot that ends first is offered first, and an expired one does not leave without a yes.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'on',
+          label: 'Its lots have an expiry date',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'company',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: itemsInStock },
+      company: { ask: 'company' },
+      reads: ['whether its lots have a date now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'datesForLots' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  expiredLotRule: engine('expiredLotRule', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What happens with an expired lot',
+      does: 'It says for this company whether an expired lot may leave after a yes with a reason, or not at all.',
+      asks: [
+        {
+          id: 'expired',
+          label: 'An expired lot',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['what counts in this company now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'expiredLotRule' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  dateLotsFromList: engine('dateLotsFromList', ['record', 'value'], {
+    notAStep: 'a person reads the days off a list of their own',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Dates of lots from a list',
+      does: 'It gives lots on hand of this company the last day they are good, from rows copied out of a spreadsheet. A lot that has another day already refuses the whole list.',
+      asks: [
+        {
+          id: 'rows',
+          label: 'One row for each lot: item, lot, day',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 60_000,
+        },
+      ],
+      whoMay:
+        'Whoever may bring stock in there. The day itself says nothing about stock or money.',
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length
+            ? onCompany(index).map((one) => ({ ...one, needs: 'any' as const }))
+            : [],
+      },
+      reads: ['every lot of the list, with its day now and after'],
+      refusals: {
+        ...LOT_SETUP_REFUSALS,
+        denied:
+          'You may not do this in this company. Nothing was changed. A lot gets its date from a person who may bring stock in there.',
+      },
+      again: 'A second press finds the days there already and changes nothing.',
+      undo: { entry: 'dateLot' },
+      compared: { before: LOT_SETUP_COMPARED },
       keys: 'form',
     },
   }),
