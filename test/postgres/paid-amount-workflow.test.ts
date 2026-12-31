@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { HELD, JOB } from '../helpers/money-asks-design.js';
+import { office } from '../helpers/money-asks-world.js';
 import {
   AMOUNT_BASE,
   amountRule,
@@ -102,8 +103,8 @@ test('a workflow lets nothing go unpaid', { timeout: 900_000 }, async (t) => {
           recordId: customer,
           relations: {},
           values: {
-            [`${N}field.party_number`]: 'C-1',
-            [`${N}field.party_name`]: 'Customer A',
+            [`${N}field.party_number`]: 'C-2',
+            [`${N}field.party_name`]: 'Customer B',
           },
         } as never);
         const { recordId } = await desk.world.create(
@@ -141,6 +142,28 @@ test('a workflow lets nothing go unpaid', { timeout: 900_000 }, async (t) => {
           } as never);
           await yes(desk, proposal.proposalId);
           assert.match(await stage(), /state\.custom_jobs_settled/u);
+        });
+
+        await t.test('and one goes by it once it is paid', async () => {
+          const w = await office(
+            { runtime: desk.runtime } as never,
+            pool,
+            String(connection.database),
+          );
+          const { id } = await w.priced(JOB, 'Fence', []);
+          await w.edit(JOB, id, { asked: '500' });
+          await desk.work();
+          const [its] = await trade(desk).open(id);
+          assert.ok(its, 'the workflow proposed nothing');
+          await w.hold(await w.receive('499.99'), id, '499.99');
+          const early = await read(desk, its.proposalId);
+          assert.equal(early?.status, 'refused', 'a cent was not asked for');
+          await w.hold(await w.receive('0.01'), id, '0.01');
+          await yes(desk, its.proposalId);
+          assert.match(
+            JSON.stringify((await w.read(JOB, id)).values),
+            /state\.custom_jobs_settled/u,
+          );
         });
       } finally {
         await desk.close();
