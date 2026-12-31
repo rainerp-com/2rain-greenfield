@@ -23,7 +23,7 @@ Lane 2026-12-31, `packet/ROAD-SIGNED-1` from `packet/ANSWERS-SIGNED-1` 63154e2bc
 
 ## KNOWN, AND LEFT
 - The very same change, added again by ANOTHER person as the first thing after a step back, still reads "Someone else already drafted this change. They can send it for review." Any other wording or a second change goes. Older than this piece.
-- A new version of ours that was stepped back from is not put up again by itself, as in a store without sign-in: Customize says so, and whoever runs the application can put it up. A newer version comes as always.
+- A new version of ours that was stepped back from is put up again for a decision in the worker's next pass, as every version that waits. It is not live before somebody says yes to it again, and it may stay there. One that a company had answered is not put up again by itself, and Customize says so (UPGRADE-REPAIR-1).
 - One step only. A second one is refused as in a store without sign-in, and the page offers none.
 - A person who may not read a record type reads "It also changes something that you may not open" in place of its name.
 

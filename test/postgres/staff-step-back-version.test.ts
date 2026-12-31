@@ -83,11 +83,14 @@ test('a second person approves the way back from a new version of ours', async (
       const words = await signed(back.preparation!, next);
       assert.ok(words.startsWith('One step back: '), words);
       assert.equal(await live(), company);
-      // It is not put up again by itself, or the company would be asked at once.
-      assert.deepEqual((await store.pass(next)).staged, []);
-      await expect(
-        (await customize()) && page.locator('[data-customize-upgrade-stands]'),
-      ).toHaveAttribute('data-customize-upgrade-stands', 'wentBack');
+      // It waits for a decision again, as every version of ours does, and is not live
+      // before somebody says yes to it once more.
+      const again = await store.pass(next);
+      assert.deepEqual(
+        [again.live, again.staged.map(({ status }) => status)],
+        [[], ['prepared']],
+      );
+      assert.equal(await live(), company);
     },
     {
       drafts: true,
