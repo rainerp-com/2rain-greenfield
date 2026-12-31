@@ -283204,6 +283204,15 @@
       "name": "part_reads",
       "identity_arguments": "parts text[]",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "part_reads",
+      "identity_arguments": "parts text[]",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
@@ -283268,6 +283277,15 @@
       "identity_arguments": "companies uuid[], parts text[], thing uuid",
       "grantor": "postgres",
       "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "part_things_read",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },

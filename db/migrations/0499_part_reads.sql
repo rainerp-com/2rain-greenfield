@@ -30,4 +30,5 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     coalesce((SELECT max(s.seen) FROM s),0)
 $$;
 REVOKE ALL ON FUNCTION platform.part_things_read(),platform.part_reads(text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.part_things_read(),platform.part_reads(text[]) TO north_star_runtime;
+-- An outside program comes in by a login of its own, and reads as the pages do.
+GRANT EXECUTE ON FUNCTION platform.part_things_read(),platform.part_reads(text[]) TO north_star_runtime,north_star_program;
