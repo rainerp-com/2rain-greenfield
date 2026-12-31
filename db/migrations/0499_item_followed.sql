@@ -3,12 +3,13 @@
 -- Goods can have left before a company began to follow their item, and come back after it. They come in under the
 -- number the person gives; the design of a return has no box for it, so it is kept here, beside the return, until the
 -- return is posted. The confirmed review names it, and the movement carries it. The newest row of a line counts.
+-- Who prepared the return stands in its own history.
 CREATE TABLE platform.stock_back_numbers (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   -- The return, and the line of the original whose goods come back.
   return_id uuid NOT NULL, line_id uuid NOT NULL,
   number text NOT NULL CHECK (char_length(btrim(number)) BETWEEN 1 AND 160),
-  principal_id uuid NOT NULL, given_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  given_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   change_no bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
 );
@@ -23,9 +24,8 @@ SELECT north_star_internal.erasing_answer('stock_back_numbers',NULL,false,'the n
 -- Kept in the transaction that prepares the return, by the engine that wrote it under the person's right.
 CREATE FUNCTION north_star_internal.stock_back_number_set(c uuid,return_record uuid,original_line uuid,given text) RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  INSERT INTO platform.stock_back_numbers(tenant_id,environment_id,company_id,return_id,line_id,number,principal_id)
-    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,return_record,original_line,given,
-      nullif(current_setting('north_star.principal_id',true),'')::uuid)
+  INSERT INTO platform.stock_back_numbers(tenant_id,environment_id,company_id,return_id,line_id,number)
+    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,return_record,original_line,given)
 $$;
 -- Of a return: the number each line was given, and the movement that brought it in once it is posted.
 CREATE FUNCTION north_star_internal.stock_back_numbers(c uuid,return_record uuid) RETURNS TABLE(line uuid,number text,movement uuid)
