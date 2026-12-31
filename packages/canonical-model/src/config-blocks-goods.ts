@@ -155,10 +155,11 @@ function goodsBack(design: unknown, op: Json, posting: Json): StatedGoods {
   const lines = posting.lines as Readonly<Record<string, string>>;
   const before = beforeOf(design, posting)!;
   const original = nameOf(design, originalReceipt!);
-  const here = {
-    ...{ at: 'here', relationId: lines.relation! },
+  const here: Where = {
+    at: 'here',
+    relationId: lines.relation!,
     none: 'meets',
-  } as const;
+  };
   const needs: Need[] = [];
   const ask: Ask = (refusal, says, want, cure, where = OWN) =>
     needs.push({

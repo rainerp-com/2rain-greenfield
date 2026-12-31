@@ -22,8 +22,8 @@ import {
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { field, operation } from '../helpers/config-made-up.js';
+import { booksOf, goodsOf, papersOf } from '../helpers/config-papers-world.js';
 import {
-  booksOf,
   eachLineSays,
   jobCredits,
   kindOfAccount,
@@ -31,12 +31,11 @@ import {
   oilCredits,
   oilPapers,
   papersDesign,
-  papersOf,
   wickGoods,
   wickJobs,
   wickPapers,
 } from '../helpers/config-papers.js';
-import { goodsBillsDesign, goodsOf } from '../helpers/config-goods-bills.js';
+import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
 import {
   ConfigDriver,
