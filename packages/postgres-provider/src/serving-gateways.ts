@@ -858,6 +858,12 @@ export function composeServingGateways(
         ),
       );
     },
+    takenBack: (view, record) =>
+      approvals.takenBack(
+        view,
+        trustedContextForRequestRuntimeView(view),
+        record,
+      ),
     async history(view, record) {
       return asRead(
         view,

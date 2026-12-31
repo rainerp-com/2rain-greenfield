@@ -1,49 +1,126 @@
+import type pg from 'pg';
+
+import type {
+  CountedSort,
+  PartThatRuns,
+} from '../../customization/src/parts-that-run.js';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+
 /**
  * UPGRADE-REPAIR-1: what is under way in a part of the design that nobody could
  * end any more without it, in words: how many, who ends it, and where. It is
- * counted in the database (`under_way`, 0447), before the storage of a go-live
- * is changed and once more inside it. It knows nothing of why the part goes.
+ * counted in the database (`under_way_before`, 0447), before a press and once
+ * more inside the go-live. It knows nothing of why the part goes.
  */
-export type CountedSort = 'clock' | 'out' | 'held' | 'approval';
+export type { CountedSort } from '../../customization/src/parts-that-run.js';
 
 const many = (count: number, one: string, more: string) =>
   `${String(count)} ${count === 1 ? one : more}`;
-const named = (label: string | undefined, before = ' of ') =>
-  label ? `${before}“${label}”` : '';
+
+type Told = Pick<PartThatRuns, 'label' | 'corrected'> | undefined;
+const of = (part: Told, before = ' of ') =>
+  part ? `${before}“${part.label}”` : '';
 
 const WORDS: Readonly<
   Record<
     CountedSort,
     {
-      readonly now: (count: number, label: string | undefined) => string;
-      readonly end: string;
+      readonly now: (count: number, part: Told) => string;
+      /** A design without the act that ends it does not go live. */
+      readonly end: (part: Told, one: boolean) => string;
+      /** It does go live, for it is a way back. */
+      readonly until: string;
     }
   >
 > = Object.freeze({
   clock: {
-    now: (count, label) =>
-      `${many(count, 'person is', 'people are')} on the clock${named(label)} now`,
-    end: 'and could not clock out any more. They clock out first, or somebody who may correct time ends it for them on the record.',
+    now: (count, part) =>
+      `${many(count, 'person is', 'people are')} on the clock${of(part)} now`,
+    end: (part, one) =>
+      `and could not clock out any more. ${one ? 'They clock out first' : 'Each of them clocks out first'}${part?.corrected ? ', or somebody who may correct time ends it for them on the record' : ''}.`,
+    until: 'and cannot clock out',
   },
   out: {
-    now: (count, label) =>
-      `${many(count, 'booking', 'bookings')}${named(label)} ${count === 1 ? 'is' : 'are'} out`,
-    end: 'and could not be taken back any more. Take them back first, on the record that holds them.',
+    now: (count, part) =>
+      `${many(count, 'booking', 'bookings')}${of(part)} ${count === 1 ? 'is' : 'are'} out`,
+    end: (_, one) =>
+      `and could not be taken back any more. Take ${one ? 'it' : 'them'} back first, on the record that holds ${one ? 'it' : 'them'}.`,
+    until: 'and cannot be taken back',
   },
   held: {
-    now: (count, label) =>
-      `${many(count, 'booking', 'bookings')}${named(label)} ${count === 1 ? 'is' : 'are'} still to come`,
-    end: 'and could not be called off any more. Cancel them first, on the record that holds them, or keep this and change it to fit.',
+    now: (count, part) =>
+      `${many(count, 'booking', 'bookings')}${of(part)} ${count === 1 ? 'is' : 'are'} still to come`,
+    end: (_, one) =>
+      `and could not be called off any more. Cancel ${one ? 'it' : 'them'} first, on the record that holds ${one ? 'it' : 'them'}, or keep this and change it to fit.`,
+    until: 'and cannot be called off',
   },
   approval: {
-    now: (count, label) =>
-      `${many(count, 'record waits', 'records wait')} for a yes${named(label, ' to ')}`,
-    end: 'and nobody could answer any more. Whoever may approve it answers first, on the page Approvals.',
+    now: (count, part) =>
+      `${many(count, 'request waits', 'requests wait')} for a yes${of(part, ' to ')}`,
+    end: (_, one) =>
+      `and that needs none any more. ${one ? 'It is' : 'They are'} taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.`,
+    until: '',
   },
 });
 
 export const underWayWords = (
   sort: CountedSort,
   count: number,
-  label?: string,
-): string => `${WORDS[sort].now(count, label)}, ${WORDS[sort].end}`;
+  part?: Told,
+): string => {
+  const { now, end } = WORDS[sort];
+  return `${now(count, part)}, ${end(part, count === 1)}`;
+};
+/** The same before a step back, which goes through all the same. */
+const untilWords = (sort: CountedSort, count: number, part: Told): string =>
+  sort === 'approval'
+    ? underWayWords(sort, count, part)
+    : `${WORDS[sort].now(count, part)} ${WORDS[sort].until} until the newer version is live again.`;
+
+export interface UnderWay {
+  readonly sort: CountedSort;
+  readonly part: string;
+  readonly many: number | string;
+}
+const said = (
+  rows: readonly UnderWay[],
+  parts: readonly PartThatRuns[],
+  words: (sort: CountedSort, count: number, part: Told) => string,
+) =>
+  rows.map(({ sort, part, many: count }) =>
+    words(
+      sort,
+      Number(count),
+      parts.find((one) => one.sort === sort && one.id === part),
+    ),
+  );
+
+/** What a press would leave open, before it: in sentences, and whether it is
+ * refused for it. A way back never is. */
+export async function underWayBefore(
+  runtime: pg.Pool,
+  context: TrustedRequestContext,
+  next: string,
+  /** The parts of the live design; read only where something is under way. */
+  parts: () => Promise<readonly PartThatRuns[]>,
+): Promise<{ readonly says: readonly string[]; readonly refused: boolean }> {
+  const { rows } = await withTrustedRequestTransaction(
+    runtime,
+    context,
+    (client) =>
+      client.query<UnderWay & { back: boolean }>(
+        'SELECT sort, part, many, back FROM platform.under_way_before($1)',
+        [next],
+      ),
+  );
+  if (!rows.length) return { says: [], refused: false };
+  const back = rows[0]!.back;
+  return {
+    says: said(rows, await parts(), back ? untilWords : underWayWords),
+    refused: !back && rows.some(({ sort }) => sort !== 'approval'),
+  };
+}
+/** What the database refused inside the go-live. */
+export const strandedWords = (rows: readonly UnderWay[]): string =>
+  said(rows, [], underWayWords).join(' ');

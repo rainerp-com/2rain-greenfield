@@ -663,6 +663,14 @@ const WAITING_CODES = new Set([
   'MIGRATION_LOCK_TIMEOUT',
   // CODE-ROOM-1: the room where a company's programs run did not answer.
   'COMPANY_CODE_NO_ROOM',
+  // UPGRADE-REPAIR-1: somebody ends what is under way, and then it goes on.
+  'CUSTOMIZE_UNDER_WAY',
+  'CUSTOMIZE_STOCK_UNITS_OUT',
+]);
+/** The refusals of these say who ends what: the owner reads them as they are. */
+const PEOPLE_END_IT = new Set([
+  'CUSTOMIZE_UNDER_WAY',
+  'CUSTOMIZE_STOCK_UNITS_OUT',
 ]);
 const NODE_NETWORK_CODES = new Set([
   'ECONNREFUSED',
@@ -701,7 +709,11 @@ export function describeRefusal(error: unknown): Refusal {
     return {
       status: 'WAITING',
       reason: (typeof code === 'string' ? code + ': ' : '') + message,
-      owner: waitingReason(code),
+      owner:
+        typeof code === 'string' && PEOPLE_END_IT.has(code)
+          ? message.replace(/, then publish this change again\.$/u, '.') +
+            ' The staff worker keeps trying: it goes live by itself after that, as long as its approval stands.'
+          : waitingReason(code),
     };
   if (
     error instanceof CustomizationServiceRefusal ||

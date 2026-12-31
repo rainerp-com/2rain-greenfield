@@ -73,6 +73,13 @@ const STATES: {
     says: /ready but could not be put up for a decision/u,
     never: /Decisions|fault of ours/u,
   },
+  underWay: {
+    from: [
+      { told: { code: 'CUSTOMIZE_UNDER_WAY' } },
+      { told: { code: 'CUSTOMIZE_UNDER_WAY', staging: true }, waiting },
+    ],
+    says: /It has to wait: somebody is on the clock, or something is booked/u,
+  },
   unitsOut: {
     from: [
       { waiting, told: { code: 'CUSTOMIZE_STOCK_UNITS_OUT', staging: true } },

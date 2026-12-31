@@ -1,29 +1,47 @@
-// postgres-suite: postgres-912 (estimate 300 s)
+// postgres-suite: postgres-912 (estimate 420 s)
 /**
- * UPGRADE-REPAIR-1, slice 2: no design goes live in which something that is
- * under way could not be ended any more. The live design is asked and the next
- * one; nothing here knows what kind of change makes the difference. Shown on
- * types that are made up here, by their own people and buttons.
+ * UPGRADE-REPAIR-1, slice 2: a design that this company never had live does not
+ * go live while a clock runs that nobody could stop in it; a step back always
+ * does, and says before the press what stays open; and an open request for a yes
+ * that the design asks for no more is taken back by the change. Shown on types
+ * that are made up here, by their own people and buttons, and with a version of
+ * ours that leaves a clock out.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import { timeEntriesChange } from '../../packages/customization/src/time-clock.js';
+import { takenBackWords } from '../../packages/runtime/src/record-approvals.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { timeClockRelease } from '../helpers/time-clock-fixture.js';
+import {
+  timeClockRelease,
+  timeClockReleaseWithoutDelivery,
+} from '../helpers/time-clock-fixture.js';
 import { timeWorld } from '../helpers/time-clock-world.js';
 
 const KILN = 'custom_kiln';
+const DELIVERY = 'custom_delivery';
 const kiln = `${NS}:entity.${KILN}`;
+const FIRE = `${NS}:operation.${KILN}_action_fire`;
 const field = (label: string) => ({
   kind: 'addField',
   entity: kiln,
   screens: 'record',
   field: { type: 'text', label },
 });
+const yes = (required: boolean) => ({
+  kind: 'requireApproval',
+  entity: kiln,
+  action: 'Fire',
+  ...(required ? {} : { required }),
+});
 
-test('what is under way keeps a design that could not end it from going live', async () => {
+test('what is under way: a new design waits for it, a step back says it, a request for a yes is taken back', async () => {
   const compiledApplication = timeClockRelease();
   const w = await timeWorld('under-way-kept', compiledApplication);
   // The clock of the test world is a table beside the design; the real one here.
@@ -32,22 +50,24 @@ test('what is under way keeps a design that could not end it from going live', a
       LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS
       $$ BEGIN RETURN clock_timestamp(); END $$;
     DROP TABLE public.time_test_clock`);
-  const { service, close } = await openCustomizeService({
-    databaseUrl: w.world.databaseUrl,
-    tenantSlug: w.world.tenantSlug,
-    compiledApplication,
-  });
-  const drafted = async (change: unknown) => {
+  const opened = (release: ReturnType<typeof timeClockRelease>) =>
+    openCustomizeService({
+      databaseUrl: w.world.databaseUrl,
+      tenantSlug: w.world.tenantSlug,
+      compiledApplication: release,
+    });
+  const { service, close } = await opened(compiledApplication);
+  let closeNext: (() => Promise<void>) | undefined;
+  const publish = async (change: unknown) => {
     const draft = await service.draft(change, 'visualBuilder');
     assert.ok(
       draft.status === 'drafted',
       JSON.stringify(draft).slice(0, 1_500),
     );
     await service.approve(draft.patchId);
+    await service.activate(draft.patchId);
     return draft.patchId;
   };
-  const publish = async (change: unknown) =>
-    service.activate(await drafted(change));
   const live = async () => (await service.status()).activeReleaseId;
   try {
     await publish({
@@ -69,75 +89,234 @@ test('what is under way keeps a design that could not end it from going live', a
           ],
           transitions: [{ from: 'Cold', to: 'Hot', label: 'Fire' }],
         },
-        { kind: 'requireApproval', entity: kiln, action: 'Fire' },
+        yes(true),
       ],
     });
     const record = await w.record(KILN, 'Big kiln');
+    const ask = async () => {
+      const { revision } = await w.world.read(KILN, record);
+      await w.run('buyer', (view) =>
+        w.world.runtime.recordApprovals.submit(
+          view,
+          FIRE,
+          { recordId: record, expectedRevision: revision },
+          COMPANY,
+        ),
+      );
+    };
+    const requests = async () =>
+      (
+        await w.admin.query<{
+          status: string;
+          decided: string | null;
+          by_design: boolean;
+          open: boolean;
+        }>(
+          `SELECT status, decided_by::text AS decided, withdrawn_at IS NULL AS open,
+                  coalesce(withdrawn_by_release::text=$2, false) AS by_design
+             FROM platform.record_move_approvals WHERE record_id=$1 ORDER BY requested_at`,
+          [record, await live()],
+        )
+      ).rows;
+    const toldTo = (actor: 'buyer' | 'manager') =>
+      w.run(actor, (view) =>
+        w.world.runtime.recordApprovals.takenBack!(view, {
+          entityId: kiln,
+          recordId: record,
+          companyId: COMPANY,
+        }),
+      );
+    // What keeps the lines of a record from being moved (0360).
+    const keeps = async () =>
+      w.asRuntime('manager', async (client) =>
+        (
+          await client.query<{ what: string }>(
+            'SELECT what FROM platform.lines_move_facts($1,$2,$3)',
+            [COMPANY, [kiln], [record]],
+          )
+        ).rows
+          .map(({ what }) => what)
+          .filter((what) => what === 'approval'),
+      );
 
-    // Somebody asks for a yes. A change that leaves that step alone goes live;
-    // the one that takes the yes away does not while somebody waits for it.
-    const { revision } = await w.world.read(KILN, record);
-    await w.run('buyer', (view) =>
-      w.world.runtime.recordApprovals.submit(
-        view,
-        `${NS}:operation.${KILN}_action_fire`,
-        { recordId: record, expectedRevision: revision },
-        COMPANY,
-      ),
-    );
-    const without = await drafted({
-      kind: 'requireApproval',
-      entity: kiln,
-      action: 'Fire',
-      required: false,
-    });
-    const before = await live();
-    await assert.rejects(service.activate(without), {
-      code: 'CUSTOMIZE_UNDER_WAY',
-      message:
-        '1 record waits for a yes, and nobody could answer any more. Whoever may approve it answers first, on the page Approvals.',
-    });
-    assert.equal(await live(), before);
+    // Somebody asks for a yes. A change that leaves that step alone goes live
+    // and leaves the request there; the one that takes the yes away goes live
+    // too, and takes back the request, though it is of an older generation.
+    await ask();
     await publish(field('Shelf'));
-    // That go-live ended the request, as each does: nobody can answer it now,
-    // so it stops nothing any more.
-    await publish({
-      kind: 'requireApproval',
-      entity: kiln,
-      action: 'Fire',
-      required: false,
+    assert.deepEqual(await requests(), [
+      { status: 'PENDING', decided: null, by_design: false, open: true },
+    ]);
+    assert.deepEqual(await keeps(), ['approval']);
+    const without = await service.draft(yes(false), 'visualBuilder');
+    assert.ok(without.status === 'drafted', JSON.stringify(without));
+    assert.deepEqual(
+      (await service.status()).patches.find(
+        ({ patchId }) => patchId === without.patchId,
+      )?.underWay,
+      [
+        '1 request waits for a yes to “Fire”, and that needs none any more. It is taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.',
+      ],
+    );
+    await service.approve(without.patchId);
+    await service.activate(without.patchId);
+    assert.deepEqual(
+      await requests(),
+      [{ status: 'PENDING', decided: null, by_design: true, open: false }],
+      'a request that nobody can answer any more stays open for ever',
+    );
+    assert.deepEqual(await keeps(), []);
+    const [told] = await toldTo('buyer');
+    assert.equal(told?.operationId, FIRE);
+    assert.deepEqual(await toldTo('manager'), [], 'told to somebody else');
+    const page = async (actor: 'buyer' | 'manager') => {
+      const { html } = await w.run(actor, (view) =>
+        renderSurfaceRuntimeWithData(
+          view,
+          `/?${new URLSearchParams({
+            surface: `${NS}:surface.${KILN}_detail`,
+            record,
+            [`${NS}:parameter.${KILN}_get_legal_entity_scope`]: COMPANY,
+          }).toString()}`,
+          w.world.runtime as never,
+        ),
+      );
+      assert.match(html, /Big kiln/u);
+      return html;
+    };
+    assert.match(
+      await page('buyer'),
+      /data-requests-taken-back><h3>Taken back<\/h3><p>Your request for a yes to “Fire” was taken back on /u,
+      'whoever asked does not read on the record that it was taken back',
+    );
+    assert.doesNotMatch(await page('manager'), /data-requests-taken-back/u);
+    assert.match(
+      takenBackWords({ label: 'Fire', asks: false }, 'Monday'),
+      /^Your request for a yes to “Fire” was taken back on Monday, when the application was changed\. Nobody decided on it, .*you can do it yourself now, if you may\.$/u,
+    );
+
+    // The approval comes back, by the step back: nothing of the old request
+    // does, and a new one can be made.
+    await service.rollback();
+    assert.equal((await requests())[0]?.open, false);
+    await ask();
+    assert.deepEqual(await toldTo('buyer'), []);
+    assert.deepEqual(
+      (await requests()).map(({ open }) => open),
+      [false, true],
+    );
+    // Only one change of a record may wait; one that was taken back does not.
+    const change = `INSERT INTO platform.record_move_approvals
+        (tenant_id,environment_id,approval_id,approval_kind,record_type,record_id,legal_entity_id,operation_id,
+         target_type,target_id,target_digest,staged_input,arguments_digest,release_id,pointer_fence,decider_permission_id,
+         decider_resource_id,requester_may_decide,image_digest,requested_by)
+      SELECT tenant_id,environment_id,gen_random_uuid(),'change',record_type,gen_random_uuid(),legal_entity_id,operation_id,
+         record_type,record_id,image_digest,'{}',arguments_digest,release_id,pointer_fence,decider_permission_id,
+         decider_resource_id,requester_may_decide,image_digest,requested_by
+        FROM platform.record_move_approvals WHERE record_id=$1 LIMIT 1 RETURNING record_id`;
+    const again = `INSERT INTO platform.record_move_approvals
+        (tenant_id,environment_id,approval_id,approval_kind,record_type,record_id,legal_entity_id,operation_id,
+         target_type,target_id,target_digest,staged_input,arguments_digest,release_id,pointer_fence,decider_permission_id,
+         decider_resource_id,requester_may_decide,image_digest,requested_by)
+      SELECT tenant_id,environment_id,gen_random_uuid(),approval_kind,record_type,record_id,legal_entity_id,operation_id,
+         target_type,target_id,target_digest,staged_input,arguments_digest,release_id,pointer_fence,decider_permission_id,
+         decider_resource_id,requester_may_decide,image_digest,requested_by
+        FROM platform.record_move_approvals WHERE record_id=$1 LIMIT 1`;
+    const staged = await w.admin.query<{ record_id: string }>(change, [record]);
+    const header = staged.rows[0]!.record_id;
+    await assert.rejects(w.admin.query(again, [header]), {
+      constraint: 'record_move_approvals_pending_change',
     });
+    await w.admin.query(
+      `UPDATE platform.record_move_approvals SET withdrawn_at=clock_timestamp(),withdrawn_by_release=$2 WHERE record_id=$1`,
+      [header, await live()],
+    );
+    await w.admin.query(again, [header]);
+    await w.admin.query(
+      `UPDATE platform.record_move_approvals SET withdrawn_at=clock_timestamp() WHERE record_id=$1 AND withdrawn_at IS NULL`,
+      [header],
+    );
 
     // Somebody is on the clock of a type that got its clock from the company.
+    // The step back goes through, and says it before the press.
     const design = await w.admin.query<{ design: Buffer }>(
       `SELECT v.desired_state AS design FROM platform.tenant_releases r
          JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
         WHERE r.release_id=$1`,
       [await live()],
     );
-    await publish(
+    const clocked = await publish(
       timeEntriesChange(
         JSON.parse(design.rows[0]!.design.toString('utf8')) as never,
         { entityId: kiln },
       ),
     );
+    assert.equal((await service.status()).rollbackLeaves, undefined);
     await w.link(w.ana);
     const { entryId } = await w.clockIn(w.ana, KILN, record);
-    // The step back would leave her on a clock that no button stops.
-    const clocked = await live();
-    await assert.rejects(
-      service.rollback(),
-      {
-        code: 'CUSTOMIZE_UNDER_WAY',
-        message: /^1 person is on the clock now, and could not clock out/u,
-      },
-      'somebody was left on a clock that no button stops',
+    assert.deepEqual((await service.status()).rollbackLeaves, [
+      '1 person is on the clock of “Kiln” now and cannot clock out until the newer version is live again.',
+    ]);
+    assert.equal(
+      (await service.rollback()).status,
+      'rolledBack',
+      'a step back was refused for a clock',
     );
-    assert.equal(await live(), clocked);
+    await service.approve(clocked);
+    await service.activate(clocked);
     await w.clockOut(w.ana, KILN, record, String(entryId), 1);
-    await service.rollback();
-    assert.notEqual(await live(), clocked);
+
+    // A version of ours that leaves the clock of the Delivery out, which was
+    // never live here: it waits until she has clocked out.
+    const later = timeClockReleaseWithoutDelivery();
+    const booted = await openComposedApplicationRuntime({
+      databaseUrl: w.world.databaseUrl,
+      tenantSlug: w.world.tenantSlug,
+      compiledApplication: later,
+    });
+    const drafted = booted.customizationUpgrade;
+    await booted.close();
+    const next = await opened(later);
+    closeNext = next.close;
+    assert.ok(drafted?.status === 'drafted', JSON.stringify(drafted));
+    const delivery = await w.record(DELIVERY, 'Van 3');
+    const first = await w.clockIn(w.ana, DELIVERY, delivery);
+    const refusal = {
+      code: 'CUSTOMIZE_UNDER_WAY',
+      message:
+        '1 person is on the clock of “Delivery” now, and could not clock out any more. They clock out first.',
+    };
+    const before = await live();
+    await assert.rejects(next.service.approve(drafted.upgradeId), refusal);
+    await w.clockOut(w.ana, DELIVERY, delivery, String(first.entryId), 1);
+    await next.service.approve(drafted.upgradeId);
+    const second = await w.clockIn(w.ana, DELIVERY, delivery);
+    await assert.rejects(next.service.activate(drafted.upgradeId), refusal);
+    // And inside the pointer write itself, whoever writes it.
+    const inside = await w.admin.connect();
+    try {
+      await inside.query('BEGIN');
+      await assert.rejects(
+        inside.query(
+          `UPDATE platform.active_release_pointers p SET release_id=u.candidate_release_id, fence=p.fence+1
+             FROM platform.customization_upgrades u WHERE u.upgrade_id=$1 AND u.tenant_id=p.tenant_id`,
+          [drafted.upgradeId],
+        ),
+        { message: 'release.underWay' },
+        'somebody was left on a clock that no button stops',
+      );
+    } finally {
+      await inside.query('ROLLBACK');
+      inside.release();
+    }
+    assert.equal(await live(), before);
+    await w.clockOut(w.ana, DELIVERY, delivery, String(second.entryId), 1);
+    assert.equal(
+      (await next.service.activate(drafted.upgradeId)).status,
+      'activated',
+    );
   } finally {
+    await closeNext?.();
     await close();
     await w.close();
   }

@@ -67,7 +67,11 @@ test('rollback past the set keeps the confirmed group occupied; re-activation of
       'confirmed',
       'confirmed',
     ]);
-    // Roll back past the set: the group stays occupied, no set button shows.
+    // Roll back past the set: the page says before the press that nobody can call
+    // it off meanwhile; the group stays occupied, no set button shows.
+    assert.deepEqual((await d.service.status()).rollbackLeaves, [
+      '1 booking of “Delivery crew” is still to come and cannot be called off until the newer version is live again.',
+    ]);
     assert.equal((await d.service.rollback()).status, 'rolledBack');
     assert.deepEqual((await d.groups('D-32')).get(groupId!), [
       'confirmed',

@@ -463,7 +463,9 @@ import {
   approvalFormOffered,
   type ApprovalStepTold,
   type RecordApprovalGateway,
+  takenBackWords,
   type RecordApprovalRequest,
+  type RequestTakenBack,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
   approvalFactRows,
@@ -678,6 +680,9 @@ export interface CompositionData {
    */
   bookings?: LiveBookings;
   approvals?: readonly RecordApprovalRequest[] | 'failed';
+  /** UPGRADE-REPAIR-1: the reader's requests that a change of the application
+   * took back. */
+  takenBack?: readonly RequestTakenBack[];
   /**
    * TIME-CLOCK T7: the viewer's own open clocks, read once per render when a
    * Task of the page reads a time-clock value. 'failed' makes every such
@@ -2352,6 +2357,13 @@ export async function loadSurfaceComposition(
     .then((requests) => nameRecordApprovals(view, gateways, requests))
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
+  const takenBack = await gateways.recordApprovals
+    ?.takenBack?.(view, { ...record, companyId: scope })
+    .catch(() => []);
+  if (takenBack?.length) {
+    data.takenBack = takenBack;
+    data.companyZone = (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
+  }
   if (gateways.taskJournal && journalsCanExist(surface)) {
     const actions = new Set([
       ...composition.actions.map((action) => action.actionId),
@@ -4477,6 +4489,35 @@ export function renderCompositionChildren(
         data.companyZone,
       ),
     );
+  if (region !== 'body' && view && data.takenBack?.length) {
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    rail.push(
+      `<section class="composition-rail__group" data-requests-taken-back><h3>Taken back</h3>${data.takenBack
+        .map(({ operationId, at }) => {
+          const action = operations.find(
+            (one) =>
+              one.operationId === operationId && one.lifecycle === 'active',
+          );
+          return `<p>${h(
+            takenBackWords(
+              action
+                ? {
+                    label: action.label ?? 'this action',
+                    asks:
+                      approvedMoveOf(action) !== undefined ||
+                      ('changeApproval' in action &&
+                        action.changeApproval !== undefined),
+                  }
+                : null,
+              companyMomentWords(at, data.companyZone ?? null),
+            ),
+          )}</p>`;
+        })
+        .join('')}</section>`,
+    );
+  }
   if (region !== 'body' && data.approvals?.length) {
     const operations = view
       ? parsePinnedOperationCatalog(view.projections.operation.payload)

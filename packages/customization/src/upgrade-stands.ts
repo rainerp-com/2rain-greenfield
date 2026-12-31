@@ -17,6 +17,8 @@ export type UpgradeStands =
   | { readonly state: 'notPutUp' }
   /** It waits until what is handed over has come back. */
   | { readonly state: 'unitsOut' }
+  /** It waits until what is under way has ended. */
+  | { readonly state: 'underWay' }
   | { readonly state: 'asks'; readonly answers: number }
   /** Buttons that would go are kept first. */
   | { readonly state: 'keepButtons' }
@@ -25,7 +27,10 @@ export type UpgradeStands =
   /** It could not be prepared, and nobody can say more. */
   | { readonly state: 'stopped' };
 
-const UNITS_OUT = 'CUSTOMIZE_STOCK_UNITS_OUT';
+const PEOPLE_END_IT: Readonly<Record<string, 'unitsOut' | 'underWay'>> = {
+  CUSTOMIZE_STOCK_UNITS_OUT: 'unitsOut',
+  CUSTOMIZE_UNDER_WAY: 'underWay',
+};
 const OURS: ReadonlySet<string> = new Set<UpgradeCode>([
   'KIND_NOT_ADMITTED',
   'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
@@ -74,7 +79,8 @@ export function upgradeStandsOf({
   if (told && !told.staging) {
     const findings = told.report?.findings ?? [];
     if (told.settles) return { state: told.settles };
-    if (told.code === UNITS_OUT) return { state: 'unitsOut' };
+    const ends = PEOPLE_END_IT[told.code ?? ''];
+    if (ends) return { state: ends };
     if ([told, ...findings].some(({ code }) => OURS.has(code ?? '')))
       return { state: 'ours' };
     return findings.length && findings.every(isAnswerable)
@@ -89,7 +95,7 @@ export function upgradeStandsOf({
     };
   if (told)
     return {
-      state: told.code === UNITS_OUT ? 'unitsOut' : 'notPutUp',
+      state: PEOPLE_END_IT[told.code ?? ''] ?? 'notPutUp',
     };
   return { state: waiting.putUp ? 'waits' : 'prepared' };
 }

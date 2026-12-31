@@ -68,6 +68,26 @@ export interface ApprovalStepTold {
   readonly only?: true;
 }
 
+export interface RequestTakenBack {
+  readonly operationId: string;
+  readonly at: string;
+}
+/** What whoever asked reads of it on the record. `action`: how the action is
+ * called now; null: it is not there any more. */
+export function takenBackWords(
+  action: { readonly label: string; readonly asks: boolean } | null,
+  when: string,
+): string {
+  const why = `was taken back on ${when}, when the application was changed. Nobody decided on it, and nothing on this record was changed by it.`;
+  if (!action)
+    return `A request of yours for a yes ${why} The action is not there any more.`;
+  return `Your request for a yes to “${action.label}” ${why} ${
+    action.asks
+      ? 'Ask again if you still want it.'
+      : 'It needs no yes any more: you can do it yourself now, if you may.'
+  }`;
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -447,6 +467,16 @@ export interface RecordApprovalGateway {
     except?: ReadonlySet<string> | Promise<ReadonlySet<string>>,
     only?: string,
   ): Promise<readonly RecordApprovalRequest[]>;
+  /** UPGRADE-REPAIR-1: which requests of this reader on a record were taken
+   * back by a change of the application, and not asked again since. */
+  takenBack?(
+    view: RequestRuntimeView,
+    record: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    },
+  ): Promise<readonly RequestTakenBack[]>;
   history(
     view: RequestRuntimeView,
     record: {

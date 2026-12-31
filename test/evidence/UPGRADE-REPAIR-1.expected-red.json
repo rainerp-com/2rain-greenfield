@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "under-way-kept",
-      "claim": "No design goes live, or back, in which a running clock, a booking or a request for a yes could not be ended any more (stock, bookings, permissions).",
+      "claim": "No design that a company never had live goes live while somebody is on a clock, or has a booking, that could not be ended in it (bookings, permissions).",
       "file": "db/migrations/0447_under_way_kept.sql",
       "original": "  IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
       "replacement": "  IF false THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
@@ -14,8 +14,42 @@
       "kills": [
         {
           "file": "test/postgres/under-way-kept.test.ts",
-          "name": "what is under way keeps a design that could not end it from going live",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
           "expected": "somebody was left on a clock that no button stops"
+        }
+      ]
+    },
+    {
+      "name": "under-way-of-a-set",
+      "claim": "A booking made as a set is called off by the set: it is not taken for one that its role could still call off (stock, bookings).",
+      "file": "db/migrations/0447_under_way_kept.sql",
+      "original": "ELSE coalesce(f.binding#>>'{exactSet,id}','kit') END,",
+      "replacement": "ELSE f.slot_id END,",
+      "test": {
+        "files": ["test/postgres/under-way-bookings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-bookings.test.ts",
+          "name": "a booking made as a set counts once, and its set does not go before it is called off",
+          "expected": "a booking made as a set was left without its Cancel"
+        }
+      ]
+    },
+    {
+      "name": "request-taken-back",
+      "claim": "A go-live without an approval takes back its open requests, of any generation, so that none stays open that nobody can answer (permissions).",
+      "file": "db/migrations/0447_under_way_kept.sql",
+      "original": "       AND a.operation_id<>ALL(asks); END IF;",
+      "replacement": "       AND false; END IF;",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
+          "expected": "a request that nobody can answer any more stays open for ever"
         }
       ]
     },

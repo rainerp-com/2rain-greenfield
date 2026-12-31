@@ -463,6 +463,8 @@ interface ScreenPatch extends PatchSummary {
   readonly reuse?: readonly ReuseReport[];
   /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
   readonly ownApproval?: true;
+  /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
+  readonly underWay?: readonly string[];
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -474,6 +476,8 @@ interface CustomizationStatus {
   readonly rollbackAvailable: boolean;
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
+  /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
+  readonly rollbackLeaves?: readonly string[];
   /** Why the latest change cannot be rolled back, shown instead of the button. */
   readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
@@ -3639,7 +3643,8 @@ async function overview(
           stateLabel(patch.state) +
             (patch.ownApproval
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
-              : ''),
+              : '') +
+            underWayList(patch.underWay),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action + rowsOf,
         ],
@@ -3662,7 +3667,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + underWayList(status.rollbackLeaves) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
@@ -6319,6 +6324,12 @@ function describe(patch: PatchSummary): string {
       return `${patch.kind} (${patch.patchId})`;
   }
 }
+
+/** UPGRADE-REPAIR-1: read before the press it stands beside. */
+const underWayList = (says: readonly string[] | undefined): string =>
+  says?.length
+    ? `<ul data-under-way>${says.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
+    : '';
 
 function stateLabel(state: string): string {
   return (

@@ -2,7 +2,8 @@ import {
   upgradeStandsOf,
   type UpgradeStands,
 } from '../../customization/src/upgrade-stands.js';
-import { underWayWords, type CountedSort } from './under-way.js';
+import { partsThatRun } from '../../customization/src/parts-that-run.js';
+import { strandedWords, underWayBefore, type UnderWay } from './under-way.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -793,6 +794,9 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
     // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
     CUSTOMIZE_STOCK_UNITS_OUT:
       'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
+    // UPGRADE-REPAIR-1: a clock or a booking that nobody could end any more.
+    CUSTOMIZE_UNDER_WAY:
+      'somebody is on the clock, or something is booked, and this change takes away the button that ends it; end that first',
   });
 
 /** The status line's sentence for one request (ruling 4). */
@@ -1500,6 +1504,8 @@ export interface CustomizationStatus {
   readonly rollbackAvailable: boolean;
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
+  /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
+  readonly rollbackLeaves?: readonly string[];
   /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
   readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
@@ -1517,6 +1523,8 @@ export interface CustomizationStatus {
       readonly state: PatchState;
       /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
       readonly reuse?: readonly ReuseReport[];
+      /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
+      readonly underWay?: readonly string[];
     })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
@@ -2710,8 +2718,19 @@ export class PostgresCustomizationService {
             reverse.targetReleaseId,
           )
         : null;
+    const leaves =
+      reverse && !refused
+        ? (
+            await this.#underWayBefore(
+              context,
+              pointer.releaseId,
+              reverse.targetReleaseId,
+            )
+          ).says
+        : [];
     const rollback = {
       rollbackAvailable: !!reverse && !refused,
+      ...(leaves.length && { rollbackLeaves: leaves }),
       ...(hides && { rollbackHides: hides }),
       ...(refused && { rollbackRefused: refused.message }),
     };
@@ -2864,6 +2883,25 @@ export class PostgresCustomizationService {
               ? ('approved' as const)
               : ('drafted' as const),
     }));
+    // Of what somebody may press now, the newest few: each reads a design.
+    let asked = 0;
+    const underWayOf = async (state: PatchState, next: MintedUuid) => {
+      if (state !== 'approved' && (state !== 'drafted' || (asked += 1) > 8))
+        return {};
+      const { says } = await this.#underWayBefore(
+        context,
+        active.releaseId,
+        next,
+      );
+      return says.length ? { underWay: says } : {};
+    };
+    const records = await this.#patches(context);
+    const leftOpen = new Map<string, { underWay?: readonly string[] }>();
+    for (const record of records.toReversed())
+      leftOpen.set(
+        record.patchId,
+        await underWayOf(state(record), record.resultingReleaseId),
+      );
     const upgradeStands = await this.#upgradeStands(
       context,
       active,
@@ -2893,7 +2931,7 @@ export class PostgresCustomizationService {
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
         await Promise.all(
-          (await this.#patches(context)).map(async (record) => {
+          records.map(async (record) => {
             const recordState = state(record);
             // SHARED-RECORD-TYPE-1: a drafted sharing change carries its
             // stored report wherever Approve is offered.
@@ -2911,6 +2949,7 @@ export class PostgresCustomizationService {
               ...record,
               state: recordState,
               ...(reuse && { reuse }),
+              ...leftOpen.get(record.patchId),
               ...(ownApproved.has(record.patchId)
                 ? { ownApproval: true as const }
                 : {}),
@@ -6969,6 +7008,14 @@ export class PostgresCustomizationService {
         active.releaseId,
         record.resultingReleaseId,
       );
+      // UPGRADE-REPAIR-1: said before the yes. A new version is put up all the
+      // same: by the time somebody approves it, this can be over.
+      if (!stage)
+        await this.#refuseUnderWay(
+          context,
+          active.releaseId,
+          record.resultingReleaseId,
+        );
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
       // examples is refused with that sentence, as a Customize refusal, not
@@ -7535,7 +7582,11 @@ export class PostgresCustomizationService {
       assertActivationLineageKept(live, candidate);
       // Before its storage is changed: the trigger of 0447 asks the same inside
       // the pointer write, when only this one approval could still go live.
-      await refuseUnderWay(admin, context, active, record.resultingReleaseId);
+      await this.#refuseUnderWay(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
+      );
       await assertNoStoredStructureCycle(
         this.connection.runtimePool,
         context,
@@ -7947,6 +7998,35 @@ export class PostgresCustomizationService {
       [context.tenantId, context.environmentId, live, next],
     );
     if (Number(rows[0]!.units) > 0) throw stockUnitsOutRefusal(rows[0]!.units);
+  }
+
+  /** UPGRADE-REPAIR-1: what this release would leave open, and whether it is
+   * refused for it (0447), on the login that every reader of Customize has. */
+  #underWayBefore(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ) {
+    return underWayBefore(
+      this.connection.runtimePool,
+      context,
+      next,
+      async () =>
+        partsThatRun(
+          parseNormalizedApplicationPackageJson(
+            (await this.#loadRelease(context, live)).normalizedDefinitionBytes,
+          ),
+        ),
+    );
+  }
+
+  async #refuseUnderWay(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ) {
+    const { says, refused } = await this.#underWayBefore(context, live, next);
+    if (refused) throw underWayRefusal(says.join(' '));
   }
 
   /**
@@ -9859,29 +9939,9 @@ function creditsWaitingRefusal(
   );
 }
 
-interface UnderWayRow {
-  readonly sort: CountedSort;
-  readonly part: string;
-  readonly many: number | string;
-}
 /** UPGRADE-REPAIR-1: what somebody could not end any more, and who ends it. */
-const underWayRefusal = (rows: readonly UnderWayRow[]) =>
-  new CustomizationServiceRefusal(
-    'CUSTOMIZE_UNDER_WAY',
-    rows.map(({ sort, many }) => underWayWords(sort, Number(many))).join(' '),
-  );
-async function refuseUnderWay(
-  admin: Pick<pg.PoolClient, 'query'>,
-  context: TrustedRequestContext,
-  { releaseId, pointer }: ActiveState,
-  next: MintedUuid,
-): Promise<void> {
-  const { rows } = await admin.query<UnderWayRow>(
-    'SELECT * FROM north_star_internal.under_way_stranded($1,$2,$3,$4,$5)',
-    [context.tenantId, context.environmentId, releaseId, pointer.fence, next],
-  );
-  if (rows.length) throw underWayRefusal(rows);
-}
+const underWayRefusal = (message: string) =>
+  new CustomizationServiceRefusal('CUSTOMIZE_UNDER_WAY', message);
 
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
@@ -9900,7 +9960,10 @@ export function stockUnitsOut(
     );
   }
   if (error.message === 'release.underWay')
-    return underWayRefusal(JSON.parse(detail) as readonly UnderWayRow[]);
+    return underWayRefusal(
+      strandedWords(JSON.parse(detail) as readonly UnderWay[]) +
+        (then ? ` After that, ${then}` : ''),
+    );
   if (error.message === 'stock.arrivalsHeld') {
     const [holds, records] = detail.split(' ');
     return arrivalsHeldRefusal(Number(holds), Number(records));

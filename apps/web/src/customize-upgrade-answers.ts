@@ -26,6 +26,8 @@ const SAYS: {
     `A new version of the application is ready but could not be put up for a decision. ${KEEPS} ${WHY}`,
   unitsOut: () =>
     `A new version of the application is there. It has to wait until every unit that is handed over has come back: press Return on each booking. ${KEEPS}`,
+  underWay: () =>
+    `A new version of the application is there. It has to wait: somebody is on the clock, or something is booked, that nobody could end in it. ${KEEPS} ${WHY}`,
   asks: ({ answers }) =>
     `A new version of the application needs ${String(answers)} answer${answers === 1 ? '' : 's'} from your company. ${KEEPS} It cannot be answered on this page yet: tell whoever runs your application.`,
   keepButtons: () =>

@@ -1,69 +1,148 @@
--- UPGRADE-REPAIR-1 (slice 2): somebody is on the clock, a thing is handed over or
--- booked, somebody asked for a yes. Each is ended by an act of the design. A design
--- without that act would leave it open for ever: nobody could clock out, take the
--- thing back, or answer. So no switch of the live release goes to such a design
--- while something of it is under way. The rule is one question and no list of
--- names: could it be ended in the design it leaves, and can it still be ended in
--- the design it goes to? What stays as it is and can still be ended stops nothing.
+-- UPGRADE-REPAIR-1 (slice 2, cured after its read): what is under way when a design
+-- goes live. Three sorts are asked, no other: somebody is on the clock, a booking is
+-- out or still to come, somebody asked for a yes. Custody, record holds and open
+-- signature requests have no such question yet.
 --
--- Read-only, for the check a person sees and for the trigger inside the pointer
--- write, in the manner of 0224, 0252 and 0260. No table, column, role, permission
--- or grant.
+-- 1. A clock or a booking is ended by an act of the design. A design that this
+--    company never had live does not go live while the act that ends one of them goes
+--    away with it: nobody could clock out, take the thing back or call it off. One
+--    question and no list of names: could it be ended in the design it leaves, and
+--    can it be ended in the design it goes to? What can still be ended stops nothing.
+-- 2. A step back is never refused for it. It is the way out when something is
+--    broken, it can be undone, and the page says before the press what stays open.
+-- 3. A request for a yes stops nothing. Every go-live ends the chance of a yes; where
+--    the approval itself is not in the next design, its open requests, of any
+--    generation, are taken back in the same transaction, on a step back too: by the
+--    change of the design, never as decided and never as done by a person. That
+--    grants nothing and does nothing on the record.
+--
+-- No table, role or permission. One column, one grant to read what the first and the
+-- second question say, and one to tell whoever asked that their request was taken back.
 
--- What is under way now, by its sort and by the part of the design it belongs to.
--- A request for a yes belongs to the live release and its fence; an older one can
--- be answered by nobody any more (0119), whatever goes live.
-CREATE FUNCTION north_star_internal.under_way(t uuid,e uuid,live uuid,at_fence bigint)
+ALTER TABLE platform.record_move_approvals ADD COLUMN withdrawn_by_release uuid,
+  ADD CONSTRAINT record_move_approvals_taken_back CHECK (withdrawn_by_release IS NULL OR withdrawn_at IS NOT NULL),
+  ADD CONSTRAINT record_move_approvals_taken_back_by FOREIGN KEY (tenant_id,environment_id,withdrawn_by_release)
+    REFERENCES platform.tenant_releases (tenant_id,environment_id,release_id);
+-- 0119, 0419: a request that was taken back keeps no new one from being made.
+DROP INDEX platform.record_move_approvals_pending_change;
+CREATE UNIQUE INDEX record_move_approvals_pending_change
+  ON platform.record_move_approvals (tenant_id,environment_id,record_type,legal_entity_id,record_id) NULLS NOT DISTINCT
+  WHERE approval_kind='change' AND status='PENDING' AND withdrawn_at IS NULL;
+-- 0419: a withdrawal changes nothing else but by which design it was made.
+DO $$ DECLARE said text := pg_catalog.pg_get_functiondef('north_star_internal.record_move_approvals_immutable()'::regprocedure);
+  was constant text := $a$(to_jsonb(NEW) - 'withdrawn_at') IS DISTINCT FROM (to_jsonb(OLD) - 'withdrawn_at')$a$; BEGIN
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'UPGRADE-REPAIR-1: record_move_approvals_immutable is not the text this change was written for'; END IF;
+  EXECUTE replace(said,was,$b$(to_jsonb(NEW) - ARRAY['withdrawn_at','withdrawn_by_release'])
+      IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['withdrawn_at','withdrawn_by_release'])$b$); END $$;
+
+-- What is under way now, by its sort and by the part of the design that ends it. A
+-- booking made as a set is called off as a set, and counts once; each of its things
+-- comes back by its own Return. Not counted: the places of a booking of a kind (their
+-- booking is), a thing that is out of order, and a hold whose time is over.
+CREATE FUNCTION north_star_internal.under_way(t uuid,e uuid)
 RETURNS TABLE (sort text,part text,many bigint) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT 'clock',h.block_id,count(*) FROM platform.time_entry_heads h
     WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open') GROUP BY h.block_id
-  UNION ALL SELECT CASE WHEN f.state='inUse' THEN 'out' ELSE 'held' END,f.slot_id,count(*) FROM platform.booking_commitments f
-    WHERE (f.tenant_id,f.environment_id)=(t,e)
-      AND (f.state='inUse' OR (f.state IN ('hold','confirmed') AND upper(f.agreed_interval)>clock_timestamp())) GROUP BY 1,2
-  UNION ALL SELECT 'approval',coalesce(a.transition_id,a.operation_id),count(*) FROM platform.record_move_approvals a
-    WHERE (a.tenant_id,a.environment_id,a.release_id,a.pointer_fence,a.status)=(t,e,live,at_fence,'PENDING') AND a.withdrawn_at IS NULL GROUP BY 2
+  UNION ALL SELECT CASE WHEN f.state='inUse' THEN 'out' ELSE 'held' END,
+      CASE WHEN f.state='inUse' OR f.group_id IS NULL THEN f.slot_id ELSE coalesce(f.binding#>>'{exactSet,id}','kit') END,
+      count(DISTINCT CASE WHEN f.state='inUse' THEN f.booking_id ELSE coalesce(f.group_id,f.booking_id) END)
+    FROM platform.booking_commitments f
+    WHERE (f.tenant_id,f.environment_id)=(t,e) AND f.parent_id IS NULL
+      AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage'
+      AND (f.state='inUse' OR (f.state='confirmed' AND upper(f.agreed_interval)>north_star_internal.booking_now())
+        OR (f.state='hold' AND f.deadline>north_star_internal.booking_now() AND upper(f.agreed_interval)>north_star_internal.booking_now())) GROUP BY 1,2
 $$;
 
--- What release r can end: the clocks that can be stopped, the bookings that can be
--- taken back or called off, the moves and changes that are asked for a yes.
+-- What release r can do: end a clock, take a booking back, call one off (a single
+-- one by its role, a set by the set), and ask for a yes (by the action).
 CREATE FUNCTION north_star_internal.release_ends(t uuid,e uuid,r uuid)
 RETURNS TABLE (sort text,part text) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT v.sort,v.part FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op
+  SELECT DISTINCT v.sort,v.part FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op
     CROSS JOIN LATERAL (VALUES
       (CASE WHEN op#>>'{timeClock,operation}'='clockOut' THEN 'clock' END,op#>>'{timeClock,blockId}'),
-      (CASE op#>>'{booking,operation}' WHEN 'return' THEN 'out' WHEN 'cancel' THEN 'held' END,op#>>'{booking,slotId}')) v(sort,part)
+      (CASE op#>>'{booking,operation}' WHEN 'return' THEN 'out' WHEN 'cancel' THEN 'held' END,
+        CASE op#>>'{booking,bindingVersion}' WHEN 'booking.exactSet/v1' THEN op#>>'{booking,setId}'
+          WHEN 'booking.kit/v1' THEN 'kit' ELSE op#>>'{booking,slotId}' END),
+      (CASE WHEN jsonb_typeof(op#>'{effect,approval}')='object' OR jsonb_typeof(op->'changeApproval')='object'
+        THEN 'approval' END,op->>'operationId')) v(sort,part)
     WHERE op->>'lifecycle'='active' AND v.sort IS NOT NULL
-  UNION ALL SELECT 'approval',step->>'transitionId' FROM (SELECT platform.document_app(t,e,r) AS app OFFSET 0) d
-    CROSS JOIN LATERAL jsonb_array_elements(coalesce(app->'stateMachines','[]')) machine
-    CROSS JOIN LATERAL jsonb_array_elements(coalesce(machine->'transitions','[]')) step
-    WHERE jsonb_typeof(step->'approval')='object'
-  UNION ALL SELECT 'approval',op->>'operationId' FROM (SELECT platform.document_app(t,e,r) AS app OFFSET 0) d
-    CROSS JOIN LATERAL jsonb_array_elements(coalesce(app->'operations','[]')) op
-    WHERE jsonb_typeof(op->'changeApproval')='object'
 $$;
 
--- What release `next` could not end any more, though the live one can.
-CREATE FUNCTION north_star_internal.under_way_stranded(t uuid,e uuid,live uuid,at_fence bigint,next uuid)
-RETURNS TABLE (sort text,part text,many bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  -- Nearly always nothing is under way, or the design is not read for it.
-  IF NOT EXISTS (SELECT FROM north_star_internal.under_way(t,e,live,at_fence)) THEN RETURN; END IF;
-  RETURN QUERY WITH goes AS MATERIALIZED (
-      SELECT * FROM north_star_internal.release_ends(t,e,live) EXCEPT SELECT * FROM north_star_internal.release_ends(t,e,next))
-    SELECT u.sort,u.part,u.many FROM north_star_internal.under_way(t,e,live,at_fence) u
-      JOIN goes g ON (g.sort,g.part)=(u.sort,u.part) ORDER BY u.sort,u.part; END $$;
+-- What release `next` could not end any more, though the live one can, and with
+-- `requests` the open requests for a yes that go with it. The designs are read once, and only where
+-- something is under way.
+CREATE FUNCTION north_star_internal.under_way_stranded(t uuid,e uuid,live uuid,next uuid,requests boolean)
+RETURNS TABLE (sort text,part text,many bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE running jsonb; BEGIN
+  SELECT jsonb_agg(to_jsonb(u)) INTO running FROM (SELECT * FROM north_star_internal.under_way(t,e)
+    UNION ALL SELECT 'approval',a.operation_id,count(*) FROM platform.record_move_approvals a
+      WHERE requests AND (a.tenant_id,a.environment_id,a.status)=(t,e,'PENDING') AND a.withdrawn_at IS NULL GROUP BY a.operation_id) u;
+  IF running IS NULL THEN RETURN; END IF;
+  RETURN QUERY WITH can AS MATERIALIZED (SELECT * FROM north_star_internal.release_ends(t,e,next)),
+      could AS MATERIALIZED (SELECT * FROM north_star_internal.release_ends(t,e,live))
+    SELECT u.sort,u.part,u.many FROM jsonb_to_recordset(running) u(sort text,part text,many bigint)
+     WHERE NOT EXISTS (SELECT FROM can WHERE (can.sort,can.part)=(u.sort,u.part))
+       AND (u.sort='approval' OR EXISTS (SELECT FROM could WHERE (could.sort,could.part)=(u.sort,u.part)))
+     ORDER BY u.sort,u.part; END $$;
+
+-- Whether release r was live here up to that fence: going to it is a way back.
+CREATE FUNCTION north_star_internal.release_was_live(t uuid,e uuid,r uuid,at_fence bigint)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+    WHERE (s.tenant_id,s.environment_id)=(t,e) AND r IN (s.activated_release_id,s.previous_release_id) AND s.fence<=at_fence)
+$$;
+
+-- The same for a page, before a press: only for the company of the request.
+CREATE FUNCTION platform.under_way_before(next uuid)
+RETURNS TABLE (sort text,part text,many bigint,back boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT s.*,north_star_internal.release_was_live(p.tenant_id,p.environment_id,next,p.fence) FROM platform.active_release_pointers p
+    CROSS JOIN LATERAL north_star_internal.under_way_stranded(p.tenant_id,p.environment_id,p.release_id,next,true) s
+   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+$$;
 
 -- Inside the pointer write, for every activation and rollback. Who clocks in,
 -- hands over, books or asks holds the pointer FOR SHARE, so one that was first
 -- has committed and is counted here; one that comes later finds the new design.
 CREATE FUNCTION north_star_internal.under_way_kept() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE stranded jsonb; BEGIN
+DECLARE stranded jsonb; asks text[]; BEGIN
+  IF EXISTS (SELECT FROM platform.record_move_approvals a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id)
+    AND a.status IN ('PENDING','APPROVED') AND a.withdrawn_at IS NULL) THEN
+    asks := ARRAY(SELECT can.part FROM north_star_internal.release_ends(NEW.tenant_id,NEW.environment_id,NEW.release_id) can WHERE can.sort='approval');
+    UPDATE platform.record_move_approvals a SET withdrawn_at=clock_timestamp(),withdrawn_by_release=NEW.release_id
+     WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id) AND a.status IN ('PENDING','APPROVED') AND a.withdrawn_at IS NULL
+       AND a.operation_id<>ALL(asks); END IF;
+  IF north_star_internal.release_was_live(NEW.tenant_id,NEW.environment_id,NEW.release_id,OLD.fence) THEN RETURN NULL; END IF;
   SELECT jsonb_agg(jsonb_build_object('sort',s.sort,'part',s.part,'many',s.many)) INTO stranded
-    FROM north_star_internal.under_way_stranded(NEW.tenant_id,NEW.environment_id,OLD.release_id,OLD.fence,NEW.release_id) s;
+    FROM north_star_internal.under_way_stranded(NEW.tenant_id,NEW.environment_id,OLD.release_id,NEW.release_id,false) s;
   IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;
   RETURN NULL; END $$;
 CREATE TRIGGER under_way_kept AFTER UPDATE OF release_id ON platform.active_release_pointers
   FOR EACH ROW WHEN (OLD.release_id IS NOT NULL AND NEW.release_id IS DISTINCT FROM OLD.release_id)
   EXECUTE FUNCTION north_star_internal.under_way_kept();
-REVOKE ALL ON FUNCTION north_star_internal.under_way(uuid,uuid,uuid,bigint),north_star_internal.release_ends(uuid,uuid,uuid),
-  north_star_internal.under_way_stranded(uuid,uuid,uuid,bigint,uuid),north_star_internal.under_way_kept() FROM PUBLIC;
+
+-- To whoever asked, on the record: which of their requests a change of the design took
+-- back, as long as nobody asked again for the same action.
+CREATE FUNCTION north_star_internal.move_approvals_taken_back(p_record_type text,p_record uuid,p_company uuid)
+RETURNS TABLE (approval_id uuid,approval_kind text,operation_id text,requested_by uuid,taken_back_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT DISTINCT ON (a.operation_id) a.approval_id,a.approval_kind,a.operation_id,a.requested_by,a.withdrawn_at
+    FROM platform.record_move_approvals a
+   WHERE (a.tenant_id,a.environment_id,a.record_type,a.record_id)=(north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(),p_record_type,p_record)
+     AND a.legal_entity_id IS NOT DISTINCT FROM p_company AND a.withdrawn_by_release IS NOT NULL
+     AND a.requested_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
+     AND NOT EXISTS (SELECT FROM platform.record_move_approvals later
+       WHERE (later.tenant_id,later.environment_id,later.record_type,later.record_id,later.operation_id)
+           =(a.tenant_id,a.environment_id,a.record_type,a.record_id,a.operation_id)
+         AND later.legal_entity_id IS NOT DISTINCT FROM a.legal_entity_id AND later.requested_at>a.requested_at
+         AND later.withdrawn_by_release IS NULL)
+   ORDER BY a.operation_id,a.withdrawn_at DESC
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.under_way(uuid,uuid),north_star_internal.release_ends(uuid,uuid,uuid),
+  north_star_internal.under_way_stranded(uuid,uuid,uuid,uuid,boolean),north_star_internal.release_was_live(uuid,uuid,uuid,bigint),
+  north_star_internal.under_way_kept(),platform.under_way_before(uuid),
+  north_star_internal.move_approvals_taken_back(text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.under_way_before(uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.move_approvals_taken_back(text,uuid,uuid) TO north_star_module_runtime;
