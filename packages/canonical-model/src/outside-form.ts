@@ -548,7 +548,10 @@ export function outsideStanding(
     const need = needs.find(({ key }) => key === ask.key);
     // What the reader leaves out is plainly not asked of this record.
     if (!need) return [{ ask, state: ask.only ? 'met' : 'unread' }];
-    return [{ ask, state: need.asked === 'yes' ? need.state : 'unread' }];
+    // CHANGE-ACT: what the action asks for with its press stands on this form,
+    // and whoever fills in the form is asked for it here.
+    const state = need.state === 'press' ? 'missing' : need.state;
+    return [{ ask, state: need.asked === 'yes' ? state : 'unread' }];
   });
   return {
     missing: standing.flatMap(({ ask, state }) =>

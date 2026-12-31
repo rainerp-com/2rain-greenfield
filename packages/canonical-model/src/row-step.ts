@@ -7,7 +7,7 @@ import {
   pinnedOpenItemStep,
   type PinnedOperation,
 } from './open-item-row-step.js';
-import { active, rows, target } from './record-fact.js';
+import { active, rows, target, type Json } from './record-fact.js';
 import { recordCodesOf } from './record-codes.js';
 import { STEP_CATALOG, type StepKind } from './step-catalog.js';
 
@@ -135,18 +135,68 @@ export interface RowStep {
 export const ASKED = 'asked.';
 export const askedColumn = (name: string): string => `${ASKED}${name}`;
 
-const moveStep = (operationId: string, label: string): RowStep => ({
+const moveStep = (
+  operationId: string,
+  label: string,
+  /** CHANGE-ACT: what it asks for and has to have. Each row makes a record, so
+   * its columns say it, and the action finds it there. */
+  needs: readonly string[],
+): RowStep => ({
   kind: 'move',
   operationId,
   label,
   posts: false,
   asks: [],
-  needs: [],
+  needs,
   writes: [],
   key: [],
   undo: null,
   says: `Each record then does “${label}”, in the same step, under the right of the person who confirms.`,
 });
+
+/** CHANGE-ACT: the design as it is for a move that asks for nothing, and what the
+ * move has to have filled in. */
+function withoutAsking(def: unknown, machine: Json, op: Json) {
+  const transitionId = target((op.effect as Json | undefined)?.transition);
+  const move = rows(machine, 'transitions').find(
+    (one) => one.transitionId === transitionId,
+  );
+  const own = (one: Json) =>
+    one.kind === 'textGiven' &&
+    (one.asks === true ||
+      rows(move, 'argumentFields').some((ref) => target(ref) === one.fieldId));
+  if (
+    !move ||
+    (!rows(move, 'argumentFields').length &&
+      !rows(move, 'conditions').some(own))
+  )
+    return { asked: def, needs: [] as string[] };
+  const { argumentFields: _fields, conditions, ...bare } = move;
+  void _fields;
+  const left = rows({ conditions }, 'conditions').filter((one) => !own(one));
+  return {
+    asked: {
+      ...(def as Json),
+      stateMachines: rows(def, 'stateMachines').map((one) =>
+        one === machine
+          ? {
+              ...one,
+              transitions: rows(one, 'transitions').map((t) =>
+                t === move
+                  ? { ...bare, ...(left.length && { conditions: left }) }
+                  : t,
+              ),
+            }
+          : one,
+      ),
+    },
+    needs: rows(move, 'conditions').flatMap((one) =>
+      own(one) && one.otherwise === 'refuse' && one.askedWhen === undefined
+        ? [String(one.fieldId)]
+        : [],
+    ),
+  };
+}
 
 /** Moves out of the first stage. One that needs an approval, or posts, is not
  * offered: no figures of it stand on a page of rows. */
@@ -164,7 +214,8 @@ function moveRowSteps(def: unknown, entityId: string): RowStep[] {
   if (!machine) return [];
   const first = target(machine.initialState);
   return rows(def, 'operations').flatMap((op) => {
-    const move = linkableMove(def as never, String(op.operationId), entityId);
+    const { asked, needs } = withoutAsking(def, machine, op);
+    const move = linkableMove(asked as never, String(op.operationId), entityId);
     const transition = rows(machine, 'transitions').find(
       (t) => t.transitionId === move?.transitionId,
     );
@@ -172,7 +223,7 @@ function moveRowSteps(def: unknown, entityId: string): RowStep[] {
       !move.problem &&
       !move.needsApproval &&
       target(transition?.fromState) === first
-      ? [moveStep(String(op.operationId), String(op.label))]
+      ? [moveStep(String(op.operationId), String(op.label), needs)]
       : [];
   });
 }

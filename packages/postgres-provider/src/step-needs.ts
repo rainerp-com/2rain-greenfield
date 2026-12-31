@@ -44,7 +44,10 @@ import {
   registeredSemanticQueryFromPinnedView,
   type SemanticQueryExecutionRequest,
 } from '../../runtime/src/semantic-query-gateway.js';
-import type { RegisteredTransitionOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  askedLinksOf,
+  type RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import { agreedLines } from './billed-stands.js';
 import { creditLimitAnswer } from './credit-limit-fact.js';
 import {
@@ -508,8 +511,10 @@ export const placesOf = (all: readonly RestedThing[]) =>
  * as the gateway reads it. */
 const typedInWith = ({
   effect,
-}: RegisteredTransitionOperationDefinition): readonly string[] =>
-  effect.approval?.argumentFieldIds ?? effect.argumentFieldIds ?? [];
+}: RegisteredTransitionOperationDefinition): readonly string[] => [
+  ...(effect.approval?.argumentFieldIds ?? effect.argumentFieldIds ?? []),
+  ...askedLinksOf(effect).map(({ fieldId }) => fieldId),
+];
 /** What its own steps fill in on the record itself: that is written before the
  * action is judged. */
 const filledInBySteps = ({
