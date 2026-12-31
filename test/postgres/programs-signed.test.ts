@@ -103,9 +103,18 @@ test(
               await programs.worker.poll();
             }
           };
-          /** It ran as far as its question about this record. */
+          /** It ran as far as its questions about this record, and waits. */
           const asked = (record: string) =>
-            work(async () => (await asks(record)).length > 0);
+            work(
+              async () =>
+                (
+                  await rows(
+                    `SELECT 1 FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id)
+                      WHERE i.trigger_record_id=$1 AND r.status='WAITING'`,
+                    record,
+                  )
+                ).length > 0,
+            );
           const asks = (record: string) =>
             rows<{ id: string; status: string }>(
               'SELECT proposal_id AS id, status FROM platform.workflow_proposals WHERE record_id=$1 ORDER BY proposed_at',
