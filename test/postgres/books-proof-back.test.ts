@@ -98,7 +98,7 @@ test(
                 },
               ]);
           }
-          // Its worker, which no test here runs, would have ended both.
+          // Its worker, which takes no chat here (`opened`), would have ended both.
           await w.pool.query(
             "UPDATE platform.agent_runs SET status='stopped' WHERE run_id=ANY($1)",
             [chats],
