@@ -242,10 +242,10 @@ test('the rows of an engine keep to what stands under a record', async (t) => {
     queryId: string,
     words: Record<string, unknown>,
   ) =>
-    (await session(who).call('erp_query', {
+    await session(who).call('erp_query', {
       queryId,
       arguments: words,
-    } as never)) as Record<string, unknown>;
+    } as never);
 
   await t.test('the assistant adds up what stands under it', async () => {
     const hours = await asked(w.ana, TIME_SOURCES.entries, {
