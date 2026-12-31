@@ -824,6 +824,7 @@ const CLASSIFIED = 3095;
 const PINNED_UNCLASSIFIED = [
   'a6-files-closed', // DO block (0454 changes staff_member_closed_part in place; nothing later restates it)
   'a6-files-closed-in-sets', // DO block (0454, the same for staff_part_waits)
+  'a6-store-not-counted', // DO block (0465, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0454 changes press_touched in place; nothing later restates it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
@@ -852,6 +853,7 @@ const PINNED_UNCLASSIFIED = [
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
+  'documents-stored-quota', // DO block (0465, the same for document_publish_stage)
   'door-1b-design-asks-the-call', // DO-block dynamic SQL (0450 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
   'door-1b-member-of-nothing', // GRANT (0450: the answering login; the control makes it a member of the pages' login)
   'door-1b-no-rule-for-everybody', // GRANT (0450; the control adds a row rule for everybody after it)
