@@ -1,6 +1,6 @@
 # PROGRAMS-SIGNED-1: a company's own programs in the real sign-in, walked to the end, shut by one word
 
-Status: BUILDING (built and green; its independent read is asked for, and two parts join it: PROGRAMS-APPS-SIGNED-1, PROGRAMS-ROLE-1)
+Status: BUILDING (built; the cure of its read is being read; PROGRAMS-APPS-SIGNED-1 is joined, PROGRAMS-ROLE-1 comes)
 CI tier: pull request
 Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Critical: rights, once only, who may start, answer and stop. One migration, `0499_programs_word.sql` (provisional).
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** No page, block, button or kind is new. The lists of what workflows ask and did, their buttons, and Customize are all there; this makes them work, and stay shut, behind the real sign-in.
@@ -14,7 +14,7 @@ Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Cr
 
 **What the server needs first** (CODE-ROOM-1's list; none is done by a lane): the account `erp-room`: not done. The shared group: not done. The unit file with its limits: written, not installed. The AppArmor profile (Ubuntu 23.10 and later): written, green on GitHub, not installed. No standard container, Linux 5.14: to check on the server. `CODE_ROOM_SOCKET` for the ERP, the staff worker and now `staff programs`: not set. A named owner and deputy for faults in the engine: both lines in `engine-patch-policy.md` are empty. New: an account and two logins for `staff programs` (`staff-signin.md`).
 
-**The question:** "May a company's own workflows run behind the real sign-in: started by a record, a clock, a file or an email, asking a person before anything is posted, paid or sent, in rooms without network, once the server has those rooms?"
+**The question:** "May a company's own workflows run behind the real sign-in: started by a record, a clock, a file or an email, asking a person before anything is posted, paid or sent, in rooms without network, once the server has those rooms? And may owners connect programs that others made, each act that is not a draft being a person's own press?" The worst that a bad app, or a taken-over process, could do stands in [the record of the apps](PROGRAMS-APPS-SIGNED-1.md).
 
 **New in the database, one sentence each:**
 - `platform.programs_here()`: the pages' and the worker's login may ask whether programs are open, and whether a decision takes a passkey. Nothing else.
@@ -43,7 +43,7 @@ Asked through `code_open('programs')`: clock, email and file starts (set, take, 
 ## Before it opens
 - **A workflow that a record starts has no rights**: nobody can give its robot any. PROGRAMS-ROLE-1 builds it (ruling of APP-COMPARISON: a role for programs, signed by an owner). The test gives it by hand (`robotMay`).
 - **Whoever signs the LIVE release lends the workflow its reach.** Somebody with fewer rights signs a new label, and a workflow stands still. Same place.
-- **Outside apps**: PROGRAMS-APPS-SIGNED-1 walks them; nothing starts their two processes yet.
+- **Outside apps**: walked and joined (PROGRAMS-APPS-SIGNED-1). The word alone opens no way in for them: five lists over engines, their acts by name, `roleChoices` and `roleForApps` need their own opening. Its record names them all, and the order.
 - **An owner cannot write one there.** Customize describes records, fields and approvals only; the words of a workflow hold more of the design than may leave to the AI provider today. That needs a yes of its own, or a form.
 - **Papers** (`readPaper`) are read by nobody there, and no process fetches mail: such a workflow says so.
 - **A company's own query** inside a workflow is refused there until CODE-READ-1 opens.
