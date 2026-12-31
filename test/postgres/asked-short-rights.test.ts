@@ -241,7 +241,7 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
         gateway: runtime.queryGateway,
         run: (work) => w.run(w.ana.actor, work),
         company: COMPANY,
-        sources: [ASKED_SHORT_SOURCE],
+        sources: ['northstar.askedshort:source.asked_short'],
       });
       assert.deepEqual(asked, [ASKED_SHORT_SOURCE]);
       assert.ok(away > 3, String(away));

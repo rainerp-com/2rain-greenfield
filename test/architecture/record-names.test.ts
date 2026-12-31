@@ -32,6 +32,8 @@ const ADMITTED: readonly {
       // Lists over records (SOURCES-MORE-1): `typedRecords` puts whose they are
       // into every statement, and asks each type's own read before it.
       'approval-read.ts': 1,
+      // The record it was asked on, the same way (ASKED-SHORT-1).
+      'asked-short-read.ts': 1,
       'due-again-read.ts': 5,
       // Expected numbers are for who may read all of them and what they are of;
       // a design keeps nobody to their own records of these types.
