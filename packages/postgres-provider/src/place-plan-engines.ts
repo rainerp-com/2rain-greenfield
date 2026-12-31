@@ -56,6 +56,7 @@ import {
   type PlanStopRow,
 } from '../../canonical-model/src/place-plan-route.js';
 import { routeExplains } from '../../canonical-model/src/route-source.js';
+import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { ownerDatesOf } from '../../runtime/src/booking-dates.js';
 import { datesFollow } from '../../runtime/src/booking-dates-follow.js';
@@ -488,12 +489,13 @@ export function placePlanEngines(
   ): Promise<ReadonlySet<string>> => {
     const { stateFieldId } = plan;
     if (stateFieldId === undefined || !ids.length) return new Set();
-    const changes = [
-      updateOf(view, plan)?.operationId,
-      linkOf(view, plan)?.operationId,
-    ];
-    const asked = catalogOf(view).filter(({ operationId }) =>
-      changes.includes(operationId),
+    const link = linkOf(view, plan)?.operationId;
+    // As the change of a link asks: its own stages and those of every edit.
+    const asked = catalogOf(view).filter(
+      ({ operationId, effect }) =>
+        operationId === link ||
+        (effect.kind === 'updateRecordEffect' &&
+          effect.entity.targetId === plan.entityId),
     );
     const at = dueStorage(storage, plan.entityId);
     const { rows } = await client.query<{ id: string; stage: string }>(
@@ -883,7 +885,19 @@ export function placePlanEngines(
               )
                 throw error;
               const { reason, sentence } = refusalOf(error);
-              throw new PlaceRefused(reason, whichOne(title, sentence));
+              const words =
+                STEP_CATALOG[doing.day ? 'planDay' : 'fitIn'].button;
+              throw new PlaceRefused(
+                reason,
+                whichOne(
+                  title,
+                  sentence ??
+                    // Only “refused” says nothing of its own.
+                    (reason === 'refused' || typeof words === 'string'
+                      ? undefined
+                      : words.refusals[reason]),
+                ),
+              );
             }
           }
           async function changeLink(
@@ -1881,19 +1895,16 @@ export function placePlanEngines(
           for (const row of rows) {
             const { id } = row.trip;
             const over = closed.get(id);
-            const fixed = row.stops.find((stop) => shut.has(stop.id));
             const one: DayTrip = {
               trip: row.trip,
-              stops: row.stops as readonly DayStop[],
+              // What its stage closes stays, with its number and at its time.
+              stops: (row.stops as readonly DayStop[]).map((stop) =>
+                shut.has(stop.id) ? { ...stop, keep: true, fixed: true } : stop,
+              ),
               until: untilOf(row, ends),
             };
-            const why =
-              over || fixed ? null : leftBefore(own, one, nowOf.get(id)!);
+            const why = over ? null : leftBefore(own, one, nowOf.get(id)!);
             if (over) left.push(closedWords(own, row, over));
-            else if (fixed)
-              left.push(
-                `${names.get(id)!}: ${quoted(fixed.title)} in it stands in a stage in which it may not be changed.`,
-              );
             else if (why)
               left.push(
                 [
@@ -2068,7 +2079,8 @@ export function placePlanEngines(
             links,
             orders: changes
               .flatMap(({ stopIds }) =>
-                ordersFor(stopIds.map((id) => stops.get(id)!)),
+                // Every trip of a plan has room for its numbers.
+                ordersFor(stopIds.map((id) => stops.get(id)!))!,
               )
               .map((one) => ({ ...one, title: stops.get(one.id)!.title })),
             day: {

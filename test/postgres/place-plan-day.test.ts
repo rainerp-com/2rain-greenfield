@@ -345,9 +345,11 @@ test('one that may not be changed by its stage stops nobody else, and is named',
   const day = await w.day(16);
   const [open, shut] = [
     await flim('Open', day, ['08:00', '12:00']),
-    await flim('Has one', day, ['08:00', '12:00']),
+    await flim('Has one', day, ['08:00', '12:00'], { km: 690 }),
   ];
-  const inside = await zorb('Sealed in', 20, { trip: shut, turn: 1 });
+  const inside = await zorb('Sealed in', 700, { trip: shut, turn: 5 });
+  // The one place it can go to lies beyond the one that is closed.
+  const beside = await zorb('Goes too', 710, { day });
   const free = await zorb('Sealed out', 20, { day });
   await zorb('Goes', 25, { day });
   const bare = await zorb('No day, no pin', null);
@@ -358,12 +360,14 @@ test('one that may not be changed by its stage stops nobody else, and is named',
     told,
     /“Sealed out” stands in a stage in which it may not be changed\./u,
   );
-  assert.match(told, /“Has one”: “Sealed in” in it stands in a stage/u);
   assert.match(told, /1 of it cannot be planned yet: something is not filled/u);
   const done = await yes();
   assert.ok(done?.kind === 'done', JSON.stringify(done));
   assert.deepEqual(await stopsOf(open), ['Goes']);
-  assert.deepEqual(await stopsOf(shut), ['Sealed in']);
+  assert.deepEqual(await stopsOf(shut), ['Sealed in', 'Goes too']);
+  const [[, sealed]] = (await stands(inside)) as [[number, string]];
+  assert.match(sealed, /custom_zorbs_turn":"?5\b/u);
+  assert.ok(beside);
   await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', bare);
 });
 

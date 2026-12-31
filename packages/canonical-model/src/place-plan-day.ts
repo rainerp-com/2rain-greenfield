@@ -49,7 +49,10 @@ const NEAR = 1_500;
 
 /** With `keep` it stays where it is, and begins when it does now. */
 export type DayStop = PlanStopRow &
-  Required<Pick<PlanStopRow, 'urgent' | 'keep'>>;
+  Required<Pick<PlanStopRow, 'urgent' | 'keep'>> & {
+    /** Its number may not be changed; where it is in a trip it is kept too. */
+    readonly fixed?: true;
+  };
 export interface DayTrip {
   readonly trip: PlanTripRow;
   readonly stops: readonly DayStop[];
@@ -195,6 +198,7 @@ export function planDay(asked: DayAsked): PlannedDay {
 
   /** This trip with these stops, or null where the check does not say yes. */
   const judge = (one: DayTrip, stops: readonly DayStop[]): Judged | null => {
+    if (!ordersFor(stops)) return null;
     const planned = planTrip(
       plan,
       beforeBooking(one.trip),
@@ -515,10 +519,13 @@ export function planDay(asked: DayAsked): PlannedDay {
 }
 
 /** The numbers that make them stand in this order, with as few of them changed
- * as there can be. */
+ * as there can be. Null: one whose number is fixed leaves no room for that. */
 export function ordersFor(
-  stops: readonly { readonly id: string; readonly order: number | null }[],
-): readonly PlanOrderEdit[] {
+  stops: readonly (Pick<DayStop, 'fixed'> & {
+    readonly id: string;
+    readonly order: number | null;
+  })[],
+): readonly PlanOrderEdit[] | null {
   // One keeps its number where there is room for all before it and between.
   const room = stops.map(({ order }, n) => (order === null ? -1 : order - n));
   const best = room.map(() => ({ length: 0, before: -1 }));
@@ -526,19 +533,26 @@ export function ordersFor(
   room.forEach((own, n) => {
     if (own < 1) return;
     let before = -1;
-    for (let k = 0; k < n; k += 1)
+    // Nothing that is fixed may be passed over.
+    const from = stops.findLastIndex(({ fixed }, k) => fixed && k < n);
+    if (from >= 0 && !best[from]!.length) return;
+    for (let k = Math.max(0, from); k < n; k += 1)
       if (
         best[k]!.length &&
         room[k]! <= own &&
         best[k]!.length > (before < 0 ? 0 : best[before]!.length)
       )
         before = k;
+    if (from >= 0 && before < 0) return;
     best[n] = {
       length: 1 + (before < 0 ? 0 : best[before]!.length),
       before,
     };
-    if (last < 0 || best[n].length > best[last]!.length) last = n;
+    if (last < 0 || stops[n]!.fixed || best[n].length > best[last]!.length)
+      last = n;
   });
+  const end = stops.findLastIndex(({ fixed }) => fixed);
+  if (end >= 0 && !best[end]!.length) return null;
   const stay = new Set<number>();
   for (let n = last; n >= 0; n = best[n]!.before) stay.add(n);
   let now = 0;

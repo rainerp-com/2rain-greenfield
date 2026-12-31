@@ -384,7 +384,7 @@ test('one yes takes the most urgent first, then what shuts first', () => {
 
 test('as few numbers change as there can be', () => {
   const edits = (...orders: (number | null)[]) =>
-    ordersFor(orders.map((order, n) => ({ id: String(n), order })))
+    ordersFor(orders.map((order, n) => ({ id: String(n), order })))!
       .map(({ id, order }) => `${id}:${String(order)}`)
       .join(' ');
   assert.equal(edits(1, 2, 3), '');
@@ -401,13 +401,46 @@ test('as few numbers change as there can be', () => {
     [5, 4, 3, 2, 1],
   ]) {
     const by = new Map(
-      ordersFor(orders.map((order, n) => ({ id: String(n), order }))).map(
+      ordersFor(orders.map((order, n) => ({ id: String(n), order })))!.map(
         (one) => [one.id, one.order],
       ),
     );
     const then = orders.map((order, n) => by.get(String(n)) ?? order!);
     assert.ok(then.every((one, n) => one > (then[n - 1] ?? 0)));
   }
+});
+
+test('a number that may not be changed stays, and the others go round it', () => {
+  const edits = (...orders: (number | null | string)[]) =>
+    ordersFor(
+      orders.map((order, n) => ({
+        id: String(n),
+        order: typeof order === 'string' ? Number(order) : order,
+        ...(typeof order === 'string' && { fixed: true as const }),
+      })),
+    )
+      ?.map(({ id, order }) => `${id}:${String(order)}`)
+      .join(' ');
+  // A text is one that is fixed. More would stay without it.
+  assert.equal(edits(5, '3', 6, 7), '0:1');
+  assert.equal(edits(5, 6, '3', 7), '0:1 1:2');
+  assert.equal(edits(5, 6, 7, '3'), undefined);
+  assert.equal(edits(9, '1'), undefined);
+  assert.equal(edits('2', null, '3'), undefined);
+  assert.equal(edits('2', null, '4'), '1:3');
+  assert.equal(edits('4', '2'), undefined);
+  // Number 1 stands there: the new one goes behind it, though before it costs
+  // the same.
+  const trips = [
+    {
+      ...round('A'),
+      stops: [
+        { ...call('shut', 30, { keep: true }), order: 1, fixed: true as const },
+      ],
+    },
+  ];
+  const found = routesOf(asked({ trips, free: [call('new', 10)] }));
+  assert.deepEqual(found.goes, { A: 'shut new' });
 });
 
 test('twenty rounds and a hundred calls: how long it takes', (t) => {
