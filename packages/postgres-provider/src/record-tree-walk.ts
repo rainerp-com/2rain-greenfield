@@ -132,8 +132,9 @@ export interface RecordBelow {
  * the table; where it was filled a moment ago it took 35 s for 20,000 records.
  * `atMost`: it stops once it met more, and gives those. `company`: that of the
  * record, null where all share it; what several companies put under a shared
- * record is then all of it, unless `only` names one company. It ends at the limit
- * of levels by itself.
+ * record is then all of it, or that of `companies` alone: a read asks for those
+ * it is of, so that what another one has there closes nobody's list. It ends at
+ * the limit of levels by itself.
  */
 export async function walkBelow(
   client: PoolClient,
@@ -142,7 +143,7 @@ export async function walkBelow(
   recordId: string,
   company: string | null,
   atMost = Infinity,
-  only: string | null = null,
+  companies: readonly string[] | null = null,
 ): Promise<readonly RecordBelow[]> {
   const met: RecordBelow[] = [];
   let level: readonly RecordBelow[] = [{ t: at, id: recordId, company, d: 0 }];
@@ -157,7 +158,6 @@ export async function walkBelow(
           ? [...new Set(above.map((one) => one.company))]
           : [null];
         for (const part of above.length ? parts : []) {
-          const of = within ? part : type.company === null ? null : only;
           const { rows } = await client.query<{
             id: string;
             company: string | null;
@@ -165,13 +165,21 @@ export async function walkBelow(
             `SELECT c.${q(type.id)}::text AS id, ${companyOf(type)}::text AS company
                FROM ${table(type)}
               WHERE ${HERE} AND c.${q(column)} = ANY($1::uuid[])${
-                of === null ? '' : ` AND ${companyOf(type)} = $2::uuid`
+                within
+                  ? ` AND ${companyOf(type)} = $2::uuid`
+                  : companies && type.company !== null
+                    ? ` AND ${companyOf(type)} = ANY($2::uuid[])`
+                    : ''
               }${Number.isFinite(atMost) ? ` LIMIT ${String(atMost + 1)}` : ''}`,
             [
               above
                 .filter((one) => !within || one.company === part)
                 .map(({ id }) => id),
-              ...(of === null ? [] : [of]),
+              ...(within
+                ? [part]
+                : companies && type.company !== null
+                  ? [companies]
+                  : []),
             ],
           );
           for (const row of rows) next.push({ t, d, ...row });
@@ -199,6 +207,8 @@ export const filledSql = (type: TreeType, record: string, company: string) =>
 
 /** One read goes through at most this many records under one. */
 export const RECORD_TREE_READ_LIMIT = 20_000;
+export const RECORD_TREE_TOO_DEEP = (tree: string) =>
+  `“${tree}” goes deeper under this record than its ${String(RECORD_TREE_LEVELS)} levels, so it cannot be read as a whole. Move the lowest records further up.`;
 export const RECORD_TREE_TOO_LARGE = (tree: string) =>
   `More than ${RECORD_TREE_READ_LIMIT.toLocaleString('en')} records stand under this one in “${tree}”, too many to go through at once. Open one further down.`;
 
@@ -216,7 +226,8 @@ export interface RecordsUnder {
  * Everything under one record, at any depth, without the record itself.
  * `top`: the condition under which this person may read that record, on `c`;
  * one they may not read, or that is not there, is null. `tooMany`: more than one
- * read goes through, or deeper than a tree may be; never a part as the whole.
+ * read goes through; `tooDeep`: deeper than a tree may be. Never a part as the
+ * whole. `companies`: those the read is of.
  */
 export async function recordsUnder(
   client: PoolClient,
@@ -224,7 +235,8 @@ export async function recordsUnder(
   at: number,
   recordId: string,
   top: { readonly where: string; readonly values: readonly unknown[] },
-): Promise<RecordsUnder | null | 'tooMany'> {
+  companies: readonly string[],
+): Promise<RecordsUnder | null | 'tooMany' | 'tooDeep'> {
   const type = types[at]!;
   const seen = await client.query<{ company: string | null }>(
     `SELECT ${companyOf(type)}::text AS company FROM ${table(type)}
@@ -240,12 +252,10 @@ export async function recordsUnder(
     recordId,
     company,
     RECORD_TREE_READ_LIMIT,
+    companies,
   );
-  if (
-    found.length > RECORD_TREE_READ_LIMIT ||
-    found.some(({ d }) => d >= RECORD_TREE_LEVELS)
-  )
-    return 'tooMany';
+  if (found.length > RECORD_TREE_READ_LIMIT) return 'tooMany';
+  if (found.some(({ d }) => d >= RECORD_TREE_LEVELS)) return 'tooDeep';
   const under = new Map<string, { id: string; company: string | null }[]>();
   for (const row of found) {
     const { entityId } = types[row.t]!;

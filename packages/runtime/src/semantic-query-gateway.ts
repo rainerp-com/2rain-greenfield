@@ -9,6 +9,7 @@ import {
   type SourceReport,
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
+import { openTreeLists } from './tree-asked.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
@@ -2099,6 +2100,7 @@ export class SemanticQueryGateway {
         ).catch(() => null);
         return !!report && report.linkLists.every(({ hidden }) => !hidden);
       },
+      treeLists: () => openTreeLists(this.askRests(view, company), view),
       readable,
       grouped: (queryId, parameters, cursor) =>
         this.invokeGrouped(view, {
@@ -4127,6 +4129,8 @@ function asksForSharedRecord(
   // field it added. What reads other records (figures, a searched child) asks
   // for those reads itself; a get's stated links are cut from its answer.
   if (!isRecord(argumentsValue.list)) return true;
+  // RECORD-TREE-1: a tree is made of links, and names none of them here.
+  if (argumentsValue.list.treeScope !== undefined) return false;
   const { figures, progress, relatedFilter, searchChildren, ...own } =
     argumentsValue.list;
   void [figures, progress, relatedFilter, searchChildren];
@@ -5105,7 +5109,9 @@ async function authorizeSharedListProjection(
     });
   }
   // RECORD-TREE-1: what stands under a record tells of that record, so it takes
-  // the full right to the list of its type. A record kept from this person is
+  // the full right to the list of its type. By a link of the rows it also tells
+  // where the linked record stands, so it takes the full right to that type's
+  // list too: a name or a tick of it, enough for the label, shows no such link. A record kept from this person is
   // answered in the statement as one that is not there.
   let treeTop: AuthorizedSharedListRequest['treeTop'];
   if (query.treeScope) {
@@ -5136,31 +5142,34 @@ async function authorizeSharedListProjection(
         'a list is kept to a tree its records stand in, or link into',
         treeId,
       );
-    const decision = await authorizeCurrentPolicy(
-      currentPolicy,
-      view,
-      top.permissionId,
-      Object.freeze({
-        arguments: Object.freeze({
-          treeId,
-          ...(scope && top.legalEntityScope !== undefined
-            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
-            : {}),
-        }),
-        kind: 'registeredSemanticListRelationPolicyInput',
-        queryId: top.queryId,
-        requestId: view.requestId,
-        schemaVersion: QUERY_POLICY_INPUT_VERSION,
-      }),
-    );
-    if (decision.decision === 'DENY') {
-      await recordDenied(top.queryId, decision.policyVersion);
-      throw new SemanticQueryPolicyDeniedError(top.queryId, view);
-    }
-    const predicateReceipt = inspectPredicateForExecution(top.filter);
-    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
-    if (predicateReceipt.outcome !== 'accepted') return null;
     const linked = relationLabels.find((one) => one.relationId === relationId);
+    const linkedList = linked && listed(view, linked.queryId);
+    for (const asked of [top, ...(linkedList ? [linkedList] : [])]) {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        asked.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({
+            treeId,
+            ...(scope && asked.legalEntityScope !== undefined
+              ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+              : {}),
+          }),
+          kind: 'registeredSemanticListRelationPolicyInput',
+          queryId: asked.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      );
+      if (decision.decision === 'DENY') {
+        await recordDenied(asked.queryId, decision.policyVersion);
+        throw new SemanticQueryPolicyDeniedError(asked.queryId, view);
+      }
+      const predicateReceipt = inspectPredicateForExecution(asked.filter);
+      observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
+      if (predicateReceipt.outcome !== 'accepted') return null;
+    }
     const linkedOwn = linked && own.get(linked.targetEntityId);
     treeTop = Object.freeze({
       targetEntityId: top.sourceEntityId,

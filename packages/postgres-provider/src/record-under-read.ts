@@ -165,7 +165,7 @@ registerEngineSourceReader({
           recordId,
           types[top]!.company === null ? null : company,
           UNDER_LIMIT,
-          company,
+          [company],
         );
         if (
           met.length > UNDER_LIMIT ||
