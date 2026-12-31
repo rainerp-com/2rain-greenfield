@@ -258,6 +258,23 @@
           "expected": "a page on which a customer can pay"
         }
       ]
+    },
+    {
+      "name": "b303-the-record-at-the-top-was-read",
+      "claim": "The assistant: an answer about what stands under a record tells of that record, so its list stands among what the chat has read.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (treeScope) this.#note(treeScope.queryId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "BATCH-303 the list of the record at the top was not noted"
+        }
+      ]
     }
   ]
 }

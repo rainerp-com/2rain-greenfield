@@ -286854,6 +286854,24 @@
     },
     {
       "schema": "north_star_internal",
+      "relation": "erasing_columns",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON north_star_internal.erasing_columns FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_internal",
+      "relation": "erasing_tables",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON north_star_internal.erasing_tables FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_internal",
       "relation": "file_room_server",
       "name": "program_never_writes",
       "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON north_star_internal.file_room_server FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
@@ -290607,6 +290625,15 @@
     },
     {
       "schema": "platform",
+      "relation": "erasing_counters",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_counters FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "erasing_holds",
       "name": "erasing_hold_only_ends",
       "definition": "CREATE TRIGGER erasing_hold_only_ends BEFORE DELETE OR UPDATE ON platform.erasing_holds FOR EACH ROW EXECUTE FUNCTION north_star_internal.erasing_hold_only_ends()",
@@ -290625,9 +290652,36 @@
     },
     {
       "schema": "platform",
+      "relation": "erasing_holds",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_holds FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "erasing_list",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_list FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "erasing_nights",
       "name": "erasing_nights_no_truncate",
       "definition": "CREATE TRIGGER erasing_nights_no_truncate BEFORE TRUNCATE ON platform.erasing_nights FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "erasing_nights",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_nights FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -290652,6 +290706,15 @@
     },
     {
       "schema": "platform",
+      "relation": "erasing_notes",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_notes FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "erasing_outside",
       "name": "erasing_outside_fixed",
       "definition": "CREATE TRIGGER erasing_outside_fixed BEFORE DELETE OR UPDATE ON platform.erasing_outside FOR EACH ROW EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
@@ -290664,6 +290727,15 @@
       "relation": "erasing_outside",
       "name": "erasing_outside_no_truncate",
       "definition": "CREATE TRIGGER erasing_outside_no_truncate BEFORE TRUNCATE ON platform.erasing_outside FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "erasing_outside",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_outside FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -290688,9 +290760,27 @@
     },
     {
       "schema": "platform",
+      "relation": "erasing_rules",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_rules FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "erasing_settings",
       "name": "erasing_settings_no_truncate",
       "definition": "CREATE TRIGGER erasing_settings_no_truncate BEFORE TRUNCATE ON platform.erasing_settings FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "erasing_settings",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_settings FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -290709,6 +290799,15 @@
       "relation": "erasing_told",
       "name": "erasing_told_no_truncate",
       "definition": "CREATE TRIGGER erasing_told_no_truncate BEFORE TRUNCATE ON platform.erasing_told FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "erasing_told",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.erasing_told FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -290844,6 +290943,24 @@
       "relation": "file_starts",
       "name": "program_never_writes",
       "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.file_starts FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "file_text_reads",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.file_text_reads FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "file_texts",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.file_texts FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

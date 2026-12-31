@@ -4551,6 +4551,8 @@ export class OperationsAgentSession {
         request.under,
       );
     if (typeof treeScope === 'string') throw new ToolInputError(treeScope);
+    // What stands under a record tells of that record: its list is read too.
+    if (treeScope) this.#note(treeScope.queryId);
     const savedView = presetView?.columns !== undefined;
     const references =
       request.names?.references ??

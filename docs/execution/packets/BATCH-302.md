@@ -26,7 +26,7 @@ Branch `packet/BATCH-302` from `packet/BATCH-296` at 0ca7d3359b, with 296 whole 
 | OUTSIDE-1-A2 `3f84ceba4b` | 0475 | none | 916 to 918 |
 | OUTSIDE-1-A4 `e1db665f0a` | 0476 | 413 | 919 to 922 |
 
-The loader refuses a gap, so the numbers follow 296. **301 holds 0473 to 0477: whoever lands second numbers anew.** Migrations and suites are provisional until then.
+The loader refuses a gap, so the numbers follow 296. Batches 301 and 298 stand before them (BATCH-303). Migrations and suites are provisional until then.
 
 ### Functions that two pieces state
 - `staff_member_closed_part`: 0472, 0473, 0474 and 0476 change it in place (0472 stated it whole until BATCH-303). `staff_part_waits`: 0438 with the part of 0444 (296), then in place by 0472, 0473, 0474 and 0476. A4's own file stated the first one whole from an old text and would have opened what 0428 to 0474 closed; it is written anew. Each finds its place by a comment that no control takes out.
@@ -45,7 +45,7 @@ The loader refuses a gap, so the numbers follow 296. **301 holds 0473 to 0477: w
 - `readByAPerson`: none of the five is a new way to run an action; `ai-warns` says so, and now also who says the words.
 
 ## Must for the merge with 301
-301 starts a workflow when a file is handed in (`file_by_person`, 0476 there). A file that a button takes along is not handed in. Whoever is second adds `AND v.carried_from IS NULL` there, with a test and a control. Git shows no conflict.
+301 starts a workflow when a file is handed in (`file_by_person`, 0464 there). A file that a button takes along is not handed in. Whoever is second adds `AND v.carried_from IS NULL` there, with a test and a control. Git shows no conflict. **Done in BATCH-303** (end of 0473).
 
 ## Checked here
 - Both type projects, the build with its declarations, eslint and prettier on what was touched, `regen-shared --check`, all 9,475 control texts, boundaries, document names, language coverage, the shipped release, the demo, the lineage, the page budget.

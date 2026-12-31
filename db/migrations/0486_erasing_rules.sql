@@ -476,7 +476,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('list_file_rows', NULL, false, 'which records belong together; no value of one', '', '', '', 'entity_id'),
   ('list_files', NULL, false, 'it says who and when, and what kind; the other words are named', '', 'file_sha256 sums taken_back_reason', '', 'entity_id file_day view_id view_label'),
   ('no_bill_yet_takes', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'amount month month_end', 'currency_code open_from part rule_id thing'),
-  ('no_bill_yet_words', NULL, false, 'it says who and when, and what kind; the other words are named', '', '', 'words', 'kind rule_id thing'),
+  ('no_bill_yet_words', NULL, false, 'it says who and when, and what kind; the other words are named', '', 'words', '', 'kind rule_id thing'),
   ('outside_begun', NULL, false, 'it says who and when, and what kind; the other words are named', '', 'lines', '', ''),
   ('outside_feeds', NULL, false, 'a setting of the company or of the installation', '', '', '', 'account_there balance_lacks balance_start bookmark broken_detail broken_why connector_id currency_code first_day label source_id'),
   ('outside_fetches', NULL, false, 'a setting of the company or of the installation', '', '', '', 'balance bookmark_first from_day state whole_first whole_last why'),
@@ -1748,3 +1748,6 @@ GRANT EXECUTE ON FUNCTION north_star_internal.erasing_due_rows(uuid) TO north_st
 GRANT EXECUTE ON FUNCTION platform.erasing_note_due(uuid, uuid), platform.erasing_note_write(uuid, uuid, bigint, jsonb, jsonb) TO north_star_activation_verifier;
 GRANT EXECUTE ON FUNCTION platform.erasing_offered(uuid, uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.erasing_night(), platform.erasing_outside_due(), platform.erasing_outside_kept(uuid, uuid, bigint), platform.erasing_outside_differs(uuid, uuid) TO north_star_workflow_worker;
+
+-- No program writes a new table but through its functions (0469). It stands behind the last migration that makes one.
+SELECT north_star_internal.program_guard_tables();
