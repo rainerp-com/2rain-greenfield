@@ -166,7 +166,8 @@ export class World {
   /** Of each place of a state, whose value or link it is; none: a stage. */
   readonly #places: (Place | undefined)[] = [];
   readonly reached: Reached[] = [];
-  readonly #back: { from: number; sure: boolean }[][] = [];
+  /** From where each state was reached; `away`: by an Archive. */
+  readonly #back: { from: number; sure: boolean; away: boolean }[][] = [];
   /** For each act of the record it is about, by stage, the first time it was
    * done, for sure if it ever was. */
   readonly done = new Map<
@@ -1279,7 +1280,8 @@ export class World {
         this.#back[to] ??= [];
         (sure ? queues.sure : queues.later).push(to);
       }
-      if (by) this.#back[to]!.push({ from, sure });
+      if (by)
+        this.#back[to]!.push({ from, sure, away: by.act.unasked === true });
     };
     const walk = (at: number) => {
       const { state, sure: good } = this.reached[at]!;
@@ -1311,8 +1313,9 @@ export class World {
   }
 
   /** The states of the record from which nothing leads on to an end, and those
-   * of which that is not known. */
-  stuck(): Readonly<Record<'never' | 'unsure', readonly number[]>> {
+   * of which that is not known; `put`: something does once another record that
+   * is there is archived, and only then. */
+  stuck(): Readonly<Record<'never' | 'unsure' | 'put', readonly number[]>> {
     const slot = this.slots[0]!;
     const moves = slot.acts.flatMap(({ from = [], to }) =>
       to === undefined ? [] : from.map((one) => [one, to] as const),
@@ -1329,27 +1332,36 @@ export class World {
     const stages = this.reached.map(({ state }) =>
       state[slot.at] ? this.#stage(slot, state) : null,
     );
-    const live = (surely: boolean) => {
+    const live = (
+      counts: (one: { sure: boolean; away: boolean }) => boolean,
+    ) => {
       const good = new Set<number>();
       stages.forEach((stage, at) => {
         if (stage === null || ends.includes(stage)) good.add(at);
         // Where the design goes round for ever, one more move is a way on.
-        for (const { from, sure } of this.#back[at]!) {
+        for (const { from, ...one } of this.#back[at]!) {
           const was = stages[from] ?? null;
           if (was !== null && was !== stage && !toEnd.has(was))
-            if (sure || !surely) good.add(from);
+            if (counts(one)) good.add(from);
         }
       });
       for (const at of good)
-        for (const { from, sure } of this.#back[at]!)
-          if (sure || !surely) good.add(from);
+        for (const { from, ...one } of this.#back[at]!)
+          if (counts(one)) good.add(from);
       return good;
     };
-    const [sure, any] = [live(true), live(false)];
+    const [sure, any, open] = [
+      live((one) => one.sure),
+      live(() => true),
+      live(({ away }) => !away),
+    ];
     const all = moves.length ? [...stages.keys()] : [];
     const never = all.filter((at) => !any.has(at) && this.reached[at]!.sure);
     return {
       never,
+      put: all.filter(
+        (at) => sure.has(at) && !open.has(at) && this.reached[at]!.sure,
+      ),
       unsure: all.filter(
         (at) =>
           !never.includes(at) &&

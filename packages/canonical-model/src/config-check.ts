@@ -3088,7 +3088,7 @@ function walked(
       for (const { otherwise, want, says } of other.needs)
         if (otherwise === 'refuse' && want.kind !== 'met')
           hint(act.actId, `${also}: ${says}. Until then it is refused.`);
-      if (other.from && other.to && !step.madeBy)
+      if (other.from && (other.to || step.sets) && !step.madeBy)
         hint(
           act.actId,
           `${also}, which begins at ${real.names(other.from)}. Elsewhere it is refused.`,
@@ -3509,9 +3509,9 @@ function inTime({
     );
     const freed = own.archived(stuck.never, archive);
     const stages = new Map<string, { at: number; hard: boolean }>();
-    for (const at of stuck.never) {
+    for (const at of [...stuck.never, ...stuck.put]) {
       const stage = own.stageAt(at)!;
-      const hard = !freed.has(at);
+      const hard = !freed.has(at) && !stuck.put.includes(at);
       const known = stages.get(stage);
       if (!known || (hard && !known.hard)) stages.set(stage, { at, hard });
     }
@@ -3539,7 +3539,7 @@ function inTime({
       if (!hard)
         hints.push({
           subject: act.actId,
-          story: `“${act.label}”: ${never}, and only Archive is left.`,
+          story: `“${act.label}”: ${never}, and only Archive is left${freed.has(at) ? '' : ', of what it waits for'}.`,
           cure,
         });
       else

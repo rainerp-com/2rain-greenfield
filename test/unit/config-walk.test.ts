@@ -27,6 +27,7 @@ import {
 import {
   DESIGNS,
   lockedStages,
+  sets,
   step,
   type Made,
 } from '../helpers/config-reader-three.js';
@@ -280,6 +281,34 @@ test('what has a record that can be booked is never refused for where it stands;
         subject === operation('saw_action_take_in') &&
         answer === 'notKnown' &&
         block === 'held',
+    ),
+  );
+});
+
+test('where a step may write is said like where a step may move', () => {
+  const report = checkConfig(
+    designOf([
+      type('Kiln', [{ label: 'Note', type: 'text' }]),
+      lockedStages('kiln', ['Hot'], ['Cold', 'Hot', 'Heat']),
+      type('Batch'),
+      link('batch', 'Kiln', 'kiln', true),
+      stages('batch', ['Laid', 'Fired', 'Fire'], ['Laid', 'Broken', 'Break']),
+      step(
+        'batch',
+        'Fire',
+        'batch_kiln',
+        'kiln_update',
+        sets('kiln_note', 'x'),
+      ),
+    ]),
+  );
+  assert.ok(
+    report.hints.some(
+      ({ subject, story }) =>
+        subject === operation('batch_action_fire') &&
+        /“Edit Kiln”, which begins at Cold\. Elsewhere it is refused/u.test(
+          story,
+        ),
     ),
   );
 });

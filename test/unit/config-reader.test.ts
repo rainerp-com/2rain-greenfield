@@ -69,14 +69,14 @@ import { WORKED } from '../helpers/config-worked.js';
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
 /** No fault but a hint. SETUP-CHECK-3: in 08 the dig can be archived; in 30 the
- * shift that was called off, and the season ends. SETUP-CHECK-4, as ruled: in 26
+ * shift that was called off, and the season ends: only that archive leads on. SETUP-CHECK-4, as ruled: in 26
  * the load can be archived; in 19 and 35 whoever is refused can fill the box in
  * there and then, and press again. */
-const FREED: Readonly<Record<string, RegExp | null>> = {
+const FREED: Readonly<Record<string, RegExp>> = {
   '08': /When Permit is Refused, .*only Archive is left/u,
   '19': /“Hours” may stay empty; whoever is refused can fill it in there/u,
   '26': /has to be the one that .*only Archive is left/u,
-  '30': null,
+  '30': /When Shift is Called off, .*only Archive is left, of what it waits for/u,
   '35': /while “Tint” is empty\. Whoever is refused can fill it in there/u,
 };
 /** What is told of the wrong one, at which act; the right one holds, but for
@@ -137,9 +137,9 @@ test('the designs of the reader: each wrong one is told by its right name, and i
         for (const one of types) assert.equal(said.get(entity(one)), 'holds');
         assert.equal(
           hints.some(({ story }) => story.includes('only Archive is left')),
-          freed?.source.includes('only Archive') === true,
+          freed.source.includes('only Archive'),
         );
-        if (freed) assert.ok(hints.some(({ story }) => freed.test(story)));
+        assert.ok(hints.some(({ story }) => freed.test(story)));
         return;
       }
       const told = TOLD[key.slice(0, 2)]!;
@@ -232,7 +232,7 @@ const NEXT: Readonly<
   S2: {},
   S3: { hint: /“Permit” is empty.* can fill it in there/u },
   S4: { hint: /When Permit is Refused, .*only Archive is left/u },
-  S5: {},
+  S5: { hint: /When Shift is Called off, .*only Archive is left/u },
   S6: {},
   X01: {
     wrong: [`${OPEN} condition textGiven`, 'rake_action_take'],
