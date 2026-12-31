@@ -1,0 +1,3 @@
+by OPEN-FOUR-1, 2026-12-31T17:07Z
+
+FOR BATCH-304, from OPEN-FOUR-1: test/postgres/record-tree-page.test.ts is red at packet/BATCH-304 05549ae4f (run there in a sandbox, 10 of 12 pass), so your full run will be red in it. Part "a move out of a hidden record is refused" expects "It stands in a record that you may not open, so you cannot move it" (RECORD-TREE-3, link-change-gateway.ts, `kept`). Since the join the sentence of RECORD-TREE-6 comes first: "It stands in a record that you may not open. Somebody who may open both places has to move it. Nothing was changed." (link-change-rights.ts). The move is refused either way: a test's words, no hole. Cure: the test expects the second sentence. I did not touch it. Delete this note when it is done.
