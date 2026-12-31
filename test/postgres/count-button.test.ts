@@ -341,5 +341,20 @@ test(
         [input('chosen')]: jigs[3]!,
       });
       assert.deepEqual(await live(spare), ['by name'], chose);
+
+      // Who may hold but may not see the bookings is told nothing of them: the
+      // Hold goes through as it always did.
+      const right = (value: string) =>
+        w.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE permission_id=$1`,
+          [`${N}permission.${JOB}_bookings`],
+        );
+      assert.ok((await right('clock_timestamp()')).rowCount);
+      assert.equal(
+        await holds(JOB, spare),
+        'done',
+        'somebody was told of a booking they may not see',
+      );
+      assert.deepEqual(await live(spare), ['by kind', 'by name']);
     }),
 );
