@@ -42,6 +42,7 @@ When somebody corrects the stock, should a new company ask them why? Example: Mi
 - Those ran while the act's own file was still being cured in its words; the files they share with it did not change after.
 - Unit, integration, agent and web files that read the catalogue of acts: green. Two recorded texts of `company-rule-pins.json` are taken anew: Customize offers two acts more.
 - `test/architecture`, 64 files. Red here: `ci-checkout` 2 (old commits this clone lacks), `dependency-boundaries` 3, `repository-hygiene` 1 and `test-lock-observability` 4 (red on b058cad449 too), `test-reachability` 1: shard `postgres-976` stands at 510 s of 480, with three files of other packets, on b058cad449 as well.
+- `scripts/check-records.sh` stops here on an older commit that this clone does not hold, so it says nothing of this record.
 - NOT CHECKED: a full run; a design whose transfers are reviewed; how the form looks to the eye.
 
 ## Beside this
