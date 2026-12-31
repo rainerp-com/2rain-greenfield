@@ -7,6 +7,7 @@
 import { AMOUNT_WORDS_SURFACE_READER } from '../../packages/canonical-model/src/amount-words.js';
 import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
 import { FILE_LAYOUT_SURFACE_READER } from '../../packages/canonical-model/src/file-layout.js';
+import { ASKED_SHORT_OPERATION_READER } from '../../packages/canonical-model/src/asked-short.js';
 import { NO_BILL_YET_OPERATION_READER } from '../../packages/canonical-model/src/no-bill-yet.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -639,6 +640,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     MENU_COUNT_SURFACE_READER,
     // ACCRUE-1: what is expected and not here.
     NO_BILL_YET_OPERATION_READER,
+    // ASKED-SHORT-1: what was asked for and not to be had.
+    ASKED_SHORT_OPERATION_READER,
     // TOGETHER-1, in the family of pages.
     DOCGEN_LINE_CUSTOMER_SURFACE_READER,
     // BILL-FIRST-1.
