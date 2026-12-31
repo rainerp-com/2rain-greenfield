@@ -3,7 +3,7 @@
  * RECORD-TREE-6 on PostgreSQL: what is a role's own passes down a tree. Every
  * statement of the rule is asked the same questions: the list, the record, the
  * question before an act, the database's own statement and its copy for a page
- * of links. The types are a made-up shore's (`role-tree-world.ts`).
+ * of links. The types are a made-up shore's (`role-tree-types.ts`).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -20,12 +20,12 @@ import {
   PIECES,
   PORTER,
   PRICE,
-  roleTreeWorld,
   SECRET,
   TRINKET,
   DUNE,
   WARDEN,
-} from '../helpers/role-tree-world.js';
+} from '../helpers/role-tree-types.js';
+import { roleTreeWorld } from '../helpers/role-tree-world.js';
 import { COMPANY } from '../agent/agent-world.js';
 
 /** Both roles may do all that Ana may; only what they are kept from differs. */

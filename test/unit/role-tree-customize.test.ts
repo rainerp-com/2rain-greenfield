@@ -35,7 +35,7 @@ import {
   PRICE,
   shore,
   WARDEN,
-} from '../helpers/role-tree-world.js';
+} from '../helpers/role-tree-types.js';
 
 type Row = Record<string, unknown>;
 const normal = (authored: Row) =>

@@ -2,9 +2,9 @@
 
 Status: BUILDING
 CI tier: pending
-Branch `packet/RECORD-TREE-6` from `packet/RECORD-TREE-1` b790f19c46, with its slices 1 and 2 at 73e84c982d merged in. Slice 6 of its contract, part "Rights", points 4 to 8. Critical: rights, company separation.
+Branch `packet/RECORD-TREE-6` from `packet/RECORD-TREE-1` b790f19c46, with it merged in again at ded98e257a (slices 1 and 2 and the rows of an engine, all read ACCEPT). Slice 6 of its contract, part "Rights", points 4 to 8. Critical: rights, company separation.
 
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** One more choice in "What a role does not see": a tree of records the company made. Yes: for every role of its own and every record type it built that stands in a tree. No type, role or tree is named in the code; the proof uses made-up types (`role-tree-world.ts`).
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** One more choice in "What a role does not see": a tree of records the company made. Yes: for every role of its own and every record type it built that stands in a tree. No type, role or tree is named in the code; the proof uses made-up types (`role-tree-types.ts`).
 
 ## What exists, what is new
 - "Own records only" kept a role to records with a link to the person. An engine or a part mostly names nobody, so a role read all of them or none.
@@ -43,10 +43,15 @@ The same list for a person kept from nothing: 57 ms. Right after a bulk load, be
 ## Known, not changed
 - Older than this: a field one role hides by another rule stays hidden from somebody who holds only the other role. Too little is shown, never too much. Turning this choice on for one role can bring that about for a second one. On the board as `finding hidden-field-of-a-role-not-held`.
 - The own link of a parent and its lines without a tree compares IDs without the company, as before.
+- At the join: `staff_member_closed_part` stands whole in 0448, so a later lane's text goes after it with this line in; RECORD-TREE-4 has a 0448 of its own.
 - Not yet: the tree on a page and its "Something you may not open" (slice 3); the assistant's words for a tree in this choice are in the drafter, not scored by a live model.
 
 ## Gates (Node 22, PostgreSQL 16)
-GATES
+- Types (both projects; one error, in RECORD-TREE-1's `record-tree-rows.test.ts`, told on the board), eslint, prettier, `regen-shared --check`, language coverage, `check-expected-red.sh`, the picture of the database: green.
+- PostgreSQL, 0 failed: `role-tree` (7) and 33 neighbours one by one: the role-reads, role-papers, role-sends, role-shown-prices, link-later, link-start, record-tree, outside-preview, closed-parts, ended links and own-names files. After the last merge again: `role-tree`, `record-tree-rows`, `record-tree-lists`, `role-sends-links`, `role-reads`.
+- Unit: the 99 files that name what changed, 1306 passed, 0 failed. SUITES
+- Controls: the 11 of `RECORD-TREE-6.expected-red.json` and four older ones whose text moved (`cs1-own-records-on-a-page`, `le271-new-record-of-somebody-else`, `company-code-own-read-through`, `role-sends-own-records`), each red for the reason it names, and restored. 23 more follow `staff_member_closed_part` to 0448; validated, not run.
+- NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, clicks in a browser, a live model.
 
 ## Test it yourself
 1. Customize: types Cabin and Nook, a link "Keeper" from Cabin to a person, "In cabin" from Nook to Cabin and "In nook" from Nook to Nook. "Tree of records": tick the last two. Publish.
