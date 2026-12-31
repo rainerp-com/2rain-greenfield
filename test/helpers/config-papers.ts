@@ -87,6 +87,26 @@ export const wickPapers = (): readonly unknown[] => [
     'Invoice',
   ),
 ];
+/** Each line says its kind, its account, or both. */
+export const LINE_KINDS: Readonly<Record<string, readonly string[]>> = {
+  oil_bills: ['expense', 'fixed_asset'],
+  wick_bills: ['revenue', 'other_income'],
+};
+export const eachLineSays = (papers: readonly unknown[]): readonly unknown[] =>
+  papers.map((one) => {
+    const patch = one as Row;
+    const [, kinds] =
+      Object.entries(LINE_KINDS).find(
+        ([type]) => patch.entity === entity(type),
+      ) ?? [];
+    return patch.kind === 'declareOpenItemPosting' && kinds
+      ? {
+          ...patch,
+          allowedRoleIds: kinds.map(kindOfAccount),
+          ...{ lineChoosesAccount: true, lineAccounts: true },
+        }
+      : patch;
+  });
 export const papersDesign = (
   papers: readonly unknown[],
   more: readonly unknown[] = [],
@@ -138,16 +158,11 @@ export function booksOf({ pool, world }: ConfigWorld) {
           [COMPANY, day],
         ],
       ),
-    account: (kind: string) =>
+    account: (kind: string, code = String((codes += 10))) =>
       trusted([
         `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
          VALUES (:scope,$1,gen_random_uuid(),$2,$3,true,$4)`,
-        [
-          COMPANY,
-          String((codes += 10)),
-          kindOfAccount(kind),
-          `An account, ${kind}`,
-        ],
+        [COMPANY, code, kindOfAccount(kind), `An account, ${kind}`],
       ]),
     /** One entry of a paper goes to the bank with a deposit, on its page. */
     async deposit(driver: ConfigDriver, paper: string, total: string) {
@@ -176,6 +191,13 @@ export function booksOf({ pool, world }: ConfigWorld) {
         false,
       );
     },
+    /** The account with this number is used no more. */
+    retire: (code: string) =>
+      trusted([
+        `UPDATE platform.ledger_accounts SET active=false
+          WHERE (tenant_id,environment_id)=(:scope) AND company_id=$1 AND account_code=$2`,
+        [COMPANY, code],
+      ]),
     /** The money the books are kept in. */
     home: (currency: string) =>
       trusted([
@@ -241,7 +263,13 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       {
         values = {},
         amounts = [],
-      }: { values?: Values; amounts?: readonly string[] } = {},
+        line: says = {},
+      }: {
+        values?: Values;
+        amounts?: readonly string[];
+        /** What each of its lines says besides. */
+        line?: Values;
+      } = {},
     ): Promise<string> {
       const { recordId, said } = await create(
         operation(`${type}_create`),
@@ -261,6 +289,12 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
           {
             [field(`${type}_lines_line_number`)]: String(n + 1),
             ...(amount ? { [field(`${type}_lines_amount`)]: amount } : {}),
+            ...Object.fromEntries(
+              Object.entries(says).map(([key, one]) => [
+                field(`${type}_lines_${key}`),
+                one,
+              ]),
+            ),
           },
           { [relation(`${type}_lines_parent`)]: recordId },
         );

@@ -49,12 +49,23 @@ const rightOf = (design: unknown, act: string): string =>
  * nothing is booked, so no account is asked for (`plan`, booksNotStarted). */
 export const BOOKS_SETTING = 'books';
 export const BOOKS_BEGUN = 'begun';
-/** The set-up value “an account for this kind”, by the kind's role. */
-export const accountFor = (roleId: string) => `account for ${roleId}`;
+/** The set-up value “an account for this kind”, by the kind's role; of several:
+ * an account for one of them, for whoever chooses can choose that kind. */
+export const accountFor = (...roleIds: readonly string[]) =>
+  `account for ${[...roleIds].sort().join(' or ')}`;
 const KIND = 'northstar.ledger:role.';
-const accountValue = (design: unknown, roleId: string): ActValue => ({
+const kindName = (roleId: string): string => {
+  const names: Readonly<Record<string, string>> = ACCOUNT_KINDS;
+  return `“${names[roleId.slice(KIND.length)] ?? roleId}”`;
+};
+const accountValue = (
+  design: unknown,
+  roleIds: readonly string[],
+  /** Which of several is said by whoever presses it, or on the line. */
+  said: boolean,
+): ActValue => ({
   is: 'setUp',
-  label: `${roleId === `${KIND}cash` ? 'an account' : 'one account, or one that the account map names,'} in use for “${(ACCOUNT_KINDS as Readonly<Record<string, string>>)[roleId.slice(KIND.length)] ?? roleId}”`,
+  label: `${said ? 'an account' : 'one account, or one that the account map names,'} in use for ${roleIds.map(kindName).join(' or ')}`,
   page: 'Add or change an account (put account)',
   permissionId: rightOf(design, 'account_put'),
 });
@@ -65,6 +76,40 @@ const PRESSED: Readonly<Record<string, readonly string[]>> = {
   'receivable debit': ['revenue'],
   'payable credit': ['cash'],
   'receivable credit': ['cash', 'undeposited_funds'],
+};
+/** And where each line says its kind, its account, or both. */
+const PRESSED_LINES: Readonly<Record<string, readonly string[]>> = {
+  'payable debit': ['expense', 'fixed_asset'],
+  'receivable debit': ['revenue', 'other_income'],
+};
+/** What a paper books on, and how a line says so where it does. */
+const countersOf = (rule: Json) => {
+  const { defaultRoleId, allowedRoleIds, lineRoleFieldId, lineAccountFieldId } =
+    rule.counterRole as Json;
+  return {
+    first: String(defaultRoleId),
+    all: (allowedRoleIds as readonly string[]).map(String),
+    kind: typeof lineRoleFieldId === 'string' ? lineRoleFieldId : undefined,
+    account:
+      typeof lineAccountFieldId === 'string' ? lineAccountFieldId : undefined,
+  };
+};
+/** Whether a form of its type shows this field. */
+const isShown = (design: unknown, fieldId: string): boolean => {
+  const of = target(fieldOf(design, fieldId)?.entity);
+  const reads = new Set(
+    live(design, 'queries')
+      .filter(({ sourceEntity }) => target(sourceEntity) === of)
+      .map(({ queryId }) => queryId),
+  );
+  return !live(design, 'surfaces').some(
+    ({ form, dataSource }) =>
+      form !== undefined &&
+      reads.has(target(dataSource)) &&
+      ((form as Json).omit as readonly string[] | undefined)?.includes(
+        fieldId,
+      ) === true,
+  );
 };
 const postingOf = (design: unknown, item: Json) =>
   live(design, 'openItemPostings').find(
@@ -106,15 +151,21 @@ const gapOf = (design: unknown, item: Json): string | null => {
     return 'a button of an engine writes its lines';
   const rule = postingOf(design, item);
   if (!rule) return null;
-  const { defaultRoleId, allowedRoleIds, ...more } =
-    rule.counterRole as Json & {
-      readonly allowedRoleIds: readonly string[];
-    };
-  if (Object.keys(more).length) return Object.keys(more)[0]!;
-  const roles = PRESSED[`${String(item.direction)} ${String(item.side)}`] ?? [];
-  return allowedRoleIds.length === 1 &&
-    allowedRoleIds[0] === defaultRoleId &&
-    roles.some((one) => `${KIND}${one}` === defaultRoleId)
+  const more = Object.keys(rule.counterRole as Json).find(
+    (key) =>
+      ![
+        ...['defaultRoleId', 'allowedRoleIds'],
+        ...['lineRoleFieldId', 'lineAccountFieldId'],
+      ].includes(key),
+  );
+  if (more) return more;
+  const { first, all, kind, account } = countersOf(rule);
+  const lined = kind !== undefined || account !== undefined;
+  const roles = (lined ? PRESSED_LINES : PRESSED)[
+    `${String(item.direction)} ${String(item.side)}`
+  ];
+  return (kind !== undefined || (all.length === 1 && all[0] === first)) &&
+    all.every((id) => roles?.some((one) => `${KIND}${one}` === id))
     ? null
     : 'counterRole';
 };
@@ -126,9 +177,17 @@ function insideOfIssue(design: unknown, item: Json): Inside {
     (one) => (typeof one === 'string' ? one : undefined),
   );
   const control = `${KIND}${item.direction === 'payable' ? 'payable' : 'receivable'}`;
-  const roles = rule
-    ? [String((rule.counterRole as Json).defaultRoleId), control]
+  const counters = rule && countersOf(rule);
+  /** Each account it needs, by the kinds of which one will do. */
+  const accounts: readonly (readonly string[])[] = counters
+    ? [counters.kind === undefined ? [counters.first] : counters.all, [control]]
     : [];
+  /** Which of several accounts, somebody says as it is written or pressed. */
+  const said = ([one]: readonly string[]) =>
+    one !== control &&
+    (counters?.kind !== undefined ||
+      counters?.account !== undefined ||
+      one === `${KIND}cash`);
   const asks = (
     id: string,
     label: string,
@@ -147,7 +206,10 @@ function insideOfIssue(design: unknown, item: Json): Inside {
       day: 'the date of the paper',
       amount: 'the amount',
       ...Object.fromEntries(
-        roles.map((one) => [accountFor(one), accountValue(design, one)]),
+        accounts.map((one) => [
+          accountFor(...one),
+          accountValue(design, one, said(one)),
+        ]),
       ),
     },
     always: [
@@ -174,7 +236,7 @@ function insideOfIssue(design: unknown, item: Json): Inside {
           ]
         : []),
     ],
-    choices: roles.length
+    choices: accounts.length
       ? [
           {
             id: 'books',
@@ -189,11 +251,11 @@ function insideOfIssue(design: unknown, item: Json): Inside {
                 label: 'Yes: it is booked at once',
                 // plan: ledger.unmappedRole, ledger.ambiguousRole. A paper of
                 // nothing books nothing and asks for none of them.
-                needs: roles.flatMap((one) =>
+                needs: accounts.flatMap((one) =>
                   [
                     'ledger.unmappedRole',
-                    ...(one === `${KIND}cash` ? [] : ['ledger.ambiguousRole']),
-                  ].map((refusal) => ({ value: accountFor(one), refusal })),
+                    ...(said(one) ? [] : ['ledger.ambiguousRole']),
+                  ].map((refusal) => ({ value: accountFor(...one), refusal })),
                 ),
               },
             ],
@@ -408,6 +470,13 @@ function needsOfVoid(
       'one that was issued before the books began can be made void only before they begin',
       'Bring it into the books first.',
     );
+    // `fixed_asset_source_guard`: opened, and not pressed.
+    if (countersOf(rule).all.includes(`${KIND}fixed_asset`))
+      keeps(
+        'fixedAsset.sourceCapitalized',
+        'what it brought may not stand in the register of fixed assets',
+        'Take the asset out of service first.',
+      );
     // `bank_receipt_void_guard`.
     if (
       ['cash', 'undeposited_funds'].some(
@@ -436,9 +505,12 @@ registerConfigBlock({
       currencyFieldId documentDateFieldId amountFieldId lifecycle
       lines(relationId amountFieldId) issue(operationId) void(operationId)`,
     openItemPostings: `openItemEntityId lifecycle
-      counterRole(defaultRoleId allowedRoleIds)`,
+      counterRole(defaultRoleId allowedRoleIds lineRoleFieldId
+        lineAccountFieldId)`,
     operations:
       'effect:registeredCapabilityEffect(capability@ref) permission@ref',
+    surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
+    queries: 'queryId sourceEntity@ref lifecycle=active|retired',
   },
   quiet: {
     'whose paper it is: a must of its form': {
@@ -462,10 +534,6 @@ registerConfigBlock({
       'engine: what a bill is compared with where goods came for it',
     ...Object.fromEntries(
       Object.entries({
-        lineRoleFieldId:
-          'each line says its kind, and only the kinds that are chosen need an account: there is no word yet for “one of these on each line”',
-        lineAccountFieldId:
-          'each line says its kind, its account, or both: there is no word yet for “one of these on each line”',
         stockLineFieldId: 'engine: a line for goods where stock is booked',
         stockLines: 'engine: a line for goods where stock is booked',
         costObjectLink: 'engine: the record that a cost is booked on',
@@ -586,8 +654,56 @@ registerConfigBlock({
           { kind: 'limit', values: [String(item.currencyFieldId)] },
           'Choose the currency of the books, or set the other one up first.',
         );
+        const { first, kind, account } = countersOf(rule);
+        // `open_item_line_accounts`, and lineRoleInvalid in plan.
+        if (lines && (kind !== undefined || account !== undefined)) {
+          const both = [kind, account].flatMap((one) => one ?? []);
+          const box = both.find((one) => isShown(design, one)) ?? both[0]!;
+          const says = both.map((one) => `“${nameOf(design, one)}”`);
+          const keeps = (refusal: string, says: string, cure: string) =>
+            ask(refusal, says, { kind: 'limit', values: [] }, cure);
+          if (kind !== undefined) {
+            ask(
+              'openItemPost.lineRoleInvalid',
+              `every line needs a box for ${says.join(' or ')}`,
+              { kind: 'filled', value: box, asked: false },
+              `Show ${says.join(' or ')} on the lines.`,
+              {
+                ...{ at: 'here', none: 'meets' },
+                relationId: String(lines.relationId),
+              },
+            );
+            keeps(
+              'openItemPost.lineRoleInvalid',
+              `every line has to say ${says.join(' or ')}, with a kind that this paper may use`,
+              'Choose one of the kinds that are offered.',
+            );
+          }
+          if (account !== undefined)
+            for (const [refusal, what] of [
+              ['openItemPost.lineAccountUnknown', 'one that is there'],
+              ['openItemPost.lineAccountRetired', 'one that is in use'],
+              ['openItemPost.lineAccountKind', 'one of the kind of its line'],
+              ['openItemPost.lineAccountRole', 'one this paper may use'],
+            ] as const)
+              keeps(
+                refusal,
+                `“${nameOf(design, account)}” of a line has to be ${what}`,
+                'Choose one of the accounts that are offered.',
+              );
+          keeps(
+            'ledger.unmappedRole',
+            'the kind a line says has to have an account',
+            'Say a kind that has one, or add the account.',
+          );
+          keeps(
+            'ledger.ambiguousRole',
+            'with several accounts of one kind, the line or the account map says which',
+            'Say the account on the line, or let the account map name one.',
+          );
+        }
         // plan: of a bank or cash account whoever presses it chooses one.
-        if (String((rule.counterRole as Json).defaultRoleId) === `${KIND}cash`)
+        if (first === `${KIND}cash`)
           ask(
             'ledger.ambiguousRole',
             'with several accounts for cash and bank, whoever presses it says which',

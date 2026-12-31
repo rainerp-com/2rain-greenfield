@@ -268,6 +268,20 @@ export class ConfigDriver {
               (one.allowedValues as string[] | undefined)?.[0],
             ] as const,
         ),
+      // The kinds that a line of a paper may say: its form offers them.
+      ...((design.openItemPostings as Row[] | undefined) ?? []).flatMap(
+        ({ counterRole }) => {
+          const { lineRoleFieldId, allowedRoleIds } = counterRole as Row;
+          return lineRoleFieldId === undefined
+            ? []
+            : [
+                [
+                  String(lineRoleFieldId),
+                  (allowedRoleIds as string[])[0],
+                ] as const,
+              ];
+        },
+      ),
     ]);
     this.#moments = new Set(
       ((design.dateTimeFields as Row[] | undefined) ?? []).map((one) =>

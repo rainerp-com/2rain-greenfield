@@ -20,7 +20,9 @@ import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { operation } from '../helpers/config-made-up.js';
 import {
   booksOf,
+  eachLineSays,
   kindOfAccount,
+  LINE_KINDS,
   oilPapers,
   papersDesign,
   papersOf,
@@ -78,6 +80,17 @@ const LACKING: readonly (readonly [
   ],
 ];
 
+/** A kind of account, or several of which one will do. */
+type Kind = string | readonly string[];
+/** What a person reads where the engine turns the code into a sentence. */
+const IN_WORDS: Readonly<Record<string, string>> = {
+  'openItemPost.lineRoleInvalid': 'do not say what they are booked as',
+  'openItemPost.lineAccountUnknown': 'has no account with that number',
+  'openItemPost.lineAccountRetired': 'is switched off',
+  'openItemPost.lineAccountKind': 'is not of the kind',
+  'openItemPost.lineAccountRole': 'which this document does not post to',
+  'ledger.ambiguousRole': 'has more than one of the kind',
+};
 interface Desk {
   readonly papers: ReturnType<typeof papersOf>;
   readonly books: ReturnType<typeof booksOf>;
@@ -86,7 +99,7 @@ interface Desk {
     type: string,
     does: string,
     begun: string,
-    ...kinds: readonly string[]
+    ...kinds: readonly Kind[]
   ) => boolean;
   /** Pressed on a paper: it goes, or is refused by a code that is stated. */
   readonly press: (
@@ -107,7 +120,7 @@ interface Desk {
   ) => Promise<string>;
   /** The driver itself, and every way that the check gives. */
   readonly driver: ConfigDriver;
-  readonly ways: (begun: string, ...kinds: readonly string[]) => Promise<void>;
+  readonly ways: (begun: string, ...kinds: readonly Kind[]) => Promise<void>;
   /** The same of Issue, on a new paper. */
   readonly issue: (
     what: string,
@@ -124,14 +137,16 @@ const at = (
   test(name, { timeout: 500_000 }, async (t) => {
     const made = design();
     const { acts } = together(made);
-    const company = (begun: string, kinds: readonly string[]) => ({
+    const company = (begun: string, kinds: readonly Kind[]) => ({
       companies: [
         {
           name: 'north',
           settings: { [BOOKS_SETTING]: begun },
           setUp: [
             CALENDAR.id,
-            ...kinds.map((one) => accountFor(kindOfAccount(one))),
+            ...kinds.map((one) =>
+              accountFor(...[one].flat().map(kindOfAccount)),
+            ),
           ],
         },
       ],
@@ -146,7 +161,10 @@ const at = (
       code: string | null,
     ) => {
       t.diagnostic(`${actId.split('custom_')[1]!}, ${what}: ${said}`);
-      if (code === null ? said !== 'succeeded' : !said.includes(`: ${code}`))
+      const is = (one: string) =>
+        said.includes(`: ${one}`) ||
+        (IN_WORDS[one] !== undefined && said.includes(IN_WORDS[one]));
+      if (code === null ? said !== 'succeeded' : !is(code))
         no.push(`${actId}, ${what}: ${said}`);
       else if (
         code !== null &&
@@ -366,6 +384,71 @@ const uses =
     await books.noCalendar();
     await press('no calendar', bill, 'void', theirs, 'calendar.undeclared');
   };
+/** Papers whose lines say a kind, an account, or both. */
+const saying =
+  (bill: string, owed: string, money: string) =>
+  async ({ books, ways, issue, goes }: Desk) => {
+    const [first, second] = LINE_KINDS[bill]! as readonly [string, string];
+    const line = (posting_role?: string, account_number?: string): Given => ({
+      ...BILL,
+      line: {
+        ...(posting_role && { posting_role: kindOfAccount(posting_role) }),
+        ...(account_number && { account_number }),
+      },
+    });
+    await ways('notBegun');
+    await books.start('2026-01-01');
+    await books.account(owed);
+    await books.account(money);
+    await issue('no account at all', bill, line(first), 'ledger.unmappedRole');
+    await books.account(second, '7000');
+    // An account for one of the kinds will do, for whoever says that kind.
+    await issue('the other kind', bill, line(second), null);
+    await issue(
+      'no account of its kind',
+      bill,
+      line(first),
+      'ledger.unmappedRole',
+    );
+    await books.account(first, '7001');
+    assert.ok(goes(bill, 'issue', BOOKS_BEGUN, owed, LINE_KINDS[bill]!));
+    await ways(BOOKS_BEGUN, owed, money, LINE_KINDS[bill]!);
+    await issue('the kind', bill, line(first), null);
+    await issue('the account alone', bill, line(undefined, '7001'), null);
+    await issue('both', bill, line(first, '7001'), null);
+    const invalid = 'openItemPost.lineRoleInvalid';
+    await issue('neither', bill, line(), invalid);
+    await issue('a kind it may not use', bill, line('loan'), invalid);
+    await issue(
+      'no such account',
+      bill,
+      line(first, '9'),
+      'openItemPost.lineAccountUnknown',
+    );
+    await issue(
+      'an account of another kind',
+      bill,
+      line(first, '7000'),
+      'openItemPost.lineAccountKind',
+    );
+    await books.account('loan', '7002');
+    await issue(
+      'an account it may not use',
+      bill,
+      line(undefined, '7002'),
+      'openItemPost.lineAccountRole',
+    );
+    await books.account(first, '7003');
+    await issue('two of its kind', bill, line(first), 'ledger.ambiguousRole');
+    await issue('two of its kind, and said', bill, line(first, '7003'), null);
+    await books.retire('7003');
+    await issue(
+      'an account that is used no more',
+      bill,
+      line(first, '7003'),
+      'openItemPost.lineAccountRetired',
+    );
+  };
 void describe('papers', { concurrency: 3 }, () => {
   at(
     'Issue, what the office buys',
@@ -387,6 +470,23 @@ void describe('papers', { concurrency: 3 }, () => {
     'Issue, money straight to the bank',
     () => papersDesign(wickPapers()),
     issues('wick_bills', 'revenue', 'receivable', 'wick_bank', 'cash'),
+  );
+  at(
+    'Lines that say, what the office buys',
+    () => papersDesign(eachLineSays(oilPapers())),
+    saying('oil_bills', 'payable', 'cash'),
+  );
+  at(
+    'Lines that say, what it sells',
+    () =>
+      papersDesign(
+        eachLineSays(
+          wickPapers().filter(
+            (one) => !JSON.stringify(one).includes('wick_bank'),
+          ),
+        ),
+      ),
+    saying('wick_bills', 'receivable', 'undeposited_funds'),
   );
   at(
     'Use and Void, what the office buys',
