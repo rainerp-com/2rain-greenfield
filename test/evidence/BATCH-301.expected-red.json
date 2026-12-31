@@ -6,10 +6,12 @@
       "name": "b301-list-of-keys-without-the-bank",
       "claim": "The list of logins that open keys holds the services that bring rows and the mailboxes. The mutant leaves the first out, so the program of the bank opens no key of its own and anybody who may connect signs for it.",
       "file": "db/migrations/0448_mail_received.sql",
-      "original": "('mail-reads','north_star_mail_reader')\n  UNION ALL SELECT s.connector_id,'north_star_rows_worker'::name FROM platform.outside_services s $$;",
-      "replacement": "('mail-reads','north_star_mail_reader') $$;",
+      "original": "::name FROM platform.outside_services s",
+      "replacement": "::name FROM platform.outside_services s WHERE false",
       "test": {
-        "files": ["test/postgres/one-key-list.test.ts"]
+        "files": [
+          "test/postgres/one-key-list.test.ts"
+        ]
       },
       "kills": [
         {
@@ -41,7 +43,9 @@
       "original": "    IF f.made_by IS DISTINCT FROM p THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/one-key-list.test.ts"]
+        "files": [
+          "test/postgres/one-key-list.test.ts"
+        ]
       },
       "kills": [
         {
@@ -63,7 +67,9 @@
       "original": "        if (says && 'agreed' in says) requireWorthRead(says.agreed, said!);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/online-payment-abroad.test.ts"]
+        "files": [
+          "test/postgres/online-payment-abroad.test.ts"
+        ]
       },
       "kills": [
         {
@@ -90,7 +96,9 @@
       "original": "? pressAtWorth(pool, view, requestKey, abroad, worth, bring)",
       "replacement": "? bring(view)",
       "test": {
-        "files": ["test/postgres/online-payment-abroad.test.ts"]
+        "files": [
+          "test/postgres/online-payment-abroad.test.ts"
+        ]
       },
       "kills": [
         {
