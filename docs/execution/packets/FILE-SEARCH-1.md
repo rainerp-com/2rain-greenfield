@@ -13,7 +13,7 @@ Type `E47` in the search box. The answer is the record, and under "Found in": `k
 ## For the owner: everything new, one sentence each
 1. A login `north_star_file_reader`: it takes the next file, reads its bytes and hands in its words, and can do nothing else.
 2. Four functions for that login alone: `file_text_take`, `file_text_bytes`, `file_text_keep`, `file_text_back` (gives a file back unread). Each asks `file_reader_only` once more who calls.
-3. One function for the pages, `file_text_find`: it tells of a file only to who may see AND open it on that record now. Through an AI employee, both it and the person who asks must have that right (`file_text_fields`, inner).
+3. One function for the pages, `file_text_find`: it tells of a file only to who may see AND open it on that record now. Through an AI employee, both it and the person who asks must have that right (`file_text_opens` and `file_text_fields`, inner).
 4. Two tables, `file_text_reads` (one row a file: read or not, and what is missing) and `file_texts` (the words). No login reads or writes them.
 5. An index `document_versions_content` (from the bytes to their records), and two triggers: one more small row when a file is saved; the words go when the bytes go.
 6. A background process, off until the installer sets `NORTH_STAR_FILE_TEXT=on` and `NORTH_STAR_FILE_TEXT_DATABASE_URL`. It is wired to the test sign-in only. **Starting it in the real sign-in is the owner's yes.**
@@ -64,13 +64,18 @@ The words of the 100,000 pages were made by a program; the page around the searc
 - **M2.** The rights of every type were asked at each search. Now only of the types that have a hit, and "own records" only where the answer was cut. Measured on a design of 1.0 million letters and 26 types, on a page of its own: a word in no file 1 transaction more (405 for 404), a word in one file 8 more (277 for 269); the rights of one type 17.5 ms. With hits on 50 types that would be about 0.9 s (reckoned). The test holds the number of transactions, not the time; a design of 50 types was not built.
 - Shoulds: a fault of the server is not counted against a file; the server closes the application whatever the reader does; what is left out is listed; the two deletes end with `;`.
 
+## Second read: REVISE at 23b6f0d821 (`reviews/FILE-SEARCH-1-2.md`), cured
+- **M1.** `standing-authority` names `file_text_find` and tries it with a robot. The line of the record on the neighbours was from before the cures and is put right below.
+- Shoulds: who may open no file at all is answered before the words are looked for; the loop behind "more" has its test (121 files of others, one older file of their own).
+- The worst case, reckoned: 50 types with a hit take about 0.9 s for a person, twice that through an AI employee, and again for each round where the answer is cut and there are types with own records. Beyond the 5 seconds the page says "could not be read".
+
 ## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
-`file-search-needs-the-right-to-open`, `-an-ai-employee-asks-for-both`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All five red for their reason and restored in the sandbox.
-The right to SEE the files has a test and no control: a control on it stayed green, because `document_fields(…,'download')` (0048) asks for both rights itself. The line in 0447 is a second lock.
+`file-search-an-ai-employee-asks-for-both`, `-more-is-no-hint`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All five red for their reason and restored in the sandbox.
+The right to see and to open files has a test and no control: it is asked twice, before the words (`file_text_opens`) and for each type (`file_text_fields`), so no single change turns it red.
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
-- PostgreSQL, 0 failed on the last code: `file-search` 15 parts, `find-anything`, `search-places`, `form-fill`, `file-off`, `standing-authority` 15, `outside-door`, `document-attachments` (its third part with the old commits fetched).
+- PostgreSQL, 0 failed on the last code: `file-search` 16 parts, `find-anything`, `search-places`, `form-fill`, `file-off`, `standing-authority` 15, `outside-door`, `document-attachments` (its third part with the old commits fetched).
 - Unit: `file-text` 16, `source-ask`, the form-fill files and every unit file on sources, reports and the assistant's lists (191). Agent: all 116, one of them run again alone. The one parser of workbooks and the one of ZIP and XML stay one (`file-read-core`).
 - Architecture: 10 files on what was changed. Red here and not of this work: 4 parts of `dependency-boundaries` and 1 of `repository-hygiene` (`matrix lock ...`), which need a real Docker.
 - Both type checks, ESLint and prettier on touched files, boundaries, `regen-shared --check`, expected-red validate: clean.

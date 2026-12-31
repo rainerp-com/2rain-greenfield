@@ -3,34 +3,11 @@
   "packet": "FILE-SEARCH-1",
   "entries": [
     {
-      "name": "file-search-needs-the-right-to-open",
-      "file": "db/migrations/0447_file_texts.sql",
-      "claim": "Whoever sees a record but may not open its files is told of none by its words.",
-      "original": "RETURN platform.document_fields(scope, entity, 'download');",
-      "replacement": "RETURN platform.document_fields(scope, entity, 'view');",
-      "test": {
-        "files": ["test/postgres/file-search.test.ts"],
-        "namePattern": "^a record is found by the words in its files$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/file-search.test.ts",
-          "name": "who may see the record and not open its files learns nothing",
-          "expected": "without permission.download a file is told"
-        },
-        {
-          "file": "test/postgres/file-search.test.ts",
-          "name": "an AI employee tells only what the person who asks may open too",
-          "expected": "an AI employee tells of a file its person may not open"
-        }
-      ]
-    },
-    {
       "name": "file-search-an-ai-employee-asks-for-both",
       "file": "db/migrations/0447_file_texts.sql",
       "claim": "An AI employee tells of a file only what the person who asks it may open too.",
-      "original": "WHERE m.fields IS NOT NULL AND m.asker_may",
-      "replacement": "WHERE m.fields IS NOT NULL",
+      "original": "  IF platform.is_ai_employee(i.tenant_id, i.environment_id, i.principal_id) THEN\n    SELECT x.human_id INTO asks",
+      "replacement": "  IF false THEN\n    SELECT x.human_id INTO asks",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"
@@ -94,6 +71,24 @@
           "file": "test/postgres/file-search.test.ts",
           "name": "when the bytes of a file go, its words go",
           "expected": "the words of an erased file are still here"
+        }
+      ]
+    },
+    {
+      "name": "file-search-more-is-no-hint",
+      "file": "packages/postgres-provider/src/file-text-place.ts",
+      "claim": "To a person who sees only their own records of a type it is never said that more files of it hold the word.",
+      "original": "    if (!more.length) break;\n",
+      "replacement": "    break;\n",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "of a type with only their own records it is never said that there is more",
+          "expected": "their own older file is lost behind those of others"
         }
       ]
     }

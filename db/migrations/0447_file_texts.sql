@@ -155,6 +155,15 @@ LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET north_star.pri
   PERFORM set_config('north_star.principal_id', somebody::text, true);
   RETURN platform.document_fields(scope, entity, 'download'); END $$;
 
+-- Whether `somebody` may open files at all, on any record of this company or shared: it is asked
+-- before the words, so that who may not learns nothing from the time an answer takes.
+CREATE FUNCTION north_star_internal.file_text_opens(company uuid, somebody uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET north_star.principal_id = '' AS $$ BEGIN
+  PERFORM set_config('north_star.principal_id', somebody::text, true);
+  RETURN EXISTS (SELECT FROM unnest(ARRAY[company::text, 'shared']) scope
+    WHERE platform.document_granted(scope, 'northstar.documents:permission.view', 'northstar.documents:resource.attachments')
+      AND platform.document_granted(scope, 'northstar.documents:permission.download', 'northstar.documents:resource.attachments')); END $$;
+
 -- The files whose words hold `phrase` as one, or all of `every` (one that ends in '*' may go on),
 -- each with its best piece. Of a record of these types in this company or shared, and only what
 -- `list_document_versions` would name to this person now and what they may open: the same
@@ -174,7 +183,8 @@ DECLARE i record; one_word tsquery; wanted tsquery; asks uuid; BEGIN
       WHERE (x.tenant_id, x.environment_id, x.issuance_id) = (i.tenant_id, i.environment_id,
           nullif(current_setting('north_star.ai_issuance_id', true), '')::uuid)
         AND platform.ai_employee_may_act(x.issuance_id, x.human_id, company);
-    IF asks IS NULL THEN RETURN; END IF; END IF;
+    IF asks IS NULL OR NOT north_star_internal.file_text_opens(company, asks) THEN RETURN; END IF; END IF;
+  IF NOT north_star_internal.file_text_opens(company, i.principal_id) THEN RETURN; END IF;
   -- The search's own words hold no sign that means something in a question; one that does is no word of it.
   IF phrase = '' OR phrase ~ '[''\\[:space:]*]' OR EXISTS (SELECT FROM unnest(every) w WHERE w !~ '^[^''\\[:space:]*]+[*]?$') THEN RETURN; END IF;
   one_word := format('''%s''', phrase)::tsquery;
@@ -213,7 +223,7 @@ DECLARE i record; one_word tsquery; wanted tsquery; asks uuid; BEGIN
      ORDER BY v.created_at DESC, v.link_id LIMIT greatest(1, least(most, 2000)); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.file_text_wanted(), north_star_internal.file_text_goes(), north_star_internal.file_reader_only(),
-  north_star_internal.file_text_fields(text,text,uuid), platform.file_text_back(uuid),
+  north_star_internal.file_text_fields(text,text,uuid), north_star_internal.file_text_opens(uuid,uuid), platform.file_text_back(uuid),
   platform.file_text_take(integer), platform.file_text_bytes(uuid,integer), platform.file_text_keep(uuid,integer,jsonb),
   platform.file_text_find(uuid,text[],text,text[],integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.file_text_take(integer), platform.file_text_bytes(uuid,integer),

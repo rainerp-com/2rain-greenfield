@@ -106,7 +106,7 @@ test(
         actor: string = w.ana.actor,
         company: string = COMPANY,
         again = 3,
-      ): Promise<{ body: string; rows: string[][] }> => {
+      ): Promise<{ body: string; rows: string[][]; more: boolean }> => {
         const response = await fetch(
           `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: company, q }).toString()}`,
           {
@@ -125,6 +125,7 @@ test(
         }
         return {
           body: plain(body).replaceAll(q, 'X'),
+          more: /<p[^>]*data-list-more/u.test(body),
           rows: [
             ...body.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu),
           ]
@@ -376,6 +377,81 @@ test(
       );
 
       await t.test(
+        'of a type with only their own records it is never said that there is more',
+        async () => {
+          const word = 'KVXJ-4417';
+          const others = await w.made(
+            JOB,
+            { name: 'Of others', value: '10' },
+            { machine: kiln },
+          );
+          const mine = await w.made(
+            JOB,
+            { name: 'Own job', value: '10' },
+            { machine: kiln, technician: w.ben.worker },
+          );
+          await add(target(JOB, mine), 'own.pdf', manual(`Own ${word}`));
+          await add(target(JOB, others), 'many.pdf', manual(`Many ${word}`));
+          await readAll();
+          // The same file 120 times more on the other job, each newer than Ben's own.
+          const many = async (statement: string) => {
+            const client = await admin.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                'SET LOCAL session_replication_role = replica',
+              );
+              await client.query(statement);
+              await client.query('COMMIT');
+            } finally {
+              client.release();
+            }
+          };
+          const { rows: columns } = await admin.query<{ name: string }>(
+            `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid = 'platform.document_versions'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = ''`,
+          );
+          const names = columns.map(({ name }) => name);
+          const values = names.map((name) =>
+            ['link_id', 'version_id', 'upload_id'].includes(name)
+              ? 'gen_random_uuid()'
+              : name === 'created_at'
+                ? "created_at + interval '1 second'"
+                : name === 'file_name'
+                  ? "'copy.pdf'"
+                  : name,
+          );
+          await many(
+            `INSERT INTO platform.document_versions (${names.join(',')})
+           SELECT ${values.join(',')} FROM platform.document_versions, generate_series(1,120) WHERE file_name = 'many.pdf'`,
+          );
+          try {
+            await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+            const seen = await find(word, w.ben.actor);
+            assert.deepEqual(
+              seen.rows.map(([name]) => name),
+              ['Own job'],
+              'their own older file is lost behind those of others',
+            );
+            assert.equal(
+              seen.more,
+              false,
+              'more is said of files on records of others',
+            );
+            assert.equal(
+              (await find(word)).more,
+              true,
+              'who sees all is not told that there is more',
+            );
+          } finally {
+            await many(
+              `DELETE FROM platform.document_versions WHERE file_name = 'copy.pdf'`,
+            );
+          }
+        },
+      );
+
+      await t.test(
         'a paper made here is not read: it may show what the reader may not see',
         async () => {
           const waits = `SELECT count(*)::int AS n FROM platform.file_text_reads r JOIN platform.document_versions v
@@ -470,7 +546,7 @@ test(
             `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
           WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
-            AND p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
+            AND p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
             AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
           );
           assert.deepEqual(
