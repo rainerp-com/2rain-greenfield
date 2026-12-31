@@ -272,19 +272,17 @@ for (const [name, changed] of [
               const shown = await screen();
               assert.match(shown.html, /<form[^>]* data-keep-buttons/u);
               assert.match(shown.html, /each of them stands there twice/u);
-              // Nothing else is drafted on the older version.
-              await assert.rejects(
-                service.draft(
-                  {
-                    kind: 'addField',
-                    entity: 'northstar.app:entity.item',
-                    screens: 'record',
-                    field: { type: 'text', label: 'Shelf' },
-                  },
-                  'visualBuilder',
-                ),
-                /pending platform upgrade/u,
+              // UPGRADE-REPAIR-1: anything else can be drafted on it as well.
+              const shelf = await service.draft(
+                {
+                  kind: 'addField',
+                  entity: 'northstar.app:entity.item',
+                  screens: 'record',
+                  field: { type: 'text', label: 'Shelf' },
+                },
+                'visualBuilder',
               );
+              assert.equal(shelf.status, 'drafted', JSON.stringify(shelf));
               const keep = () =>
                 screen({
                   action: 'draft',

@@ -712,7 +712,8 @@ export function staffCustomize(
           source.status(person),
           readable(),
         ]);
-        // Recovery, roll back and upgrades belong to the staff worker.
+        // Recovery, roll back and upgrades belong to the staff worker; that a
+        // new version is there, and who does the next step, is told.
         return {
           activeChain: status.activeChain,
           activeFence: status.activeFence,
@@ -721,6 +722,7 @@ export function staffCustomize(
           patches: status.patches.filter(({ patchId }) => ids.has(patchId)),
           rollbackAvailable: false,
           upgradeRefusal: null,
+          ...(status.upgradeStands && { upgradeStands: status.upgradeStands }),
           upgrades: [],
         };
       },

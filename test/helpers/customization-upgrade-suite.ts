@@ -513,6 +513,17 @@ export async function assertCycleRejected(
       await runtime.close();
     }
   } finally {
+    // UPGRADE-REPAIR-1: the step back found no upgrade to this version while
+    // the row was broken and prepared it once more. The row is right again now,
+    // so that one is one too many.
+    await pool.query(
+      `ALTER TABLE platform.customization_upgrades DISABLE RULE customization_upgrades_reject_delete;
+       DELETE FROM platform.customization_upgrades again USING platform.customization_upgrades kept
+        WHERE kept.upgrade_id='${id}' AND again.upgrade_id<>kept.upgrade_id
+          AND again.source_release_id=kept.source_release_id AND again.candidate_release_id=kept.candidate_release_id
+          AND again.base_release_id='${original.base_release_id}';
+       ALTER TABLE platform.customization_upgrades ENABLE RULE customization_upgrades_reject_delete`,
+    );
     await pool.query(
       'UPDATE platform.customization_upgrades SET base_release_id=$1 WHERE upgrade_id=$2',
       [original.base_release_id, id],

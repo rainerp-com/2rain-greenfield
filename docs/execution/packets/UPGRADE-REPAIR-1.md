@@ -10,6 +10,9 @@ Which blocks make this, and can a company build it itself? None: this is Customi
 - People in the real sign-in are told that a new version is there, and who does the next step. No name of anything stands in it.
 - What was prepared before such a change is prepared again by itself. Nothing else is live: answering (slices 2 to 5) stays closed there until its own yes.
 
+Slice 1 is one commit, `SLICE 1 UPGRADE-REPAIR-1`, complete in itself: a fresh reader can judge that commit alone. How: a draft is compiled on its own retained base with the permissions the live design was compiled with (`#retainedBase`, `#acknowledgementOn`); what waits is prepared again after a go-live, a step back and in the staff worker's pass (`#prepareAgain`). A server that is OLDER than the live application still drafts nothing (`#assertMayDraft`): it does not know all that stands there.
+Ran here: `upgrade-not-locked-out` (new; 138 s), `books-parts-older`, `customization-label-upgrade` on PostgreSQL; `upgrade-stands` (new), `staff-customize`, `customize-screen`, `upgrade-staging-retry`; both type checks, eslint, prettier; architecture files that name what it touches (one red that this sandbox always has: "matrix lock and legacy-process waits fail busy at their bounded deadline").
+
 ## FOR THE OWNER
 No new table, right, setting or migration.
 
