@@ -94,6 +94,16 @@ export function detectSpreadsheet(bytes, declaredType, fileName) {
 }
 
 /**
+ * What an Office package holds, told from the names of its parts, which stand
+ * in the clear in the directory at its end. Says nothing about its safety.
+ */
+export function packageKind(bytes) {
+  const end = bytes.subarray(Math.max(0, bytes.length - 4 * 1024 * 1024));
+  if (end.includes('word/document')) return 'word';
+  return end.includes('xl/workbook') ? 'excel' : null;
+}
+
+/**
  * Parses a spreadsheet into its tables. `format` is detectSpreadsheet's
  * answer. Throws FileTableRefusal for every refused file.
  */

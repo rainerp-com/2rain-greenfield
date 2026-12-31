@@ -160,3 +160,4 @@ export declare function walkXml(
   onClose: (name: string) => void,
   onText?: (text: string) => void,
 ): void;
+export declare function packageKind(bytes: Uint8Array): 'word' | 'excel' | null;

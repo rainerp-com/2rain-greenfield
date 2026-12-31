@@ -30,12 +30,19 @@ try {
     if (size > FILE_TEXT_LIMITS.fileBytes) throw new Error('size');
     chunks.push(chunk);
   }
-  const text = await read(Buffer.concat(chunks, size));
-  process.stdout.write(`${JSON.stringify({ text })}\n`);
-} catch (error) {
-  if (error instanceof FileTextRefusal)
-    process.stdout.write(
-      `${JSON.stringify({ refused: { code: error.code, message: error.message } })}\n`,
-    );
-  else process.exitCode = 1;
+  const bytes = Buffer.concat(chunks, size);
+  let answer;
+  try {
+    answer = { text: await read(bytes) };
+  } catch (error) {
+    // What a reader did not foresee is the file's fault too: a broken one.
+    answer = {
+      refused: {
+        code: error instanceof FileTextRefusal ? error.code : 'damaged',
+      },
+    };
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
+} catch {
+  process.exitCode = 1;
 }

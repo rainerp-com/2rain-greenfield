@@ -70,12 +70,13 @@ export async function readPdfText(bytes) {
     if (
       lost > 0.3 ||
       (letters === 0 && (seen.pictures > 0 || seen.signs > 0)) ||
-      (letters < 200 && seen.pictures > 0.5)
+      (letters < 200 && seen.pictures > 0.5 && !seen.unseen)
     )
       unseenPages.push(index + 1);
     if (letters === 0) continue;
     // Words laid unseen over a scan were read from it by another program.
-    if (!out.add({ page: index + 1 }, text, lost <= 0.02 && !seen.unseen)) break;
+    if (!out.add({ page: index + 1 }, text, lost <= 0.02 && !seen.unseen))
+      break;
   }
   return {
     format: 'pdf',
@@ -92,7 +93,8 @@ function unpack(file, stream) {
   const left = Math.min(LIMITS.stream, LIMITS.unpacked - file.unpacked);
   if (left <= 0) return Buffer.alloc(0);
   let out;
-  if (!(stream instanceof PDFRawStream)) out = Buffer.from(stream.getContents());
+  if (!(stream instanceof PDFRawStream))
+    out = Buffer.from(stream.getContents());
   else {
     const filter = stream.dict.lookup(PDFName.of('Filter'));
     const names = filter instanceof PDFArray ? filter.asArray() : [filter];
@@ -314,12 +316,45 @@ const STANDARD = WINDOWS.map((sign, code) => (code < 128 ? sign : ''));
 STANDARD[0x27] = '\u2019';
 STANDARD[0x60] = '\u2018';
 for (const [code, sign] of Object.entries({
-  0xa1: '¡', 0xa2: '¢', 0xa3: '£', 0xa4: '/', 0xa5: '¥', 0xa7: '§', 0xa9: "'",
-  0xaa: '“', 0xab: '«', 0xac: '‹', 0xad: '›', 0xae: 'fi', 0xaf: 'fl', 0xb1: '–',
-  0xb2: '†', 0xb3: '‡', 0xb4: '·', 0xb6: '¶', 0xb7: '•', 0xb8: '‚', 0xb9: '„',
-  0xba: '”', 0xbb: '»', 0xbc: '…', 0xbd: '‰', 0xbf: '¿', 0xd0: '—', 0xe1: 'Æ',
-  0xe3: 'ª', 0xe8: 'Ł', 0xe9: 'Ø', 0xea: 'Œ', 0xeb: 'º', 0xf1: 'æ', 0xf5: 'ı',
-  0xf8: 'ł', 0xf9: 'ø', 0xfa: 'œ', 0xfb: 'ß',
+  0xa1: '¡',
+  0xa2: '¢',
+  0xa3: '£',
+  0xa4: '/',
+  0xa5: '¥',
+  0xa7: '§',
+  0xa9: "'",
+  0xaa: '“',
+  0xab: '«',
+  0xac: '‹',
+  0xad: '›',
+  0xae: 'fi',
+  0xaf: 'fl',
+  0xb1: '–',
+  0xb2: '†',
+  0xb3: '‡',
+  0xb4: '·',
+  0xb6: '¶',
+  0xb7: '•',
+  0xb8: '‚',
+  0xb9: '„',
+  0xba: '”',
+  0xbb: '»',
+  0xbc: '…',
+  0xbd: '‰',
+  0xbf: '¿',
+  0xd0: '—',
+  0xe1: 'Æ',
+  0xe3: 'ª',
+  0xe8: 'Ł',
+  0xe9: 'Ø',
+  0xea: 'Œ',
+  0xeb: 'º',
+  0xf1: 'æ',
+  0xf5: 'ı',
+  0xf8: 'ł',
+  0xf9: 'ø',
+  0xfa: 'œ',
+  0xfb: 'ß',
 }))
   STANDARD[Number(code)] = sign;
 
@@ -363,7 +398,8 @@ function signNamed(name) {
   const known = SIGNS.get(bare);
   if (known !== undefined) return known;
   const code =
-    /^uni([0-9A-F]{4})/u.exec(bare)?.[1] ?? /^u([0-9A-F]{4,6})$/u.exec(bare)?.[1];
+    /^uni([0-9A-F]{4})/u.exec(bare)?.[1] ??
+    /^u([0-9A-F]{4,6})$/u.exec(bare)?.[1];
   if (code) {
     const point = Number.parseInt(code, 16);
     if (point <= 0x10ffff && (point < 0xd800 || point > 0xdfff))
@@ -390,7 +426,7 @@ function readTable(bytes) {
       ? String.fromCharCode(value[0])
       : even.swap16().toString('utf16le').toWellFormed();
   };
-  for (let token; (token = tokens.next()) !== null; ) {
+  for (let token; (token = tokens.next()) !== null;) {
     if (token.op === undefined) {
       args.push(token.value);
       continue;
@@ -477,7 +513,8 @@ function simpleFont(dict, table) {
   let code = 0;
   for (const one of items(at(dictOf(encoding), 'Differences')))
     if (one instanceof PDFNumber) code = one.asNumber();
-    else if (one instanceof PDFName) signs[code++ & 255] = signNamed(nameOf(one));
+    else if (one instanceof PDFName)
+      signs[code++ & 255] = signNamed(nameOf(one));
   const first = numberOf(at(dict, 'FirstChar'), 0);
   const widths = items(at(dict, 'Widths')).map((w) => numberOf(w, 0));
   const missing = numberOf(at(descriptor, 'MissingWidth'), 0);
@@ -507,10 +544,12 @@ function wideFont(file, dict, table) {
   const spans = own?.spans.length ? own.spans : null;
   const widths = new Map();
   const list = items(at(child, 'W'));
-  for (let i = 0; i < list.length; ) {
+  for (let i = 0; i < list.length;) {
     const from = numberOf(list[i], 0);
     if (list[i + 1] instanceof PDFArray) {
-      items(list[i + 1]).forEach((w, k) => widths.set(from + k, numberOf(w, 0)));
+      items(list[i + 1]).forEach((w, k) =>
+        widths.set(from + k, numberOf(w, 0)),
+      );
       i += 2;
     } else {
       const to = Math.min(numberOf(list[i + 1], 0), from + 65_535);
@@ -522,7 +561,7 @@ function wideFont(file, dict, table) {
   const usual = numberOf(at(child, 'DW'), 1000);
   return {
     *read(bytes) {
-      for (let i = 0; i < bytes.length; ) {
+      for (let i = 0; i < bytes.length;) {
         let length = 2;
         if (spans)
           length =
@@ -620,8 +659,15 @@ class PageReader {
   run(bytes, resources, start, depth) {
     const tokens = new Tokens(bytes);
     let state = {
-      ctm: start, font: null, size: 0, gap: 0, word: 0, wide: 1, lead: 0,
-      rise: 0, mode: 0,
+      ctm: start,
+      font: null,
+      size: 0,
+      gap: 0,
+      word: 0,
+      wide: 1,
+      lead: 0,
+      rise: 0,
+      mode: 0,
     };
     const kept = [];
     let line = SAME;
@@ -635,7 +681,7 @@ class PageReader {
     const show = (string) => {
       if (Buffer.isBuffer(string)) here = this.show(string, state, here);
     };
-    for (let token; (token = tokens.next()) !== null; ) {
+    for (let token; (token = tokens.next()) !== null;) {
       if (token.op === undefined) {
         if (args.length < 64) args.push(token.value);
         continue;
@@ -649,7 +695,10 @@ class PageReader {
           state = kept.pop() ?? state;
           break;
         case 'cm':
-          state = { ...state, ctm: times([0, 1, 2, 3, 4, 5].map(n), state.ctm) };
+          state = {
+            ...state,
+            ctm: times([0, 1, 2, 3, 4, 5].map(n), state.ctm),
+          };
           break;
         case 'BT':
           line = here = SAME;
@@ -658,13 +707,27 @@ class PageReader {
           state.font = this.font(resources, args[0]?.name ?? '');
           state.size = n(1);
           break;
-        case 'Tc': state.gap = n(0); break;
-        case 'Tw': state.word = n(0); break;
-        case 'Tz': state.wide = n(0) / 100; break;
-        case 'TL': state.lead = n(0); break;
-        case 'Ts': state.rise = n(0); break;
-        case 'Tr': state.mode = n(0); break;
-        case 'Td': move(n(0), n(1)); break;
+        case 'Tc':
+          state.gap = n(0);
+          break;
+        case 'Tw':
+          state.word = n(0);
+          break;
+        case 'Tz':
+          state.wide = n(0) / 100;
+          break;
+        case 'TL':
+          state.lead = n(0);
+          break;
+        case 'Ts':
+          state.rise = n(0);
+          break;
+        case 'Tr':
+          state.mode = n(0);
+          break;
+        case 'Td':
+          move(n(0), n(1));
+          break;
         case 'TD':
           state.lead = -n(1);
           move(n(0), n(1));
@@ -672,8 +735,12 @@ class PageReader {
         case 'Tm':
           line = here = [0, 1, 2, 3, 4, 5].map(n);
           break;
-        case 'T*': move(0, -state.lead); break;
-        case 'Tj': show(args[0]); break;
+        case 'T*':
+          move(0, -state.lead);
+          break;
+        case 'Tj':
+          show(args[0]);
+          break;
         case "'":
           move(0, -state.lead);
           show(args[0]);
@@ -738,10 +805,7 @@ class PageReader {
         (width * state.size + state.gap + (space ? state.word : 0)) *
         state.wide;
       here = times([1, 0, 0, 1, step, 0], here);
-      const end = times(
-        [1, 0, 0, 1, 0, state.rise],
-        times(here, state.ctm),
-      );
+      const end = times([1, 0, 0, 1, 0, state.rise], times(here, state.ctm));
       this.signs += 1;
       if (sign === UNKNOWN) this.lost += 1;
       if (state.mode === 3 && sign.trim() !== '') this.unseen = true;
@@ -768,8 +832,13 @@ class PageReader {
       else if (along > most * 2.5) this.part('\t');
       else if (along > most * 0.18) this.part(' ');
       // The same sign drawn again a hair beside itself, to look bold.
-      else if (sign === last.sign && along < -size * 0.2 && beside < size * 0.1) {
-        const again = last.width > 0 && Math.abs(along + last.width) < size * 0.1;
+      else if (
+        sign === last.sign &&
+        along < -size * 0.2 &&
+        beside < size * 0.1
+      ) {
+        const again =
+          last.width > 0 && Math.abs(along + last.width) < size * 0.1;
         if (again) return;
       }
     }

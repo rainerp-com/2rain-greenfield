@@ -11,7 +11,10 @@ import {
   normalizeSearchText,
   parseSearchText,
 } from '../../canonical-model/src/search-key.js';
-import type { FileTextPiece, FileTextPlace } from '@north-star/runtime/file-text';
+import type {
+  FileTextPiece,
+  FileTextPlace,
+} from '@north-star/runtime/file-text';
 
 export interface FileTextHit {
   readonly place: FileTextPlace;
@@ -85,20 +88,29 @@ export function findInPiece(
       word,
       place: placeOf(parts, word),
     }));
-    if (words.length < 2 || words.some((one) => one.place === null)) return null;
+    if (words.length < 2 || words.some((one) => one.place === null))
+      return null;
     // Shown is the word that says most: one with a digit, else the longest.
     const weight = (word: string) =>
       word.length + (/\p{N}/u.test(word) ? 1000 : 0);
-    place = words.reduce((a, b) => (weight(b.word) > weight(a.word) ? b : a))
-      .place!;
+    place = words.reduce((a, b) =>
+      weight(b.word) > weight(a.word) ? b : a,
+    ).place!;
   }
-  return { place: placeAt(piece, place.from), sure: piece.sure, ...shown(piece.text, place) };
+  return {
+    place: placeAt(piece, place.from),
+    sure: piece.sure,
+    ...shown(piece.text, place),
+  };
 }
 
 /** A sheet or text file counts its lines: the hit's own, not the piece's. */
 function placeAt({ place, text }: FileTextPiece, at: number): FileTextPlace {
   if (place.line === null) return place;
-  return { ...place, line: place.line + text.slice(0, at).split('\n').length - 1 };
+  return {
+    ...place,
+    line: place.line + text.slice(0, at).split('\n').length - 1,
+  };
 }
 
 function shown(text: string, { from, to }: { from: number; to: number }) {

@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer';
 import { TextDecoder } from 'node:util';
 import {
   FileTableRefusal,
+  packageKind,
   readFileTables,
   relationships,
   walkXml,
@@ -57,7 +58,8 @@ export class FileTextPieces {
     let rest = text
       .replaceAll('\u0000', '')
       .replace(/\r\n?/gu, '\n')
-      .toWellFormed();
+      .toWellFormed()
+      .normalize('NFC');
     let line = place.line ?? null;
     while (rest.trim() !== '') {
       const piece = rest.slice(0, endOfPiece(rest));
@@ -67,7 +69,11 @@ export class FileTextPieces {
       }
       if (piece.trim() !== '') {
         this.#left -= piece.length;
-        this.pieces.push({ place: { ...PLACE, ...place, line }, text: piece, sure });
+        this.pieces.push({
+          place: { ...PLACE, ...place, line },
+          text: piece,
+          sure,
+        });
       }
       if (line !== null) line += piece.split('\n').length - 1;
       rest = rest.slice(piece.length);
@@ -113,13 +119,7 @@ export function detectFileText(bytes, fileName) {
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'picture';
   if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))
     return 'picture';
-  if (b.length >= 4 && b.readUInt32LE(0) === 0x04034b50) {
-    // The names of the parts stand in the clear in the directory at the end.
-    const end = b.subarray(Math.max(0, b.length - 4 * MB));
-    if (end.includes('word/document')) return 'word';
-    if (end.includes('xl/workbook')) return 'excel';
-    return null;
-  }
+  if (b.length >= 4 && b.readUInt32LE(0) === 0x04034b50) return packageKind(b);
   if (/\.(?:txt|text|csv|tsv|log|md)$/iu.test(String(fileName ?? '')))
     return isText(b) ? 'text' : null;
   return null;
@@ -133,7 +133,8 @@ const wideMark = (b) =>
       : null;
 
 const isText = (b) =>
-  b.length > 0 && (wideMark(b) !== null || !b.subarray(0, 64 * 1024).includes(0));
+  b.length > 0 &&
+  (wideMark(b) !== null || !b.subarray(0, 64 * 1024).includes(0));
 
 // ---------------------------------------------------------------------------
 // Plain text and CSV
@@ -202,7 +203,8 @@ export function readExcelText(bytes) {
     let lines = [];
     let length = 0;
     const flush = () => {
-      if (first !== null) out.add({ sheet: table.sheet, line: first }, lines.join('\n'));
+      if (first !== null)
+        out.add({ sheet: table.sheet, line: first }, lines.join('\n'));
       first = null;
       lines = [];
       length = 0;
@@ -281,9 +283,14 @@ export function readWordText(bytes) {
     for (const rel of rels)
       if (/\/(?:footnotes|endnotes|header|footer|comments)$/u.test(rel.type)) {
         const xml = zipText(zip, rel.target);
-        if (xml !== null) hidden = wordPart(xml, headings, out, false) || hidden;
+        if (xml !== null)
+          hidden = wordPart(xml, headings, out, false) || hidden;
       }
-    return { format: 'word', pieces: out.pieces, gaps: gaps({ cut: out.cut, hidden }) };
+    return {
+      format: 'word',
+      pieces: out.pieces,
+      gaps: gaps({ cut: out.cut, hidden }),
+    };
   });
 }
 
@@ -363,8 +370,7 @@ function wordPart(xml, headings, out, isMain) {
         }
         page += 1;
         flush();
-      }
-      else if ((name === 'br' || name === 'cr') && inRun > 0) say('\n');
+      } else if ((name === 'br' || name === 'cr') && inRun > 0) say('\n');
     },
     (name) => {
       if (SAID_ELSEWHERE.has(name)) {
@@ -377,8 +383,7 @@ function wordPart(xml, headings, out, isMain) {
       else if (name === 'tc') {
         cells -= 1;
         text = `${text.trimEnd()}\t`;
-      }
-      else if (name === 'tr') text = `${text.trimEnd()}\n`;
+      } else if (name === 'tr') text = `${text.trimEnd()}\n`;
       else if (name === 'p') {
         const done = paragraphs.pop();
         if (!done) return;
@@ -390,7 +395,10 @@ function wordPart(xml, headings, out, isMain) {
         }
         // Inside a table the paragraphs of one cell stay on its line.
         text += said === '' ? '' : `${done.text}${cells > 0 ? ' ' : '\n'}`;
-        if (cells === 0 && text.length >= FILE_TEXT_LIMITS.pieceCharacters - 500)
+        if (
+          cells === 0 &&
+          text.length >= FILE_TEXT_LIMITS.pieceCharacters - 500
+        )
           flush();
       }
     },

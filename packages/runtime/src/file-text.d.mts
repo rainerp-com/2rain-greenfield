@@ -41,10 +41,7 @@ export interface FileText {
 }
 
 export type FileTextRefusalCode =
-  | 'unknown'
-  | 'encrypted'
-  | 'tooLarge'
-  | 'damaged';
+  'unknown' | 'encrypted' | 'tooLarge' | 'damaged';
 
 export declare class FileTextRefusal extends Error {
   constructor(code: FileTextRefusalCode, message: string);
