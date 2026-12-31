@@ -171,6 +171,10 @@ DO $$ DECLARE x record; BEGIN
       FROM jsonb_array_elements(coalesce(definition->''permissions'',''[]'')) p CROSS JOIN ticks WHERE t ? ''app'' AND p->>''lifecycle'' IS DISTINCT FROM ''retired''
         AND p->>''action''<>''read'' AND role->''applicationPermissions'' ? (p->>''permissionId'')
     -- ROLE-SHARED-1: a role that may not see contacts whole adds none.'),
+    -- LOOK-ONLY-1 (0457): the boxes for people who look at the books, or close a month, bring an app nothing.
+    ('north_star_internal', 'staff_choice_grants', 'WHERE t ? ''readBank''', 'WHERE t ? ''readBank'' AND NOT t ? ''app'''),
+    ('north_star_internal', 'staff_choice_grants', 'WHERE t ? ''seeCompany''', 'WHERE t ? ''seeCompany'' AND NOT t ? ''app'''),
+    ('north_star_internal', 'staff_choice_grants', 'WHERE t ? ''closeMonth''', 'WHERE t ? ''closeMonth'' AND NOT t ? ''app'''),
     ('north_star_internal', 'staff_role_catalog', 'role.value->''applicationPermissions'', role.value->''manageStaff''',
       'north_star_internal.program_role_selection(t,e,app.release_id,app.definition,role.value), role.value->''manageStaff'''),
     ('north_star_internal', 'staff_part_waits', '      -- ROLE-SEND-1: and so does sending them, also where papers are open.',
