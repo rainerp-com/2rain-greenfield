@@ -7,7 +7,6 @@
  * workflow may read them.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -33,14 +32,13 @@ import {
   SCHOOL_STEPS,
 } from '../helpers/asked-short-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
-import { entity, field } from '../helpers/proof-names.js';
+import { field } from '../helpers/proof-names.js';
 import { hide, roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { readReportPage } from '../helpers/source-report-pages.js';
 import { readyList, readSourceView } from '../helpers/source-lists.js';
 import { composeSteps, type Step } from '../helpers/three-in-one-setup.js';
-import { SECOND } from '../helpers/time-clock-world.js';
 
 const EVENINGS = `northstar.app:surface.${EVENING}_list`;
 let report: Record<string, unknown> = {};
@@ -116,7 +114,7 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
   const year = new Date().getUTCFullYear() + 1;
   const hold = async (who: typeof w.ana, id: string, day: string) =>
     w
-      .invoke(who, HOLD, {
+      .invoke(who.actor, HOLD, {
         recordId: id,
         expectedRevision: 1,
         arguments: {
@@ -171,7 +169,12 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
         ana.rows.map(({ values }) => values[A.worth]),
         ['80.00', '80.00', '80.00'],
       );
-      const ben = await read(w.ben);
+      // The page leaves the sum out for him; asked for all the same, it is refused.
+      await assert.rejects(
+        read(w.ben),
+        /LIST_FIELD_NOT_AUTHORIZED|its source declares/u,
+      );
+      const ben = await read(w.ben, ASKED_LIST, 'Asked by others');
       assert.equal(ben.rows.length, 3);
       assert.doesNotMatch(
         JSON.stringify(ben),
@@ -200,9 +203,11 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
   );
 
   await t.test('another company reads nothing of it', async () => {
-    const other = await read(w.ana, ASKED_LIST, 'All', SECOND).catch(() => ({
-      rows: [],
-    }));
+    const other = await read(w.ana, ASKED_LIST, 'All', w.companyB).catch(
+      () => ({
+        rows: [],
+      }),
+    );
     assert.deepEqual(other.rows, [], 'another company was told');
   });
 
@@ -217,7 +222,7 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
     const list = readList(made.authored);
     const told = async (who: typeof w.ana) =>
       (
-        await read(who, list, 'All').catch((e: unknown) => ({
+        await read(who, list, 'For you').catch((e: unknown) => ({
           rows: [],
           why: String(e),
         }))
@@ -242,7 +247,6 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
       assert.ok(away > 3, String(away));
     },
   );
-  assert.ok(randomUUID() && entity);
 });
 /** The list that tells people, as the company made it from what is ready. */
 function readList(authored: Record<string, unknown>): string {

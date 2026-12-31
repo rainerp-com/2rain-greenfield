@@ -134,6 +134,20 @@ export function changeHistorySentences(
   ];
 }
 
+type Lists = 'forWhom' | 'worths';
+const listed = (of: Lists) => (offer: unknown) =>
+  ((offer as ChangeHistoryOffer)[of] ?? []).map(({ id, label }) => ({
+    value: id,
+    label,
+  }));
+/** Where there is one to choose it stands there; a person may take it off. */
+const only = (of: Lists) => (offer: unknown) => {
+  const all = (offer as ChangeHistoryOffer)[of] ?? [];
+  return all.length === 1 ? all[0]!.id : '';
+};
+/** Taking it off asks nothing. */
+const begins = (offer: unknown) => !(offer as ChangeHistoryOffer).shown;
+
 /** HISTORY-1 descriptor: one schema for the form and the drafter. */
 export const changeHistoryKind = defineChangeKind({
   kind: 'declareChangeHistory',
@@ -171,20 +185,27 @@ export const changeHistoryKind = defineChangeKind({
     // The Customize page asks for the heading without a name.
     reviewLabel: (label) =>
       label ? `Changes on the page: “${label}”` : 'Changes on the page',
-    fields: [],
+    fields: [
+      {
+        name: 'forWhom',
+        label: 'For whom: the link that names the customer (optional)',
+        control: 'select',
+        options: listed('forWhom'),
+        shown: begins,
+        now: only('forWhom'),
+      },
+      {
+        name: 'worth',
+        label: 'What it would have been worth: an amount on it (optional)',
+        control: 'select',
+        options: listed('worths'),
+        shown: begins,
+        now: only('worths'),
+      },
+    ],
     offerInput: (offer) => {
-      const { entityId, shown, of, forWhom, worths } =
-        offer as ChangeHistoryOffer;
-      return {
-        entity: entityId,
-        show: !shown,
-        ...(of && { of }),
-        // One that can be meant is meant; which of several, the assistant asks.
-        ...(of &&
-          !shown &&
-          forWhom?.length === 1 && { forWhom: forWhom[0]!.id }),
-        ...(of && !shown && worths?.length === 1 && { worth: worths[0]!.id }),
-      };
+      const { entityId, shown, of } = offer as ChangeHistoryOffer;
+      return { entity: entityId, show: !shown, ...(of && { of }) };
     },
     offerLabel: (offer) =>
       (offer as ChangeHistoryOffer).of
