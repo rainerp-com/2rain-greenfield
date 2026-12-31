@@ -2455,6 +2455,21 @@ part(
   { needs: ['stages'] },
 );
 part(
+  'role.kept',
+  'What stands on a finished job is due to go after a time',
+  'declareErasing',
+  {
+    kind: 'declareErasing',
+    entity: entity(JOB),
+    title: 'Old jobs',
+    parts: ['notes', 'workLog'],
+    after: `stage ${NS}:state.${JOB}_finished`,
+    days: '180',
+    stages: [`${NS}:state.${JOB}_finished`],
+  },
+  { needs: ['stages'] },
+);
+part(
   'page.outside',
   'A page for outsiders with words on it',
   'declareOutsidePage',

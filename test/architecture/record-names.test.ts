@@ -36,6 +36,7 @@ const ADMITTED: readonly {
       // Expected numbers are for who may read all of them and what they are of;
       // a design keeps nobody to their own records of these types.
       'expected-read.ts': 1,
+      'erasing-read.ts': 1,
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,

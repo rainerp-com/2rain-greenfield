@@ -4270,6 +4270,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model through the same member the form saves (outside-form.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareErasing: {
+      since: '2026-12-30',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline through the same member the form saves (erasing-customize.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareOutsideView: {
       since: '2026-12-28',
       owner: 'orchestrator: live-scored eval wave',

@@ -95,6 +95,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import { createErasingGateway } from './erasing.js';
 import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
@@ -108,6 +109,7 @@ import './booking-free-read.js';
 import './time-price-question-read.js';
 import './outside-doors-read.js';
 import { engineQuestionsGateway } from './engine-questions.js';
+import './erasing-read.js';
 import './find-read.js';
 import './file-text-place.js';
 import './other-names-found.js';
@@ -1222,6 +1224,7 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const outsideDoors = createOutsideDoorsGateway(runtimePool);
+  const erasing = createErasingGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
   const readyBefore: ReadyBeforeGateway = createReadyBeforeGateway(runtimePool);
   // CLOSE-LIST-1: a press asks the same lists, on its own connection.
@@ -1706,6 +1709,7 @@ export function composeServingGateways(
     openAccounts,
     dueAgain,
     outsideDoors,
+    erasing,
     outsideRecords,
     heldRoles,
     ownResult,

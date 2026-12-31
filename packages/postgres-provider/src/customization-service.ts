@@ -221,6 +221,7 @@ import {
   newFormerCostProblem,
 } from '../../canonical-model/src/outside-view.js';
 import { formerCostsOf } from './former-starting-values.js';
+import { writeErasingNotes } from './erasing.js';
 import { writeOutsideNotes } from './outside-door.js';
 import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
@@ -5825,6 +5826,16 @@ export class PostgresCustomizationService {
         parseNormalizedApplicationPackageJson(
           await this.#desiredState(context, revisionId as MintedUuid),
         ),
+    );
+  }
+
+  /** OUTSIDE-1, E: what each release that went live says of how long records are
+   * kept, and what of each signed rule still holds; how many. */
+  async writeErasingNotes(verifier: pg.Pool): Promise<number> {
+    return writeErasingNotes(
+      verifier,
+      this.connection.runtimePool,
+      await this.#context(),
     );
   }
 

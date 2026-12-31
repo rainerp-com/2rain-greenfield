@@ -91,6 +91,7 @@ const declarationKeys = {
   outsideViews: 'viewId',
   outsidePages: 'pageId',
   outsideForms: 'formId',
+  erasings: 'erasingId',
 } as const;
 function declarations(def: Definition) {
   const ids = new Map<string, Member>();
@@ -163,6 +164,15 @@ function referencedIds(
     if (kind === 'declareOutsideForm')
       for (const place of (value as { from?: string[] }).from ?? [])
         referencedIds(place.split('>'), out, skipped);
+    // OUTSIDE-1, E: what goes, after what, each in one word: `line link>field`.
+    if (kind === 'declareErasing') {
+      const { parts, after = '' } = value as {
+        parts: readonly string[];
+        after?: string;
+      };
+      for (const word of [...parts, after])
+        referencedIds(word.split(/[ >]/u), out, skipped);
+    }
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.
     if (kind === 'engineAction') return out;

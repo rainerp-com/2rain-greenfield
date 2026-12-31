@@ -68,6 +68,11 @@ export const OTHER_UPSERTS: Readonly<
     reason:
       'OUTSIDE-1: the host of a company’s site, written by the installer’s command (platform table).',
   },
+  'apps/api/src/staff-erasing.ts': {
+    count: 1,
+    reason:
+      'How long backups stay and where the copy stands, by the installer (platform table).',
+  },
   'apps/api/src/staff-decisions.ts': {
     count: 1,
     reason:

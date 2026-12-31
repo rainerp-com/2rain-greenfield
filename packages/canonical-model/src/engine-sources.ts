@@ -93,8 +93,9 @@ export type EngineValue =
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
-   * opening it does nothing yet, and nothing goes by it. */
-  | { readonly kind: 'page'; readonly label: string };
+   * opening it does nothing yet, and nothing goes by it. With `here` it is a
+   * page of the application itself, `/?name=value`. */
+  | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
   readonly optionId: string;

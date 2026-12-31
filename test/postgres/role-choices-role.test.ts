@@ -137,6 +137,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['stockHold', 'holdStock'],
           // DOOR-1: and with it the two boxes beside it.
           ['roleForApps', 'app'],
+          ['eraseRules', 'holdErasing'],
         ] as const;
         const withHold = 'releaseStock';
         const never = ['ownResult'];

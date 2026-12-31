@@ -466,6 +466,7 @@ export async function startComposedApplication(
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
         outsideDoors: runtime.outsideDoors,
+        erasing: runtime.erasing,
         outsideRecords: runtime.outsideRecords as never,
         heldRoles: runtime.heldRoles as never,
         ownResult: runtime.ownResult as never,

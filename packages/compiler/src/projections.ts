@@ -105,6 +105,12 @@ import {
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
+import {
+  declaresErasings,
+  ERASING_SURFACE_READER,
+  erasingNoteOf,
+  erasingsOf,
+} from '../../canonical-model/src/erasing.js';
 import { bindOutsideViews } from '../../canonical-model/src/outside-binding.js';
 import {
   bindOutsideForms,
@@ -1654,6 +1660,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       placePlans: bindPlacePlans(verificationPackageRevision),
+    };
+  }
+  // OUTSIDE-1, E: how long records are kept. The page of a rule reads it.
+  if (declaresErasings(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      erasings: erasingsOf(verificationPackageRevision),
+      erasingWords: erasingNoteOf(verificationPackageRevision).rules,
     };
   }
   // SCREENS-UPGRADE-1: how the application looks.
@@ -3249,6 +3266,7 @@ function surfaceManifestPayload(
     // OUTSIDE-1-C6: nor a form, or a part of a page that shows one.
     declaresOutsideForms(original) ? OUTSIDE_FORM_SURFACE_READER : 0,
     declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
+    declaresErasings(original) ? ERASING_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     // MENU-COUNT-1: an older reader would show no number.

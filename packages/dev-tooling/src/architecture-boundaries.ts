@@ -466,6 +466,13 @@ function scanPlainAuthorityViolations(
   const wordsRetention =
     /^db\/migrations\/\d{4}_file_texts\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // OUTSIDE-1, E: the list of what is due to go is worked out anew each night and
+  // holds no words of a record; a row that is no longer due, or whose rule does
+  // not hold, leaves it. Only these two statements, and their generated schema
+  // definition, may delete one.
+  const dueListUpkeep =
+    /^db\/migrations\/\d{4}_erasing_rules\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -526,6 +533,18 @@ function scanPlainAuthorityViolations(
       ) ||
         source.startsWith(
           'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
+          match.index,
+        ))
+    )
+      continue;
+    if (
+      dueListUpkeep &&
+      (source.startsWith(
+        'DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, rule)',
+        match.index,
+      ) ||
+        source.startsWith(
+          "DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId') AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id)",
           match.index,
         ))
     )

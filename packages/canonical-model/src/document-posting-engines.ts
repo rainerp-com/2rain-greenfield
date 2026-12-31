@@ -460,11 +460,13 @@ import {
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
+  ROLE_ERASING_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
   ROLE_APPS_OPERATION_READER,
   declaresRoleApps,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleHolds,
   declaresRoleSends,
 } from './role-choices.js';
 import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
@@ -909,6 +911,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_SENDS_OPERATION_READER);
   // DOOR-1: nor that a role is for an app and for no person.
   if (declaresRoleApps(revision)) declared.push(ROLE_APPS_OPERATION_READER);
+  // OUTSIDE-1, E: nor that a role may press "Do not erase".
+  if (declaresRoleHolds(revision)) declared.push(ROLE_ERASING_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

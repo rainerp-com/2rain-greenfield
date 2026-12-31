@@ -264,6 +264,15 @@ async function main() {
     );
     return;
   }
+  if (mode === 'erasing-settings' || mode === 'erasing-take-over') {
+    // OUTSIDE-1, E: how long backups stay and where the copy outside stands; and
+    // the step after a backup was put back.
+    const { runErasingCommand } = await import('./staff-erasing.js');
+    await runErasingCommand(mode, realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
       connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),

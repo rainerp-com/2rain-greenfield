@@ -107,6 +107,8 @@ const WITHHELD: readonly RegExp[] = [
   /^outsideForms\[\]\.(?:(?:lines\.)?fields\[\]\.fieldId|lines\.manyField|dates\.(?:from|until)|said\.(?:amountField|atField))$/u,
   // ROUTES-3: a list tells nothing that rests on a field kept from the person.
   /^placePlans\[\]\./u,
+  // and how long it is kept: an owner reads that page, and no value stands on it.
+  /^erasings\[\]\.(?:after|parts\[\])\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -134,6 +136,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   // BANK-RULES-1: its rows and records are read by the one who presses, through
   // the reader of every source.
   'rowRules',
+  // OUTSIDE-1, E: how long it is kept. The list asks who may read each record.
+  'erasings',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.

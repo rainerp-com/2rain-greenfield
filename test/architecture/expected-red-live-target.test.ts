@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3096;
+const CLASSIFIED = 3128;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -858,6 +858,8 @@ const PINNED_UNCLASSIFIED = [
   'door-1b-member-of-nothing', // GRANT (0450: the answering login; the control makes it a member of the pages' login)
   'door-1b-no-rule-for-everybody', // GRANT (0450; the control adds a row rule for everybody after it)
   'door-1c-no-report-without-a-line', // GRANT (0450; the control gives the answering login one function more)
+  'erasing-cost-object', // INSERT seed (0467: the answer for the dimension sets of the books; nothing later rewrites the row)
+  'erasing-no-login-more', // DO-block REVOKE (0467: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'file-room-customers-beside-staff', // text a DO puts into contact_upload_stage (0465, nothing later restates it); read by hand, and run red

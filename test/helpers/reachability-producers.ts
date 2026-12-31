@@ -182,7 +182,7 @@ export const reachabilityProducers = [
     'test/unit/step-needs.test.ts',
     'test/unit/words-agreed.test.ts',
     'test/unit/scanner-limits.test.ts',
-    'test/unit/prepared-closed-box.test.ts',
+    'test/unit/erasing-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -765,6 +765,7 @@ export const reachabilityProducers = [
     'test/unit/asked-when.test.ts',
     'test/unit/route-turns.test.ts',
     'test/unit/day-spans.test.ts',
+    'test/unit/prepared-closed-box.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

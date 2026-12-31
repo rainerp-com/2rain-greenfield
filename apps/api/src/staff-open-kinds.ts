@@ -66,6 +66,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'An owner may show pages to people outside the company, with a passkey',
   outsideBasket:
     'People outside may keep records of those pages in a basket for 30 days',
+  eraseRules:
+    'An owner may sign how long words and files are kept, and a company may tick who may press “Do not erase”',
   approvalStock: 'An approval says in which stages goods are taken from stock',
   setCalendar:
     'An owner sets the time zone of the business and the hour its day begins',

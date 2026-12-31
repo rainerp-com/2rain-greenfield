@@ -111,6 +111,7 @@ import {
   inOurFrame,
 } from './own-page.js';
 import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { ERASING_PARAMETER, ERASING_PRESSES } from './erasing-page.js';
 import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
@@ -187,6 +188,7 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderErasing,
   renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
@@ -2000,6 +2002,28 @@ async function handleRequest(
         response,
         await entry.run({ headers: request.headers }, (view) =>
           renderOutsidePreview(view, url, gateways, press),
+        ),
+      );
+      return;
+    }
+    // OUTSIDE-1, E: how long it is kept, and what is due to go.
+    if (
+      gateways?.erasing &&
+      url.searchParams.has(ERASING_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      const press = ERASING_PRESSES.find(
+        (one) => one === submission?.erasingPress,
+      );
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const ruled = gateways;
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderErasing(view, url, ruled, press, submission ?? undefined),
         ),
       );
       return;

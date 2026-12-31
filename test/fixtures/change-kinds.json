@@ -5250,5 +5250,21 @@
       },
       "versions": []
     }
+  },
+  "declareErasing": {
+    "change": {
+      "kind": "declareErasing",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "title": "Old repairs",
+      "parts": ["notes"],
+      "after": "stage northstar.app:state.custom_repair_order_done",
+      "days": "180",
+      "stages": ["northstar.app:state.custom_repair_order_done"]
+    },
+    "writes": {
+      "ids": ["northstar.app:erasing.custom_old_repairs"],
+      "types": {},
+      "versions": []
+    }
   }
 }

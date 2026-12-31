@@ -199,6 +199,8 @@ const KIND_EFFECTS: Readonly<
   declareOutsideForm: PRICE,
   // MENU-COUNT-1: a number each person may read already.
   declareMenuCount: NONE,
+  // OUTSIDE-1, E: what words of a record are due to go, and when.
+  declareErasing: LIFECYCLE,
   // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
   declareCompanyLook: NONE,
   declareStepDeadline: NONE,
@@ -335,6 +337,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOutsidePage: 'Makes a page for people outside the company',
   declareOutsideForm: 'Says what outsiders may ask for and send',
   declareMenuCount: 'Sets the number beside an entry of the menu',
+  declareErasing: 'Says how long words and files of a record are kept',
   declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',

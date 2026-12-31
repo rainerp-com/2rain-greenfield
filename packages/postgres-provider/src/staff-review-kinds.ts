@@ -192,6 +192,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOutsidePage',
   // OUTSIDE-1-C6: what a stranger may fill in and send.
   'declareOutsideForm',
+  'declareErasing',
   'declareMadePlan',
   'declareExpectedNeed',
   'declareCostPlan',
@@ -627,6 +628,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   outsideDoor    an owner may open pages for people outside with a passkey
  * and beside it, asked at each question of a guest (migration `outside_guest`):
  *   outsideBasket  people outside may keep records of those pages in a basket
+ * and OUTSIDE-1, E, no part of a design, asked by the rules themselves (migration
+ * `erasing_rules`): without it no rule can be written down, signed or listed:
+ *   eraseRules     an owner may sign how long words and files are kept, and a
+ *                  company may tick who may press "Do not erase"
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
@@ -662,6 +667,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideDoor',
   'outsideBasket',
   'setCalendar',
+  'eraseRules',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -677,6 +683,7 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
     app: 'roleForApps',
     appAlone: 'roleForApps',
     appShared: 'roleForApps',
+    holdErasing: 'eraseRules',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
