@@ -1,6 +1,6 @@
 # OUTSIDE-1-A6 — The button that makes a record takes the files along
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A6` from `packet/OUTSIDE-1-A5` 9fd1701639 (accepted). Row A6 of `OUTSIDE-1-SITE.md`, sections 11 (point 2) and 16. **Critical**: files, rights, a migration.
 
@@ -35,7 +35,7 @@ The question "may open" and "may add" (`document_fields`), "fits here" (`documen
 - The two staff functions are changed in place, so that the join does not lose what others put in; it stops loudly if the text is another. `lastFunctionText` in the tests now reads such changes.
 
 ## Checked
-- **PostgreSQL, on made-up types.** `button-files` (12 cases): each file to its own place, no byte twice, each side on its own, what does not go, no room in the place and in the store, three presses at once, the same press again, rights, an error between two files, 99 lines with a file each, a second company, and the function called for a record that stands. `button-files-on` (3): one press for each linked record, an action that presses the button, a press taken back, and not when a file was added since. `button-files-clicks` (2) in a real browser.
+- **PostgreSQL, on made-up types.** `button-files` (17 cases): each file to its own place, no byte twice, each side on its own, what does not go, no room in the place and in the store, three presses at once, the same press again, rights, an error between two files, 99 lines with a file each, a second company, an upload that is over, and the function called for a record that stands or with a source or target of another company. `button-files-on` (3): one press for each linked record, an action that presses the button, a press taken back, and not when a file was added since. `button-files-clicks` (2) in a real browser.
 - **30 neighbours green,** among them grants, migrations, trust-substrate, document-attachments, -form-staging and -templates, file-off, customer-link-uploads, contract-signatures, outside-pictures, start-undo (4), docgen-raise, staff-open-kinds, closed-parts-in-sets, and all of A5.
 - **216 unit files** that draft, show, replay or bind buttons: four red at first, cured or for want of an old commit in the sandbox, and green since. Before that two more in `staff-review-kinds`, cured.
 - **Controls:** all ten of this packet, and `a5-half-of-the-lines-stay` (its line changed), run red and restored.
@@ -43,6 +43,9 @@ The question "may open" and "may add" (`document_fields`), "fits here" (`documen
 - **Architecture:** 542 green, six red for the sandbox alone, the same as A5's (a real Docker, or a user who is not root).
 - **How long a press takes:** 99 lines without a file 677 to 701 ms, with one file on each line 723 to 766 ms. A button without files asks the database nothing more than before; A5's 100 lines took 472 ms here, 337 to 426 in its own record, on another day.
 - Not checked: no live model wrote a draft; a button that makes one record for each line was not pressed with files, only read. The whole suites are the full run's.
+
+- **After the first read (claude/review-OUTSIDE-1-A6-code-1), both musts and shoulds 1 to 5 cured.** Run on the cured lines: the three `button-files` files; ten neighbours (button-lists, -edges, start-undo, file-off, document-attachments, -form-staging, docgen-raise, application-grants, migrations, trust-substrate); 31 unit files (977 tests); all 14 controls of this packet, four of them new, red and restored; both type projects, eslint, prettier, declarations, `check-expected-red.sh`, and preflight's steps but the lock's. 99 lines: 401 ms without files, 452 ms with one each.
+- **Architecture after the cure:** all files run; red are the four that want a real Docker and one in `test-lock-observability` that wants a user who is not root, red before too. That file then hung here after 14 of its tests, so its last ones did not run; nothing of this packet touches the lock.
 
 ## Limits
 - Papers made here (PDFs) do not go. A file of a line whose list does not go stays with it.
