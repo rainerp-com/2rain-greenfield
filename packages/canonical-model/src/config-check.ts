@@ -480,13 +480,14 @@ export function together(
         : {}),
     });
   }
-  // Whoever presses an act takes the rights of what it does as well; and where
-  // that is a record every company shares, a role gives nobody the press.
+  // Whoever presses an act takes the rights of what it does as well, also of
+  // what may stay undone; and where that is a record every company shares, a role
+  // gives nobody the press.
   for (const [actId, act] of acts) {
     if (!act.also || act.by.kind !== 'person') continue;
     const steps = act.also.flatMap((step) => {
       const by = acts.get(step.actId)?.by;
-      return by?.kind === 'person' && !step.mayStay ? [by] : [];
+      return by?.kind === 'person' ? [by] : [];
     });
     acts.set(actId, {
       ...act,
