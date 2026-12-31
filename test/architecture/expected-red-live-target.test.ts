@@ -903,7 +903,11 @@ const PINNED_UNCLASSIFIED = [
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
+  'sy1-a-paper-of-another-day', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-a-payment-is-for-this-document', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
+  'sy1-an-issue-names-its-use', // DO-block text (0501 puts it into the guard of the open-item grants; nothing later restates it); read by hand, and run red
   'sy1-finished-goods-stay-a-persons', // DO-block text (0499 puts it into standing_act_never; nothing later restates it); read by hand, and run red
+  'sy1-one-post-carries-two-acts', // DO-block text (0501 puts it into standing_yes_figure; nothing later restates it); read by hand, and run red
   'sy1-the-grant-names-its-use', // DO-block text (0499 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)
