@@ -38,7 +38,7 @@
     },
     {
       "name": "rf1-control-in-no-matrix",
-      "claim": "Every selected control is in one of the two matrices.",
+      "claim": "Every selected control is in one of the four matrices.",
       "file": "scripts/expected-red-on-demand.mjs",
       "original": "    names.filter((_name, index) => index % MATRICES === part),",
       "replacement": "    names.filter((_name, index) => index % (MATRICES + 1) === part),",
@@ -48,7 +48,7 @@
       "kills": [
         {
           "file": "test/architecture/evidence-on-demand.test.ts",
-          "name": "up to 512 controls are dealt to two matrices of at most 256, each once; 513 are refused",
+          "name": "up to 1,024 controls are dealt to four matrices of at most 256, each once; 1,025 are refused",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]

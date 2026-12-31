@@ -1,7 +1,7 @@
 # FILE-TYPES-1 — which files are taken
 
 Status: BUILT, read twice (REVISE at `e49fad04ae` and `340c7286e8`), all musts and shoulds cured; the last difference is to be read. The second half of FILE-ROOM-1 (its part C), which takes this in and is read with it.
-CI tier: pending
+CI tier: pull request
 Branch `packet/FILE-TYPES-1` from `e97877a200` (FILE-ROOM-1), with `b3661a3fc1` (FILE-SEARCH-1) for the ZIP reader and the closed worker.
 
 ## RULE ZERO

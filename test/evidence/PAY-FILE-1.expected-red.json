@@ -44,7 +44,7 @@
         {
           "file": "test/unit/file-layout.test.ts",
           "name": "PAY-FILE-1: nothing is cut or guessed; the refusal names the row and the column",
-          "expected": "it was written"
+          "expected": "and the row does not say so"
         },
         {
           "file": "test/unit/file-layout.test.ts",

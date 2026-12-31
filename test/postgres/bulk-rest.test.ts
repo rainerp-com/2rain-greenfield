@@ -978,6 +978,14 @@ test(
               )
             ).rows[0]!;
           try {
+            // What an earlier case left running, where it failed, is not of this one.
+            const before = new Set(
+              (
+                await w.pool.query<{ id: string }>(
+                  'SELECT job_id::text AS id FROM platform.bulk_jobs',
+                )
+              ).rows.map(({ id }) => id),
+            );
             const buyer = await theirs((view) =>
               Promise.resolve(view.principalId),
             );
@@ -990,7 +998,10 @@ test(
             const some = await advance(job.jobId, 0, theirs);
             const own = await prepare(describe(CRATE, 'update', 'Oat ', tenUp));
             await begin(own.job.jobId);
-            const runs = async () => (await due()).map(({ jobId }) => jobId);
+            const runs = async () =>
+              (await due())
+                .map(({ jobId }) => jobId)
+                .filter((jobId) => !before.has(jobId));
             const running = [job.jobId, own.job.jobId].sort();
             assert.deepEqual((await runs()).sort(), running);
 
