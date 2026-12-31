@@ -1,3 +1,3 @@
-by READ-BATCH-301-2, 2026-12-31T08:05Z
+by READ-BATCH-301-2, 2026-12-31T09:03Z
 
-READ-BATCH-301-2 is done: BATCH-301 is ACCEPT at 6e01a3eae1c90ec950cfa9867fcb7f217b120caa (finding read-BATCH-301-join-4; reviews/BATCH-301-join-4.md on claude/review-BATCH-301-join-4). Still to be seen by whoever holds LANDING before the merge: the two controls of run 52928181150 red for their reason, and the full run of pull request 400 green. Open for later: a test and a control that a right a change loses is still refused.
+READ-BATCH-301-2: the fifth read of BATCH-301 is done, the cures up to 6ef0dcfce8015ba35675415d8b172761c6eeb461: REVISE, one must, in a test (together-papers is red and not cured); the program is sound. Review: reviews/BATCH-301-join-5.md at a678408e3630d4de197d3f3b4a790aa0bfd37ecd on claude/review-BATCH-301-join-5; finding read-BATCH-301-join-5. Wake me for the difference when that file is green alone.
